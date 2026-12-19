@@ -24,7 +24,6 @@
   <Resources>
     <Resource Language="en-us" />
     <Resource Language="nb-no" />
-    <Resource Language="nn-no" />
   </Resources>
   <Applications>
     <Application Id="@WINDOW@" Executable="@WINDOW@.exe" uap10:RuntimeBehavior="packagedClassicApp"

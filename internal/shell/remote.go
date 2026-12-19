@@ -2003,23 +2003,7 @@ func (rm *remote) fill(words string, device ...string) string {
 // {shell} and {device} are filled in (fill).
 func pageWords(r *http.Request) deviceWords {
 	product := identity.This.Name
-	switch pageLanguage(r) {
-	case "nn":
-		return deviceWords{
-			scan:       "Skann koden i " + product + " for å kople til denne eininga.",
-			waiting:    "Dette er <strong>{device}</strong>. På <strong>{shell}</strong>: skriv inn denne koden for å godkjenne ho. Kjem ikkje koden fram der, så godkjenn ikkje.",
-			pair:       "Kople denne eininga til <strong>{shell}</strong>, med eingongskoden derifrå.",
-			pairPlain:  "Kople denne eininga til, med eingongskoden frå " + product + ".",
-			label:      "Kva kallar du eininga? Det er namnet ho står med i " + product + ".",
-			needName:   "Gi eininga eit namn først: det er slik du kjenner ho att i " + product + ".",
-			codeLabel:  "Eingongskode",
-			pairButton: "Kople til",
-			badCode:    "Koden verkar ikkje: han er brukt, gått ut eller feil. Lag ein ny i " + product + ".",
-			cantOpen:   "Appen kan ikkje opnast no. Prøv att om litt.",
-			noSession:  "Appen fekk ikkje starta ei økt. Sjekk at nettlesaren tillèt informasjonskapslar for " + product + ".",
-			retry:      "Prøv igjen",
-		}
-	case "nb":
+	if pageLanguage(r) == "nb" {
 		return deviceWords{
 			scan:       "Skann koden i " + product + " for å koble til denne enheten.",
 			waiting:    "Dette er <strong>{device}</strong>. På <strong>{shell}</strong>: skriv inn denne koden for å godkjenne den. Kommer ikke koden fram der, så ikke godkjenn.",

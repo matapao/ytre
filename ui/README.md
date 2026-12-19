@@ -4,7 +4,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 
 - [shell.ts](shell.ts) puts the page together, and [layout.ts](layout.ts) reads and writes what it shows as its address.
 - [cards.ts](cards.ts) shows what waits for the person, with the request as it will be sent.
-- [words.ts](words.ts) has every word of the interface in English, Bokmål and Nynorsk. Pages the server writes itself, such as pairing, have theirs beside their code, in the same languages.
+- [words.ts](words.ts) has every word of the interface in English and Bokmål. Any Norwegian browser gets Bokmål. Pages the server writes itself, such as pairing, have theirs beside their code, in the same languages.
 - [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
 
 **Promises.** Text from an app, a service or a model is set as text, never as HTML. A decision names one item and the digest the person saw. An app's page hands over only the actions its maker registered.

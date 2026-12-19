@@ -23,17 +23,11 @@ type words struct {
 	Lang, Title, Why, Compare, Apple, Other, Next, Remove, Incomplete string
 }
 
-// In is the page's words, in its browser's first language.
+// In is the page's words: Bokmål when its browser's first language is Norwegian, and otherwise English.
 func in(language string) words {
 	language = strings.ToLower(language)
 	switch {
-	case strings.HasPrefix(language, "nn"):
-		return words{Lang: "nn", Title: "Stol på {product}", Why: "{product} brukar sitt eige sertifikat for private samband.",
-			Compare: "Installer sertifikatet berre om heile fingeravtrykket er likt det {product} viser på datamaskina.",
-			Apple:   "Installer på iPhone eller iPad", Other: "Installer på Android eller ei datamaskin", Next: "Hald fram",
-			Remove:     "Fjern sertifikatet frå denne eininga når du sluttar å bruke {product} på ho.",
-			Incomplete: "Lenkja er ikkje fullstendig. Skann koden i {product} på nytt."}
-	case strings.HasPrefix(language, "nb"), strings.HasPrefix(language, "no"):
+	case strings.HasPrefix(language, "nb"), strings.HasPrefix(language, "no"), strings.HasPrefix(language, "nn"):
 		return words{Lang: "nb", Title: "Stol på {product}", Why: "{product} bruker sitt eget sertifikat for private forbindelser.",
 			Compare: "Installer sertifikatet bare hvis hele fingeravtrykket er likt det {product} viser på datamaskinen.",
 			Apple:   "Installer på iPhone eller iPad", Other: "Installer på Android eller en datamaskin", Next: "Fortsett",

@@ -17,18 +17,18 @@ func TestSignInPageWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := func(key string) []string { // in the order of words.ts: English, Bokmål, Nynorsk
+	named := func(key string) []string { // in the order of words.ts: English, Bokmål
 		var out []string
 		for _, m := range regexp.MustCompile(`(?m)^  `+key+`: "([^"]+)",$`).FindAllStringSubmatch(string(b), -1) {
 			out = append(out, m[1])
 		}
-		if len(out) != 3 {
+		if len(out) != 2 {
 			t.Fatalf("%s is in ui/words.ts %d times", key, len(out))
 		}
 		return out
 	}
 	settings, devices, chats, connect := named("settings"), named("remoteTitle"), named("aiTitle"), named("aiConnect")
-	for i, lang := range []string{"en", "nb", "nn"} {
+	for i, lang := range []string{"en", "nb"} {
 		words := signInTexts[lang]
 		path := strings.Join([]string{settings[i], devices[i], chats[i], connect[i]}, " → ")
 		if !strings.HasSuffix(words.Code, path) || !strings.Contains(words.Closed, path) {
@@ -40,7 +40,7 @@ func TestSignInPageWords(t *testing.T) {
 			}
 		}
 	}
-	for header, want := range map[string]string{"": "en", "en-GB,nb;q=0.8": "en", "de": "en", "nb-NO,nb;q=0.9": "nb", "no": "nb", "nn-NO, nb": "nn"} {
+	for header, want := range map[string]string{"": "en", "en-GB,nb;q=0.8": "en", "de": "en", "nb-NO,nb;q=0.9": "nb", "no": "nb", "nn-NO, en": "nb"} {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 		r.Header.Set("Accept-Language", header)
 		w := httptest.NewRecorder()

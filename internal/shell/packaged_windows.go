@@ -38,10 +38,8 @@ func ShowError(err error) {
 	if errors.Is(err, errMoveBusy) && uiLanguage.Find() == nil {
 		const bokmal, nynorsk = 0x0414, 0x0814
 		switch lang, _, _ := uiLanguage.Call(); lang & 0xffff {
-		case bokmal:
+		case bokmal, nynorsk:
 			text = identity.Say("{product} fra det tidligere installasjonsprogrammet er fortsatt åpent eller i arbeid. Lukk vinduet, la arbeidet bli ferdig og åpne {product} igjen. Da flyttes appene og dataene dine til denne versjonen")
-		case nynorsk:
-			text = identity.Say("{product} frå det tidlegare installasjonsprogrammet er framleis ope eller i arbeid. Lukk vindauget, la arbeidet bli ferdig og opne {product} igjen. Då blir appane og dataa dine flytta til denne versjonen")
 		}
 	}
 	body, errText := syscall.UTF16PtrFromString(text + ".")

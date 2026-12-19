@@ -22,13 +22,11 @@ type signInText struct {
 	NotRegistered, NotVerified, UnknownReturn string
 }
 
-// pageLanguage is the language of the pages the server writes itself: the
-// browser's first choice when it is Bokmål or Nynorsk, and otherwise English.
+// pageLanguage is the language of the pages the server writes itself:
+// Bokmål when the browser's first choice is Norwegian, and otherwise English.
 func pageLanguage(r *http.Request) string {
 	switch al := strings.ToLower(r.Header.Get("Accept-Language")); {
-	case strings.HasPrefix(al, "nn"):
-		return "nn"
-	case strings.HasPrefix(al, "nb"), strings.HasPrefix(al, "no"):
+	case strings.HasPrefix(al, "nb"), strings.HasPrefix(al, "no"), strings.HasPrefix(al, "nn"):
 		return "nb"
 	}
 	return "en"
@@ -74,26 +72,6 @@ var signInTexts = map[string]signInText{
 		NotRegistered: identity.Say("Denne chatten er ikke registrert her. Koble til på nytt fra chatten, med en tilkobling åpen i {product}."),
 		NotVerified:   identity.Say("{product} kunne ikke bekrefte innloggingsdetaljene til denne chatten. Prøv å koble til på nytt fra chatten."),
 		UnknownReturn: "Returadressen er ikke en chatten har registrert, så innloggingen kan ikke fortsette.",
-	},
-	"nn": {
-		Lang:          "nn",
-		Title:         identity.Say("Logg ein chat inn i {product}"),
-		Asks:          identity.Say("ber om å lage og endre appar i {product}."),
-		Returns:       "Når han er logga inn, går han tilbake til",
-		Code:          identity.Say("Koden {product} viser i Innstillingar → Andre einingar → AI-chattar → Kople til ein chat"),
-		Allow:         "Logg inn",
-		Deny:          "Ikkje logg inn",
-		AChat:         "Ein chat",
-		Closed:        identity.Say("Inga tilkopling er open i {product}. Opne Innstillingar → Andre einingar → AI-chattar → Kople til ein chat, og skriv inn koden derifrå her."),
-		WrongCode:     identity.Say("Det er ikkje koden {product} viser."),
-		TooMany:       identity.Say("Det er ikkje koden {product} viser, for mange gonger: denne tilkoplinga er lukka. Opne ei ny i {product}."),
-		Expired:       "Denne innlogginga er gått ut. Kople til på nytt frå chatten.",
-		BadRequest:    "Førespurnaden om innlogging har feil form. Kople til på nytt frå chatten.",
-		BadAnswer:     "Svaret har feil form.",
-		NotFromPage:   "Svaret kom ikkje frå innloggingssida.",
-		NotRegistered: identity.Say("Denne chatten er ikkje registrert her. Kople til på nytt frå chatten, med ei tilkopling open i {product}."),
-		NotVerified:   identity.Say("{product} kunne ikkje stadfeste innloggingsdetaljane til denne chatten. Prøv å kople til på nytt frå chatten."),
-		UnknownReturn: "Returadressa er ikkje ei chatten har registrert, så innlogginga kan ikkje halde fram.",
 	},
 }
 

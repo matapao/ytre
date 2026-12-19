@@ -91,7 +91,7 @@ indre gives names, and carries out what is decided about them. ytre decides, and
   - An update applies only after its signature and provenance check out.
   - A person can verify a download themselves.
 
-**Y15. Plain words in three languages,** for anyone of any trade (S6).
+**Y15. Plain words in English and Bokmål,** for anyone of any trade (S6).
 
 **Y16. Anyone can define their own graphs, with no more reach than their author.**
 - *How:*

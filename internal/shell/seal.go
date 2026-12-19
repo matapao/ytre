@@ -225,10 +225,7 @@ func servedPath(urlPath, id string) string {
 // in the person's language.
 func refuseChanged(w http.ResponseWriter, r *http.Request) {
 	text := "This app was changed outside {product}, so {product} doesn't run it. Install it again from where it came."
-	switch pageLanguage(r) {
-	case "nn":
-		text = "Denne appen vart endra utanfor {product}, så {product} køyrer han ikkje. Installer han på nytt frå der han kom frå."
-	case "nb":
+	if pageLanguage(r) == "nb" {
 		text = "Denne appen ble endret utenfor {product}, så {product} kjører den ikke. Installer den på nytt fra der den kom fra."
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

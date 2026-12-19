@@ -30,7 +30,7 @@ func TestPage(t *testing.T) {
 		}
 	}
 	for language, want := range map[string]string{
-		"": "Trust ", "de-DE,de;q=0.9": "Trust ", "nb-NO,nb;q=0.9": "bruker sitt eget", "no": "bruker sitt eget", "nn-NO": "brukar sitt eige",
+		"": "Trust ", "de-DE,de;q=0.9": "Trust ", "nb-NO,nb;q=0.9": "bruker sitt eget", "no": "bruker sitt eget", "nn-NO": "bruker sitt eget",
 	} {
 		body := get(t, "", "/", language).Body.String()
 		if !strings.Contains(body, want) || !strings.Contains(body, identity.This.Name) || strings.Contains(body, "{product") {
