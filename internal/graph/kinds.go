@@ -78,9 +78,12 @@ var kinds = map[string]clientKind{"http": httpKind{}, "mcp": mcpKind{}, "runtime
 
 func kindNames() []string { return slices.Sorted(maps.Keys(kinds)) }
 
+// maxTimeout is the longest a client may ask for.
+const maxTimeout = 24 * time.Hour
+
 func timeoutOf(c *Client) time.Duration {
 	if c.TimeoutSec > 0 {
-		return time.Duration(c.TimeoutSec) * time.Second
+		return time.Duration(min(c.TimeoutSec, int(maxTimeout/time.Second))) * time.Second
 	}
 	return 60 * time.Second
 }

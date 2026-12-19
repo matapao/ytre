@@ -15,7 +15,8 @@ A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A nod
 - Each app and instance has its own session at an MCP server.
 - Credentials are added as the request is sent. They are never in what is shown, the digest or the log. Known secret fields are hidden from view.
 - An address is HTTPS, or HTTP on this computer. A redirect stays at the same origin. An answer is at most 16 MiB.
-- A call that comes back to a node it already passed is refused, and so is a chain of more than 8.
+- A call has 60 seconds, or what its client sets in `timeout_sec`, up to 24 hours. A connector added in Settings or by an app's page has 120 seconds.
+- A call that comes back to a node it already passed is refused, and so is a chain of more than 8. This works through every MCP server that passes the metadata `webapps/chain` on. An HTTP API gets the chain as a header and a program as an environment variable, but ytre doesn't read those when a call comes back.
 
 **Relies on** indre's `reach` for every connection, with its guards on where one may go, and on the [gates](../gates/README.md) to ask before `SendContext`.
 
