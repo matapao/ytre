@@ -1,0 +1,20 @@
+<!doctype html><html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Title}}</title>
+<style>
+body{margin:0;font:16px/1.45 -apple-system,system-ui,sans-serif;background:#f6f4ef;color:#1d2421;padding:24px 18px;max-width:520px}
+h1{font-size:21px;margin:0 0 8px}p{margin:8px 0}.fp{font:600 14px ui-monospace,monospace;background:#fff;border:1px solid #d9ddd6;border-radius:10px;padding:10px;word-break:break-all}
+.row{display:flex;flex-direction:column;gap:8px;margin:16px 0}a.b,button{font:inherit;text-align:center;border-radius:12px;padding:12px;border:1px solid #1d2421;background:#fff;color:#1d2421;text-decoration:none}
+a.go{background:#1d2421;color:#fff}.small{font-size:13px;color:#5f6b65}
+</style></head><body data-zone="{{.Zone}}" data-name="{{.Name}}" data-stem="{{.Stem}}" data-incomplete="{{.Incomplete}}">
+<h1>{{.Title}}</h1>
+<p>{{.Why}}</p>
+<p class="small">{{.Compare}}</p>
+<p class="fp" id="fp">…</p>
+<div class="row">
+<a class="b" id="ios" download="{{.Stem}}.mobileconfig">{{.Apple}}</a>
+<a class="b" id="crt" download="{{.Stem}}-root.crt">{{.Other}}</a>
+<a class="b go" id="next">{{.Next}}</a>
+</div>
+<p class="small" id="why">{{.Remove}}</p>
+<script src="/pair.js"></script>
+</body></html>

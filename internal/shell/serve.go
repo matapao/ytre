@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
@@ -40,6 +41,13 @@ type Options struct {
 	Enroll     string // where a shell never at a hub enrolls as its hub switch is turned on (enroll.go): an EnrollConf's file
 }
 
+// How many connections the shell holds at once: from browsers and clients on
+// this computer, and from the network to each app's address there.
+const (
+	localConnections  = 4096
+	directConnections = 1024
+)
+
 // Serve runs the shell until ctx ends, its HTTP server fails or, with Stdio,
 // the stdio client ends.
 func Serve(ctx context.Context, o Options) error {
@@ -48,7 +56,7 @@ func Serve(ctx context.Context, o Options) error {
 	}
 	ctx, stop := context.WithCancel(ctx) // however it ends, its turns end with it
 	defer stop()
-	ln, listenErr := (&net.ListenConfig{}).Listen(ctx, "tcp", o.Addr)
+	ln, listenErr := reach.Listen(ctx, o.Addr, localConnections, nil)
 	if listenErr != nil && !o.Stdio {
 		return listenErr
 	}
@@ -141,8 +149,8 @@ func Serve(ctx context.Context, o Options) error {
 	done := make(chan error, 2)
 	// Browser pairing belongs only to the local TCP listener. The public
 	// and device forwarders above share the ordinary routes, never this one.
-	hs := &http.Server{Handler: s.usage.counted(s.localBrowser(s.hosts(mux), sameBrowserUser)), ReadHeaderTimeout: 30 * time.Second,
-		ConnContext: browserConn, BaseContext: func(net.Listener) context.Context { return ctx }}
+	hs := reach.Server(s.usage.counted(s.localBrowser(s.hosts(mux), sameBrowserUser)))
+	hs.ConnContext, hs.BaseContext = browserConn, func(net.Listener) context.Context { return ctx }
 	if listenErr != nil {
 		slog.Warn("HTTP not started, stdio only", "err", listenErr)
 	} else {
@@ -337,8 +345,9 @@ func webAppsAt(ctx context.Context, addr string) bool {
 	if err != nil {
 		return false
 	}
-	c := http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := c.Do(req)
+	t := reach.Computer.Transport()
+	defer t.CloseIdleConnections()
+	res, err := reach.Client(t, time.Second).Do(req)
 	if err != nil {
 		return false
 	}
@@ -371,7 +380,9 @@ func offerFile(ctx context.Context, client *http.Client, addr, tok, file string)
 		} `json:"offer"`
 		Error string `json:"error"`
 	}
-	_ = json.NewDecoder(res.Body).Decode(&got)
+	if answer, err := readLimit(res.Body, 64<<10); err == nil {
+		_ = json.Unmarshal(answer, &got)
+	}
 	if res.StatusCode != http.StatusOK || got.Offer.ID == "" {
 		return "", fmt.Errorf("%s isn't an app %s installs: %s", filepath.Base(file), identity.This.Name, got.Error)
 	}

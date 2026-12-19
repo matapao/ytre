@@ -358,15 +358,11 @@ func TestDirectDevice(t *testing.T) {
 // alone: private, link-local, loopback, and a VPN's shared space.
 func TestDirectPeer(t *testing.T) {
 	for addr, want := range map[string]bool{
-		"127.0.0.1:1": true, "[::1]:1": true, "192.168.1.20:1": true, "10.0.0.2:1": true, "172.20.1.1:1": true,
-		"169.254.3.4:1": true, "[fe80::1]:1": true, "[fd7a:115c:a1e0::1]:1": true, "100.101.102.103:1": true,
-		"8.8.8.8:1": false, "[2001:db8::1]:1": false, "100.128.0.1:1": false, "[::ffff:8.8.8.8]:1": false,
+		"127.0.0.1": true, "::1": true, "192.168.1.20": true, "10.0.0.2": true, "172.20.1.1": true,
+		"169.254.3.4": true, "fe80::1": true, "fd7a:115c:a1e0::1": true, "100.101.102.103": true,
+		"8.8.8.8": false, "2001:db8::1": false, "100.128.0.1": false,
 	} {
-		a, err := net.ResolveTCPAddr("tcp", addr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := directPeer(a); got != want {
+		if got := directPeer(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("%s: %v", addr, got)
 		}
 	}
@@ -561,7 +557,7 @@ func TestDirectAndSealedRelay(t *testing.T) {
 	}
 }
 
-// pairRootFits: the gateway's pairing page (Indre's pair.js) offers a root
+// pairRootFits: the gateway's pairing page (indre's pair.js) offers a root
 // only as one vouching for the shell the link goes to alone, and no other
 // site: a critical limit to that host's names, and no IP address of either
 // family. The root in a relay link is one.

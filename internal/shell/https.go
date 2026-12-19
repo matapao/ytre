@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/resources"
 )
@@ -109,7 +110,7 @@ func (s *shell) retirePageChannels(app AppInfo) {
 }
 
 // reachTransport is how granted addresses are reached (a test's own TLS).
-var reachTransport http.RoundTripper = http.DefaultTransport
+var reachTransport http.RoundTripper = reach.Anywhere.Transport()
 
 // reach sends an app's request to an address it was granted, exactly, and
 // passes back the answer as it came: its status, its body, its Date and
@@ -171,8 +172,7 @@ func (s *shell) reach(w http.ResponseWriter, r *http.Request) {
 		refuse(403, "the instance was released")
 		return
 	}
-	c := http.Client{Transport: ch.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := c.Do(req)
+	res, err := reach.Client(ch.transport, 0).Do(req) // within the time set above
 	if err != nil {
 		refuse(502, "couldn't reach the service")
 		return

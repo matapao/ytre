@@ -12,13 +12,13 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -668,20 +668,13 @@ func TestOAuthEnds(t *testing.T) {
 
 // Metadata documents come from public addresses alone, without redirects.
 func TestOAuthDocumentFetcher(t *testing.T) {
-	for addr, public := range map[string]bool{"8.8.8.8": true, "2606:4700::1111": true, "127.0.0.1": false, "10.1.2.3": false,
-		"172.16.0.1": false, "192.168.1.1": false, "169.254.169.254": false, "100.64.0.1": false, "::1": false, "fd00::1": false,
-		"fe80::1": false, "::ffff:127.0.0.1": false, "0.0.0.0": false, "64:ff9b::7f00:1": false} {
-		if publicAddr(netip.MustParseAddr(addr)) != public {
-			t.Errorf("%s public: %v", addr, !public)
-		}
-	}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) }))
 	defer srv.Close()
 	req, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL+"/client.json", nil)
 	if res, err := documentFetcher().Do(req); err == nil {
 		_ = res.Body.Close()
 		t.Fatal("fetched from this computer")
-	} else if !strings.Contains(err.Error(), "not a public address") {
+	} else if !errors.Is(err, reach.ErrWhere) {
 		t.Fatalf("fetched from this computer: %v", err)
 	}
 	for id, ok := range map[string]bool{"https://chat.example/c.json": true, "http://chat.example/c.json": false, "https://chat.example": false,

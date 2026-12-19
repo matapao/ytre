@@ -36,6 +36,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/agentruntimes"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
@@ -116,8 +117,7 @@ func (httpKind) Open(c *Client) (conn, error) {
 }
 
 func newHTTPConn(c *Client, base string) *httpConn {
-	tr := &http.Transport{Proxy: http.ProxyFromEnvironment, IdleConnTimeout: 90 * time.Second}
-	return &httpConn{c: c, base: base, hc: &http.Client{Timeout: timeoutOf(c), Transport: tr, CheckRedirect: refuseRedirect}}
+	return &httpConn{c: c, base: base, hc: reach.Client(reach.Anywhere.Transport(), timeoutOf(c))}
 }
 
 func (h *httpConn) close() { h.hc.CloseIdleConnections() }
@@ -140,8 +140,6 @@ type httpCall struct {
 func (c httpCall) readOnly() bool {
 	return strings.EqualFold(c.Method, "GET") || strings.EqualFold(c.Method, "HEAD")
 }
-
-func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (h *httpConn) abs(path string) (string, error) {
 	address := path
@@ -420,7 +418,7 @@ func (mcpKind) Open(c *Client) (conn, error) {
 }
 
 func newMCPConn(c *Client, endpoint string, command []string) *mcpConn {
-	return &mcpConn{c: c, url: endpoint, command: command, transport: &http.Transport{}}
+	return &mcpConn{c: c, url: endpoint, command: command, transport: reach.Anywhere.Transport()}
 }
 
 // where names the server for people and for payloads.
@@ -505,7 +503,7 @@ func (m *mcpConn) connect(ctx context.Context, u string) (*mcp.ClientSession, er
 	}
 	argv := m.command
 	var t mcp.Transport = &mcp.StreamableClientTransport{Endpoint: m.url,
-		HTTPClient: &http.Client{CheckRedirect: refuseRedirect, Transport: headerTransport{origin: m.url, headers: m.c.headers, base: m.transport}}}
+		HTTPClient: reach.Client(headerTransport{origin: m.url, headers: m.c.headers, base: m.transport}, 0)} // each call has its own deadline
 	if len(argv) > 0 {
 		// The process lives as long as the session; it is not tied to one call.
 		// Only the operator's graph can select a stdio program and arguments.

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/identity"
 )
@@ -210,13 +211,14 @@ type launcher struct {
 // upload on a different connection, including after an HTTP redirect.
 func launcherClient() *http.Client {
 	var once sync.Once
-	t := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+	t := reach.Computer.Transport()
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		var conn net.Conn
 		err := errWrongShell
-		once.Do(func() { conn, err = (&net.Dialer{}).DialContext(ctx, network, addr) })
+		once.Do(func() { conn, err = reach.Computer.Dial(ctx, network, addr) })
 		return conn, err
-	}}
-	return &http.Client{Transport: t, Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	return reach.Client(t, time.Minute)
 }
 
 func launchTicket(ctx context.Context, c *http.Client, addr, token, data string, me launcher) (string, error) {

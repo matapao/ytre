@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/pagehost"
 )
 
@@ -35,10 +37,16 @@ func main() {
 		}
 		return
 	}
-	server := &http.Server{Addr: *addr, Handler: handler, DisableGeneralOptionsHandler: true,
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
-		IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	ln, err := reach.Listen(context.Background(), *addr, 4096, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Two small files need less than any other server, so its limits are lower.
+	server := reach.Server(handler)
+	server.DisableGeneralOptionsHandler, server.ErrorLog = true, log.New(io.Discard, "", 0)
+	server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout = 5*time.Second, 10*time.Second, 10*time.Second
+	server.IdleTimeout, server.MaxHeaderBytes = time.Minute, 16<<10
+	if err := server.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 }

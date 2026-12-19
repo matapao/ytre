@@ -34,6 +34,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
@@ -209,41 +210,25 @@ func reachable(u *url.URL) bool {
 	return false
 }
 
-// Dial the address that was checked. A name in a catalogue or redirect
-// must not resolve to a private interface. Local development uses literal
-// loopback addresses or localhost on the same origin.
+// A catalogue and what it lists come from the internet, and a name in either
+// must not lead to this computer or its network. Local development uses a
+// literal loopback address or localhost, and stays on that origin.
 func dialCatalogue(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
+	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
 	}
-	d := net.Dialer{}
-	if strings.EqualFold(host, "localhost") {
-		host = "127.0.0.1"
+	if ip := net.ParseIP(host); strings.EqualFold(host, "localhost") || ip.IsLoopback() {
+		return reach.Computer.Dial(ctx, network, address)
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		return d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-	}
-	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	for _, a := range ips {
-		if !a.IP.IsGlobalUnicast() || a.IP.IsPrivate() {
-			continue
-		}
-		conn, err := d.DialContext(ctx, network, net.JoinHostPort(a.IP.String(), port))
-		if err == nil {
-			return conn, nil
-		}
-	}
-	return nil, errors.New("no reachable public catalogue address")
+	return reach.Public.Dial(ctx, network, address)
 }
 
-var fetcher = &http.Client{
-	Transport: &http.Transport{DialContext: dialCatalogue, IdleConnTimeout: 30 * time.Second, MaxIdleConns: 8},
-	Timeout:   5 * time.Minute,
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+var fetcher = func() *http.Client {
+	t := reach.Public.Transport()
+	t.DialContext = dialCatalogue
+	c := reach.Client(t, 5*time.Minute)
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return errors.New("redirected too many times")
 		}
@@ -251,8 +236,9 @@ var fetcher = &http.Client{
 			return errors.New("redirected to an address that isn't https")
 		}
 		return nil
-	},
-}
+	}
+	return c
+}()
 
 func safeReference(base, target *url.URL) bool {
 	if base == nil || target == nil || !reachable(target) || target.Fragment != "" {

@@ -28,6 +28,7 @@ import (
 
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/pairpage"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
 )
@@ -385,7 +386,7 @@ func newRemoteOn(t *testing.T, h *operatorHub, host string, rc RemoteConf) *remo
 		t.Fatal(err)
 	}
 	data := transport.GatewayConf{Routes: map[string]string{homeName: host, pubName: host},
-		Zone: rc.Zone, Pair: rc.Pair, Cert: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }}
+		Zone: rc.Zone, Local: map[string]http.Handler{rc.Pair: pairpage.Handler(rc.Zone)}, Cert: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }}
 	if rc.Own {
 		delete(data.Routes, pubName)
 		data.Edge = map[string]string{pubName: host}

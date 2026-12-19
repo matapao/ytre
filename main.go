@@ -20,15 +20,17 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
 	"github.com/matapao/indre/transport"
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/agentruntimes"
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/pairpage"
 	"github.com/matapao/ytre/internal/shell"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
@@ -208,7 +210,7 @@ func gateway(args []string) error {
 	pairs(fs, "route", "NAME=HOST: a fixed name and the host it routes to, its TLS unread (again for more)", conf.Routes)
 	conf.Edge = map[string]string{}
 	pairs(fs, "edge", "NAME=HOST: a fixed name whose TLS ends here, with -cert, for pages anyone opens (again for more)", conf.Edge)
-	fs.StringVar(&conf.Pair, "pair", "", "a name this gateway serves the pairing page on, with -cert")
+	pair := fs.String("pair", "", "a name this gateway serves the pairing page on, with -cert")
 	fs.StringVar(&conf.Zone, "zone", "", "the domain random names are under, whose TLS ends here")
 	fs.StringVar(&conf.ConnZone, "connector-zone", "", "the domain AI chats' connectors are named under, whose TLS ends here with -cert: a public certificate, as chats in browsers reach them from their providers' servers (with a sealed -zone, its parent)")
 	fs.BoolVar(&conf.Control, "control", false, "serve the pinned control endpoint for MCP and, with gateway credentials, encrypted device traffic")
@@ -220,16 +222,16 @@ func gateway(args []string) error {
 	conf.Zone, conf.ConnZone = strings.ToLower(conf.Zone), strings.ToLower(conf.ConnZone)
 	wrong := usage("%s gateway -hub URL -creds FILE [-route NAME=HOST] [-edge NAME=HOST] [-pair NAME] [-zone DOMAIN] [-connector-zone DOMAIN] [-cert FILE -key FILE] [-ca FILE] [-listen :443]\n" +
 		"       %s gateway -control -hub URL -creds FILE -connector-zone DOMAIN -cert FILE -key FILE [-client-cert FILE -client-key FILE] [-ca FILE] [-listen :443]")
-	terminatesTLS := conf.Zone != "" || len(conf.Edge) > 0 || conf.Pair != "" || conf.ConnZone != ""
+	terminatesTLS := conf.Zone != "" || len(conf.Edge) > 0 || *pair != "" || conf.ConnZone != ""
 	if fs.NArg() != 0 || *hub == "" || *creds == "" || terminatesTLS != (*cert != "") || terminatesTLS != (*key != "") {
 		return wrong
 	}
 	if conf.Control {
 		if conf.ConnZone == "" ||
-			len(conf.Routes) > 0 || len(conf.Edge) > 0 || conf.Zone != "" || conf.Pair != "" {
+			len(conf.Routes) > 0 || len(conf.Edge) > 0 || conf.Zone != "" || *pair != "" {
 			return wrong
 		}
-	} else if len(conf.Routes) == 0 && len(conf.Edge) == 0 && conf.Zone == "" && conf.Pair == "" {
+	} else if len(conf.Routes) == 0 && len(conf.Edge) == 0 && conf.Zone == "" && *pair == "" {
 		return wrong
 	}
 	if *clientCert != "" || *clientKey != "" {
@@ -242,7 +244,9 @@ func gateway(args []string) error {
 		}
 		conf.ClientCertificate = &client
 	}
-	conf.Pair = strings.ToLower(conf.Pair)
+	if *pair != "" {
+		conf.Local = map[string]http.Handler{strings.ToLower(*pair): pairpage.Handler(conf.Zone)}
+	}
 	if *cert != "" {
 		conf.Cert = transport.CertFiles(*cert, *key)
 		if _, err := conf.Cert(nil); err != nil {
@@ -265,7 +269,7 @@ func gateway(args []string) error {
 	defer nc.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", *listen)
+	ln, err := reach.Listen(ctx, *listen, 16384, nil)
 	if err != nil {
 		return err
 	}

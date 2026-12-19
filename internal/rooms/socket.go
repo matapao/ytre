@@ -57,7 +57,7 @@ func (t *traffic) fits(now time.Time, count, n, queued int, limit group.Limit) b
 }
 
 func (c *client) sharedFits(now time.Time, count, n, queued int) bool {
-	return c.group.traffic.fits(now, count, n, queued, group.Application) && c.m.traffic.fits(now, count, n, queued, group.Host)
+	return c.group.traffic.fits(now, count, n, queued, group.Installation) && c.m.traffic.fits(now, count, n, queued, group.Host)
 }
 
 func (c *client) account(n, queued int) {

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/identity"
 )
 
@@ -28,13 +29,9 @@ var directFirstPort, _ = strconv.Atoi(identity.This.Direct)
 var sharedSpace = netip.MustParsePrefix("100.64.0.0/10")
 
 // directPeer says whether a connection's remote address is on a network of
-// this computer's own kind: loopback, private, link-local or shared.
-func directPeer(a net.Addr) bool {
-	ap, err := netip.ParseAddrPort(a.String())
-	if err != nil {
-		return false
-	}
-	ip := ap.Addr().Unmap()
+// this computer's own kind: loopback, private, link-local or shared. Any
+// other is closed as it comes, and is answered nothing.
+func directPeer(ip netip.Addr) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || sharedSpace.Contains(ip)
 }
 
@@ -102,20 +99,6 @@ func (rm *remote) directLinks(port int, wifi *ownRoot) []string {
 		}
 	}
 	return append(private, shared...)
-}
-
-// directListener takes connections from direct peers alone: any other is
-// closed as it comes, and is answered nothing.
-type directListener struct{ net.Listener }
-
-func (l directListener) Accept() (net.Conn, error) {
-	for {
-		c, err := l.Listener.Accept()
-		if err != nil || directPeer(c.RemoteAddr()) {
-			return c, err
-		}
-		_ = c.Close()
-	}
 }
 
 // directFront is the listener of the devices' home, or of one app.
@@ -290,7 +273,7 @@ func (rm *remote) listenDirect(key string, wifi *ownRoot) (*directFront, error) 
 	}
 	rm.mu.Unlock()
 	listen := func(p int) (net.Listener, error) {
-		return (&net.ListenConfig{}).Listen(rm.ctx, "tcp", net.JoinHostPort(rm.directIP, strconv.Itoa(p)))
+		return reach.Listen(rm.ctx, net.JoinHostPort(rm.directIP, strconv.Itoa(p)), directConnections, directPeer)
 	}
 	var ln net.Listener
 	err := errors.New("no free port")
@@ -325,7 +308,6 @@ func (rm *remote) listenDirect(key string, wifi *ownRoot) (*directFront, error) 
 	rm.ports[key] = port
 	rm.mu.Unlock()
 	hs := rm.deviceServer(rm.ctx, rm.directHandler(key, port, wifi))
-	ln = directListener{ln}
 	if wifi != nil {
 		ln = tls.NewListener(ln, &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: wifi.directCertificate})
 	}

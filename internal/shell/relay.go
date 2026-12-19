@@ -28,9 +28,11 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/pagehost"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats.go"
+	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
 )
 
@@ -473,6 +475,7 @@ func (rm *remote) dataTLS(conf RemoteConf) (*tls.Config, error) {
 		m := &autocert.Manager{
 			Prompt: autocert.AcceptTOS,
 			Cache:  autocert.DirCache(filepath.Join(rm.dir, "certs")),
+			Client: &acme.Client{HTTPClient: reach.Client(reach.Public.Transport(), time.Minute)},
 			HostPolicy: func(_ context.Context, name string) error {
 				if _, _, public := rm.publicFor(name); !public {
 					return errors.New("not a public name")

@@ -43,7 +43,7 @@ go build -o "$work/ytre" .
 | Providers, tool graphs and approval | `internal/agentruntimes`, `internal/graph`, `internal/gates` |
 | Connectors and per-installation grants | `internal/shell/connectors.go`, `internal/resources` |
 | Rooms and local resource sockets | `internal/rooms`, `ui/rooms.ts`, `ui/wires.ts` |
-| Devices, pairing and remote access | `internal/shell/{direct,remote,seat,relay,enroll}.go`, pinned Indre transport |
+| Devices, pairing and remote access | `internal/shell/{direct,remote,seat,relay,enroll}.go`, pinned indre transport |
 | Encrypted browser channel | `cmd/pagehost`, `internal/pagehost`, `internal/channel`, `internal/shell/{channel,wrap}.go` |
 | Names of a distribution, in the program and its installers | `distributions/`, `internal/identity`, `installers/identity.py` |
 | Windows package, data move and idle end | `installers/msix`, `internal/shell/{packaged_windows,adopt,rest}.go` |
@@ -77,7 +77,7 @@ go build -o "$work/ytre" .
 
 - Edit TypeScript in `ui/`. Rebuild and commit `internal/shell/page/js/`. Never edit generated JS by hand.
   Keep interface copy plain in English, Bokmål and Nynorsk in `ui/words.ts`.
-- Prefer the Go standard library. Stay within pinned Indre, the MCP Go SDK, `x/oauth2`, go-git,
+- Prefer the Go standard library. Stay within pinned indre, the MCP Go SDK, `x/oauth2`, go-git,
   `rsc.io/qr`, NATS with JWT and nkeys, `x/crypto/acme`, coder/websocket and the CloudEvents Go SDK.
   Use the NATS server only in tests.
   The page bundles only legacy room cryptography and the pinned `uqr` encoder.

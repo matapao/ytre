@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/matapao/indre/x/reach"
 )
 
 // provider is a stand-in OAuth provider and the API behind it: its sign-in
@@ -385,7 +388,12 @@ func TestTokenRequestsUseSeparateConnections(t *testing.T) {
 	}
 	provider.StartTLS()
 	old := authTransport
-	authTransport = provider.Client().Transport
+	authTransport = func() *http.Transport {
+		t := reach.Computer.Transport()
+		t.TLSClientConfig.RootCAs = x509.NewCertPool()
+		t.TLSClientConfig.RootCAs.AddCert(provider.Certificate())
+		return t
+	}
 	defer func() { authTransport = old }()
 	defer provider.Close()
 

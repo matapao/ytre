@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
@@ -25,8 +26,8 @@ import (
 type browserConnKey struct{}
 
 func browserConn(ctx context.Context, c net.Conn) context.Context {
-	if tcp, ok := c.(*net.TCPConn); ok {
-		return context.WithValue(ctx, browserConnKey{}, tcp)
+	if v, ok := c.(*reach.Visit); ok {
+		return context.WithValue(ctx, browserConnKey{}, v.TCPConn)
 	}
 	return ctx
 }

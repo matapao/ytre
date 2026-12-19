@@ -4,7 +4,7 @@ Run web apps on your computer, open them together and share selected apps with a
 ytre keeps each app’s files, data and history on the computer. Claude Code and Codex are optional.
 
 ytre is the outer layer: the interface, and the rules for what an app may do. The inner one,
-[Indre](https://github.com/matapao/indre), carries the connections.
+[indre](https://github.com/matapao/indre), carries the connections.
 A distribution is ytre with a name, look and addresses of its own. The first is
 [webapps.sh](distributions/webapps.sh/README.md), which people download as WebApps.
 
@@ -148,7 +148,7 @@ install side by side. Once people have installed one, keep its names: an update 
 
 ## Operate a hub
 
-[Indre](https://github.com/matapao/indre) carries streams through NATS. The [deployment tools](deploy/)
+[indre](https://github.com/matapao/indre) carries streams through NATS. The [deployment tools](deploy/)
 generate a **new** hub identity offline. Use a fresh output directory and keep the account seed offline.
 Never regenerate an existing identity to renew a certificate. Give each service only its own credentials.
 Limit each shell to its own NATS subjects. Verify CAA restrictions before enabling sealed names.

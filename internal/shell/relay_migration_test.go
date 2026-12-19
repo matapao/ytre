@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
+	"github.com/matapao/ytre/internal/pairpage"
 	"github.com/matapao/ytre/internal/rooms"
 )
 
@@ -21,7 +22,7 @@ func TestMixedRelayMigration(t *testing.T) {
 	legacy := newRemoteOn(t, h, legacyHost, RemoteConf{})
 	private := newRemoteOn(t, h, privateHost, RemoteConf{Own: true, Control: true, Public: map[string]string{otherPublic: "other"}})
 	common := legacy.dataEdge(transport.GatewayConf{
-		Zone: "d." + zone, ConnZone: zone, Pair: "pair." + zone,
+		Zone: "d." + zone, ConnZone: zone, Local: map[string]http.Handler{"pair." + zone: pairpage.Handler("d." + zone)},
 		Routes: map[string]string{pubName: legacyHost},
 		Edge:   map[string]string{otherPublic: privateHost},
 	})

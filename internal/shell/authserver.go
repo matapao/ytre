@@ -36,20 +36,18 @@ import (
 	"log/slog"
 	"math/big"
 	"mime"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
@@ -218,52 +216,15 @@ func sixDigits() string {
 	return grouped(n.Int64())
 }
 
-// ------------------------------------------------------ public addresses ---
-
-// blocked are addresses no metadata document is fetched from: the computer
-// itself, its networks and those not routed on the internet.
-var blocked = func() []netip.Prefix {
-	var out []netip.Prefix
-	for _, p := range []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
-		"192.0.0.0/24", "192.0.2.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
-		"::/127", "::ffff:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "2002::/16",
-		"fc00::/7", "fe80::/10", "ff00::/8"} {
-		out = append(out, netip.MustParsePrefix(p))
-	}
-	return out
-}()
-
-func publicAddr(a netip.Addr) bool {
-	a = a.Unmap()
-	if !a.IsValid() || a.IsLoopback() || a.IsPrivate() || a.IsUnspecified() || a.IsMulticast() || a.IsLinkLocalUnicast() {
-		return false
-	}
-	for _, p := range blocked {
-		if p.Contains(a) {
-			return false
-		}
-	}
-	return true
-}
+// ----------------------------------------------------- metadata documents ---
 
 // documentFetcher fetches metadata documents (draft-ietf-oauth-client-id-
-// metadata-document): https alone, by a public address alone, checked as each
-// connection is made (so a name can't point elsewhere between the look-up and
-// the connection), no redirects, five seconds, five KB.
+// metadata-document): https alone (documentID), from a public address alone,
+// no redirects, five seconds, five KB.
 func documentFetcher() *http.Client {
-	dialer := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
-		ap, err := netip.ParseAddrPort(address)
-		if err != nil || !publicAddr(ap.Addr()) {
-			return errors.New("not a public address")
-		}
-		return nil
-	}}
-	return &http.Client{
-		Timeout: 5 * time.Second,
-		Transport: &http.Transport{DisableKeepAlives: true, DialContext: dialer.DialContext, TLSHandshakeTimeout: 5 * time.Second,
-			ResponseHeaderTimeout: 5 * time.Second, MaxResponseHeaderBytes: 8 << 10, ForceAttemptHTTP2: true},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("a metadata document is not redirected") },
-	}
+	t := reach.Public.Transport()
+	t.DisableKeepAlives, t.MaxResponseHeaderBytes = true, 8<<10
+	return reach.Client(t, 5*time.Second)
 }
 
 // documentID: a client id that is a metadata document's address: https, a

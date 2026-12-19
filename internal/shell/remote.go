@@ -44,6 +44,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
@@ -756,29 +757,27 @@ func (rm *remote) waitShutdown(ctx context.Context) error {
 // Closing an HTTP server does not wait for active requests. Admit each
 // handler under the same lock that shutdown acquires after cancellation.
 func (rm *remote) deviceServer(ctx context.Context, next http.Handler) *http.Server {
-	return &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			rm.mu.Lock()
-			if ctx.Err() != nil {
-				rm.mu.Unlock()
-				http.Error(w, "stopping", http.StatusServiceUnavailable)
-				return
-			}
-			rm.work.Add(1)
+	srv := reach.Server(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rm.mu.Lock()
+		if ctx.Err() != nil {
 			rm.mu.Unlock()
-			defer rm.work.Done()
-			next.ServeHTTP(w, r)
-		}),
-		BaseContext:       func(net.Listener) context.Context { return ctx },
-		ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
-		ErrorLog:    log.New(io.Discard, "", 0),
-		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) },
-		ConnState: func(c net.Conn, st http.ConnState) {
-			if st == http.StateClosed {
-				rm.detach(c)
-			}
-		},
+			http.Error(w, "stopping", http.StatusServiceUnavailable)
+			return
+		}
+		rm.work.Add(1)
+		rm.mu.Unlock()
+		defer rm.work.Done()
+		next.ServeHTTP(w, r)
+	}))
+	srv.BaseContext = func(net.Listener) context.Context { return ctx }
+	srv.ErrorLog = log.New(io.Discard, "", 0) // it would name the device's address
+	srv.ConnContext = func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) }
+	srv.ConnState = func(c net.Conn, st http.ConnState) {
+		if st == http.StateClosed {
+			rm.detach(c)
+		}
 	}
+	return srv
 }
 
 type connKey struct{}

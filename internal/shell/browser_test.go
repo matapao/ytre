@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/graph"
 )
 
@@ -27,7 +28,13 @@ type browserResult struct {
 
 func newBrowserHome(t *testing.T, same func(*http.Request) bool) browserHome {
 	t.Helper()
+	ln, err := reach.Listen(t.Context(), "127.0.0.1:0", localConnections, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewUnstartedServer(nil)
+	_ = srv.Listener.Close()
+	srv.Listener = ln
 	s := &shell{addr: srv.Listener.Addr().String(), data: t.TempDir(), token: randID() + randID()}
 	srv.Config.ConnContext = browserConn
 	srv.Config.Handler = s.localBrowser(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

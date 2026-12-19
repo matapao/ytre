@@ -34,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/graph"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
@@ -397,18 +398,17 @@ func stopRedirect(*http.Request, []*http.Request) error {
 	return errors.New("the sign-in address redirected")
 }
 
-// Share the credential and its in-flight refresh, never a connection to a
-// provider. Clone the transport settings (including a test's own TLS) for
-// each operation, without leaving an idle pool behind.
-var authTransport = http.DefaultTransport
+// authTransport has a sign-in's transport settings (a test's own TLS).
+var authTransport = reach.Anywhere.Transport
 
+// Share the credential and its in-flight refresh, never a connection to a
+// provider: each operation has its own, and leaves no idle one behind.
 func newAuthClient() *http.Client {
-	tr := &http.Transport{Proxy: http.ProxyFromEnvironment}
-	if base, ok := authTransport.(*http.Transport); ok {
-		tr = base.Clone()
-	}
+	tr := authTransport()
 	tr.DisableKeepAlives = true
-	return &http.Client{Transport: tr, Timeout: 30 * time.Second, CheckRedirect: stopRedirect}
+	c := reach.Client(tr, 30*time.Second)
+	c.CheckRedirect = stopRedirect
+	return c
 }
 
 func send(req *http.Request) ([]byte, int, error) {
@@ -527,7 +527,7 @@ func (r *registry) signIn(ctx context.Context, app, id string, expected *int) (s
 	if host != "127.0.0.1" && host != "localhost" {
 		return "", errors.New("a sign-in must return to this computer")
 	}
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(a.RedirectPort)))
+	ln, err := reach.Listen(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(a.RedirectPort)), 16, nil)
 	if err != nil {
 		return "", fmt.Errorf("the sign-in needs port %d on this computer, which another program has: %w", a.RedirectPort, err)
 	}
@@ -542,7 +542,7 @@ func (r *registry) signIn(ctx context.Context, app, id string, expected *int) (s
 	page := conf.AuthCodeURL(s.state, append(opts, oauth2.S256ChallengeOption(s.verifier))...)
 	key := c.client()
 	mux := http.NewServeMux()
-	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	s.srv = reach.Server(mux)
 	mux.HandleFunc("/callback", r.callback(s, &snap))
 	r.mu.Lock()
 	if r.ctx.Err() != nil || r.conns[key] != c || r.signIns[key] != nil {
