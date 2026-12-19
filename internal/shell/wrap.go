@@ -179,13 +179,15 @@ func (rm *remote) serveWrapped(w http.ResponseWriter, r *http.Request, name stri
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	conn := http.NewResponseController(w)
+	defer func() { _ = conn.SetWriteDeadline(time.Time{}) }() // the connection's next request has its own
 	rm.wrapped.Serve(w, r, key, func(device, data []byte, send func([]byte) error) error {
 		wy := way{origin: origin, proof: "key:" + hashOf(name+"\x00"+pin+"\x00"+origin+"\x00"+string(device))}
 		q, err := wrappedRequest(r, host, device, data)
 		if err != nil {
 			return err
 		}
-		out := &wrappedResponse{header: make(http.Header), send: send}
+		out := &wrappedResponse{header: make(http.Header), send: send, limit: conn.SetWriteDeadline}
 		if app == deviceHome {
 			if q.Method == http.MethodGet && q.RequestURI == "/.webapps/worker" {
 				// Only an approved Home may ask the pinned shell which
@@ -262,8 +264,32 @@ func wrappedRequest(r *http.Request, host string, device, data []byte) (*http.Re
 type wrappedResponse struct {
 	header  http.Header
 	send    func([]byte) error
+	limit   func(time.Time) error // the connection's write deadline
+	own     bool                  // the handler set one
 	started bool
 	err     error
+}
+
+// SetWriteDeadline passes a handler's own time limit on to the connection.
+// Without one, each record has turnWait: a reader that went without a word
+// would otherwise keep one of the channel's places.
+func (w *wrappedResponse) SetWriteDeadline(t time.Time) error {
+	if w.own = !t.IsZero(); !w.own {
+		t = time.Now().Add(turnWait)
+	}
+	return w.limit(t)
+}
+
+func (w *wrappedResponse) pass(b []byte) error {
+	for record := range slices.Chunk(b, 64<<10) {
+		if !w.own {
+			_ = w.limit(time.Now().Add(turnWait))
+		}
+		if err := w.send(record); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (w *wrappedResponse) Header() http.Header { return w.header }
@@ -287,7 +313,7 @@ func (w *wrappedResponse) WriteHeader(code int) {
 		w.err = io.ErrShortBuffer
 		return
 	}
-	w.err = w.send(b)
+	w.err = w.pass(b)
 }
 
 func (w *wrappedResponse) Write(b []byte) (int, error) {
@@ -297,7 +323,7 @@ func (w *wrappedResponse) Write(b []byte) (int, error) {
 	if err := w.FlushError(); err != nil {
 		return 0, err
 	}
-	w.err = w.send(b)
+	w.err = w.pass(b)
 	if w.err != nil {
 		return 0, w.err
 	}

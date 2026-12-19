@@ -1264,28 +1264,18 @@ func (rm *remote) wait(w http.ResponseWriter, r *http.Request, d *Device) {
 // none), the ring to wait on for the next, and whether it was the last. A
 // comment every keepAlive keeps a proxy on the way from taking it for idle.
 func events(w http.ResponseWriter, r *http.Request, event func() (data string, ring <-chan struct{}, last bool)) {
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(200)
-	fl, _ := w.(http.Flusher)
-	flush := func() {
-		if fl != nil {
-			fl.Flush()
-		}
-	}
+	out := openEventStream(w, eventWait)
+	defer out.end()
 	tick := time.NewTicker(keepAlive)
 	defer tick.Stop()
 	for {
 		data, ring, last := event()
 		if data != "" {
-			// Event-stream data is a JSON encoding or a fixed status word.
-			// nosemgrep: go.lang.security.audit.xss.no-fprintf-to-responsewriter.no-fprintf-to-responsewriter
-			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+			if _, err := fmt.Fprintf(out, "data: %s\n\n", data); err != nil {
 				return
 			}
 		}
-		flush()
-		if last {
+		if out.flush() != nil || last {
 			return
 		}
 	wait:
@@ -1294,10 +1284,9 @@ func events(w http.ResponseWriter, r *http.Request, event func() (data string, r
 			case <-ring:
 				break wait
 			case <-tick.C:
-				if _, err := io.WriteString(w, ": keep-alive\n\n"); err != nil {
+				if _, err := io.WriteString(out, ": keep-alive\n\n"); err != nil || out.flush() != nil {
 					return
 				}
-				flush()
 			case <-r.Context().Done():
 				return
 			}

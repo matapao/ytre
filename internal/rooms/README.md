@@ -10,7 +10,7 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 
 - The room stamps who sent a message. A page can't speak as another member.
 - Joining or resuming gives the whole room: its members, their states and who leads. A change in membership is sent as the whole list, so a page that missed one is right again after the next.
-- A reader that is 32 messages behind misses droppable ones. One that is 512 behind is closed, and can resume within its grace.
+- A reader that is 32 messages behind misses droppable ones. One that is 512 behind, or takes nothing for 10 seconds, is closed, and can resume within its grace.
 - A member who is away keeps the place for 90 seconds. A leader who is away for 2.5 hands the lead on.
 - Rooms, members, sockets, tickets, message sizes, traffic and wrong codes all have limits ([rooms.go](rooms.go)), for each app and for all of them together. A room ends after 24 hours, or 20 minutes with nobody in it.
 - Nothing is written to disk, and nothing is kept past the room.

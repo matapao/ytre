@@ -30,6 +30,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - A key entered in Settings, or copied from an agent runtime's own setup, is written and used and never shown again.
 - A shell enrolls at a hub with its public key alone.
 - A device reaches the apps the person chose, after the person approved it with a code. A guest sees one view and no app.
+- A device or page that stops reading loses its connection: after 30 seconds for what the shell says of other devices, and 10 minutes for a turn or any other reply through the hub. [rooms](../rooms/README.md) has its own limit.
 - Without a hub, everything here works on the computer and on its own network.
 - A new profile has apps and **Add an app**, and nothing else is on.
 

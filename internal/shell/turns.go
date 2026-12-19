@@ -1130,13 +1130,9 @@ func (ts *turns) Routes(mux *http.ServeMux) {
 // stream writes a turn's events after `after` as server-sent events, as they
 // come, until its end. stopOnLeave: the reader going stops the turn.
 func (ts *turns) stream(w http.ResponseWriter, r *http.Request, t *turn, after int, stopOnLeave bool) {
-	fl, _ := w.(http.Flusher)
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(200)
-	if fl != nil {
-		fl.Flush()
-	}
+	out := openEventStream(w, turnWait)
+	defer out.end()
+	_ = out.flush() // the headers, before the first event
 	gone := r.Context()
 	stop := context.AfterFunc(gone, func() {
 		t.mu.Lock()
@@ -1162,20 +1158,13 @@ func (ts *turns) stream(w http.ResponseWriter, r *http.Request, t *turn, after i
 			})
 		}
 		t.mu.Unlock()
+		var err error
 		for _, e := range batch {
-			// The event type is server-defined and its data is JSON, never HTML.
-			// nosemgrep: go.lang.security.audit.xss.no-fprintf-to-responsewriter.no-fprintf-to-responsewriter
-			if _, err := fmt.Fprintf(w, "event: %s\nid: %d\ndata: %s\n\n", e.Name, e.ID, e.Data); err != nil {
-				if stopOnLeave && !done {
-					t.cancel()
-				}
-				return
+			if _, err = fmt.Fprintf(out, "event: %s\nid: %d\ndata: %s\n\n", e.Name, e.ID, e.Data); err != nil {
+				break
 			}
 		}
-		if fl != nil {
-			fl.Flush()
-		}
-		if gone.Err() != nil {
+		if err != nil || out.flush() != nil || gone.Err() != nil {
 			if stopOnLeave && !done {
 				t.cancel()
 			}
