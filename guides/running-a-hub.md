@@ -12,6 +12,9 @@ Run `deploy/pages/build.sh` with `DISTRIBUTION`, the distribution’s folder, an
 files from supported releases. Deploy only
 the printed directory, before distributing new shells. Keep the new worker file beside that directory.
 
+The services log no addresses of who connects. Set `MaxRetentionSec` and `MaxFileSec` in `journald.conf`, so that what else
+the server logs, such as sign-ins to the server itself, is deleted after some days.
+
 Only the public enrollment configuration belongs in an installer. Keep private downloads out of the
 public list and download directory. Verify file hashes and publish `remote/installers.json` last.
 To offer apps to add, put each package in the download directory as `<id>.webapp`, then list it with its

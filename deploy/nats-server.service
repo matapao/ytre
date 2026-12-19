@@ -12,6 +12,8 @@ StateDirectoryMode=0700
 ExecStart=/usr/local/bin/nats-server --config /etc/webapps/nats/nats.conf
 Restart=always
 RestartSec=2
+# A line about one connection names its address. Such lines are not kept.
+LogFilterPatterns=~cid:
 LimitNOFILE=65536
 CapabilityBoundingSet=
 NoNewPrivileges=yes

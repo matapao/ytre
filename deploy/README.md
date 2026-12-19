@@ -18,7 +18,7 @@ The tool runs on a computer without a network and writes a new folder: the NATS 
 | `dns.zone`, `caa.zone`, `certspotter.watchlist` | the records, with example names to replace |
 | [pages](pages) | the [page host](../cmd/pagehost/README.md), built from reviewed sources alone |
 
-**Promises.** Each service gets only its own credentials, and runs as a user of its own. The account's seed is written apart from them, to be kept offline. Only the enrollment settings are public, and those are what an installer carries.
+**Promises.** Each service gets only its own credentials, and runs as a user of its own. The account's seed is written apart from them, to be kept offline. No service logs the address of who connects: the gateways log none, and what the NATS server says of one connection is left out of the journal, which needs systemd 253. Only the enrollment settings are public, and those are what an installer carries.
 
 **Relies on** [hubconfig](../internal/hubconfig/README.md) for what each role may say and hear.
 
@@ -26,4 +26,4 @@ The tool runs on a computer without a network and writes a new folder: the NATS 
 
 The unit names and folders have `webapps` in them, the names the running hub has.
 
-**Proved by** `main_test.go`, which starts a NATS server with the settings made here.
+**Proved by** `main_test.go`, which starts a NATS server with the settings made here and checks that each line in its log with an address is one the service leaves out.
