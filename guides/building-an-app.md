@@ -1,0 +1,27 @@
+# Building an app
+
+An app is a folder with `index.html`, its local assets and an `app.json` manifest.
+
+```json
+{"id":"counter","name":"Counter","version":"1.0.0"}
+```
+
+Use a lowercase ID with letters, digits and dashes. Reserve `shell` for ytre.
+Bundle the assets the page needs offline. Add `graph` for tools and `https` for exact network grants.
+A maker lock (`"editable": false`) allows only newer versions from the original source.
+Read the app token from the URL fragment and send `Authorization: Bearer <token>` only to the
+app’s own origin. The [app API](../internal/shell/apptools.go) describes the available operations.
+
+| Need | Interface |
+| --- | --- |
+| Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts. |
+| Work with files | `/shell/folders/<app>/<folder>` |
+| Use a declared GET or POST address | `/shell/apps/<id>/https/<name>` |
+| Offer an existing control to Assistant | [registerActions](../ui/actions.ts) on the local app page |
+| Delegate a task and follow it | `/shell/work` and `/shell/turns`. ytre selects the runtime. |
+| Separate connector sessions | `/shell/apps/<id>/resources` and [named resources](../ui/resources.ts) |
+| Share live state | [Rooms](../ui/rooms.ts) via `/.webapps/rooms.js`. Sealed rooms require a link with the key in its fragment. |
+
+Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root.
+A site can publish a [catalogue](../internal/shell/catalogue.go) at `/.well-known/webapps.json`.
+Include each package’s SHA-256. Users can paste the site address into **Add an app**.

@@ -12,7 +12,7 @@ that name on their computer. It is ytre as it is, with the names, icons and doma
 | Windows | Use a private invitation. Choose x64 or ARM64 and run the downloaded installer. |
 
 The Mac app is signed and notarized. The Linux and Windows installers are unsigned.
-[ytre’s README](../../README.md) says how to use it. On the command line the program is `webapps-shell`.
+[Using ytre](../../guides/using.md) says how to use it. On the command line the program is `webapps-shell`.
 
 ## The names it sets
 
@@ -48,3 +48,8 @@ DISTRIBUTION=distributions/webapps.sh GOOS=linux GOARCH=amd64 installers/build.s
 
 The first makes the installers and the second a server’s program. The Mac disk image needs a Mac:
 [build.sh](../../installers/build.sh) says what it takes to sign it.
+
+## Where it runs
+
+The page host in Frankfurt (EU) serves the connection page and its browser software. The relay
+in Amsterdam (EU) routes by destination hostname. The relay software does not store message content.

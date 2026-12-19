@@ -1,0 +1,20 @@
+# ui
+
+The shell's page, and the files an app's page may load from it. TypeScript here is compiled to [internal/shell/page/js](../internal/shell/page/js), which is committed and served from the program. Nothing there is edited by hand.
+
+- [shell.ts](shell.ts) puts the page together, and [layout.ts](layout.ts) reads and writes what it shows as its address.
+- [cards.ts](cards.ts) shows what waits for the person, with the request as it will be sent.
+- [words.ts](words.ts) has every word of the interface in English, Bokmål and Nynorsk.
+- [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
+
+**Promises.** Text from an app, a service or a model is set as text, never as HTML. A decision names one item and the digest the person saw. An app's page hands over only the actions its maker registered.
+
+**Runs on** the browsers `tsconfig.json` is set for. Rooms also have `rooms.legacy.js`, for iOS 9 to 10.3's Safari, Chrome 38 to 60 and Firefox 45 to 59.
+
+**Relies on** the shell for every check. The page shows and asks, and decides nothing about access.
+
+**Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, rooms, sealed rooms, wires and pairing.
+
+```sh
+npm ci --ignore-scripts && npm run check && npm run build && npm test
+```

@@ -1,0 +1,91 @@
+# Using ytre
+
+## Install and open
+
+Install a distribution, such as [WebApps from webapps.sh](../distributions/webapps.sh/README.md), or
+[run ytre from source](../README.md#run-from-source). Each opens in its own window when possible. Otherwise, it opens
+at a local address in your default browser. The first time, it asks what you
+want to call it, and its icon on the computer takes that name. You can change it in **Settings**.
+
+The window uses a separate profile in an installed Chrome, Edge, Chromium, Brave or Vivaldi.
+To open a regular tab, run the program with `open -browser`. Closing the window leaves the service running.
+
+A browser verified as running under your computer account gets owner access. Use separate accounts
+on a shared computer. If a browser shows a code, open **Settings → Pair a browser** in an existing
+window and enter the code within five minutes. Only enter a code from your own browser.
+
+To update, finish active tasks and replace the Mac app or rerun the installer. Keep the data
+folder. Browser storage stays with the profile that created it.
+
+## The home screen
+
+- **Add an app** lists the apps the distribution offers. You can also paste an install link or drop a `.webapp` file.
+  Check the source and network access before installing. Choose **Keep both** to preserve an existing
+  app when the new one comes from another source. Replacing it clears its data, history and grants.
+- **Side by side** opens two to four apps. **Save together** keeps the layout as one tile.
+  **Back** follows the current history. **All apps** returns home. On small screens, tap the edge handle.
+- **Creator** edits HTML, CSS and JavaScript. Save to preview and restore earlier versions in **History**.
+  Use **Edit** to copy, lock or share an app. **Delete app** permanently removes its data and history.
+- **Assistant** can arrange the screen. In a split, choose one pane to use that app’s registered
+  actions. Review each action before it runs. Creator has a separate conversation for editing files.
+- **New WebView** opens a temporary document without scripts, network access or tools.
+  **Save view** keeps it on this computer. **Convert to app** creates an editable copy.
+- **Activity** shows work in progress, questions and requests for approval.
+
+A new profile starts with your apps and **Add an app** only. Turn on Creator under **Settings → Creator and AI**.
+**New WebView** comes with it. Requests that wait for approval always show.
+
+## Integrate AI
+
+Apps work without AI, and a new profile has none. To use it, turn on an agent runtime under
+**Settings → Creator and AI**. ytre coordinates agent runtimes that are installed and signed in on the computer, and
+installs none. It supports two, Claude Code and Codex. With one on, **Assistant** works, Creator has a conversation
+for editing files, and an app can delegate a task.
+
+An agent runtime keeps the permissions your user has on the computer. ytre provides no OS sandbox.
+An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
+[agentruntimes](../internal/agentruntimes/README.md) says what ytre asks of each runtime.
+
+## Decide what an app may reach
+
+Each installation has its own browser origin and token. In **Settings**, grant connectors to individual
+apps. A graph describes the tools an app can use and the services behind them.
+
+| Path | What to review |
+| --- | --- |
+| Connector or graph tool | The outbox holds the request for approval unless a rule covers it. The inbox checks the reply and holds it when review is needed. |
+| Page network access | Review the method and host before saving or installing. Calls to an approved URL bypass the outbox. |
+| External chat over MCP | Choose which apps the chat can edit. Permission to create apps is separate. The editing tools expose code and history. Changed code runs with the app’s existing access. |
+
+An app’s rules apply only to its own tools. The owner controls access to shared connectors.
+A call on a shared connector waits under **Waiting for you** on the computer. The app’s page can stop it, never approve it.
+Stopping a turn cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
+and how the call ended. It leaves out what a call carried.
+Sharing a connector separates requests and approvals by installation. The service still sees the
+same account. Use separate accounts to keep records apart at that service.
+Enter keys in **Settings**. Keep the local data folder and backups private. They contain credentials.
+Only install code you trust. Browser restrictions leave some ways to send data, including navigation
+and WebRTC.
+
+## Connect another device
+
+In **Settings → Other devices**, choose a connection. Both start off.
+
+- **Direct** uses Wi-Fi, a hotspot or a private VPN. Choose **Download certificate** and compare the full
+  SHA-256 fingerprint on both screens before trusting it. Never bypass a certificate warning.
+  Older HTTP installations need direct access switched off and back on, then fresh pairing over HTTPS.
+- **Through the hub** works away from home. A sealed connection ends TLS on your computer.
+  In experimental `-wrap` mode, the browser encrypts content for your computer. Older configurations
+  that end device TLS at the gateway let the gateway and hub read the traffic.
+
+For standard AI chat connections, the gateway decrypts the stream in memory and encrypts it again
+before forwarding it through the hub. It does not parse the messages. The chat provider’s retention
+policy applies.
+
+Choose **Add device**, select the apps, scan the QR code and verify the number shown on the device.
+Approve it on the computer. Change its access or choose **Forget** there at any time.
+**Share read-only** gives a guest one saved WebView. Each device keeps its own layouts.
+Saving a layout grants no app access.
+
+On a public display, scan the steering QR and compare the six digits before choosing **Allow**.
+The phone controls the display. **Disconnect phones** ends steering.

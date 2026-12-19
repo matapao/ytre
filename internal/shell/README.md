@@ -1,0 +1,45 @@
+# shell
+
+The program a person runs: it serves their apps, keeps what each was granted, and shows them what waits for a decision. It puts the other parts together, and `serve` in [serve.go](serve.go) starts them.
+
+The shell listens on the computer. Its own page has the person's token. Each app has an origin under `localhost`, and a token that works from that origin, for that app alone.
+
+| What | Files |
+|---|---|
+| Origins, tokens and what a page may ask | [origins.go](origins.go), [shell.go](shell.go), [state.go](state.go), [files.go](files.go), [https.go](https.go) |
+| Opening a window, and pairing a browser on the computer | [launch.go](launch.go), [window.go](window.go), [browser.go](browser.go), [rest.go](rest.go) |
+| Adding, replacing and deleting apps | [catalogue.go](catalogue.go), [offered.go](offered.go), [install.go](install.go), [swap.go](swap.go), [reset.go](reset.go) |
+| Versions, locks, copies and backups | [revisions.go](revisions.go), [seal.go](seal.go), [making.go](making.go), [storage.go](storage.go), [exports.go](exports.go) |
+| Turns, their tools and questions | [turns.go](turns.go), [turntools.go](turntools.go), [questions.go](questions.go), [work.go](work.go), [parts.go](parts.go) |
+| What an app's page and an AI chat may use | [apptools.go](apptools.go), [assistants.go](assistants.go), [authserver.go](authserver.go) |
+| Connectors, sign-in and grants | [connectors.go](connectors.go), [registry.go](registry.go), [oauth.go](oauth.go), [resources.go](resources.go), [wires.go](wires.go) |
+| Other devices | [remote.go](remote.go), [direct.go](direct.go), [seat.go](seat.go), [relay.go](relay.go), [wrap.go](wrap.go), [enroll.go](enroll.go), [ownroot.go](ownroot.go) |
+| Live rooms and public pages | [rooms.go](rooms.go), [public.go](public.go) |
+
+**Promises**
+
+- An app reaches its own document, folders, connections, turns and held calls, and nothing of another app's. Access is checked when it is used, and again when it changes.
+- Each installation is its own. An app replaced from another source starts with no data, versions, grants, rules or devices from the one before.
+- An install or an update takes effect whole. One that was cut off is put right at the next start.
+- A locked app is served only while every file has the SHA-256 it was locked with. A lock set by the maker is lifted by nothing but a newer version from the same source. Locks don't depend on the shell's keys.
+- A save names the version it replaces, and is refused if there is a newer one.
+- An app's turn gets one MCP server, made for that turn, with the tools the app gave it. At most 24 turns run at once, 6 of them one app's, and one lasts at most 3 hours.
+- Creator, a turn and an AI chat put an app in place through the same checks. Network access they add is shown to the person first.
+- The person reviews each action an app registered, for the one app they chose. That conversation is kept apart from Home, Creator, other apps, devices and AI chats. An action can't approve a call or call a tool.
+- An AI chat may create and change the apps it was given, and read their code and versions. It never uses one, reads its data or sees an approval.
+- A key entered in Settings, or copied from an agent runtime's own setup, is written and used and never shown again.
+- A shell enrolls at a hub with its public key alone.
+- A device reaches the apps the person chose, after the person approved it with a code. A guest sees one view and no app.
+- Without a hub, everything here works on the computer and on its own network.
+- A new profile has apps and **Add an app**, and nothing else is on.
+
+**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [agentruntimes](../agentruntimes/README.md) for turns, [rooms](../rooms/README.md), [resources](../resources/README.md), [channel](../channel/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
+
+**Doesn't**
+
+- protect against programs that run as the person, or against the person's own browser extensions;
+- encrypt the data folder, so connector keys are in files only the account can read;
+- hold a call a page makes to an address it was granted. The address is approved as the app is installed, and the calls are not in the record;
+- keep a lasting record of turns.
+
+**Proved by** the tests in this folder. `origins_test.go`, `tenancy_test.go` and `guards_test.go` try the borders between apps, `install_test.go`, `reset_test.go` and `delete_test.go` replace and remove them, `remote_test.go`, `seat_test.go` and `wrap_test.go` are the devices, and `hub_permissions_test.go` runs against a NATS server.

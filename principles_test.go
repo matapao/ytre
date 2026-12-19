@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"net/url"
 	"os"
 	"path"
 	"regexp"
@@ -114,4 +115,56 @@ func TestConnectionsHaveGuards(t *testing.T) {
 			return true
 		})
 	})
+}
+
+var (
+	link  = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	named = regexp.MustCompile("`([A-Za-z0-9_.-]+(?:_test\\.go|\\.test\\.mjs|-test\\.mjs))`")
+)
+
+// Each part has one description (D3, S7), whose links lead somewhere and
+// whose proofs exist (D6). Only the root has working rules, and its README.md
+// is a short map.
+func TestDescriptions(t *testing.T) {
+	there := func(file string) bool {
+		_, err := fs.Stat(os.DirFS("."), file)
+		return err == nil
+	}
+	code := map[string]bool{}
+	eachFile(t, func(repo fs.FS, file string) {
+		dir, name := path.Dir(file), path.Base(file)
+		switch {
+		case path.Ext(name) == ".go":
+			code[dir] = true
+		case name == "CLAUDE.md", name == "AGENTS.md" && dir != ".":
+			t.Errorf("%s: a folder has one description, its README.md", file)
+		case path.Ext(name) == ".md":
+			b, err := fs.ReadFile(repo, file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Count(string(b), "\n"); dir == "." && n > 100 {
+				t.Errorf("%s has %d lines, and 100 is the most", file, n)
+			}
+			var to []string
+			for _, m := range link.FindAllStringSubmatch(string(b), -1) {
+				if u, err := url.Parse(m[1]); err == nil && !u.IsAbs() && u.Path != "" {
+					to = append(to, u.Path)
+				}
+			}
+			for _, m := range named.FindAllStringSubmatch(string(b), -1) {
+				to = append(to, m[1])
+			}
+			for _, p := range to {
+				if !there(path.Join(dir, p)) {
+					t.Errorf("%s names %s, which isn't there", file, p)
+				}
+			}
+		}
+	})
+	for dir := range code {
+		if !there(path.Join(dir, "README.md")) {
+			t.Errorf("%s has code and no description", dir)
+		}
+	}
 }

@@ -15,7 +15,7 @@ indre gives names, and carries out what is decided about them. ytre decides, and
 - **What goes out on the person's authority waits for the person.** The call is held, shown as it will be sent, and sent only when the person approves it. The answer is held the same way when it needs a look (Y3, Y4).
 - **Every action has one name, whoever calls it.** A person at a button, an app, a program and an agent runtime call the same name, with the same contract and the same rules (Y7).
 - **MCP is one way to use the names, and needs no AI.** Any system that speaks it gets the view it was granted (Y8).
-- **ytre coordinates agent runtimes and runs no agents.** Claude Code and Codex do the work. ytre sets them up, gives each turn its tools, holds its calls and records what came of it. Everything essential works without them (Y9, Y10, Y11).
+- **ytre coordinates agent runtimes and runs no agents.** An agent runtime, such as Claude Code or Codex, does the work. ytre sets it up, gives each turn its tools, holds its calls and records what came of it. Everything essential works without one (Y9, Y10, Y11).
 - **Other devices join the person's world.** A phone or another computer pairs with this one, and reaches the apps the person chose, over Wi-Fi or through a hub (Y4, Y5).
 - **A distribution is ytre under another name.** It is data: names, addresses, icons and words. The code is the same (Y17).
 
