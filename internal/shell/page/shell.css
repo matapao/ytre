@@ -4482,6 +4482,16 @@ a.foot-line:hover {
   text-decoration: underline;
 }
 
+.foot-links {
+  display: flex;
+  justify-content: center;
+}
+
+.settings-foot {
+  font-size: 14px;
+  text-align: center;
+}
+
 /* The license's own page: plain reading, the license's text as it is. */
 body.license-page {
   height: auto;

@@ -6,6 +6,7 @@ package shell
 // the operator doesn't offer (offered.go) stay private.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -152,6 +153,22 @@ func (rm *remote) serveInstaller(w http.ResponseWriter, r *http.Request, name st
 	http.ServeContent(w, r, file, time.Time{}, f)
 }
 
+// servePrivacy serves the privacy policy the home's operator puts in
+// privacy.html beside remote.json: a page of its own, with no script and
+// nothing loaded from elsewhere.
+func (rm *remote) servePrivacy(w http.ResponseWriter, r *http.Request) {
+	b, err := readStored(filepath.Join(rm.dir, "privacy.html"), 256<<10)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	h.Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
+}
+
 // homeFile admits only the home page, its modules and its installable assets.
 func homeFile(p string) bool {
 	switch p {
@@ -245,6 +262,9 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 		return
 	case home && p == wellKnown:
 		rm.serveOffered(w, r)
+		return
+	case home && p == "/privacy":
+		rm.servePrivacy(w, r)
 		return
 	case home && homeFile(p):
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")

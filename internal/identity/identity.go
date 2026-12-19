@@ -35,6 +35,7 @@ type Identity struct {
 	Cookie      string `json:"cookie"`      // names the cookie that signs a device in, as cookies ignore the port
 	Site        string `json:"site"`        // the domain with its downloads and the apps it offers, or none
 	Pages       string `json:"pages"`       // the domain of people's pages through the hub, or none
+	Privacy     string `json:"privacy"`     // where its privacy policy is, without https://, or none
 
 	// The Windows package, as the Microsoft Store's Partner Center gives them.
 	Package       string `json:"package"`       // its name
@@ -75,6 +76,7 @@ var (
 	fileIs    = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$`)
 	schemeIs  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,38}$`)
 	domainIs  = regexp.MustCompile(`^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+)?$`)
+	pageIs    = regexp.MustCompile(`^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[a-z0-9-]+)+)?$`)
 	addressIs = regexp.MustCompile(`^127\.0\.0\.1:[1-9][0-9]{3,4}$`)
 	portIs    = regexp.MustCompile(`^[1-9][0-9]{3,4}$`)
 	packageIs = regexp.MustCompile(`^[A-Za-z0-9.-]{3,50}$`)
@@ -94,7 +96,7 @@ func Parse(b []byte) (Identity, error) {
 		"Name": nameIs, "Program": fileIs, "Window": fileIs, "Stem": fileIs, "Bundle": fileIs, "Setup": fileIs, "Folder": nameIs,
 		"Data": fileIs, "Scheme": schemeIs, "Files": fileIs, "Rank": rankIs, "Certificate": nameIs, "Address": addressIs,
 		"Direct": portIs, "Cookie": schemeIs,
-		"Site": domainIs, "Pages": domainIs,
+		"Site": domainIs, "Pages": domainIs, "Privacy": pageIs,
 		"Package": packageIs, "Publisher": subjectIs, "PublisherName": nameIs,
 	} {
 		if v := reflect.ValueOf(id).FieldByName(field).String(); !want.MatchString(v) {

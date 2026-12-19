@@ -17,7 +17,7 @@ const page = new URL("../../internal/shell/page/", import.meta.url);
 const identity = JSON.parse(await readFile(new URL("../../internal/identity/ytre.json", import.meta.url), "utf8"));
 /** A file of the page as the shell serves it, with the names of the build filled in (internal/shell/page.go). */
 const served = async (file) => (await readFile(new URL(file, page), "utf8"))
-  .replaceAll("@NAME@", identity.name).replaceAll("@PROGRAM@", identity.program);
+  .replaceAll("@NAME@", identity.name).replaceAll("@PROGRAM@", identity.program).replaceAll("@PRIVACY@", "example.com/privacy");
 const html = await served("index.html");
 
 test("the installed shell can draw behind the status bar", async () => {

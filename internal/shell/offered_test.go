@@ -70,3 +70,42 @@ func TestOfferedApps(t *testing.T) {
 		missing(wellKnown, "/notes.webapp")
 	}
 }
+
+// A public home serves the privacy policy its operator puts there, as a page
+// that runs and loads nothing, and no other name does.
+func TestPublicPrivacy(t *testing.T) {
+	r := newRemote(t)
+	if st, _, _ := r.fetch("GET", homeName, "/privacy"); st != 404 {
+		t.Fatalf("without one: %d", st)
+	}
+	const policy = "<!doctype html><title>Privacy</title>"
+	if err := os.WriteFile(filepath.Join(r.s.remote.dir, "privacy.html"), []byte(policy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, b, h := r.fetch("GET", homeName, "/privacy")
+	if st != 200 || b != policy || h.Get("Content-Type") != "text/html; charset=utf-8" ||
+		!strings.HasPrefix(h.Get("Content-Security-Policy"), "default-src 'none'; ") {
+		t.Fatalf("the policy: %d %v", st, h)
+	}
+	for _, at := range [][2]string{{homeName, "/privacy.html"}, {homeName, "/privacy/"}, {pubName, "/privacy"}} {
+		if st, _, _ := r.fetch("GET", at[0], at[1]); st != 404 {
+			t.Errorf("%s%s: %d", at[0], at[1], st)
+		}
+	}
+	if st, _, _ := r.fetch("POST", homeName, "/privacy"); st != 405 {
+		t.Errorf("POST: %d", st)
+	}
+}
+
+// webapps.sh's own policy fits what a public home serves.
+func TestWebAppsPolicy(t *testing.T) {
+	b, err := readStored(filepath.Join("..", "..", "distributions", "webapps.sh", "privacy.html"), 256<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, not := range []string{"<script", "<link", "src=", "url(", "@import"} {
+		if strings.Contains(string(b), not) {
+			t.Errorf("the policy has %s, which its page's rules refuse", not)
+		}
+	}
+}

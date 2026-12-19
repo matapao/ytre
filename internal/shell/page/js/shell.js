@@ -4,7 +4,7 @@
 // the settings, each at an address of its own (layout.ts), so the browser's
 // history, tabs, windows and bookmarks do the rest. Installed windows have
 // their own navigation handle because the browser toolbar is absent.
-import { lang, product, program, w } from "./words.js";
+import { lang, privacy, product, program, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
@@ -962,6 +962,10 @@ async function start() {
     ])
         $(id).textContent = w(key);
     $("apps-none").textContent = w("appsNone");
+    const policy = privacyLink("muted", "_blank");
+    if (policy)
+        $("settings-foot").append(policy);
+    $("settings-foot").hidden = !policy;
     showParts();
     // HTML maxlength counts UTF-16 units. The server accepts 60 Unicode code points.
     for (const id of ["welcome-name", "name-input", "view-name", "make-name"]) {
@@ -1244,9 +1248,13 @@ function aboveIt(button, menu) {
         window.addEventListener("resize", place);
     });
 }
-/** ytre's license, at the foot of a public home: a link to its page (license.html). */
-function renderLicense() {
-    $("home-foot").append(h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine")));
+/** At the foot of a public home: the distribution's privacy policy, if it has one, and ytre's license (license.html). */
+function renderFoot() {
+    $("home-foot").append(h("p", { class: "foot-links" }, privacyLink("foot-line"), h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine"))));
+}
+/** A link to the distribution's privacy policy, if it has one. */
+function privacyLink(look, tab) {
+    return privacy ? h("a", { class: look, id: "privacy-line", href: "https://" + privacy, target: tab, rel: "noopener noreferrer" }, w("privacyLine")) : null;
 }
 /** A step's words, with what the screen shows (between asterisks) in bold. */
 function marked(words) {
@@ -1413,7 +1421,7 @@ async function startPublic() {
         return true;
     }
     renderDock(listIn(got, "installers"));
-    renderLicense();
+    renderFoot();
     if (displayTools)
         viewListeners.push(screen(appOf, () => view.kind === "panes" ? view.panes : [], id => go(id ? { kind: "panes", layout: "cols", panes: [id], sizes: [100] } : { kind: "home" })));
     window.addEventListener("hashchange", route);

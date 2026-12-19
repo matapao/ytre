@@ -16,3 +16,4 @@ Only the public enrollment configuration belongs in an installer. Keep private d
 public list and download directory. Verify file hashes and publish `remote/installers.json` last.
 To offer apps to add, put each package in the download directory as `<id>.webapp`, then list it with its
 SHA-256 in `remote/webapps.json`. Its `package` is `/<id>.webapp`.
+To publish a privacy policy at `/privacy`, put it in `remote/privacy.html`, as one page without scripts.

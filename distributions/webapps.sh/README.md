@@ -34,6 +34,7 @@ by them, so they never change.
 | Cookie that signs a device in | `webapps-device` |
 | Certificate for direct access | `webapps shell` and the computer’s address |
 | Domains | `webapps.sh` for downloads and apps to add, `p.webapps.sh` for people’s pages through the hub |
+| Privacy policy | `webapps.sh/privacy`, which is [privacy.html](privacy.html) |
 
 [icon](icon) has the installers’ icons, [page](page) those of the interface, and [fly.toml](fly.toml) runs the page host for `p.webapps.sh`.
 The `.webapp` format, the paths under `/.webapps/` and the names apps and other systems use belong to ytre, whichever the distribution.

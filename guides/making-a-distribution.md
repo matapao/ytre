@@ -2,7 +2,7 @@
 
 A distribution is a folder with data, and never changes ytre’s code. Its `identity.json` has every name a copy is
 installed and found by: the app, the program, the bundle and installer IDs, the folders, the link scheme, the local
-address and the domains. [internal/identity](../internal/identity/identity.go) says what each one is. Its `icon`
+address, the domains and where its privacy policy is. [internal/identity](../internal/identity/identity.go) says what each one is. Its `icon`
 folder has the installers’ icons, `page` those of the interface, and its `README.md` says what it is.
 
 ```sh

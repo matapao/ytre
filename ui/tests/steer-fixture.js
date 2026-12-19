@@ -103,6 +103,9 @@ export async function exerciseSteering(phone, { query, check, until }) {
     check(hint?.offsetWidth && /own window.*local address.*default browser/.test(hint.textContent) &&
       hint.getBoundingClientRect().top >= query("#dock").getBoundingClientRect().bottom,
       "missing window and browser guidance under the dock");
+    const policy = query("#home-foot #privacy-line");
+    check(policy?.href === "https://example.com/privacy" && policy.offsetWidth && query("#license-line").offsetWidth,
+      "missing privacy policy at the foot of the public home");
     const soon = query("#dock button.soon"), note = query("#dock-windows");
     check(soon?.textContent === "Windows" && soon.querySelector(".icon") && note?.textContent === "Coming soon" &&
       !query("#dock a.soon") && !note.offsetWidth, "Windows should offer no download, and say why only when asked");

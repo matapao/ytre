@@ -28,6 +28,7 @@ var webapps = Identity{
 	Cookie:      "webapps-device",
 	Site:        "webapps.sh",
 	Pages:       "p.webapps.sh",
+	Privacy:     "webapps.sh/privacy",
 
 	Package:       "Matapao.WebApps",
 	Publisher:     "CN=1A11FE94-B072-4751-8A48-802CFD3217BC",
@@ -62,7 +63,7 @@ func TestPlainSharesNothingWithWebApps(t *testing.T) {
 			t.Errorf("%s is %q in both", field, ours.Field(i))
 		}
 	}
-	if id.Name != "ytre" || !strings.HasPrefix(id.Bundle, "dev.ytre.") || id.Site != "" || id.Pages != "" {
+	if id.Name != "ytre" || !strings.HasPrefix(id.Bundle, "dev.ytre.") || id.Site != "" || id.Pages != "" || id.Privacy != "" {
 		t.Errorf("plain: %+v", id)
 	}
 }
@@ -80,6 +81,7 @@ func TestParseRefuses(t *testing.T) {
 		"capitals in a scheme":  {`"scheme": "ytre"`, `"scheme": "Ytre"`},
 		"an address for others": {`"address": "127.0.0.1:`, `"address": "0.0.0.0:`},
 		"a site with a path":    {`"site": ""`, `"site": "example.com/apps"`},
+		"a policy's scheme":     {`"privacy": ""`, `"privacy": "http:example.com/privacy"`},
 	} {
 		text := strings.Replace(string(plain), change[0], change[1], 1)
 		if text == string(plain) {
