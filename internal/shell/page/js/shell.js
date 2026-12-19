@@ -1186,7 +1186,6 @@ function renderDock(installers) {
     }
     else {
         // Only an available download moves to the front on its own platform.
-        const choices = h("div", { class: "download-options" });
         const systems = Object.keys(SYSTEMS).filter((k) => installers.some((i) => i.system === k));
         if (installers.some((i) => i.system === here && i.url)) {
             systems.sort((a, b) => Number(b === here) - Number(a === here));
@@ -1196,26 +1195,34 @@ function renderDock(installers) {
             const of = installers.filter((i) => i.system === sys && typeof i.url === "string" && i.url !== "");
             const cls = "dock-item" + (sys === here ? " here" : "");
             if (of.length === 0) {
-                choices.append(h("span", { class: "dock-item soon" }, h("span", {}, name + " ", h("small", { text: w("soon") }))));
+                // Coming soon: said over the button when a mouse is on it, or once it's chosen.
+                const note = h("div", { class: "dock-menu dock-note", id: "dock-" + sys, popover: "", text: w("soon") });
+                const button = h("button", { class: "dock-item soon", type: "button", popovertarget: note.id, popovertargetaction: "show",
+                    "aria-describedby": note.id }, icon(icons.info), h("span", { text: name }));
+                aboveIt(button, note);
+                button.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse")
+                    note.togglePopover(true); });
+                button.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse")
+                    note.togglePopover(false); });
+                dock.append(button, note);
                 continue;
             }
             const label = [icon(icons.download), h("span", { text: name })];
             const version = of[0]?.version;
             const title = w("getFor").replace("{os}", name) + (version ? " · " + version : "");
             if (of.length === 1) {
-                choices.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label));
+                dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label));
                 continue;
             }
             const menu = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" }, of.map((i) => h("a", { href: i.url, download: "", text: i.arch === "arm64" ? w("archArm") : w("archX64") })));
             const button = h("button", { class: cls, type: "button", title, popovertarget: menu.id }, ...label);
             aboveIt(button, menu);
-            choices.append(button, menu);
+            dock.append(button, menu);
         }
         if (systems.length) {
             dock.setAttribute("aria-label", w("getProduct"));
-            dock.append(choices);
             if (installers.some(i => i.url))
-                dock.append(h("p", { class: "download-hint", text: w("launchHint") }));
+                dock.after(h("p", { class: "foot-line", id: "launch-hint", text: w("launchHint") }));
         }
     }
     dock.hidden = dock.childElementCount === 0;
@@ -1225,8 +1232,8 @@ function aboveIt(button, menu) {
     function place() {
         const at = button.getBoundingClientRect();
         menu.style.setProperty("--button-center", `${at.left + at.width / 2}px`);
-        menu.style.bottom = `${window.innerHeight - at.top + 10}px`;
-        menu.style.maxHeight = `${Math.max(0, at.top - 22)}px`;
+        menu.style.bottom = `${window.innerHeight - at.top + 16}px`;
+        menu.style.maxHeight = `${Math.max(0, at.top - 28)}px`;
     }
     menu.addEventListener("beforetoggle", (e) => {
         if (e.newState !== "open") {
@@ -1239,7 +1246,7 @@ function aboveIt(button, menu) {
 }
 /** ytre's license, at the foot of a public home: a link to its page (license.html). */
 function renderLicense() {
-    $("home").append(h("a", { class: "license-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine")));
+    $("home-foot").append(h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine")));
 }
 /** A step's words, with what the screen shows (between asterisks) in bold. */
 function marked(words) {

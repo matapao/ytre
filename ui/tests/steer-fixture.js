@@ -90,7 +90,7 @@ export async function exerciseSteering(phone, { query, check, until }) {
   check(!query("#to-make, #to-add, #to-preview") && query("#to-settings").hidden, "private controls on public home");
   check(!query("#to-mcp, .mcp-guide"), "public home offered MCP setup");
   if (mobile) {
-    check(!query("#dock a[download], .download-hint"), "computer downloads on a phone");
+    check(!query("#dock a[download], #launch-hint"), "computer downloads on a phone");
     check(query("#to-split").hidden && query("#to-split").disabled, "split offered on a phone");
     check(!query("#steer-preview, #steer-pop, #to-steer") && !opened && !joined, "phone offered a QR code");
     location.hash = "split=cols&p=a,b";
@@ -99,11 +99,23 @@ export async function exerciseSteering(phone, { query, check, until }) {
     const mac = query('#dock a[download][href$="/ytre.dmg"]');
     check(mac?.textContent === "macOS" && mac.title.includes("0.1.5") && mac.querySelector(".icon") && mac.offsetWidth &&
       !query("#dock-macos") && all('#dock a[href$=".dmg"]').length === 1, "expected a single direct Mac download");
-    const hint = query("#dock .download-hint");
-    check(hint?.offsetWidth && /own window.*local address.*default browser/.test(hint.textContent),
-      "missing window and browser guidance");
-    check(query("#dock .soon")?.textContent === "Windows Coming soon" && !query("#dock .soon:is(a,button)"),
-      "Windows availability should be visible without a download action");
+    const hint = query("#launch-hint");
+    check(hint?.offsetWidth && /own window.*local address.*default browser/.test(hint.textContent) &&
+      hint.getBoundingClientRect().top >= query("#dock").getBoundingClientRect().bottom,
+      "missing window and browser guidance under the dock");
+    const soon = query("#dock button.soon"), note = query("#dock-windows");
+    check(soon?.textContent === "Windows" && soon.querySelector(".icon") && note?.textContent === "Coming soon" &&
+      !query("#dock a.soon") && !note.offsetWidth, "Windows should offer no download, and say why only when asked");
+    const mouse = (type) => soon.dispatchEvent(new PointerEvent(type, { pointerType: "mouse" }));
+    mouse("pointerenter");
+    check(note.matches(":popover-open"), "a mouse on Windows did not say it is coming");
+    soon.click();
+    check(note.matches(":popover-open"), "a click hid what the mouse showed");
+    mouse("pointerleave");
+    check(!note.matches(":popover-open"), "Windows still says it after the mouse left");
+    soon.click();
+    check(note.matches(":popover-open"), "choosing Windows did not say it is coming");
+    note.hidePopover();
     check(!/Notarized|Unsigned|127\.0\.0\.1|localhost|\b(?:MiB|MB)\b/i.test(query("#dock").textContent),
       "unexpected installer metadata or numeric address");
     check(query('#dock button[popovertarget="dock-linux"]')?.textContent === "Linux" &&

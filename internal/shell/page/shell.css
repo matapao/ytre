@@ -470,7 +470,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   padding-top: var(--home-top);
 }
 
-.home-main:has(+ .dock[hidden]) {
+.home-main:has(+ .home-foot > .dock[hidden]) {
   padding-bottom: calc(48px + env(safe-area-inset-bottom));
 }
 
@@ -4395,13 +4395,7 @@ body.resizing .maker-frame { pointer-events: none; }
   transition: background-color 0.15s;
 }
 
-.dock-item small {
-  display: block;
-  font-size: 12px;
-  font-weight: 450;
-}
-
-.dock-item:not(.soon):hover,
+.dock-item:hover,
 .dock-item.here {
   background: var(--glass-strong);
 }
@@ -4441,67 +4435,60 @@ body.resizing .maker-frame { pointer-events: none; }
   background: var(--glass);
 }
 
-.dock:has(.download-options) {
-  flex-direction: column;
-  width: min(330px, 100% - 24px);
-  margin-inline: auto;
-}
-
-.download-options {
-  display: flex;
-  gap: 6px;
-}
-
-.download-options .dock-item {
-  flex: 1;
-  justify-content: center;
-  padding-inline: 6px;
-}
-
-.download-hint {
-  padding: 0 6px 5px;
+.dock-note {
+  --menu-width: 130px;
+  padding: 8px 12px;
   text-align: center;
-  text-wrap: balance;
-  font-size: 12px;
-  color: var(--wall-label);
-}
-
-.home-main:has(+ .dock .download-hint) {
-  padding-bottom: calc(200px + env(safe-area-inset-bottom));
+  font-size: 14px;
 }
 
 .dock-item.soon {
-  cursor: default;
-  text-align: center;
   color: color-mix(in srgb, var(--wall-ink) 78%, transparent);
 }
 
-/* ytre's license, in small type at the very foot, under the dock: the whole of it when chosen. */
-.public:not(.steering) .dock {
-  bottom: calc(40px + env(safe-area-inset-bottom));
+/* A public home's foot: the dock with its buttons alone, and under it, in small type, how ytre opens and its license. */
+.public:not(.steering) .home-foot {
+  position: fixed;
+  inset: auto 0 calc(10px + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-inline: 12px;
+  pointer-events: none; /* The page beside the dock is the page's. */
 }
 
-.license-line {
-  position: fixed;
-  left: 50%;
-  bottom: calc(10px + env(safe-area-inset-bottom));
-  z-index: 5;
-  transform: translateX(-50%);
-  max-width: calc(100% - 24px);
+.public:not(.steering) .home-foot > * {
+  pointer-events: auto;
+}
+
+.public:not(.steering) .dock {
+  position: static;
+  transform: none;
+  max-width: 100%;
+  margin-bottom: 10px;
+}
+
+.home-main:has(+ .home-foot > #launch-hint) {
+  padding-bottom: calc(200px + env(safe-area-inset-bottom));
+}
+
+.foot-line {
   padding: 4px 10px;
-  border: 0;
   border-radius: 8px;
-  font: inherit;
   font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-align: center;
+  text-wrap: balance;
   color: var(--wall-label);
-  background: transparent;
   text-decoration: none;
 }
 
-.license-line:hover {
+/* Clear of the QR code beside it. */
+.public .home:has(#steer-preview:not([hidden])) #launch-hint {
+  max-width: calc(100vw - 2 * (var(--gutter) + 186px));
+}
+
+a.foot-line:hover {
   text-decoration: underline;
 }
 
@@ -4703,18 +4690,25 @@ body.license-page {
 }
 
 @media (max-width: 500px) {
+  .public:not(.steering) .dock {
+    width: 100%;
+  }
+
   .public .dock-item {
     min-width: 0;
     padding-inline: 4px;
+    gap: 4px;
     overflow-wrap: anywhere;
   }
+}
 
-  .public .dock-item[popovertarget] {
-    gap: 4px;
+@media (max-width: 360px) {
+  .public .dock {
+    gap: 2px;
   }
 
-  .public .dock-item:not([popovertarget]) .icon {
-    display: none;
+  .public .dock-item {
+    font-size: 13px;
   }
 }
 
