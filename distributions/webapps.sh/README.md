@@ -54,5 +54,5 @@ The first makes the installers and the second a server’s program. The Mac disk
 
 ## Where it runs
 
-The page host in Frankfurt (EU) serves the connection page and its browser software. The relay
-in Amsterdam (EU) routes by destination hostname. The relay software does not store message content.
+The page host and the relay are in the EU. The page host serves the connection page and its browser software. The relay
+routes by destination hostname, and its software does not store message content.
