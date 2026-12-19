@@ -20,7 +20,7 @@ func TestHeadlessArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", filepath.Join(files, "mcp.json"),
-		"--setting-sources", "user", "--strict-mcp-config", "--allowedTools", "mcp__webapps", "--append-system-prompt-file", filepath.Join(files, "instructions.md"),
+		"--setting-sources", "user", "--permission-mode", "default", "--strict-mcp-config", "--allowedTools", "mcp__webapps", "--append-system-prompt-file", filepath.Join(files, "instructions.md"),
 		"--model", "m-1", "--resume", "s-1"}
 	if !slices.Equal(args, want) {
 		t.Fatalf("claude: %q", args)
@@ -35,7 +35,8 @@ func TestHeadlessArguments(t *testing.T) {
 
 	h.Runtime = "codex"
 	args, _ = h.args(files)
-	want = []string{"exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", "features.apps=false",
+	want = []string{"exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--sandbox", "read-only",
+		"-c", "approval_policy=never", "-c", "web_search=cached", "-c", "features.apps=false",
 		"-c", "mcp_servers.webapps.url=http://127.0.0.1:1/mcp/turn/k",
 		"-c", "mcp_servers.webapps.default_tools_approval_mode=approve", "-m", "m-1", "resume", "s-1", "-"}
 	if !slices.Equal(args, want) {
@@ -101,7 +102,7 @@ func TestActionTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := strings.Join(args, " ") + " "
-	for _, want := range []string{"--ignore-user-config", "features.apps=false", "--ephemeral", "web_search=disabled",
+	for _, want := range []string{"--ignore-user-config", "--sandbox read-only", "approval_policy=never", "features.apps=false", "--ephemeral", "web_search=disabled",
 		"--disable shell_tool", "--disable unified_exec", "--disable browser_use", "--disable computer_use", "--disable multi_agent", "--disable multi_agent_v2",
 		"--disable view_image", "--disable image_generation", "--disable goals", "mcp_servers.webapps.url=" + h.MCPURL} {
 		if !strings.Contains(line, " "+want+" ") {

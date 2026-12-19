@@ -21,6 +21,7 @@ name=${0##*/}
 echo "$name" >> "${0%/*}/starts"
 case "$name" in
 claude)
+  echo '{"type":"system","subtype":"init","permissionMode":"default","mcp_servers":[{"name":"webapps","status":"connected"}]}'
   echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Claude"}]}}'
   echo '{"type":"result","subtype":"success","result":"Claude"}' ;;
 codex)
@@ -57,7 +58,11 @@ esac
 		{`{"app":"shell","prompt":"Test","runtime":"codex","folder":"chat"}`, "Codex"},
 	} {
 		ch := e.startTurn(tc.body)
-		if p := next(t, ch, "progress").data; p["kind"] != "message" || p["text"] != tc.reply {
+		p := next(t, ch, "progress").data
+		for p["kind"] == "status" { // how it started
+			p = next(t, ch, "progress").data
+		}
+		if p["kind"] != "message" || p["text"] != tc.reply {
 			t.Fatal("wrong provider progress")
 		}
 		if d := next(t, ch, "done").data; d["ok"] != true || d["text"] != tc.reply {

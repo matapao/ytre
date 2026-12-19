@@ -16,7 +16,7 @@ func TestOwnerProgress(t *testing.T) {
 	}
 	long := strings.Repeat("one long line ", 50)
 	for _, tc := range []struct{ runtime, stream, want string }{
-		{"claude-code", `{"type":"system","subtype":"init","session_id":"sample","model":"claude","tools":["PRIVATE"],"auth":"PRIVATE","mcp_servers":[{"url":"PRIVATE"}]}
+		{"claude-code", `{"type":"system","subtype":"init","session_id":"sample","model":"claude","permissionMode":"default","tools":["mcp__webapps__read_app"],"auth":"PRIVATE","mcp_servers":[{"name":"webapps","status":"connected","url":"PRIVATE"}]}
 {"type":"assistant","message":{"id":"a","content":[{"type":"thinking","thinking":"PRIVATE"},{"type":"text","text":"` + long + `\nsecond line"},{"type":"text","text":"One more"},{"type":"tool_use","id":"r","name":"mcp__webapps__read_app","input":{"app":"demo","path":"index.html","other":"PRIVATE"}}]}}
 {"type":"tool_progress","tool_use_id":"r","tool_name":"read_app","elapsed_time_seconds":2}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r","content":[{"type":"text","text":"<p>demo</p>"},{"type":"image","data":"PRIVATE"}]}]}}

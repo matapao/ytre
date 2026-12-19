@@ -10,7 +10,10 @@ package agentruntimes
 // set up for their own use (Claude Code's --strict-mcp-config, which leaves out
 // their claude.ai connectors too; Codex's --ignore-user-config, its config.toml
 // with its MCP servers and plugins, and features.apps=false, their ChatGPT
-// apps). The shell's own chat uses the person's Claude Code or Codex (Own)
+// apps). Each of its settings is asked for by name, also those that are the
+// runtime's default, so neither a new default nor the person's own settings
+// change what an app's turn may do; and Claude Code's report of how it started
+// is compared with them (started.go). The shell's own chat uses the person's Claude Code or Codex (Own)
 // with the shell's MCP server added. Codex keeps their settings except for
 // the Pages and Sites connectors. Claude Code asks its own permission
 // questions through PermissionTool. The shell reads the events, JSON lines, as
@@ -64,6 +67,7 @@ type Headless struct {
 	DataOnly bool
 	// PermissionTool: the MCP tool that answers Claude Code's permission questions, or "".
 	PermissionTool string
+	OnStart        func(Started)        // told what it reports of itself as it starts, if it does
 	OnSession      func(id string)      // told its session, as it starts
 	OnActivity     func(text string)    // told what it does, a line at a time
 	OnProgress     func(map[string]any) // owner only, replaces OnActivity
@@ -98,10 +102,15 @@ func (h Headless) args(files string) ([]string, error) {
 			args = append(args, "-c", "apps.connector_openai_pages.enabled=false",
 				"-c", "apps.connector_20205bf7d4e99a89d7154bb849718324.enabled=false")
 		} else {
-			args = append(args, "--ignore-user-config", "-c", "features.apps=false")
+			search := "cached"
+			if h.DataOnly {
+				search = "disabled"
+			}
+			args = append(args, "--ignore-user-config", "--sandbox", "read-only", "-c", "approval_policy=never",
+				"-c", "web_search="+search, "-c", "features.apps=false")
 		}
 		if h.DataOnly {
-			args = append(args, "--ephemeral", "-c", "web_search=disabled")
+			args = append(args, "--ephemeral")
 			for _, feature := range []string{"shell_tool", "unified_exec", "browser_use", "computer_use", "multi_agent", "multi_agent_v2", "view_image", "image_generation", "goals"} {
 				args = append(args, "--disable", feature)
 			}
@@ -125,7 +134,7 @@ func (h Headless) args(files string) ([]string, error) {
 			args = append(args, "--setting-sources", "user")
 		}
 		if !h.Own {
-			args = append(args, "--strict-mcp-config", "--allowedTools", "mcp__webapps")
+			args = append(args, "--permission-mode", "default", "--strict-mcp-config", "--allowedTools", "mcp__webapps")
 		}
 		if h.DataOnly {
 			args = append(args, "--tools", "", "--disable-slash-commands", "--no-session-persistence")
@@ -222,7 +231,8 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, name string, maxEve
 	}
 	sc := bufio.NewScanner(out)
 	sc.Buffer(make([]byte, min(1<<20, maxEvent)), maxEvent)
-	var malformed bool
+	var malformed, begun bool
+	var differs string // how it started, where an app's turn asked for something else
 	for sc.Scan() {
 		var ev map[string]any
 		if json.Unmarshal(sc.Bytes(), &ev) != nil {
@@ -231,13 +241,16 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, name string, maxEve
 			}
 			continue
 		}
+		if differs = h.start(ev, &begun); differs != "" {
+			break
+		}
 		if progress != nil {
 			progress.read(h.Runtime, ev)
 		}
 		h.readEvent(ev, &end, &last)
 	}
 	scanErr := sc.Err()
-	if scanErr != nil {
+	if scanErr != nil || differs != "" {
 		cancel()
 		_ = out.Close()
 	}
@@ -247,6 +260,8 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, name string, maxEve
 		return Result{Text: last, Err: "Stopped"}
 	case ctx.Err() != nil:
 		return Result{Text: last, Err: name + " didn't end in time"}
+	case differs != "":
+		return Result{Err: name + " was stopped. It didn't start as asked: " + differs}
 	case scanErr != nil:
 		return Result{Text: last, Err: name + ": incomplete output"}
 	case malformed:

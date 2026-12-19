@@ -268,8 +268,10 @@ func standIn(t *testing.T) string {
 out="` + out + `"
 printf '%s\n' "$@" > "$out/args"
 prev=""
+tools='"Bash",'
 for a in "$@"; do
 	case "$prev" in
+	--tools) tools="" ;;
 	--mcp-config) cp "$a" "$out/mcp.json" ;;
 	--append-system-prompt-file) cp "$a" "$out/instructions" ;;
 	esac
@@ -277,7 +279,7 @@ for a in "$@"; do
 done
 cat > "$out/prompt"
 pwd > "$out/cwd"
-echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
+echo '{"type":"system","subtype":"init","session_id":"sess-1","claude_code_version":"2.1.353","permissionMode":"default","mcp_servers":[{"name":"webapps","status":"connected"}],"tools":['"$tools"'"mcp__webapps__hello"]}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Working on it"}]}}'
 : > "$out/ready"
 IFS= read -r answer < "$out/go"
@@ -384,8 +386,8 @@ func TestShellTurn(t *testing.T) {
 	}
 	waitFile(t, filepath.Join(out, "ready"))
 	args := waitFile(t, filepath.Join(out, "args"))
-	// Its MCP server, and none of the person's own (--strict-mcp-config).
-	for _, want := range []string{"--mcp-config", "--strict-mcp-config", "--allowedTools\nmcp__webapps", "--append-system-prompt-file"} {
+	// Its MCP server, none of the person's own (--strict-mcp-config), and the runtime's own permission checks.
+	for _, want := range []string{"--mcp-config", "--strict-mcp-config", "--permission-mode\ndefault", "--allowedTools\nmcp__webapps", "--append-system-prompt-file"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("args lack %q:\n%s", want, args)
 		}
@@ -396,12 +398,6 @@ func TestShellTurn(t *testing.T) {
 	}
 	if got := waitFile(t, filepath.Join(out, "instructions")); got != "Be brief." {
 		t.Fatalf("instructions: %q", got)
-	}
-	// The shell adds nothing else of its own to the harness.
-	for _, not := range []string{"--permission-mode", "--sandbox"} {
-		if strings.Contains(args, not) {
-			t.Fatalf("args have %q:\n%s", not, args)
-		}
 	}
 	if p := waitFile(t, filepath.Join(out, "prompt")); p != "Do it" {
 		t.Fatalf("prompt: %q", p)

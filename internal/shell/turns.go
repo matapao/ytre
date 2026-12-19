@@ -131,6 +131,7 @@ type turn struct {
 	Started   time.Time
 	Ended     time.Time
 	session   string
+	runtime   string // the runtime's name, and its version if it reported one as it started
 	read      bool
 	failed    bool // ended without its work done
 	cancelled bool
@@ -428,7 +429,7 @@ func (ts *turns) Start(spec turnSpec) (*turn, error) {
 	if err != nil || len(encoded) > 16<<20 {
 		return nil, errors.New("the turn request is too large")
 	}
-	t := &turn{requestBytes: len(encoded), ID: "turn-" + randID()[:12], spec: spec, Started: time.Now(), calls: map[string]chan funcAnswer{}}
+	t := &turn{requestBytes: len(encoded), ID: "turn-" + randID()[:12], spec: spec, runtime: runtimeName(spec.Runtime), Started: time.Now(), calls: map[string]chan funcAnswer{}}
 	t.cond = sync.NewCond(&t.mu)
 	most := 4 // asks at once: four, or as many as the app asks for up to maxAsks
 	if g := spec.Graph; g != nil && g.MostAsks > maxAsks {
@@ -543,7 +544,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		if !ok || t.overflow {
 			word = "failed"
 		}
-		summary := "A turn " + word + ": " + textutil.Clip(textutil.FirstLine(text+failure), 160)
+		summary := "A turn of " + t.runtime + " " + word + ": " + textutil.Clip(textutil.FirstLine(text+failure), 160)
 		if spec.App == "shell" {
 			// Activity describes ytre's own result. A runtime's reply is not proof of an install.
 			summary = spec.ownerLabel() + " replied."
@@ -650,6 +651,11 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	run := agentruntimes.Headless{Runtime: spec.Runtime, Dir: dir, Prompt: prompt, Instructions: instructions,
 		Session: spec.Session, Model: spec.Model, MCPURL: url,
 		Own: own, AppFiles: spec.Make != "", DataOnly: spec.ownerChat || spec.choice != nil, PermissionTool: permissionTool,
+		OnStart: func(st agentruntimes.Started) {
+			t.mu.Lock()
+			t.runtime = strings.TrimSpace(runtimeName(spec.Runtime) + " " + textutil.Clip(textutil.FirstLine(st.Version), 40))
+			t.mu.Unlock()
+		},
 		OnSession: func(id string) {
 			if spec.Folder != "none" && !spec.ownerChat && ts.rememberSession(spec, id) {
 				t.emit("session", map[string]any{"session": id})
