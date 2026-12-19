@@ -11,7 +11,7 @@ The window uses a separate profile in an installed Chrome, Edge, Chromium, Brave
 To open a regular tab, run the program with `open -browser`. Closing the window leaves the service running.
 
 A browser verified as running under your computer account gets owner access. Use separate accounts
-on a shared computer. If a browser shows a code, open **Settings → Pair a browser** in an existing
+on a shared computer. If a browser shows a code, open **Settings → Other devices → Pair a browser** in an existing
 window and enter the code within five minutes. Only enter a code from your own browser.
 
 To update, finish active tasks and replace the Mac app or rerun the installer. Keep the data
