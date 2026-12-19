@@ -83,8 +83,8 @@ For standard AI chat connections, the gateway decrypts the stream in memory and 
 before forwarding it through the hub. It does not parse the messages. The chat provider’s retention
 policy applies.
 
-Choose **Add device**, select the apps, scan the QR code and verify the number shown on the device.
-Approve it on the computer. Change its access or choose **Forget** there at any time.
+Choose **Add device**, select the apps and scan the QR code. The same window then asks for the number
+the device shows. Change its access or choose **Forget** there at any time.
 **Share read-only** gives a guest one saved WebView. Each device keeps its own layouts.
 Saving a layout grants no app access.
 

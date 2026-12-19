@@ -95,6 +95,7 @@ let deleting;
 let delayedAnswers;
 let stopping;
 const older = Promise.withResolvers();
+const inFiveMinutes = () => new Date(Date.now() + 300000).toISOString();
 let reaches = ["fixture.invalid"];
 const storagePath = "/shell/apps/a/storage";
 window.fetch = async (path, { method, body, headers } = {}) => {
@@ -175,11 +176,12 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/remote": return switchingHub.promise;
     case "/shell/remote/devices/d": return savingDevice?.promise ?? json({});
     case "/shell/remote/devices/d/approve": return json({ error: "refused" }, 409);
+    case "/shell/remote/devices/phone/approve": return json({ error: "not its code" }, 403);
     case "/shell/remote/code": {
       const scope = JSON.parse(body);
       const links = [{ way: "relay", link: "fixture", qr: "/shell/icon.svg" }];
       if (directLink) links.push({ way: "direct", link: directLink, qr: "/shell/icon.svg?direct" });
-      return json({ scope, root: scope.all ? "ab1290ef".repeat(8) : undefined, code: "demo", links, directCert,
+      return json({ scope, until: inFiveMinutes(), root: scope.all ? "ab1290ef".repeat(8) : undefined, code: "demo", links, directCert,
         directRoot: directCert && "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" });
     }
     case "/shell/remote/assistants": return json({ id: "fallback", url: "https://example.invalid/legacy" });
@@ -302,12 +304,11 @@ async function device() {
   check(query("#device-dialog").textContent.includes("A (a)"), "selected apps absent at pairing");
   check(!query("#device-dialog").textContent.includes(w("codeRoot")), "no certificate to install");
   check(query("#device-dialog").textContent.includes(w("deviceRelay")), "missing relay operator warning");
-  query("#device-dialog .primary").click();
   await showDeviceCode({ all: true, apps: [] });
   const code = query("#device-dialog").textContent;
   check([w("scopeAll"), w("deviceRelaySealed"), w("deviceNoEdit")].every((s) => code.includes(s)), "incomplete QR scope");
   check(code.includes(w("codeRoot")) && code.includes("AB12 90EF ".repeat(8).trim()), "missing certificate fingerprint");
-  query("#device-dialog .primary").click();
+  closeCode();
   push(state(["b"], 3, false));
   await until(() => query("#remote-menu .asking"), "no quick approval");
   for (const selector of ["#remote-menu .asking", "#remote-devices .waiting"]) {
@@ -324,6 +325,73 @@ async function device() {
   check(query("#remote-error").textContent.includes("refused"), "device refresh cleared the failed decision");
 }
 
+/** Closes the pairing code, before any device has used it. */
+function closeCode() {
+  const buttons = document.querySelectorAll("#device-dialog .dialog-actions button");
+  check(buttons.length === 1 && buttons[0].textContent === w("close"), "a code not used yet looked finished");
+  buttons[0].click();
+}
+
+// From the code to the approval in the same dialog, whatever the stream brings.
+async function pairing() {
+  const dialog = query("#device-dialog");
+  const asked = { id: "d", label: "Tablet", revision: 4, apps: ["b"], approved: false };
+  const phone = (revision, approved = false) => ({ id: "phone", label: "Phone", revision, apps: ["a"], approved });
+  const state = (devices, code) => ({ apps, devices, code, direct: true, joined: true, on: true, ai: true });
+  const badge = () => query("#to-remote .badge").textContent;
+  push(state([asked]));
+  await until(() => badge() === "1", "no earlier request");
+  await showDeviceCode({ all: false, apps: ["a"] });
+  push({ ...state([asked]), direct: false });
+  await until(() => !query("#remote-direct").checked, "no earlier state");
+  check(dialog.querySelector(".remote-qr"), "a state from before the code ended it");
+  push(state([asked], "demo"));
+  await until(() => query("#remote-direct").checked, "no live code");
+  push(state([asked, phone(1)]));
+  await until(() => dialog.querySelector(".remote-confirm"), "the dialog didn't ask for the device's code");
+  check(dialog.open && !dialog.querySelector(".remote-qr") && dialog.textContent.includes(w("pairEnter", "Phone")) &&
+    dialog.textContent.includes("A (a)") && !dialog.textContent.includes("Tablet"), "wrong device in the dialog");
+  const input = dialog.querySelector(".remote-confirm");
+  check(document.activeElement === input && input.dataset.device === "phone:1", "the device's code had no focus");
+  input.value = "123 45";
+  push(state([{ ...asked, revision: 5 }, phone(1)]));
+  await until(() => query('#remote-devices [data-row="d:5"]'), "no refresh while typing");
+  check(input.isConnected && input.value === "123 45" && document.activeElement === input &&
+    !query('#remote-devices [data-row="phone:1"] input').value, "a refresh disturbed the code being typed");
+  dialog.querySelector(".primary").click();
+  const error = () => dialog.querySelector(".error-line");
+  await until(() => !error().hidden, "a wrong code wasn't reported in the dialog");
+  check(error().textContent === w("remoteWrongCode") && dialog.open && !query("#remote-error").textContent.includes(w("remoteWrongCode")) &&
+    body("/shell/remote/devices/phone/approve").code === "123 45", "the wrong code was reported elsewhere");
+  push(state([asked, phone(2)]));
+  await until(() => dialog.querySelector(".remote-confirm").dataset.device === "phone:2", "stale request in the dialog");
+  check(!dialog.querySelector(".remote-confirm").value, "a code moved to another request");
+  push(state([asked, phone(3, true)]));
+  await until(() => dialog.textContent.includes(w("pairAdded", "Phone")), "the dialog didn't say the device is added");
+  check(dialog.open && !dialog.querySelector("input"), "an added device was asked for its code");
+  dialog.querySelector(".primary").click();
+  check(!dialog.open, "the finished dialog stayed open");
+
+  await showDeviceCode({ all: false, apps: ["a"] });
+  push(state([asked], "demo"));
+  await until(() => !query('#remote-devices [data-row="phone:3"]'), "no second code");
+  push(state([asked], "another"));
+  await until(() => dialog.textContent.includes(w("pairOver")), "a dead code stayed on screen");
+  check(dialog.open && !dialog.querySelector(".remote-qr, .remote-letters"), "a dead code could be scanned");
+  const before = requests.length;
+  dialog.querySelector(".primary").click();
+  await until(() => dialog.querySelector(".remote-qr"), "no new code");
+  check(requests[before].path === "/shell/remote/code" && requests[before].body.apps.join() === "a", "the new code reached other apps");
+  push(state([asked, phone(1)]));
+  await until(() => dialog.querySelector(".remote-confirm"), "a device was missed before the code was seen live");
+  const buttons = dialog.querySelectorAll(".remote-device-actions button");
+  buttons[buttons.length - 1].click();
+  check(body("/shell/remote/devices/phone", "DELETE").revision === 1, "unversioned refusal");
+  push(state([asked]));
+  await until(() => !dialog.open, "a refused device stayed in the dialog");
+  check(badge() === "1", "the earlier request was lost");
+}
+
 async function directPairing() {
   const status = () => query("#remote-direct-status").textContent;
   const dialog = query("#device-dialog");
@@ -332,7 +400,7 @@ async function directPairing() {
   directLink = "http://127.0.0.1/pair";
   await showDeviceCode(scope);
   check(dialog.textContent.includes(w("deviceDirect")) && !dialog.querySelector(".remote-code button"), "legacy device needs no certificate");
-  dialog.querySelector(".primary").click();
+  closeCode();
   push({ direct: false, directTLS: false, joined: true });
   await until(() => status().includes(w("directUpgrade")), "missing upgrade warning");
   const confirm = window.confirm;
@@ -373,7 +441,7 @@ async function directPairing() {
   dialog.querySelector(".remote-code button").click();
   HTMLAnchorElement.prototype.click = click;
   check(file?.download === product + ".cer" && file.href.startsWith("blob:"), "no local certificate download");
-  dialog.querySelector(".primary").click();
+  closeCode();
   directCert = btoa("wrong");
   await refused("accepted a mismatched certificate");
   directCert = undefined;
@@ -385,7 +453,7 @@ async function directPairing() {
     dialog.querySelector(".remote-qr button")?.textContent === w("copyPair") &&
     dialog.querySelector(".remote-qr img").alt === w("pairQR") && !dialog.textContent.includes("fixture"),
     "wrapped pairing exposed the link, showed a local code or omitted the copy action");
-  dialog.querySelector(".primary").click();
+  closeCode();
   push({ direct: true, directTLS: true, joined: true, sealedRelay: true, on: true, connected: true, ai: true });
   await until(() => query("#remote-status").textContent === w("remoteConnectedSealed"), "sealed mode did not return");
   await guestPairing();
@@ -404,7 +472,7 @@ async function guestPairing() {
     if (path !== "/shell/remote/code") return original(path, init);
     const request = JSON.parse(init.body);
     codes.push(request);
-    return json({ scope: { ...request, all: mixed, apps: null, edit: false }, code: "demo",
+    return json({ scope: { ...request, all: mixed, apps: null, edit: false }, code: "demo", until: inFiveMinutes(),
       links: [{ way: legacy ? "direct" : "relay", link: legacy ? "http://127.0.0.1/pair" : "https://example.invalid/pair", qr: "/shell/icon.svg" }] });
   };
   const dialog = query("#device-dialog");
@@ -428,10 +496,10 @@ async function guestPairing() {
     check(JSON.stringify(codes[0]) === JSON.stringify({ guestView: second }), "guest code included app access");
     check([w("scopeGuest"), title, second.slice(0, 8)].every(s => dialog.textContent.includes(s)) &&
       !dialog.textContent.includes(w("scopeEditHelp")), "guest code omitted its scope");
-    submit();
+    closeCode();
     await showGuestCode(shared, "Notes");
     check(codes[1].guestView === shared && dialog.textContent.includes("Notes"), "Share opened another WebView");
-    submit();
+    closeCode();
     mixed = true;
     check(await showGuestCode(shared, "Notes").catch(e => e.message) === w("scopeChanged") && !dialog.open, "guest code allowed all apps");
     mixed = false;
@@ -1716,6 +1784,7 @@ async function exercise() {
       "restored another profile's conversation");
     await hubSwitch();
     await device();
+    await pairing();
     await directPairing();
     await chatSignIn();
     await connector();

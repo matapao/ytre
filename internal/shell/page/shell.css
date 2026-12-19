@@ -2517,6 +2517,14 @@ body.resizing .app-frame {
   align-self: center;
 }
 
+.device-dialog-body .remote-device-actions {
+  flex-wrap: wrap;
+}
+
+.device-dialog-body .remote-device-actions > * {
+  min-height: 44px;
+}
+
 .scope {
   display: flex;
   flex-direction: column;

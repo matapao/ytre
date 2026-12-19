@@ -319,24 +319,40 @@ function showError(message = "", source: keyof typeof errors = "change"): void {
 }
 
 /** A change the person makes; what it changed comes back on the stream. */
-async function act(path: string, method: string, body?: unknown): Promise<void> {
+async function act(path: string, method: string, body?: unknown, report: (problem?: string) => void = showError): Promise<void> {
   try {
     await api(path, { method, body });
     if (method === "DELETE" && made && path === assistantPath + "/" + encodeURIComponent(made.id)) {
       made = null;
       render(last);
     }
-    showError();
+    report();
   } catch (err) {
-    showError(errorMessage(err));
+    report(errorStatus(err) === 403 && path.endsWith("/approve") ? w("remoteWrongCode") : errorMessage(err));
     render(last); // a switch the person flipped goes back as the shell has it
   }
 }
 
 // ------------------------------------------------------------ the dialog ---
 
-/** What the dialog shows: the apps a new device will reach, its code, or a device's apps to change. */
-type Step = { kind: "add" } | { kind: "code"; code: Code } | { kind: "edit"; device: Device };
+/**
+ * What the dialog shows: the apps a new device will reach, its code, the device
+ * that used it until it is approved, or a device's apps to change. Adding a
+ * device takes place in this one dialog. The menu and Settings answer a device
+ * that asks when it isn't open.
+ */
+type Step = { kind: "add" } | CodeStep | { kind: "asking"; device: Device } | { kind: "edit"; device: Device };
+interface CodeStep {
+  kind: "code";
+  code: Code;
+  /** The devices there before the code: one that asks after it has used it. */
+  known: Set<string>;
+  again: () => Promise<Code | null>;
+  /** The stream has shown the code. Until then it may be behind the answer that gave it. */
+  live: boolean;
+  /** The code ran out, or another took its place. */
+  over?: boolean;
+}
 let step: Step | null = null;
 
 type Access = Pick<Device, "all" | "apps" | "edit" | "guestView" | "guestTitle">;
@@ -441,21 +457,61 @@ function pairing(c: Code, way: Way): HTMLElement {
           !direct && last.wrappedRelay ? copyAddress(l.link, true) : null))));
 }
 
+function showCode(code: Code, again: () => Promise<Code | null>): void {
+  showStep({ kind: "code", code, again, known: new Set((last.devices ?? []).map((d) => d.id)), live: last.code === code.code });
+}
+
+/** A code that no longer works isn't shown, and the dialog offers another. */
+function endCode(of: CodeStep): void {
+  if (step !== of || of.over) return;
+  of.over = true;
+  showStep(of);
+}
+
+let ending = 0;
 function showStep(next: Step | null, changed = false): void {
   step = next;
+  clearTimeout(ending);
   const dialog = $("device-dialog", HTMLDialogElement);
   if (!next) {
     if (dialog.open) dialog.close();
     return;
   }
   const error = h("p", { class: "error-line", id: "device-dialog-error", role: "alert", hidden: true });
-  const fail = (text: string): void => {
+  const fail = (text = ""): void => {
     error.textContent = text;
-    error.hidden = false;
+    error.hidden = !text;
   };
+  const told = (text: string): HTMLElement[] => [
+    h("h2", { id: "device-dialog-title", text: w("scopeAddTitle"), tabindex: -1, "aria-describedby": "device-dialog-told" }),
+    h("p", { id: "device-dialog-told", text })];
+  const button = (text: string, onclick: () => void, primary = false): HTMLButtonElement =>
+    h("button", { type: "button", class: primary ? "button primary" : "button", text, onclick });
   const apps = last.apps ?? [];
   let body: HTMLElement[];
-  if (next.kind === "code") {
+  if (next.kind === "code" && next.over) {
+    const again = button(w("pairAgain"), () => void (async () => {
+      again.disabled = true;
+      try {
+        const c = await next.again();
+        if (c && step === next) showCode(c, next.again);
+      } catch (err) {
+        if (step === next) fail(errorMessage(err));
+      } finally {
+        again.disabled = false;
+      }
+    })(), true);
+    body = [...told(w("pairOver")), error,
+      h("div", { class: "dialog-actions" }, button(w("close"), () => showStep(null)), again)];
+  } else if (next.kind === "asking") {
+    const d = next.device;
+    body = [
+      ...told(w(d.approved ? "pairAdded" : "pairEnter", nameOf(d))),
+      h("p", { class: "muted small", id: "device-scope", text: deviceSummary(d) }),
+      error,
+      d.approved ? h("div", { class: "dialog-actions" }, button(w("done"), () => showStep(null), true)) : decide(d, fail),
+    ];
+  } else if (next.kind === "code") {
     const c = next.code;
     const ways = [...new Set(c.links.map((link) => link.way))];
     body = [
@@ -464,9 +520,10 @@ function showStep(next: Step | null, changed = false): void {
       h("p", { class: "muted small", text: w(c.scope.guestView ? "guestHelp" : "scopeEditHelp") }),
       ...ways.map((way) => pairing(c, way)),
       ...(!last.wrappedRelay || ways.includes("direct") ? [h("code", { class: "remote-letters", text: c.code })] : []),
-      h("p", { class: "muted small" }, w(last.wrappedRelay && ways.includes("relay") ? "scanLink" : "remoteScan"), " ", timeEl(c.until), "."),
-      h("div", { class: "dialog-actions" }, h("button", { type: "button", class: "button primary", text: w("done"), onclick: () => showStep(null) })),
+      h("p", { class: "muted small" }, w(last.wrappedRelay && ways.includes("relay") ? "scanLink" : "remoteScan"), " ", timeEl(c.until), ". ", w("pairNext")),
+      h("div", { class: "dialog-actions" }, button(w("close"), () => showStep(null))),
     ];
+    ending = window.setTimeout(endCode, Math.max(0, Date.parse(c.until) - Date.now()), next);
   } else {
     const editing = next.kind === "edit" ? next.device : null;
     if (editing?.guestView) return showStep(null);
@@ -482,8 +539,9 @@ function showStep(next: Step | null, changed = false): void {
           await api("/shell/remote/devices/" + encodeURIComponent(editing.id), { method: "PUT", body: { ...scope, revision: editing.revision } });
           if (step === next) showStep(null);
         } else {
-          const c = await requestCode(scope, apps);
-          if (c && step === next) showStep({ kind: "code", code: c });
+          const again = () => requestCode(scope, apps);
+          const c = await again();
+          if (c && step === next) showCode(c, again);
         }
       } catch (err) {
         if (step === next) fail(errorMessage(err));
@@ -505,7 +563,7 @@ function showStep(next: Step | null, changed = false): void {
   }
   dialog.replaceChildren(h("div", { class: "device-dialog-body" }, ...body));
   if (!dialog.open) dialog.showModal();
-  else $("device-dialog-title").focus();
+  (dialog.querySelector<HTMLElement>("input.remote-confirm") ?? $("device-dialog-title")).focus();
 }
 
 async function requestCode(scope: Scope, apps: AppIdentity[]): Promise<Code | null> {
@@ -541,16 +599,18 @@ async function requestCode(scope: Scope, apps: AppIdentity[]): Promise<Code | nu
 
 /** A code for a device that opens the apps given: one that may change them is the person's own choice, in the dialog. */
 export async function showDeviceCode(scope: { all: boolean; apps: string[] }, apps = last.apps ?? []): Promise<void> {
-  const c = await requestCode({ all: scope.all, apps: scope.apps, edit: false }, apps);
+  const again = () => requestCode({ all: scope.all, apps: scope.apps, edit: false }, apps);
+  const c = await again();
   if (!c) throw new Error("The computer gave no code.");
-  showStep({ kind: "code", code: c });
+  showCode(c, again);
 }
 
 /** Share the selected view only. Its title is for display and never grants access. */
 export async function showGuestCode(id: string, title: string): Promise<void> {
-  const c = await requestCode({ guestView: id, guestTitle: title }, []);
+  const again = () => requestCode({ guestView: id, guestTitle: title }, []);
+  const c = await again();
   if (!c) throw new Error(w("guestUnavailable"));
-  showStep({ kind: "code", code: c });
+  showCode(c, again);
 }
 
 /** Starts adding a device: from the settings, or the top bar's menu. */
@@ -564,14 +624,14 @@ function nameOf(d: Device): string {
 }
 
 /** Approve and Decline for a device asking to connect: approving takes the code the device shows. */
-function decide(d: Device): HTMLElement {
+function decide(d: Device, report?: (problem?: string) => void): HTMLElement {
   const path = "/shell/remote/devices/" + encodeURIComponent(d.id);
-  const decline = () => void act(path, "DELETE", { revision: d.revision });
+  const decline = () => void act(path, "DELETE", { revision: d.revision }, report);
   if (d.guestView && (!d.guestTitle || d.all || d.edit || d.apps?.length)) {
     return h("button", { type: "button", class: "button", text: w("remoteDecline"), onclick: decline });
   }
   return confirmation("remoteCodeLabel", deviceLabel(d), { device: d.id + ":" + d.revision },
-    (code) => void act(path + "/approve", "POST", { code, revision: d.revision }), decline);
+    (code) => void act(path + "/approve", "POST", { code, revision: d.revision }, report), decline);
 }
 
 /** The same access is shown at pairing, quick approval and in Settings. */
@@ -798,8 +858,20 @@ function render(r: Remote): void {
   $("remote-devices-card").hidden = !present(r);
   $("remote-add", HTMLButtonElement).disabled = !anyWay(r);
   $("remote-devices").replaceChildren(...(devices.length ? devices.map(deviceRow) : [h("li", { class: "muted small remote-none", text: w("remoteNone") })]));
-  // The code shown goes once used or ended; a device being changed, once forgotten.
-  if (step?.kind === "code" && r.code !== step.code.code) showStep(null);
+  // The device that used the code shown takes its place, until it is approved or
+  // gone. A device being changed goes once forgotten.
+  if (step?.kind === "code") {
+    const { code, known } = step;
+    const device = devices.find((d) => !known.has(d.id));
+    if (r.code === code.code) step.live = true;
+    else if (device) showStep({ kind: "asking", device });
+    else if (step.live) endCode(step);
+  } else if (step?.kind === "asking") {
+    const prior = step.device;
+    const fresh = devices.find((d) => d.id === prior.id);
+    if (!fresh) showStep(null);
+    else if (prior.revision !== fresh.revision || prior.guestTitle !== fresh.guestTitle || appsChanged) showStep({ kind: "asking", device: fresh });
+  }
   if (step?.kind === "edit") {
     const prior = step.device;
     const fresh = devices.find((d) => d.id === prior.id);
@@ -827,7 +899,7 @@ function render(r: Remote): void {
 
 /** A refresh must never move a code or a focused approval to another request. */
 function keyOf(el: HTMLElement): string {
-  const where = el.closest("#remote-menu") ? "menu:" : "page:";
+  const where = el.closest("#remote-menu") ? "menu:" : el.closest("#device-dialog") ? "dialog:" : "page:";
   if (el instanceof HTMLInputElement) return where + (el.dataset["key"] ?? "device:" + el.dataset["device"]);
   return JSON.stringify([el.closest<HTMLElement>("[data-row]")?.dataset.row, el.tagName, el.className, el.textContent]);
 }
