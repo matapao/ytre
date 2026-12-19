@@ -1348,7 +1348,6 @@ function renderTopLine() {
     };
     sign("to-split", icons.split, w("sideBySide")).onclick = () => setMode(mode === "split" ? "none" : "split");
     if (publicMode) {
-        $("home-title").classList.add("visually-hidden");
         if (steering()) {
             $("home-title").after(h("p", { class: "bar-tagline", id: "bar-tagline" }, h("span", { class: "steer-dot", "aria-hidden": "true" }), w("steerReaching")));
             return;

@@ -301,7 +301,7 @@ button.pill {
   flex: none;
 }
 
-/* The local name yields space to the controls. A narrow home can wrap them onto a second line. */
+/* Only the controls. A narrow home can wrap them onto a second line. */
 .home .bar {
   flex: none;
   flex-wrap: nowrap;
@@ -310,16 +310,6 @@ button.pill {
   min-height: 56px;
   padding: calc(10px + env(safe-area-inset-top)) var(--gutter) 6px;
   color: var(--wall-ink);
-}
-
-.home .bar-title {
-  flex: 0 1 auto;
-  font-size: 14px;
-  font-weight: 650;
-  letter-spacing: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .home .bar-nav {
@@ -4709,13 +4699,6 @@ body.license-page {
 
   .public .dock-item {
     font-size: 13px;
-  }
-}
-
-/* Keep the full name in the tab and heading when only the controls fit. */
-@media (max-width: 430px) {
-  .home .bar-title {
-    flex-basis: 0;
   }
 }
 

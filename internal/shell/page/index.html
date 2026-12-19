@@ -27,7 +27,8 @@
            a new tab, and the browser's own menu has the rest. -->
       <main class="home" id="home" aria-labelledby="home-title" hidden>
         <header class="bar">
-          <h1 class="bar-title" id="home-title">@NAME@</h1>
+          <!-- The window or tab shows the name already, so the heading is only read aloud. -->
+          <h1 class="visually-hidden" id="home-title">@NAME@</h1>
           <nav class="bar-nav" id="home-nav">
             <!-- What the person does with the apps, here and nowhere over an app: several side by side, or changing one. -->
             <button class="pill" id="to-split" type="button" aria-pressed="false"></button>
