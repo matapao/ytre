@@ -31,7 +31,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"log/slog"
 	"math/big"
@@ -443,49 +442,7 @@ func formOf(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
 	return r.PostForm, true
 }
 
-// ---------------------------------------------------------- sign-in page ---
-
-var signInPage = template.Must(template.New("sign-in").Parse(identity.Say(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign a chat in to {product}</title>
-<style>{{.Style}}</style></head><body><main>
-<h1>Sign a chat in to {product}</h1>
-{{if .Problem}}<p class="problem" role="alert">{{.Problem}}</p>{{end}}
-{{if .Request}}
-<p><strong>{{.Client}}</strong> asks to make and change apps in {product}. Signed in, it goes back to <strong>{{.Back}}</strong>.</p>
-<form method="post" action="` + authorizePath + `">
-<input type="hidden" name="request" value="{{.Request}}">
-<label for="code">The code {product} shows (Settings, AI chats, Connect a chat)</label>
-<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" autofocus>
-<div class="actions"><button name="action" value="allow" class="primary">Sign in</button>
-<button name="action" value="deny">Don't sign in</button></div>
-</form>{{end}}
-</main></body></html>`)))
-
-const signInStyle = `body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1d1d1f;background:#fbfbfd}main{max-width:28rem;margin:10vh auto;padding:0 1rem}h1{font-size:1.3rem}label{display:block;margin:1rem 0 .4rem;color:#555;font-size:.9rem}input{font:inherit;font-size:1.4rem;letter-spacing:.15em;padding:.5rem .7rem;width:9rem;border:1px solid #bbb;border-radius:8px}.actions{margin-top:1.2rem;display:flex;gap:.6rem}button{font:inherit;padding:.55rem 1rem;border-radius:8px;border:1px solid #bbb;background:#fff}button.primary{background:#1d1d1f;color:#fff;border-color:#1d1d1f}.problem{color:#b3261e}@media(prefers-color-scheme:dark){body{background:#17181b;color:#ececf1}button{background:#25262b;color:#ececf1}button.primary{background:#ececf1;color:#17181b}}`
-
-// showSignIn writes the page: no script, its one style by hash, posting only
-// to itself and going on only to the chat's address; never in a frame.
-func showSignIn(w http.ResponseWriter, status int, back string, data map[string]any) {
-	sum := sha256.Sum256([]byte(signInStyle))
-	formAction := "'self'"
-	if u, err := url.Parse(back); err == nil && u.Host != "" {
-		formAction += " " + u.Scheme + "://" + u.Host // the redirect after the post goes there
-	}
-	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+
-		"'; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
-	// Keep the Origin on the browser's form POST without disclosing
-	// the authorization request in a referrer.
-	h.Set("Referrer-Policy", "strict-origin")
-	h.Set("X-Frame-Options", "DENY")
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	data["Style"] = template.CSS(signInStyle)
-	if err := signInPage.Execute(w, data); err != nil {
-		slog.Warn("sign-in page", "err", err)
-	}
-}
+// The sign-in page is in signinpage.go.
 
 // returnTo sends the browser back to the chat with params (RFC 6749 4.1.2,
 // with iss of RFC 9207).
@@ -516,25 +473,26 @@ func (rm *remote) serveAuthorize(w http.ResponseWriter, r *http.Request, name st
 // a return address it didn't give is shown here, never followed (4.1.2.1);
 // any other fault goes back to the chat.
 func (rm *remote) authorizeRequest(w http.ResponseWriter, r *http.Request, name string) {
+	words := signInWords(r)
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || !singleValued(q) {
-		showSignIn(w, 400, "", map[string]any{"Problem": "This sign-in request is malformed. Connect again from the chat."})
+		showSignIn(w, r, 400, "", chatSignIn{Problem: words.BadRequest})
 		return
 	}
 	clientID := q.Get("client_id")
 	client, err := rm.clientOf(r.Context(), clientID)
 	if err != nil {
-		problem := identity.Say("This chat isn't registered here. Connect again from the chat, with a connection open in {product}.")
+		problem := words.NotRegistered
 		if documentID(clientID) {
-			problem = identity.Say("{product} couldn’t verify this chat’s sign-in details. Try connecting again from the chat.")
+			problem = words.NotVerified
 		}
-		showSignIn(w, 400, "", map[string]any{"Problem": problem})
+		showSignIn(w, r, 400, "", chatSignIn{Problem: problem})
 		return
 	}
 	redirect := q.Get("redirect_uri")
 	key := redirectKey(redirect)
 	if key == "" || !slices.ContainsFunc(client.redirects, func(s string) bool { return redirectKey(s) == key }) {
-		showSignIn(w, 400, "", map[string]any{"Problem": "The chat's return address isn't one it registered, so this sign-in can't go on."})
+		showSignIn(w, r, 400, "", chatSignIn{Problem: words.UnknownReturn})
 		return
 	}
 	iss, state := issuerOf(name), q.Get("state")
@@ -573,48 +531,32 @@ func (rm *remote) authorizeRequest(w http.ResponseWriter, r *http.Request, name 
 		back("temporarily_unavailable", "too many sign-ins at once")
 		return
 	}
-	showSignIn(w, 200, redirect, signInData(id, client, redirect, ""))
-}
-
-func signInData(id string, c clientMeta, redirect, problem string) map[string]any {
-	who := c.name
-	if who == "" {
-		who = "A chat"
-	}
-	back := redirect
-	if u, err := url.Parse(redirect); err == nil {
-		back = u.Host // where it goes, as the specification asks a page to show
-	}
-	d := map[string]any{"Request": id, "Client": who, "Back": back}
-	if problem != "" {
-		d["Problem"] = problem
-	}
-	return d
+	showSignIn(w, r, 200, redirect, signInFor(id, client, redirect, ""))
 }
 
 // authorizeAnswer is the person's answer on the page: the code ytre shows,
 // while a connection is open there. The post must come from the page itself.
 func (rm *remote) authorizeAnswer(w http.ResponseWriter, r *http.Request, name string) {
-	iss := issuerOf(name)
+	iss, words := issuerOf(name), signInWords(r)
 	// Fetch Metadata may stand in for a missing Origin. Neither may
 	// contradict the other, nor may either have multiple values.
 	origins, sites := r.Header.Values("Origin"), r.Header.Values("Sec-Fetch-Site")
 	if len(origins)+len(sites) == 0 ||
 		len(origins) > 0 && !slices.Equal(origins, []string{iss}) ||
 		len(sites) > 0 && !slices.Equal(sites, []string{"same-origin"}) {
-		showSignIn(w, 403, "", map[string]any{"Problem": "This answer didn't come from the sign-in page."})
+		showSignIn(w, r, 403, "", chatSignIn{Problem: words.NotFromPage})
 		return
 	}
 	form, ok := formOf(w, r)
 	if !ok {
-		showSignIn(w, 400, "", map[string]any{"Problem": "This answer is malformed."})
+		showSignIn(w, r, 400, "", chatSignIn{Problem: words.BadAnswer})
 		return
 	}
 	rm.mu.Lock()
 	req := rm.oauth.requests[form.Get("request")]
 	if req == nil || time.Now().After(req.until) {
 		rm.mu.Unlock()
-		showSignIn(w, 400, "", map[string]any{"Problem": "This sign-in has expired. Connect again from the chat."})
+		showSignIn(w, r, 400, "", chatSignIn{Problem: words.Expired})
 		return
 	}
 	if form.Get("action") != "allow" {
@@ -627,19 +569,18 @@ func (rm *remote) authorizeAnswer(w http.ResponseWriter, r *http.Request, name s
 	switch {
 	case c == nil:
 		rm.mu.Unlock()
-		showSignIn(w, 403, req.redirect, signInData(form.Get("request"), req.client, req.redirect,
-			identity.Say("No connection is open in {product}. Open Settings, AI chats, Connect a chat, then enter its code here.")))
+		showSignIn(w, r, 403, req.redirect, signInFor(form.Get("request"), req.client, req.redirect, words.Closed))
 		return
 	case !sameCode(form.Get("code"), c.code):
 		c.tries++
-		problem := identity.Say("That isn't the code {product} shows.")
+		problem := words.WrongCode
 		if c.tries >= connectTries {
 			rm.oauth.connect = nil
 			rm.changedLocked()
-			problem = identity.Say("That isn't the code {product} shows, too many times: this connection is closed. Open a new one in {product}.")
+			problem = words.TooMany
 		}
 		rm.mu.Unlock()
-		showSignIn(w, 403, req.redirect, signInData(form.Get("request"), req.client, req.redirect, problem))
+		showSignIn(w, r, 403, req.redirect, signInFor(form.Get("request"), req.client, req.redirect, problem))
 		return
 	}
 	code := newToken()
@@ -924,7 +865,7 @@ func (rm *remote) serveRegister(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Pragma", "no-cache")
 	lockedReply(w, &rm.mu, func() (int, any) {
 		if rm.connectOpenLocked() == nil {
-			return 403, oauthProblem("access_denied", identity.Say("No connection is open in {product}: open Settings, AI chats, Connect a chat, then add this connector again."))
+			return 403, oauthProblem("access_denied", identity.Say("No connection is open in {product}: open Settings → Other devices → AI chats → Connect a chat, then add this connector again."))
 		}
 		rm.pruneClientsLocked(now)
 		if len(rm.clients) >= maxClients {

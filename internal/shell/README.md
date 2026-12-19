@@ -11,7 +11,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | Adding, replacing and deleting apps | [catalogue.go](catalogue.go), [offered.go](offered.go), [install.go](install.go), [swap.go](swap.go), [reset.go](reset.go) |
 | Versions, locks, copies and backups | [revisions.go](revisions.go), [seal.go](seal.go), [making.go](making.go), [storage.go](storage.go), [exports.go](exports.go) |
 | Turns, their tools and questions | [turns.go](turns.go), [turntools.go](turntools.go), [questions.go](questions.go), [work.go](work.go), [parts.go](parts.go) |
-| What an app's page and an AI chat may use | [apptools.go](apptools.go), [assistants.go](assistants.go), [authserver.go](authserver.go) |
+| What an app's page and an AI chat may use | [apptools.go](apptools.go), [assistants.go](assistants.go), [authserver.go](authserver.go), [signinpage.go](signinpage.go) |
 | Connectors, sign-in and grants | [connectors.go](connectors.go), [registry.go](registry.go), [oauth.go](oauth.go), [resources.go](resources.go), [wires.go](wires.go) |
 | Other devices | [remote.go](remote.go), [direct.go](direct.go), [seat.go](seat.go), [relay.go](relay.go), [wrap.go](wrap.go), [enroll.go](enroll.go), [ownroot.go](ownroot.go) |
 | Live rooms and public pages | [rooms.go](rooms.go), [public.go](public.go) |

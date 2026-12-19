@@ -373,7 +373,7 @@ func (rm *remote) assistantServer(id string) *mcp.Server {
 		srv.AddTool(t.tool, toolHandler(func(_ context.Context, args map[string]any) *mcp.CallToolResult {
 			if t.tool.Name != "app_api" && !rm.approved(id) {
 				return errorResult("%s on %q hasn't approved this chat yet. Ask the person to enter the code %s in %[1]s "+
-					"(Settings, AI chats) to approve it, then try again.", identity.This.Name, rm.s.namer.Name(), rm.assistantCode(id))
+					"(Settings → Other devices → AI chats) to approve it, then try again.", identity.This.Name, rm.s.namer.Name(), rm.assistantCode(id))
 			}
 			switch t.tool.Name {
 			case "app_api", "list_apps":

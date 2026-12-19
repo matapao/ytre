@@ -2014,8 +2014,8 @@ func (rm *remote) fill(words string, device ...string) string {
 // {shell} and {device} are filled in (fill).
 func pageWords(r *http.Request) deviceWords {
 	product := identity.This.Name
-	al := strings.ToLower(r.Header.Get("Accept-Language"))
-	if strings.HasPrefix(al, "nn") {
+	switch pageLanguage(r) {
+	case "nn":
 		return deviceWords{
 			scan:       "Skann koden i " + product + " for å kople til denne eininga.",
 			waiting:    "Dette er <strong>{device}</strong>. På <strong>{shell}</strong>: skriv inn denne koden for å godkjenne ho. Kjem ikkje koden fram der, så godkjenn ikkje.",
@@ -2030,8 +2030,7 @@ func pageWords(r *http.Request) deviceWords {
 			noSession:  "Appen fekk ikkje starta ei økt. Sjekk at nettlesaren tillèt informasjonskapslar for " + product + ".",
 			retry:      "Prøv igjen",
 		}
-	}
-	if strings.HasPrefix(al, "nb") || strings.HasPrefix(al, "no") {
+	case "nb":
 		return deviceWords{
 			scan:       "Skann koden i " + product + " for å koble til denne enheten.",
 			waiting:    "Dette er <strong>{device}</strong>. På <strong>{shell}</strong>: skriv inn denne koden for å godkjenne den. Kommer ikke koden fram der, så ikke godkjenn.",
