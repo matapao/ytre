@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A distribution as a Windows app package. pack.ps1 fills in the @...@ values: its identity's, and what Partner
-     Center gives for the Store (PACKAGE, PUBLISHER and PUBLISHER_NAME). ARGS is empty outside the tests, which use a
-     port of their own. WINDOW is the program without a console window; the command line has PROGRAM. -->
+<!-- A distribution as a Windows app package. pack.py fills in the @...@ values: its identity's, VERSION and ARCH.
+     ARGS is empty outside the tests, which use a port of their own. WINDOW is the program without a console window; the command line has PROGRAM. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -14,7 +13,7 @@
   <Identity Name="@PACKAGE@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="@ARCH@" />
   <Properties>
     <DisplayName>@NAME@</DisplayName>
-    <PublisherDisplayName>@PUBLISHER_NAME@</PublisherDisplayName>
+    <PublisherDisplayName>@PUBLISHERNAME@</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <!-- The background service can be working: an update waits until it has ended (Windows 11 24H2). -->
     <uap17:UpdateWhileInUse>defer</uap17:UpdateWhileInUse>

@@ -74,7 +74,9 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Pop-Location
           foreach ($n in 1, 2) {
-            .\installers\msix\pack.ps1 -Distribution $env:DISTRIBUTION -Program build\webapps-shell.exe -Windowed build\WebApps.exe -Output "build\webapps-$n.msix" -Arch $env:ARCH -Version "0.0.$n.0" -Arguments '-addr 127.0.0.1:4721' -Sign
+            python -I installers\msix\pack.py "build\webapps-$n.msix" $env:ARCH "1.0.$n" build\webapps-shell.exe build\WebApps.exe $env:DISTRIBUTION '-addr 127.0.0.1:4721'
+            if ($LASTEXITCODE) { exit 1 }
+            .\installers\msix\sign.ps1 -Package "build\webapps-$n.msix" -Distribution $env:DISTRIBUTION
           }
       - name: Install, open, use, update and remove it
         timeout-minutes: 35
@@ -110,7 +112,9 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w -H=windowsgui' -o build\WebApps.exe .
           if ($LASTEXITCODE) { exit 1 }
-          .\installers\msix\pack.ps1 -Distribution $env:DISTRIBUTION -Program build\webapps-shell.exe -Windowed build\WebApps.exe -Output build\webapps.msix -Arch x64 -Arguments '-addr 127.0.0.1:4721' -Sign
+          python -I installers\msix\pack.py build\webapps.msix x64 1.0.0 build\webapps-shell.exe build\WebApps.exe $env:DISTRIBUTION '-addr 127.0.0.1:4721'
+          if ($LASTEXITCODE) { exit 1 }
+          .\installers\msix\sign.ps1 -Package build\webapps.msix -Distribution $env:DISTRIBUTION
       - name: Certify
         timeout-minutes: 30
         run: |

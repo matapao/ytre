@@ -1,8 +1,9 @@
 """Offline installer checks for the build job."""
 
+import base64
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,9 @@ import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
+from xml.etree import ElementTree
+import zipfile
+import zlib
 
 import identity
 import smoke
@@ -168,6 +172,52 @@ class IdentityTests(unittest.TestCase):
         for file, icon in replace.items():
             self.assertTrue((ROOT / file).is_file() and Path(icon).is_file(), file)
         self.assertEqual(json.loads(identity.overlay()), {"Replace": {}})
+
+
+class PackageTests(unittest.TestCase):
+    """The Windows package (msix/pack.py). Windows installs it in the Windows package workflow."""
+
+    def make(self, folder, version="1.2.3"):
+        with TemporaryDirectory() as tmp:
+            program, window, out = Path(tmp, "a.exe"), Path(tmp, "b.exe"), Path(tmp, "out.msix")
+            program.write_bytes(bytes(range(256)) * 700)
+            window.write_bytes(b"MZ" * (32 << 10))  # one whole block
+            made = subprocess.run([sys.executable, "-I", str(ROOT / "installers/msix/pack.py"), str(out), "arm64", version,
+                                   str(program), str(window), str(folder)], capture_output=True, text=True, timeout=60)
+            return made, out.read_bytes() if out.exists() else b""
+
+    def test_every_file_is_in_the_block_map(self):
+        made, data = self.make(WEBAPPS)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertIn("Matapao.WebApps_dcxgw3nppq5x6", made.stdout)  # as Partner Center has it
+        self.assertEqual(data, self.make(WEBAPPS)[1])
+        with zipfile.ZipFile(BytesIO(data)) as z:
+            self.assertIsNone(z.testzip())
+            files = {i.filename: i for i in z.infolist()}
+            ns = {"b": "http://schemas.microsoft.com/appx/2010/blockmap"}
+            listed = ElementTree.fromstring(z.read("AppxBlockMap.xml")).findall("b:File", ns)
+            self.assertEqual({f.get("Name").replace("\\", "/") for f in listed}, files.keys() - {"AppxBlockMap.xml", "[Content_Types].xml"})
+            for f in listed:
+                i = files[f.get("Name").replace("\\", "/")]
+                whole, start = z.read(i), i.header_offset + int(f.get("LfhSize"))
+                self.assertEqual(int(f.get("Size")), len(whole))
+                for n, block in enumerate(f.findall("b:Block", ns)):
+                    size = int(block.get("Size"))
+                    piece = zlib.decompressobj(-15).decompress(data[start:start + size])
+                    self.assertEqual(piece, whole[n << 16:n + 1 << 16])
+                    self.assertEqual(base64.b64decode(block.get("Hash")), hashlib.sha256(piece).digest())
+                    start += size
+                self.assertEqual(n + 1, -(-len(whole) >> 16))
+            manifest = ElementTree.fromstring(z.read("AppxManifest.xml"))
+        own = manifest.find("{http://schemas.microsoft.com/appx/manifest/foundation/windows10}Identity").attrib
+        self.assertEqual(own, {"Name": "Matapao.WebApps", "Publisher": "CN=1A11FE94-B072-4751-8A48-802CFD3217BC",
+                               "Version": "1.2.3.0", "ProcessorArchitecture": "arm64"})
+        self.assertNotIn("@", ElementTree.tostring(manifest, encoding="unicode"))
+
+    def test_versions_the_store_refuses(self):
+        for version in ("0.1.0", "1.0", "1.0.0.1", "1.0.70000", "1.00.0"):
+            made, data = self.make("", version)
+            self.assertTrue(made.returncode and not data, version)
 
 
 class InstallerTests(unittest.TestCase):

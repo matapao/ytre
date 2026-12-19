@@ -167,7 +167,7 @@ Note 'another claude on PATH' $null "$((Get-Command claude -ErrorAction Silently
 
 Step 'install' {
     Add-AppxPackage -Path $First
-    $script:pkg = Get-AppxPackage -Name MSIXTest
+    $script:pkg = Get-AppxPackage -Name $identity.package
     $script:cache = "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Local\$($identity.data)"
     Note 'install' ([bool]$pkg) "$($pkg.PackageFullName), status $($pkg.Status)"
 }
@@ -339,7 +339,7 @@ Step 'update' {
     $before = [IO.File]::ReadAllText("$own\token")
     $said = 'accepted'
     try { Add-AppxPackage -Path $Second -DeferRegistrationWhenPackagesAreInUse } catch { $said = ($_.Exception.Message -split "`n")[0] }
-    Note 'update, with the window open' ($said -eq 'accepted' -and (Listening 4721)) "Windows: $said, still runs: $(Listening 4721), version $((Get-AppxPackage -Name MSIXTest).Version)"
+    Note 'update, with the window open' ($said -eq 'accepted' -and (Listening 4721)) "Windows: $said, still runs: $(Listening 4721), version $((Get-AppxPackage -Name $identity.package).Version)"
     Start-Sleep 60
     Note 'ytre stays while its window is open' (Listening 4721) ''
     $closed = Close-Window 4721
@@ -351,8 +351,8 @@ Step 'update' {
     Note 'ytre closes by itself once the window has been closed' ($closed -and $ended -and -not $early) "window closed: $closed, ended: $([bool]$ended) after $took seconds"
     Open-Store
     [void](Wait-For 40 { Listening 4721 })
-    $now = Wait-For 10 { $v = (Get-AppxPackage -Name MSIXTest).Version; if ($v -eq '0.0.2.0') { $v } }
-    Note 'the next opening has the update' ([bool]$now) "version $((Get-AppxPackage -Name MSIXTest).Version)"
+    $now = Wait-For 10 { $v = (Get-AppxPackage -Name $identity.package).Version; if ($v -eq '1.0.2.0') { $v } }
+    Note 'the next opening has the update' ([bool]$now) "version $((Get-AppxPackage -Name $identity.package).Version)"
     $up = Wait-For 40 { Listening 4721 }
     $proc = Shells | Where-Object { $_.CommandLine -like '*serve*' } | Select-Object -First 1
     $apps = ''
@@ -425,8 +425,8 @@ Stop-Shell 4721
 Stop-Browsers
 
 Step 'uninstall' {
-    Get-AppxPackage -Name MSIXTest | Remove-AppxPackage
-    Note 'uninstall' (-not (Get-AppxPackage -Name MSIXTest)) ''
+    Get-AppxPackage -Name $identity.package | Remove-AppxPackage
+    Note 'uninstall' (-not (Get-AppxPackage -Name $identity.package)) ''
     Note 'uninstall keeps the data outside AppData' (Test-Path "$own\token") $own
     Note 'uninstall and the data in AppData' $null "in the package's folder: $(Test-Path "$cache\token"), in AppData itself: $(Test-Path "$local\token")"
 }

@@ -8,7 +8,7 @@ A build takes its names and icons from a [distribution](../distributions/webapps
 |---|---|
 | [build.sh](build.sh) | all targets, and `program` for a server |
 | [macos](macos), [windows](windows), [linux](linux), [icon](icon) | what each system's installer is made of |
-| [msix](msix) | the Windows package for the Microsoft Store, and its test |
+| [msix](msix) | the Windows package for the Microsoft Store, made by [pack.py](msix/pack.py) on any system, and its test |
 | [smoke.sh](smoke.sh) | installs, updates and removes one on this system |
 | [stage.py](stage.py) | one clean copy of an app for every target |
 | [notices.py](notices.py) | the licenses of the parts made by others |
@@ -22,7 +22,7 @@ A build takes its names and icons from a [distribution](../distributions/webapps
 - No terminal shows, on Windows either.
 - Two distributions install side by side.
 
-**The Windows package** keeps its data in a folder in the home folder, outside AppData, and takes over the installer's folder once. It ends when unused, as Windows updates no package that runs.
+**The Windows package** keeps its data in a folder in the home folder, outside AppData, and takes over the installer's folder once. It ends when unused, as Windows updates no package that runs. Its name and publisher are the ones the Store gave, and are in the distribution's identity.
 
 **Doesn't** sign by itself. The Mac download is signed and notarized with the owner's identity (`MAC_SIGN`, `MAC_NOTARY`), and the Store signs its package. The Linux and Windows downloads aren't signed.
 

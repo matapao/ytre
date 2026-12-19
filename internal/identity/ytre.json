@@ -15,5 +15,8 @@
   "direct": "48100",
   "cookie": "ytre-device",
   "site": "",
-  "pages": ""
+  "pages": "",
+  "package": "ytre",
+  "publisher": "CN=ytre",
+  "publisherName": "ytre"
 }

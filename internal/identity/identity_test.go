@@ -28,6 +28,10 @@ var webapps = Identity{
 	Cookie:      "webapps-device",
 	Site:        "webapps.sh",
 	Pages:       "p.webapps.sh",
+
+	Package:       "Matapao.WebApps",
+	Publisher:     "CN=1A11FE94-B072-4751-8A48-802CFD3217BC",
+	PublisherName: "Matapao",
 }
 
 func TestWebAppsIsAsItWasInstalled(t *testing.T) {

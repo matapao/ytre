@@ -35,6 +35,11 @@ type Identity struct {
 	Cookie      string `json:"cookie"`      // names the cookie that signs a device in, as cookies ignore the port
 	Site        string `json:"site"`        // the domain with its downloads and the apps it offers, or none
 	Pages       string `json:"pages"`       // the domain of people's pages through the hub, or none
+
+	// The Windows package, as the Microsoft Store's Partner Center gives them.
+	Package       string `json:"package"`       // its name
+	Publisher     string `json:"publisher"`     // the subject of the certificate it is signed with
+	PublisherName string `json:"publisherName"` // who publishes it, as people read it
 }
 
 // A distribution's file takes the place of ytre.json as the program is built
@@ -72,6 +77,8 @@ var (
 	domainIs  = regexp.MustCompile(`^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+)?$`)
 	addressIs = regexp.MustCompile(`^127\.0\.0\.1:[1-9][0-9]{3,4}$`)
 	portIs    = regexp.MustCompile(`^[1-9][0-9]{3,4}$`)
+	packageIs = regexp.MustCompile(`^[A-Za-z0-9.-]{3,50}$`)
+	subjectIs = regexp.MustCompile(`^CN=[A-Za-z0-9-]{1,64}$`)
 	rankIs    = regexp.MustCompile(`^(?:Owner|Alternate)$`)
 )
 
@@ -88,6 +95,7 @@ func Parse(b []byte) (Identity, error) {
 		"Data": fileIs, "Scheme": schemeIs, "Files": fileIs, "Rank": rankIs, "Certificate": nameIs, "Address": addressIs,
 		"Direct": portIs, "Cookie": schemeIs,
 		"Site": domainIs, "Pages": domainIs,
+		"Package": packageIs, "Publisher": subjectIs, "PublisherName": nameIs,
 	} {
 		if v := reflect.ValueOf(id).FieldByName(field).String(); !want.MatchString(v) {
 			return Identity{}, fmt.Errorf("%s can't be %q", field, v)

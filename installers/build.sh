@@ -6,6 +6,7 @@
 #   <file>-<version>-macos-universal.pkg                    (macOS with APP, pkgbuild + productbuild)
 #   <file>-<version>-windows-{x64,arm64}-setup.exe          (Inno Setup, run under wine in Docker)
 #   <file>-<version>-linux-{amd64,arm64}.run                (self-extracting shell script)
+#   <file>-<version>-windows-{x64,arm64}.msix               (msix: the Windows package, for the Microsoft Store)
 # <file> and <version> are the distribution's download stem and VERSION, or the app's id and version. Runs on macOS with
 # Go, python3, the Xcode command line tools (lipo, hdiutil, pkgbuild, productbuild, iconutil, sips, codesign and
 # osacompile) and Docker; windows and linux also run on Linux with Go, python3 and Docker, with the icons made on macOS
@@ -14,7 +15,8 @@
 #   installers/build.sh                    all three
 #   installers/build.sh macos linux        only those
 #   installers/build.sh program            the program alone, for GOOS and GOARCH or this computer: a server's
-#   installers/build.sh icons              icon-256.png and icon.ico into ICONS, from its icon.svg (macOS)
+#   installers/build.sh msix               the Windows packages, unsigned: the Microsoft Store signs what it distributes
+#   installers/build.sh icons              icon.ico and the PNG icons into ICONS, from its icon.svg (macOS)
 # Environment:
 #   DISTRIBUTION    the folder of the distribution to build, such as distributions/webapps.sh: its identity.json has
 #              every name that is installed, and its icon/ the icons. Without one, the names are ytre's own
@@ -290,6 +292,19 @@ build_windows() {
 	done
 }
 
+build_msix() {
+	local arch goarch out
+	[ -z "$APP" ] || { echo "The Windows package carries no app" >&2; exit 2; }
+	for arch in x64 arm64; do
+		goarch=$([ "$arch" = x64 ] && echo amd64 || echo arm64)
+		say "Windows $arch: the package of $NAME"
+		gobuild windows "$goarch" "$WORK/msix-$arch.exe"
+		gobuild windows "$goarch" "$WORK/msix-$arch-window.exe" -H=windowsgui
+		out="$DIST/$FILE-$VERSION-windows-$arch.msix"
+		python3 -I "$HERE/msix/pack.py" "$out" "$arch" "$VERSION" "$WORK/msix-$arch.exe" "$WORK/msix-$arch-window.exe" "$DISTRIBUTION"
+	done
+}
+
 build_linux() {
 	local arch ROOT_OWNED=(--uid 0 --gid 0) # the payload's files as root's: bsdtar's words, and GNU tar's
 	if tar --version 2>/dev/null | grep -q GNU; then ROOT_OWNED=(--owner=0 --group=0 --numeric-owner); fi
@@ -321,14 +336,15 @@ build_program() {
 build_icons() {
 	mkdir -p "$ICONS"
 	make_ico "$ICONS/icon.ico"
-	png "$WORK/icon-square.png" 256 "$ICONS/icon-256.png"
-	echo "$ICONS/icon.ico $ICONS/icon-256.png"
+	local s
+	for s in 44 50 150 256; do png "$WORK/icon-square.png" "$s" "$ICONS/icon-$s.png"; done
+	ls "$ICONS"
 }
 
 for t in "${TARGETS[@]}"; do
 	case "$t" in
-	macos | windows | linux | program | icons) "build_$t" ;;
-	*) echo "Unknown target: $t (macos, windows, linux, program, icons)" >&2; exit 2 ;;
+	macos | windows | linux | msix | program | icons) "build_$t" ;;
+	*) echo "Unknown target: $t (macos, windows, linux, msix, program, icons)" >&2; exit 2 ;;
 	esac
 done
 say "Built"

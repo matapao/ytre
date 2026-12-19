@@ -26,6 +26,7 @@ by them, so they never change.
 | On Windows, the program the menu entry, links and files open | `WebApps.exe` |
 | macOS bundle | `sh.webapps.shell`, and `sh.webapps.shell.dmg` for the disk image |
 | Windows installer | AppId `webapps-shell`, in `{autopf}\WebApps`, with `WebApps.App` for `.webapp` files |
+| Windows package | `Matapao.WebApps`, published by Matapao, for the Microsoft Store |
 | Linux | `~/.local/opt/webapps-shell` and `~/.local/share/applications/webapps-shell.desktop` |
 | Data folder | `webapps-shell`, where each system keeps an app’s data |
 | Links that open it | `webapps:` |
