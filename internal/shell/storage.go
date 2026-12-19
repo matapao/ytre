@@ -815,7 +815,7 @@ func (st *storage) destination(dir, id string) (*folderPlace, error) {
 		return nil, fs.ErrInvalid
 	}
 	if nested, err := inside(st.s.data, dir); err != nil || nested {
-		return nil, errors.New("choose an existing backup folder outside the WebApps data folder")
+		return nil, errors.New(identity.Say("choose an existing backup folder outside the {product} data folder"))
 	}
 	// The profile itself can also be inside a cloud folder.
 	dst := filepath.Join(dir, identity.This.Name)

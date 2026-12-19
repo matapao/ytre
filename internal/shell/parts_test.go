@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // A new profile starts with no part, and stays as the person chose. One that
@@ -135,7 +137,7 @@ func TestAgentsOff(t *testing.T) {
 	}{{"demo", app}, {"shell", nil}} {
 		for _, runtime := range agentNames {
 			res, b := e.do("POST", "/shell/turns", `{"app":"`+who.app+`","runtime":"`+runtime+`","prompt":"test"}`, who.headers)
-			if res.StatusCode != 400 || !strings.Contains(b, "is off in WebApps") {
+			if res.StatusCode != 400 || !strings.Contains(b, "is off in "+identity.This.Name) {
 				t.Errorf("%s started %s: %d %s", who.app, runtime, res.StatusCode, b)
 			}
 		}

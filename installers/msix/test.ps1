@@ -1,4 +1,4 @@
-# Installs the test package for this user and records how WebApps behaves inside it. It runs on a computer made for
+# Installs the test package for this user and records how ytre behaves inside it. It runs on a computer made for
 # the test alone, on test ports and with a stand-in for Claude Code. Every step is recorded, also after one fails.
 param(
     [Parameter(Mandatory)][string]$Distribution,
@@ -37,7 +37,7 @@ function Wait-For($seconds, $script) {
 }
 
 . "$PSScriptRoot\..\windows\terminals.ps1"
-# Nothing WebApps or an agent does may show a terminal, not even a minimised one.
+# Nothing ytre or an agent does may show a terminal, not even a minimised one.
 function No-Terminal($label) {
     $seen = @(Get-Terminals)
     Note "$label, no terminal" (-not $seen) ($seen -join '; ')
@@ -98,7 +98,7 @@ function Stop-Shell($port) {
 function Stop-Browsers { foreach ($n in 'msedge.exe', 'chrome.exe') { foreach ($p in (Named $n)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }; Start-Sleep 2 }
 function Listening($port) { [bool](Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) }
 
-# What holds for one running WebApps, whose files are at $real on the disk.
+# What holds for one running ytre, whose files are at $real on the disk.
 function Check-Shell($label, $port, $real, $asked) {
     $base = "http://127.0.0.1:$port"
     $token = ([IO.File]::ReadAllText("$real\token")).Trim()
@@ -113,12 +113,12 @@ function Check-Shell($label, $port, $real, $asked) {
         $leaf = Split-Path $dir -Leaf
         $wrote = Wait-For 20 { Test-Path (Join-Path "$real\$leaf" 'Local State') }
         $literal = Test-Path -LiteralPath (Join-Path $dir 'Local State')
-        Note "$label, Edge uses the profile WebApps made" ([bool]$wrote) "package: '$([Pkg]::Of($window.ProcessId))', at the path it was given: $literal, beside WebApps' own files: $([bool]$wrote)"
+        Note "$label, Edge uses the profile ytre made" ([bool]$wrote) "package: '$([Pkg]::Of($window.ProcessId))', at the path it was given: $literal, beside ytre's own files: $([bool]$wrote)"
         Start-Sleep 8
         Shot ($label -replace '\W+', '-')
     }
     Step "$label, making an app" {
-        # The switches in Settings: a new WebApps has none of them on, and one from before them keeps them all.
+        # The switches in Settings: a new ytre has none of them on, and one from before them keeps them all.
         $parts = (Invoke-RestMethod "$base/shell/apps" -Headers $h -TimeoutSec 30).parts
         Note "$label, Creator and the agents as they were" ($parts.creator -and $parts.agents -contains 'claude-code') ($parts | ConvertTo-Json -Compress)
         $app = Invoke-RestMethod "$base/shell/apps/new" -Method Post -Headers $h -ContentType 'application/json' -Body '{"name":"Probe app"}' -TimeoutSec 30
@@ -141,13 +141,13 @@ function Check-Shell($label, $port, $real, $asked) {
         [IO.File]::WriteAllText((Join-Path $Out "$($label -replace '\W+', '-')-agent.json"), $raw)
         $a = $raw | ConvertFrom-Json
         Note "$label, the agent sees the app's files" ($a.sees -contains 'index.html') "package: '$($a.identity)', folder $($a.cwd), sees: $($a.sees -join ', ') $($a.listError)"
-        Note "$label, the agent reads its settings and reaches WebApps' tools" ($a.mcpConfigReadable -and "$($a.mcp)" -like '200*') "read: $($a.mcpConfigReadable), tools: $($a.mcp), temp: $($a.temp)"
+        Note "$label, the agent reads its settings and reaches ytre's tools" ($a.mcpConfigReadable -and "$($a.mcp)" -like '200*') "read: $($a.mcpConfigReadable), tools: $($a.mcp), temp: $($a.temp)"
         $have = (Invoke-RestMethod "$base/shell/apps" -Headers $h -TimeoutSec 30).apps | Where-Object id -EQ $app.id
         # An app made here has no installation yet, and the editor sends that as an empty header.
         $which = if ($have.installation) { "X-WebApps-Installation: $($have.installation)" } else { 'X-WebApps-Installation;' }
         $files = "$(& curl.exe -s -m 30 -H "Authorization: Bearer $token" -H $which "$base/shell/apps/$($app.id)/source")"
         $back = $files -like '*agent.txt*'
-        Note "$label, WebApps sees what the agent wrote" $back "write: $(if ($a.writeError) { $a.writeError } else { 'ok' }), WebApps lists: $($files.Substring(0, [Math]::Min(200, $files.Length)))"
+        Note "$label, ytre sees what the agent wrote" $back "write: $(if ($a.writeError) { $a.writeError } else { 'ok' }), ytre lists: $($files.Substring(0, [Math]::Min(200, $files.Length)))"
     }
     Note "$label, files on the disk" $null "asked for $asked, found $real"
 }
@@ -172,7 +172,7 @@ Step 'install' {
     Note 'install' ([bool]$pkg) "$($pkg.PackageFullName), status $($pkg.Status)"
 }
 
-# A: someone who has WebApps 0.1.9 from its own installer, with an app and an open window, gets the packaged one.
+# A: someone who has an earlier version from its own installer, with an app and an open window, gets the packaged one.
 $installed = "$env:LOCALAPPDATA\Programs\$($identity.folder)\$($identity.program).exe"
 function Open-Store { Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!$($identity.window)" }
 # As a person does, with the keyboard: Windows lets a window come to the front after a person's input alone.
@@ -194,7 +194,7 @@ Step 'A, the move' {
     New-Item -ItemType Directory -Force -Path (Split-Path $installed) | Out-Null
     Copy-Item $Old $installed
     $r = Run $installed 'open -addr 127.0.0.1:4721'
-    if (-not (Wait-For 30 { (Listening 4721) -and (Test-Path "$local\token") })) { throw "the installer's WebApps did not start: $($r.text)" }
+    if (-not (Wait-For 30 { (Listening 4721) -and (Test-Path "$local\token") })) { throw "the installer's ytre did not start: $($r.text)" }
     $script:oldToken = [IO.File]::ReadAllText("$local\token")
     $h = @{ Authorization = "Bearer $($oldToken.Trim())" }
     $kept = Invoke-RestMethod 'http://127.0.0.1:4721/shell/apps/new' -Method Post -Headers $h -ContentType 'application/json' -Body '{"name":"Kept app"}' -TimeoutSec 30
@@ -255,7 +255,7 @@ Step 'A, the move again' {
         if (@(Get-ChildItem $local -Force -ErrorAction SilentlyContinue).Count) { throw "time ${n}: $local is not empty" }
         if (-not (Wait-For 20 { try { if (Test-Path $local) { Remove-Item $local }; [IO.Directory]::Move($own, $local); $true } catch { $false } })) { throw "time ${n}: not moved back" }
         [void](Run $installed 'open -addr 127.0.0.1:4721')
-        if (-not (Wait-For 30 { (Listening 4721) -and (Windows-Of 4721) -and (Get-ChildItem $local -Directory -Filter 'window-*' | Where-Object { Test-Path "$($_.FullName)\lockfile" }) })) { throw "time ${n}: the installer's WebApps did not open" }
+        if (-not (Wait-For 30 { (Listening 4721) -and (Windows-Of 4721) -and (Get-ChildItem $local -Directory -Filter 'window-*' | Where-Object { Test-Path "$($_.FullName)\lockfile" }) })) { throw "time ${n}: the installer's ytre did not open" }
         [void](Close-Window 4721)
         [void](Wait-For 20 { -not (Get-ChildItem $local -Directory -Filter 'window-*' | Where-Object { Test-Path "$($_.FullName)\lockfile" }) })
         $held = if ($n -eq 1) { [IO.File]::Open("$local\held", 'Create', 'ReadWrite', 'None') }
@@ -316,7 +316,7 @@ Step 'B, a webapps: link' {
     Start-Process "$($identity.scheme):https://apps.example.invalid/probe.webapp"
     $page = Wait-For 25 { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*127.0.0.1:4721/*add=*' } | Select-Object -First 1 }
     Start-Sleep 5; Shot 'B-link'
-    Note 'B, a webapps: link opens WebApps on the offer' ([bool]$page) "$($page.Name)"
+    Note 'B, a webapps: link opens ytre on the offer' ([bool]$page) "$($page.Name)"
 }
 Step 'B, a .webapp file' {
     Stop-Browsers
@@ -326,7 +326,7 @@ Step 'B, a .webapp file' {
     Start-Process $file
     $page = Wait-For 25 { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*127.0.0.1:4721/*offer=*' } | Select-Object -First 1 }
     Start-Sleep 5; Shot 'B-file'
-    Note 'B, a .webapp file opens WebApps on the offer' ([bool]$page) "$($page.Name)"
+    Note 'B, a .webapp file opens ytre on the offer' ([bool]$page) "$($page.Name)"
 }
 No-Terminal 'B, opening, an agent, a link and a file'
 
@@ -341,14 +341,14 @@ Step 'update' {
     try { Add-AppxPackage -Path $Second -DeferRegistrationWhenPackagesAreInUse } catch { $said = ($_.Exception.Message -split "`n")[0] }
     Note 'update, with the window open' ($said -eq 'accepted' -and (Listening 4721)) "Windows: $said, still runs: $(Listening 4721), version $((Get-AppxPackage -Name MSIXTest).Version)"
     Start-Sleep 60
-    Note 'WebApps stays while its window is open' (Listening 4721) ''
+    Note 'ytre stays while its window is open' (Listening 4721) ''
     $closed = Close-Window 4721
     $at = Get-Date
     Start-Sleep 60
     $early = -not (Listening 4721)
     $ended = Wait-For 480 { -not (Listening 4721) -and -not (Shells) }
     $took = [int]((Get-Date) - $at).TotalSeconds
-    Note 'WebApps closes by itself once the window has been closed' ($closed -and $ended -and -not $early) "window closed: $closed, ended: $([bool]$ended) after $took seconds"
+    Note 'ytre closes by itself once the window has been closed' ($closed -and $ended -and -not $early) "window closed: $closed, ended: $([bool]$ended) after $took seconds"
     Open-Store
     [void](Wait-For 40 { Listening 4721 })
     $now = Wait-For 10 { $v = (Get-AppxPackage -Name MSIXTest).Version; if ($v -eq '0.0.2.0') { $v } }
@@ -392,7 +392,7 @@ function Agents-Work($label, $agents) {
     $base = 'http://127.0.0.1:4721'
     [void](Invoke-RestMethod "$base/shell/parts" -Method Put -Headers $h -ContentType 'application/json' -Body '{"creator":true,"agents":{"claude-code":true,"codex":true}}' -TimeoutSec 30)
     [void](Invoke-WebRequest "$base/shell/runtimes" -Headers $h -UseBasicParsing -TimeoutSec 90)
-    No-Terminal "$label, WebApps looks for the agents"
+    No-Terminal "$label, ytre looks for the agents"
     foreach ($a in $agents) {
         $provider = "`n[model_providers.standin]`nname = `"stand-in`"`nbase_url = `"http://127.0.0.1:4790/v1`"`nwire_api = `"responses`"`n"
         [IO.File]::WriteAllText("$env:USERPROFILE\.codex\config.toml", "model = `"stand-in`"`nmodel_provider = `"standin`"`napproval_policy = `"never`"`n$($a.sandbox)`n$provider")

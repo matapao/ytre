@@ -14,7 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// addAssistant adds an AI chat, as the person does in WebApps, and says its
+// addAssistant adds an AI chat, as the person does in ytre, and says its
 // id and address.
 func (r *remoteEnv) addAssistant(label string) (id, address string) {
 	r.t.Helper()

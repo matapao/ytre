@@ -103,7 +103,7 @@ func questionResult(a funcAnswer) *mcp.CallToolResult {
 	return textResult(text)
 }
 
-// The receipt reports what WebApps accepted, never what the page claimed.
+// The receipt reports what ytre accepted, never what the page claimed.
 func answerState(question, accepted bool) string {
 	if question {
 		if accepted {

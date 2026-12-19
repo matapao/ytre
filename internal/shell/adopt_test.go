@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// The packaged WebApps takes over the installer's data folder whole, once
+// The packaged ytre takes over the installer's data folder whole, once
 // nothing uses it, and never over data of its own.
 func TestMoveData(t *testing.T) {
 	const addr = "127.0.0.1:1" // nothing answers there

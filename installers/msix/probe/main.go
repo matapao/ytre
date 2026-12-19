@@ -1,7 +1,7 @@
 //go:build windows
 
 // Command probe stands in for Claude Code in the MSIX test. It calls no model:
-// it records what a program started by the packaged WebApps can see and change.
+// it records what a program started by the packaged ytre can see and change.
 package main
 
 import (

@@ -4,8 +4,8 @@ package shell
 // by the person or by its maker (app.json "editable": false, as it is
 // installed), the shell keeps the SHA-256 of each of its files; it serves
 // the app while they are as they were, and refuses its page once one was
-// changed, taken away or added outside WebApps: a page anyone opens from the
-// folder in some browser runs there, but not in WebApps. An app its maker
+// changed, taken away or added outside ytre: a page anyone opens from the
+// folder in some browser runs there, but not in ytre. An app its maker
 // locked stays locked: the person can't unlock or copy it, and only what
 // comes after it where it came from replaces it. The sums are kept in the
 // data folder, beside the app: they stop a change by hand, by an agent or by
@@ -25,6 +25,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // errMakerLocked: an app its maker keeps as it is.
@@ -219,20 +221,20 @@ func servedPath(urlPath, id string) string {
 	return clean
 }
 
-// refuseChanged answers for an app changed outside WebApps: its page says so,
+// refuseChanged answers for an app changed outside ytre: its page says so,
 // in the person's language.
 func refuseChanged(w http.ResponseWriter, r *http.Request) {
-	text := "This app was changed outside WebApps, so WebApps doesn't run it. Install it again from where it came."
+	text := "This app was changed outside {product}, so {product} doesn't run it. Install it again from where it came."
 	switch lang := strings.ToLower(r.Header.Get("Accept-Language")); {
 	case strings.HasPrefix(lang, "nn"):
-		text = "Denne appen vart endra utanfor WebApps, så WebApps køyrer han ikkje. Installer han på nytt frå der han kom frå."
+		text = "Denne appen vart endra utanfor {product}, så {product} køyrer han ikkje. Installer han på nytt frå der han kom frå."
 	case strings.HasPrefix(lang, "nb"), strings.HasPrefix(lang, "no"):
-		text = "Denne appen ble endret utenfor WebApps, så WebApps kjører den ikke. Installer den på nytt fra der den kom fra."
+		text = "Denne appen ble endret utenfor {product}, så {product} kjører den ikke. Installer den på nytt fra der den kom fra."
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusConflict)
 	_, _ = io.WriteString(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">`+
-		`<body style="font:16px system-ui,sans-serif;margin:2rem;max-width:36rem;line-height:1.5"><p>`+text+`</p></body>`)
+		`<body style="font:16px system-ui,sans-serif;margin:2rem;max-width:36rem;line-height:1.5"><p>`+identity.Say(text)+`</p></body>`)
 }
 
 // Automatic updates require a demonstrably later dotted numeric release.

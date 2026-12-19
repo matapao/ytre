@@ -338,7 +338,7 @@ func (f files) certificates(host, private string, ec *shell.EnrollConf) error {
 	identities := []identity{{"offline/hub-ca", ca}, {"nats/hub", server}}
 	if ec.Wrap != "" {
 		identities = append(identities, identity{"control-gateway/client", &x509.Certificate{
-			Subject:  pkix.Name{CommonName: "WebApps gateway"},
+			Subject:  pkix.Name{CommonName: "ytre gateway"},
 			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 			NotBefore: ca.NotBefore, NotAfter: ca.NotAfter,
 		}})

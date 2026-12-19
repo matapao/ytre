@@ -88,7 +88,7 @@ interface TurnEnd {
   session?: string;
   /** A maker's turn that changed its app: the revision it made. */
   revision?: string;
-  /** An Assistant turn's last app save, confirmed by WebApps. */
+  /** An Assistant turn's last app save, confirmed by ytre. */
   savedApp?: string;
   savedBuild?: string;
   durationMs?: number;

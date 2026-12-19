@@ -18,9 +18,9 @@ import (
 // agents it starts, and removes it with the package.
 func packageData() string { return "." + identity.This.Data }
 
-var errMoveBusy = errors.New("WebApps from the earlier installer is still open or working. Close its window, let any work finish, then open WebApps again. Your apps and data then move to this version")
+var errMoveBusy = errors.New(identity.Say("{product} from the earlier installer is still open or working. Close its window, let any work finish, then open {product} again. Your apps and data then move to this version"))
 
-// adoptData gives the packaged WebApps what the installer's WebApps kept, the
+// adoptData gives the packaged ytre what the installer's ytre kept, the
 // first time it opens. A folder named by the person is never looked past.
 func adoptData(ctx context.Context, addr, data string) error {
 	if !packaged() || data != DefaultData() {
@@ -42,7 +42,7 @@ func moveData(ctx context.Context, addr, old, data string) error {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(old, "apps")); errors.Is(err, fs.ErrNotExist) {
-		return nil // no WebApps was here
+		return nil // no ytre was here
 	} else if err != nil {
 		return err
 	}

@@ -4,7 +4,7 @@
 // the settings, each at an address of its own (layout.ts), so the browser's
 // history, tabs, windows and bookmarks do the rest. Installed windows have
 // their own navigation handle because the browser toolbar is absent.
-import { lang, program, w } from "./words.js";
+import { lang, product, program, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
@@ -245,7 +245,7 @@ function route() {
         fn();
 }
 /** What the person calls the shell on this computer (/shell/name), and whether they have named it yet. */
-let shellName = "WebApps";
+let shellName = product;
 let named = false;
 function showName() {
     $("home-title").textContent = shellName;
@@ -263,7 +263,7 @@ async function loadName() {
         $("welcome-name", HTMLInputElement).value = shellName;
     }
     catch {
-        // The name stays WebApps until it can be read.
+        // The name stays the build's until it can be read.
         named = true;
     }
     showName();
@@ -1173,7 +1173,7 @@ function systemHere() {
         return "linux";
     return "";
 }
-/** A public home's dock, as a computer's: WebApps for each system, this one's first; on a phone, how to add this page
+/** A public home's dock, as a computer's: ytre for each system, this one's first; on a phone, how to add this page
  *  to its home screen, as an app of its own under any name. Opened as that app, the dock has nothing to offer. */
 function renderDock(installers) {
     const dock = $("dock");
@@ -1212,7 +1212,7 @@ function renderDock(installers) {
             choices.append(button, menu);
         }
         if (systems.length) {
-            dock.setAttribute("aria-label", w("getWebApps"));
+            dock.setAttribute("aria-label", w("getProduct"));
             dock.append(choices);
             if (installers.some(i => i.url))
                 dock.append(h("p", { class: "download-hint", text: w("launchHint") }));
@@ -1237,7 +1237,7 @@ function aboveIt(button, menu) {
         window.addEventListener("resize", place);
     });
 }
-/** WebApps' license, at the foot of a public home: a link to its page (license.html). */
+/** ytre's license, at the foot of a public home: a link to its page (license.html). */
 function renderLicense() {
     $("home").append(h("a", { class: "license-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine")));
 }
@@ -1306,7 +1306,7 @@ function fullscreenButton() {
     update();
     return button;
 }
-/** Where WebApps' own code is, open to read: the public home links to it. */
+/** Where ytre's own code is, open to read: the public home links to it. */
 const CODE = "https://github.com/matapao/ytre";
 /** A phone that steers a public home's screen: it came by the screen's code (?steer). */
 const steering = () => new URLSearchParams(location.search).has("steer");

@@ -14,7 +14,7 @@ import (
 var namedPages = func() map[string][]byte {
 	fill := strings.NewReplacer("@NAME@", identity.This.Name, "@PROGRAM@", identity.This.Program)
 	pages := map[string][]byte{}
-	for _, file := range []string{"index.html"} {
+	for _, file := range []string{"index.html", "license.html", "manifest.json"} {
 		b, err := pageFiles.ReadFile("page/" + file)
 		if err != nil {
 			panic(err)

@@ -1,9 +1,9 @@
-// WebApps' license page (license.html): what the license covers, in the person's language. Its text stays as it is.
+// ytre's license page (license.html): what the license covers, in the person's language. Its text stays as it is.
 
-import { lang, w } from "./words.js";
+import { lang, product, w } from "./words.js";
 
 document.documentElement.lang = lang;
-document.title = "WebApps · " + w("licenseTitle");
+document.title = product + " · " + w("licenseTitle");
 const put = (id: string, text: string): void => {
   const el = document.getElementById(id);
   if (el) el.textContent = text;

@@ -8,6 +8,7 @@
 import type { AppIdentity } from "./dom.js";
 import type { PageFunction } from "./chat.js";
 import { CREATOR, LAYOUTS, MAX_PANES, makeOf, sizesFor, viewOf, type Layout, type View } from "./layout.js";
+import { product } from "./words.js";
 
 /** Apps saved together on the home, by a name (views.go). */
 export interface SavedView {
@@ -165,7 +166,7 @@ export function assistantFunctions(host: AssistantHost): PageFunction[] {
     },
     ...(rename ? [{
       name: "rename_computer",
-      description: "Gives WebApps on this computer the name the person calls it: its window, its icon and other devices show it.",
+      description: "Gives " + product + " on this computer the name the person calls it: its window, its icon and other devices show it.",
       input: { type: "object", properties: { name: nameProp("The name") }, required: ["name"] },
       run: async (args) => {
         const name = textOf(args.name);

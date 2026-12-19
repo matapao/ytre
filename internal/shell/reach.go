@@ -9,9 +9,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
-var errNewReach = errors.New("what the app reaches has changed, review it and install it again in WebApps")
+var errNewReach = errors.New(identity.Say("what the app reaches has changed, review it and install it again in {product}"))
 
 const offlineReach = "offline"
 

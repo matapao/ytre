@@ -1,6 +1,6 @@
 package shell
 
-// The apps a public home offers other people's WebApps, as any site may (see
+// The apps a public home offers other people's ytre, as any site may (see
 // catalogue.go). The home's operator lists them in webapps.json beside
 // remote.json, each with its package's SHA-256, and puts the packages in the
 // downloads folder as <id>.webapp. Every other app's package stays private.

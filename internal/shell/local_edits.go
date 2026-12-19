@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // turnEdits lives only on the owner's per-turn MCP server. Its handlers may
@@ -103,7 +105,7 @@ func (e *turnEdits) queue(s *shell, id string, made bool, save func() (AppInfo, 
 	}
 	e.seen[id] = fingerprint
 	e.pending = save
-	return textResult("Changes queued for WebApps. They will be saved when this turn finishes successfully.")
+	return textResult(identity.Say("Changes queued for {product}. They will be saved when this turn finishes successfully."))
 }
 
 // Called with the turn and revision locks held, immediately before staging.

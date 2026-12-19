@@ -23,23 +23,26 @@ build_go() {
 inputs=$(build_go list -mod=readonly -buildvcs=false -deps \
   -f '{{if not .Standard}}{{.ImportPath}}:{{join .EmbedFiles " "}}{{end}}' ./cmd/pagehost)
 if [ "$inputs" != 'github.com/matapao/ytre/internal/channel:client.js
+github.com/matapao/ytre/internal/identity:ytre.json
 github.com/matapao/ytre/internal/pagehost:index.html worker.js
 github.com/matapao/ytre/cmd/pagehost:' ]; then
   echo 'Review changed page host dependencies and embedded files.' >&2
   exit 1
 fi
 
+# The page has the distribution's name, as its shells have it.
+python3 -I installers/identity.py overlay "$work/overlay.json" "$distribution"
 mkdir -p "$context/workers"
 for worker in "$@"; do
   test -f "$worker" && test ! -L "$worker" || exit 1
   cp -- "$worker" "$context/workers/"
 done
-build_go build -mod=readonly -buildvcs=false -trimpath -o "$work/check" ./cmd/pagehost
+build_go build -overlay "$work/overlay.json" -mod=readonly -buildvcs=false -trimpath -o "$work/check" ./cmd/pagehost
 (cd "$work" && ./check -export-worker -pages "$pages" -gateway c.indre.io -archive context/workers)
 chmod 0555 "$context/workers"
 if [ "$#" -gt 0 ]; then chmod 0444 "$context/workers/"sw-*.js; fi
-GOOS=linux GOARCH=amd64 build_go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w -buildid=' \
-  -o "$context/pagehost" ./cmd/pagehost
+GOOS=linux GOARCH=amd64 build_go build -overlay "$work/overlay.json" -mod=readonly -buildvcs=false -trimpath \
+  -ldflags='-s -w -buildid=' -o "$context/pagehost" ./cmd/pagehost
 chmod 0555 "$context/pagehost"
 cp "$here/.dockerignore" "$distribution/fly.toml" "$context/"
 python3 -I installers/identity.py fill "$here/Dockerfile" "$context/Dockerfile" "$distribution"

@@ -315,7 +315,7 @@ async function homeLink(page: URL, fields: string): Promise<string> {
   const address = await fetch("/.webapps/home", { credentials: "omit", redirect: "error", cache: "no-store", mode: "same-origin" });
   const home = new URL(await address.text());
   if (!address.ok || home.protocol !== "https:" || !/^h[a-z2-7]{26}\./.test(home.hostname) ||
-      home.host.slice(27) !== location.host.slice(27)) throw new RoomsError("unavailable", "Open WebApps again.");
+      home.host.slice(27) !== location.host.slice(27)) throw new RoomsError("unavailable", "Open the app again from its home.");
   page.hash = "";
   return home.origin + "/#webapps.open=" + encodeURIComponent(page.href) + "&" + fields;
 }

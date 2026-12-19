@@ -1,6 +1,6 @@
 {
-  "name": "WebApps",
-  "short_name": "WebApps",
+  "name": "@NAME@",
+  "short_name": "@NAME@",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -9,7 +9,7 @@
 import { api, errorMessage, errorStatus, installationsOf, listIn, objectOf, stream } from "./api.js";
 import { byId as $, download, h, icon, refreshTimes, timeEl, grantButtons, appLabel } from "./dom.js";
 import { icons } from "./icons.js";
-import { w } from "./words.js";
+import { product, w } from "./words.js";
 let last = { joined: false };
 let listening = null;
 let switchingHub;
@@ -297,7 +297,7 @@ function pairing(c, way) {
     const root = direct ? c.directRoot : c.root;
     const certificate = direct ? c.directCert : undefined;
     return h("div", { class: "remote-code" }, h("span", { class: "small" }, h("strong", { text: w(direct ? "codeDirect" : "codeRelay") }), root && h("span", { text: w(direct ? "directTrust" : "codeRoot") }), root && h("code", { text: "SHA-256 " + root.toUpperCase().replace(/.{4}/g, "$& ").trimEnd() }), certificate && h("button", { type: "button", class: "button", text: w("directDownload"),
-        onclick: () => download(certificate, "WebApps.cer") }), c.links.filter((l) => l.way === way).map((l) => h("figure", { class: "remote-qr" }, h("img", { src: l.qr, alt: w("pairQR"), width: 200, height: 200 }), !direct && last.wrappedRelay ? copyAddress(l.link, true) : null))));
+        onclick: () => download(certificate, product + ".cer") }), c.links.filter((l) => l.way === way).map((l) => h("figure", { class: "remote-qr" }, h("img", { src: l.qr, alt: w("pairQR"), width: 200, height: 200 }), !direct && last.wrappedRelay ? copyAddress(l.link, true) : null))));
 }
 function showStep(next, changed = false) {
     step = next;

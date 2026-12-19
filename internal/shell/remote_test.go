@@ -1130,7 +1130,7 @@ func TestRemotePublic(t *testing.T) {
 	}
 }
 
-// A public home offers WebApps' installers its operator lists, in their order,
+// A public home offers ytre's installers its operator lists, in their order,
 // one without an address as coming soon; a list with anything else offers none.
 func TestRemotePublicInstallers(t *testing.T) {
 	r := newRemote(t)

@@ -15,10 +15,15 @@ import (
 	"strings"
 
 	"github.com/matapao/ytre/internal/channel"
+	"github.com/matapao/ytre/internal/identity"
 )
 
 //go:embed index.html
-var index string
+var page string
+
+// The page has the build's name, so its worker has too. A page host and the
+// shells that use it are built with one identity.
+var index = strings.ReplaceAll(page, "@NAME@", identity.This.Name)
 
 //go:embed worker.js
 var script string
@@ -28,8 +33,8 @@ var workerPath = "/sw-" + WorkerHash() + ".js"
 
 // No dynamic import or evaluation of code fetched via the gateway.
 func buildWorker() string {
-	page, _ := json.Marshal(index)
-	return "const startPage = " + string(page) + ";\n" +
+	start, _ := json.Marshal(index)
+	return "const startPage = " + string(start) + ";\n" +
 		strings.Replace(channel.ClientJS, "export async function exchange(", "async function exchange(", 1) + "\n" + script
 }
 

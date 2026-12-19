@@ -32,6 +32,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // run is what calling a node does, for every client.
@@ -157,7 +158,7 @@ func (s *Server) Start(n *graph.Node, r *graph.Request, outboxBy string) *Held {
 func (s *Server) pipeline(h *Held, n *graph.Node, r *graph.Request, ob string) {
 	// Withdraw pending cards as well as calls already at the service.
 	stop := r.OnWithdrawal(func() {
-		s.boxes.cancelCall(h.ID, h.Owner, "WebApps", "The connector or its permission changed.")
+		s.boxes.cancelCall(h.ID, h.Owner, identity.This.Name, "The connector or its permission changed.")
 	})
 	defer stop()
 	if ok, _ := s.boxes.Wait(ob); !ok {

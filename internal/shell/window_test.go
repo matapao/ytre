@@ -186,7 +186,7 @@ printf '%s' "$1" > "$HOME/tab"
 }
 
 func TestWindowIsolation(t *testing.T) {
-	data := filepath.Join(t.TempDir(), "My WebApps")
+	data := filepath.Join(t.TempDir(), "My apps")
 	if err := os.Mkdir(data, 0700); err != nil {
 		t.Fatal(err)
 	}

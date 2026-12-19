@@ -35,6 +35,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/resources"
 	"github.com/matapao/ytre/internal/textutil"
 )
@@ -96,7 +97,7 @@ func NewServer(g *graph.Graph, o Options) (*Server, error) {
 	}
 	s := &Server{g: g, maxChars: o.MaxChars, graphTools: o.GraphTools, key: k, registered: map[string]*graph.Node{}, boxes: boxes, askIn: askIn, instance: RandID()[:8]}
 	s.boxes.instance = s.instance
-	s.server = mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: "WebApps", Version: graph.Version}, &mcp.ServerOptions{
+	s.server = mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: identity.This.Name, Version: graph.Version}, &mcp.ServerOptions{
 		Instructions: s.instructions(),
 		Capabilities: capabilities(),
 		// Dynamic tools and attachments must not outlive their registration

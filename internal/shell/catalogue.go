@@ -168,7 +168,7 @@ func address(from, id string) (string, string, error) {
 	if strings.HasPrefix(strings.ToLower(from), identity.This.Scheme+":") {
 		u, err := url.Parse(from)
 		if err != nil {
-			return "", "", errors.New("that link isn't one WebApps reads")
+			return "", "", errors.New(identity.Say("that link isn't one {product} reads"))
 		}
 		q := u.Query()
 		from = q.Get("from")

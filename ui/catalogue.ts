@@ -304,7 +304,7 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
   else void showStart();
 }
 
-/** Saves the app id as its package, a file to send: whoever has WebApps adds it from Add an app. */
+/** Saves the app id as its package, a file to send: whoever has ytre adds it from Add an app. */
 export async function sharePackage(id: string): Promise<void> {
   const res = await apiResponse("/shell/apps/" + encodeURIComponent(id) + "/package");
   const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? id + ".webapp";

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // Windows updates an app package only while none of its programs runs, and
@@ -88,7 +90,7 @@ func (s *shell) restWhenUnused(ctx context.Context) {
 			return
 		case <-tick.C:
 			if s.rests(time.Now()) {
-				slog.Info("Nobody uses WebApps, so it closes until it is opened again")
+				slog.Info(identity.Say("Nobody uses {product}, so it closes until it is opened again"))
 				s.stepDown()
 				return
 			}

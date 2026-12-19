@@ -9,7 +9,7 @@ import (
 )
 
 // Hash the session and its full audience. An app may resume only sessions
-// the runtime reported to that app, even after WebApps restarts.
+// the runtime reported to that app, even after ytre restarts.
 func (ts *turns) sessionFile(spec turnSpec, id string) string {
 	keys := []string{spec.Runtime, spec.App, spec.Folder, spec.Make, id}
 	if ts.s.profile != "" {

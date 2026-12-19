@@ -6,7 +6,7 @@ import { Conversation, conversationDom, emptyConversation, type PageFunction } f
 import { byId as $, h, icon, refreshTimes, timeEl } from "./dom.js";
 import type { App } from "./home.js";
 import { icons } from "./icons.js";
-import { w } from "./words.js";
+import { product, w } from "./words.js";
 
 interface Target {
   app: App;
@@ -358,7 +358,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
   function workRow(t: Work) {
     const project = t.app === "shell" && t.folder?.startsWith("make:") ? t.folder.slice(5) : "";
     const app = appFor(t.app);
-    const from = project ? w("creator") : t.app === "shell" ? "WebApps" : app ? appName(app) : t.app;
+    const from = project ? w("creator") : t.app === "shell" ? product : app ? appName(app) : t.app;
     const runtime = t.runtime === "claude-code" ? "Claude Code" : t.runtime === "codex" ? "Codex" : "";
     const place = t.folder === "work-chat" || t.folder === "chat" ? w("conversation") : t.folder;
     const to = [project || t.label || place, t.destination, runtime].filter(Boolean).join(" · ");

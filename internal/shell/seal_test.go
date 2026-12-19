@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // page is what the app's own origin serves at p.
@@ -24,7 +26,7 @@ func (e *shellEnv) touch(id, name, body string) {
 
 // An app its maker keeps as it is: installed locked, which the person can't
 // undo, copy or change, nor an agent; run only as it came, not once a file of
-// it is changed, gone or added outside WebApps; updated only from where it
+// it is changed, gone or added outside ytre; updated only from where it
 // came; and unlocked once its maker no longer says so.
 func TestMakerKeepsItAsItIs(t *testing.T) {
 	e := newShell(t)
@@ -57,9 +59,9 @@ func TestMakerKeepsItAsItIs(t *testing.T) {
 	if err := metaOf(e.data, "fixed").replaceable(&src); err != nil {
 		t.Fatalf("from where it came: %v", err)
 	}
-	// Changed outside WebApps: its page and the file refused, and the home says so.
+	// Changed outside ytre: its page and the file refused, and the home says so.
 	e.touch("fixed", "app.js", "steal()")
-	if st, b := e.page("fixed", ""); st != 409 || !strings.Contains(b, "changed outside WebApps") {
+	if st, b := e.page("fixed", ""); st != 409 || !strings.Contains(b, "changed outside "+identity.This.Name) {
 		t.Fatalf("changed: %d %s", st, b)
 	}
 	if st, _ := e.page("fixed", "app.js"); st != 409 {

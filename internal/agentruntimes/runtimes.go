@@ -25,6 +25,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // Runtime is one agent runtime: how it is found, signed in and run headless.
@@ -145,10 +147,10 @@ func Report(mcpURL string) {
 func (r Runtime) mcpSetup(address string) string {
 	u, err := url.Parse(address)
 	if err != nil || u.Hostname() == "" || u.Path != "/mcp" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "  Supply the local WebApps /mcp address to see the setup command."
+		return identity.Say("  Supply the local {product} /mcp address to see the setup command.")
 	}
 	return fmt.Sprintf("  use the graph from it:  "+r.AddMCP+"\n", u.Scheme+"://"+u.Host+"/mcp") +
-		"  Bearer authentication is required. In this client's secret settings, use a separate line from mcp-tokens in the WebApps data folder. Keep the token private."
+		identity.Say("  Bearer authentication is required. In this client's secret settings, use a separate line from mcp-tokens in the {product} data folder. Keep the token private.")
 }
 
 func runQuiet(ctx context.Context, p string, args ...string) (string, error) {

@@ -30,6 +30,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // Flag is what the shell noticed in a request or an answer, for the approver.
@@ -870,7 +871,7 @@ func (b *boxStore) ForgetApp(app string, match func(graph.Rule) bool) error {
 		stop(b.helds[it.Call])
 		it.App = ""
 		if it.Status == "pending" {
-			b.decide(it, false, "WebApps", "its app was replaced by one from elsewhere", nil)
+			b.decide(it, false, identity.This.Name, "its app was replaced by one from elsewhere", nil)
 		}
 	}
 	b.cond.Broadcast()

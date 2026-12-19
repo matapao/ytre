@@ -2,7 +2,7 @@ package shell
 
 // AI chats: an AI chat in a browser, such as Claude's or ChatGPT's, works with
 // the person's apps here as a connector: an MCP server at the shell's
-// connector name, reached as remote devices are (the gateway ends its TLS). The person adds one in WebApps and pastes its address in the
+// connector name, reached as remote devices are (the gateway ends its TLS). The person adds one in ytre and pastes its address in the
 // chat; the address carries the chat's key, of which only a hash is kept here.
 // Until the person approves it, with the code the chat shows them, it reads
 // what an app can use and nothing else. Then it reads and changes only apps
@@ -358,7 +358,7 @@ func retainedApps(next, previous []string) []string {
 
 // ------------------------------------------------------- its tools ---
 
-const assistantInstructions = `WebApps runs web apps on the person's own computer: each app a folder of static files (app.json, index.html and what it loads), with one JSON document of its data, which is the app's own: you never read or change it. With these tools you make apps and change their files, those the person lets you. Every change you deploy is kept as a version the person can go back to. app_api says what an app's page can use. Use deploy_app to deliver the files locally. Never substitute a hosted page, preview or sharing link. Report success only after the tool confirms it.`
+var assistantInstructions = identity.Say(`{product} runs web apps on the person's own computer: each app a folder of static files (app.json, index.html and what it loads), with one JSON document of its data, which is the app's own: you never read or change it. With these tools you make apps and change their files, those the person lets you. Every change you deploy is kept as a version the person can go back to. app_api says what an app's page can use. Use deploy_app to deliver the files locally. Never substitute a hosted page, preview or sharing link. Report success only after the tool confirms it.`)
 
 // assistantServer is the chat's MCP server, made as it first asks.
 func (rm *remote) assistantServer(id string) *mcp.Server {
@@ -367,13 +367,13 @@ func (rm *remote) assistantServer(id string) *mcp.Server {
 		rm.mu.Unlock()
 		return srv
 	}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: "WebApps", Version: graph.Version},
+	srv := mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: identity.This.Name, Version: graph.Version},
 		&mcp.ServerOptions{Instructions: assistantInstructions})
 	for _, t := range rm.s.assistantTools(id) {
 		srv.AddTool(t.tool, toolHandler(func(_ context.Context, args map[string]any) *mcp.CallToolResult {
 			if t.tool.Name != "app_api" && !rm.approved(id) {
-				return errorResult("WebApps on %q hasn't approved this chat yet. Ask the person to enter the code %s in WebApps "+
-					"(Settings, AI chats) to approve it, then try again.", rm.s.namer.Name(), rm.assistantCode(id))
+				return errorResult("%s on %q hasn't approved this chat yet. Ask the person to enter the code %s in %[1]s "+
+					"(Settings, AI chats) to approve it, then try again.", identity.This.Name, rm.s.namer.Name(), rm.assistantCode(id))
 			}
 			switch t.tool.Name {
 			case "app_api", "list_apps":
@@ -429,7 +429,7 @@ func (s *shell) assistantTools(id string) []appTool {
 	label := func() string { return s.remote.assistantLabel(id) }
 	return []appTool{
 		{tool: &mcp.Tool{Name: "app_api", Title: "What an app can use", Annotations: ro,
-			Description: "What a WebApps app's page can use: app.json, its origin and token, and the API for its document, " +
+			Description: identity.Say("What a {product} app's page can use: app.json, its origin and token, and the API for its document, ") +
 				"the person's agent, its folders, its connections to services and its calls waiting for the person.",
 			InputSchema: objectSchema(map[string]any{})},
 			run: func(map[string]any) *mcp.CallToolResult { return textResult(appAPI) }},
@@ -458,7 +458,7 @@ func (s *shell) assistantTools(id string) []appTool {
 					b.WriteString("\n")
 				}
 				if b.Len() == 0 {
-					return textResult("No apps are available to this chat. In WebApps, open Settings → Other devices → AI chats. " +
+					return textResult(identity.Say("No apps are available to this chat. In {product}, open Settings → Other devices → AI chats. ") +
 						"Select an app under this chat, then retry list_apps. Creating new apps requires separate permission.")
 				}
 				return textResult(b.String())
@@ -491,11 +491,11 @@ func readAppDefinition() *mcp.Tool {
 func deployAppDefinition(canReviewNetwork bool) *mcp.Tool {
 	network := "Keep https grants unchanged."
 	if canReviewNetwork {
-		network = "To change https grants, include the exact HTTPS URLs and GET or POST methods in app.json. WebApps asks the owner for approval before saving."
+		network = identity.Say("To change https grants, include the exact HTTPS URLs and GET or POST methods in app.json. {product} asks the owner for approval before saving.")
 	}
 	return &mcp.Tool{Name: "deploy_app", Title: "Change or make an app",
 		Description: "Write files to an app and keep the result as a new version, which the person can go back from. " +
-			"Give app to change an installed one, or name alone to make a new one (WebApps gives it its id). files are written " +
+			identity.Say("Give app to change an installed one, or name alone to make a new one ({product} gives it its id). files are written ") +
 			"whole, each by its path in the app (app.json, index.html, and what it loads beside it); remove deletes files. " +
 			"Keep graph and localTools in app.json unchanged. " + network,
 		InputSchema: objectSchema(map[string]any{
@@ -642,7 +642,7 @@ func (s *shell) deployTool(editor appEditor, who string, args map[string]any) *m
 	s.storage.changed(app.ID)
 	s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("%s changed %s: %s", who, app.Name, note)})
 	if editor.local != nil {
-		return textResult(fmt.Sprintf("Saved %s (%s) in WebApps. Revision %s.", app.Name, app.ID, rev))
+		return textResult(fmt.Sprintf("Saved %s (%s) in %s. Revision %s.", app.Name, app.ID, identity.This.Name, rev))
 	}
 	return textResult(fmt.Sprintf("Deployed %s (%s) as version %s. The person sees it the next time they open or reload the app.", app.Name, app.ID, rev))
 }
@@ -762,7 +762,7 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 		return fail(err)
 	}
 	after, err := readApp(tmp)
-	if made && err == nil && after.ID != id { // a new app keeps the id WebApps gave it
+	if made && err == nil && after.ID != id { // a new app keeps the id ytre gave it
 		if err = rewriteManifest(tmp, id, after.Name); err == nil {
 			after, err = readApp(tmp)
 		}

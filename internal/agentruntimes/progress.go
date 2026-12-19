@@ -85,7 +85,7 @@ func numbers(d, src fields, keys ...string) {
 }
 
 // Native commands and arbitrary tool results may contain credentials. Only
-// show ordinary commands and the known, small WebApps edit payloads.
+// show ordinary commands and the known, small ytre edit payloads.
 var privateData = regexp.MustCompile(`(?i)(?:/mcp/|\.env\b|private.?key|bearer\s|authorization|api.?key|password|passwd|secret|credential|cookie|access.?token|token["']?\s*[:=]|://[^/\s]+@)`)
 var privatePath = regexp.MustCompile(`(?i)(?:\.(?:pem|key|p12|pfx|netrc)|(?:^|[/\\])id_(?:rsa|ecdsa|ed25519)|(?:^|[-_./\\])(?:tokens?|auth|login|sessions?)(?:\.(?:json|ya?ml|toml|txt|ini))?)$`)
 var privateEnvironment = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]*=|\$[\w{]`)
@@ -375,7 +375,7 @@ func (p *reporter) codex(event string, ev fields) {
 				p.start(id, name, in, d)
 			} else if p.tools[id] != name {
 				// A mismatched completion must never inherit permission to show
-				// the result of a previously announced WebApps operation.
+				// the result of a previously announced ytre operation.
 				delete(p.tools, id)
 			}
 			if event == "item.completed" {

@@ -10,13 +10,13 @@ package shell
 // (RFC 7591), and opens the sign-in page in the person's browser.
 //
 // The page signs a chat in only while the person has a connection open in
-// WebApps, for five minutes and one chat, and only with the code WebApps
+// ytre, for five minutes and one chat, and only with the code ytre
 // shows: so the chat signed in is the one the person is connecting, not
 // whoever else found the address. A code from the page needs PKCE (S256, RFC
 // 7636) and names this MCP server (RFC 8707); the answer says who issued it
 // (RFC 9207). Tokens are opaque and kept here as hashes: an hour for access,
 // with a refresh token rotated at each use, and one used twice ends that
-// chat's sign-in (RFC 9700). A chat removed in WebApps, or revoked (RFC 7009),
+// chat's sign-in (RFC 9700). A chat removed in ytre, or revoked (RFC 7009),
 // ends at once. Signed in, a chat has what the person gave the connection: the
 // apps it may change, and whether it may make new ones.
 
@@ -63,7 +63,7 @@ const (
 	registerPath   = "/oauth/register"
 	revokePath     = "/oauth/revoke"
 	oauthScope     = "apps"
-	connectLife    = 5 * time.Minute // a connection open in WebApps
+	connectLife    = 5 * time.Minute // a connection open in ytre
 	connectTries   = 5               // wrong codes before it closes
 	authRequestAge = 10 * time.Minute
 	authCodeAge    = 2 * time.Minute
@@ -90,7 +90,7 @@ type clientMeta struct {
 	redirects []string
 }
 
-// connectWindow is a connection the person opened in WebApps: a chat signs
+// connectWindow is a connection the person opened in ytre: a chat signs
 // in with its code, once, before until.
 type connectWindow struct {
 	code   string
@@ -291,7 +291,7 @@ func (rm *remote) clientOf(ctx context.Context, id string) (clientMeta, error) {
 }
 
 // A client metadata document can advertise several authentication methods.
-// WebApps offers only "none" with PKCE. The older singular field is a
+// ytre offers only "none" with PKCE. The older singular field is a
 // preference when the supported list is present (MCP SEP-3149).
 func supportsPublicAuth(method, supported json.RawMessage) bool {
 	var preference string
@@ -388,7 +388,7 @@ func (rm *remote) serveOAuth(w http.ResponseWriter, r *http.Request, name string
 	case prmPath, prmPath + oauthResource:
 		auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 			Resource: resourceOf(name), AuthorizationServers: []string{issuerOf(name)}, ScopesSupported: []string{oauthScope},
-			BearerMethodsSupported: []string{"header"}, ResourceName: "WebApps",
+			BearerMethodsSupported: []string{"header"}, ResourceName: identity.This.Name,
 		}).ServeHTTP(w, r)
 	case asMetaPath:
 		rm.serveASMetadata(w, r, name)
@@ -484,22 +484,22 @@ func formOf(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
 
 // ---------------------------------------------------------- sign-in page ---
 
-var signInPage = template.Must(template.New("sign-in").Parse(`<!doctype html>
+var signInPage = template.Must(template.New("sign-in").Parse(identity.Say(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign a chat in to WebApps</title>
+<title>Sign a chat in to {product}</title>
 <style>{{.Style}}</style></head><body><main>
-<h1>Sign a chat in to WebApps</h1>
+<h1>Sign a chat in to {product}</h1>
 {{if .Problem}}<p class="problem" role="alert">{{.Problem}}</p>{{end}}
 {{if .Request}}
-<p><strong>{{.Client}}</strong> asks to make and change apps in WebApps. Signed in, it goes back to <strong>{{.Back}}</strong>.</p>
+<p><strong>{{.Client}}</strong> asks to make and change apps in {product}. Signed in, it goes back to <strong>{{.Back}}</strong>.</p>
 <form method="post" action="` + authorizePath + `">
 <input type="hidden" name="request" value="{{.Request}}">
-<label for="code">The code WebApps shows (Settings, AI chats, Connect a chat)</label>
+<label for="code">The code {product} shows (Settings, AI chats, Connect a chat)</label>
 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" autofocus>
 <div class="actions"><button name="action" value="allow" class="primary">Sign in</button>
 <button name="action" value="deny">Don't sign in</button></div>
 </form>{{end}}
-</main></body></html>`))
+</main></body></html>`)))
 
 const signInStyle = `body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1d1d1f;background:#fbfbfd}main{max-width:28rem;margin:10vh auto;padding:0 1rem}h1{font-size:1.3rem}label{display:block;margin:1rem 0 .4rem;color:#555;font-size:.9rem}input{font:inherit;font-size:1.4rem;letter-spacing:.15em;padding:.5rem .7rem;width:9rem;border:1px solid #bbb;border-radius:8px}.actions{margin-top:1.2rem;display:flex;gap:.6rem}button{font:inherit;padding:.55rem 1rem;border-radius:8px;border:1px solid #bbb;background:#fff}button.primary{background:#1d1d1f;color:#fff;border-color:#1d1d1f}.problem{color:#b3261e}@media(prefers-color-scheme:dark){body{background:#17181b;color:#ececf1}button{background:#25262b;color:#ececf1}button.primary{background:#ececf1;color:#17181b}}`
 
@@ -563,9 +563,9 @@ func (rm *remote) authorizeRequest(w http.ResponseWriter, r *http.Request, name 
 	clientID := q.Get("client_id")
 	client, err := rm.clientOf(r.Context(), clientID)
 	if err != nil {
-		problem := "This chat isn't registered here. Connect again from the chat, with a connection open in WebApps."
+		problem := identity.Say("This chat isn't registered here. Connect again from the chat, with a connection open in {product}.")
 		if documentID(clientID) {
-			problem = "WebApps couldn’t verify this chat’s sign-in details. Try connecting again from the chat."
+			problem = identity.Say("{product} couldn’t verify this chat’s sign-in details. Try connecting again from the chat.")
 		}
 		showSignIn(w, 400, "", map[string]any{"Problem": problem})
 		return
@@ -631,7 +631,7 @@ func signInData(id string, c clientMeta, redirect, problem string) map[string]an
 	return d
 }
 
-// authorizeAnswer is the person's answer on the page: the code WebApps shows,
+// authorizeAnswer is the person's answer on the page: the code ytre shows,
 // while a connection is open there. The post must come from the page itself.
 func (rm *remote) authorizeAnswer(w http.ResponseWriter, r *http.Request, name string) {
 	iss := issuerOf(name)
@@ -667,15 +667,15 @@ func (rm *remote) authorizeAnswer(w http.ResponseWriter, r *http.Request, name s
 	case c == nil:
 		rm.mu.Unlock()
 		showSignIn(w, 403, req.redirect, signInData(form.Get("request"), req.client, req.redirect,
-			"No connection is open in WebApps. Open Settings, AI chats, Connect a chat, then enter its code here."))
+			identity.Say("No connection is open in {product}. Open Settings, AI chats, Connect a chat, then enter its code here.")))
 		return
 	case !sameCode(form.Get("code"), c.code):
 		c.tries++
-		problem := "That isn't the code WebApps shows."
+		problem := identity.Say("That isn't the code {product} shows.")
 		if c.tries >= connectTries {
 			rm.oauth.connect = nil
 			rm.changedLocked()
-			problem = "That isn't the code WebApps shows, too many times: this connection is closed. Open a new one in WebApps."
+			problem = identity.Say("That isn't the code {product} shows, too many times: this connection is closed. Open a new one in {product}.")
 		}
 		rm.mu.Unlock()
 		showSignIn(w, 403, req.redirect, signInData(form.Get("request"), req.client, req.redirect, problem))
@@ -910,7 +910,7 @@ func (rm *remote) serveRevoke(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// serveRegister: RFC 7591, while a connection is open in WebApps (none is
+// serveRegister: RFC 7591, while a connection is open in ytre (none is
 // needed for a chat with a metadata document). Every client is public: the
 // method is none, whatever was asked (3.2.1 lets a server say what it gives).
 func (rm *remote) serveRegister(w http.ResponseWriter, r *http.Request) {
@@ -963,7 +963,7 @@ func (rm *remote) serveRegister(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Pragma", "no-cache")
 	lockedReply(w, &rm.mu, func() (int, any) {
 		if rm.connectOpenLocked() == nil {
-			return 403, oauthProblem("access_denied", "No connection is open in WebApps: open Settings, AI chats, Connect a chat, then add this connector again.")
+			return 403, oauthProblem("access_denied", identity.Say("No connection is open in {product}: open Settings, AI chats, Connect a chat, then add this connector again."))
 		}
 		rm.pruneClientsLocked(now)
 		if len(rm.clients) >= maxClients {

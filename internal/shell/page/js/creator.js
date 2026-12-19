@@ -7,7 +7,7 @@ import { w } from "./words.js";
 export function creatorMark() {
     return h("span", { class: "creator-mark", "aria-hidden": "true" }, icon(icons.creator));
 }
-/** Only the unchanged WebApps starter files qualify. Never inspect an app's frame. */
+/** Only the unchanged ytre starter files qualify. Never inspect an app's frame. */
 export function starterPreview(name, open, ask = true) {
     return h("div", { class: "preview-empty" }, creatorMark(), h("strong", { text: name }), h("span", { text: w(open ? "draftHint" : ask ? "previewSoon" : "previewFiles") }), open && h("button", { class: "button primary", type: "button", onclick: open, text: w("openCreator") }));
 }

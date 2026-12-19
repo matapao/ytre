@@ -677,7 +677,7 @@ func TestShellChatIsTheirOwnAgent(t *testing.T) {
 	if !strings.Contains(args, "--mcp-config") || !strings.Contains(args, "--permission-prompt-tool\nmcp__webapps__permission") {
 		t.Fatalf("args:\n%s", args)
 	}
-	// WebApps' one rule for an app, and nothing else of its own.
+	// ytre's one rule for an app, and nothing else of its own.
 	if got := waitFile(t, filepath.Join(out, "instructions")); got != appRule {
 		t.Fatalf("instructions: %q", got)
 	}
@@ -854,7 +854,7 @@ func TestShippedApps(t *testing.T) {
 	}
 }
 
-// An app kept before WebApps recorded where its apps came from is started over
+// An app kept before ytre recorded where its apps came from is started over
 // by a newer one shipped with the program: the old one's document and folders
 // go, and it is kept as shipped from then on. One with a record of its own
 // stays the person's.
@@ -872,7 +872,7 @@ func TestShippedStartsOverAppKeptBeforeRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// As an older WebApps kept desk: no record of it in apps.json.
+	// As an older ytre kept desk: no record of it in apps.json.
 	all, err := readMetaChecked(data)
 	if err != nil {
 		t.Fatal(err)

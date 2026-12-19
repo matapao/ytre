@@ -51,9 +51,9 @@ export async function exerciseSteering(phone, { query, check, until }) {
     if (method === "GET" && path === "/shell/seat") return new Response(null, { status: 404 });
     if (method === "GET" && path === "/shell/public") return Response.json({
       apps: [app, other], installers: [
-        { system: "macos", arch: "universal", url: location.origin + "/WebApps.dmg", version: "0.1.5", signing: "notarized" },
-        { system: "linux", arch: "amd64", url: location.origin + "/WebApps-linux-amd64.run", signing: "unsigned" },
-        { system: "linux", arch: "arm64", url: location.origin + "/WebApps-linux-arm64.run", signing: "unsigned" },
+        { system: "macos", arch: "universal", url: location.origin + "/ytre.dmg", version: "0.1.5", signing: "notarized" },
+        { system: "linux", arch: "amd64", url: location.origin + "/ytre-linux-amd64.run", signing: "unsigned" },
+        { system: "linux", arch: "arm64", url: location.origin + "/ytre-linux-arm64.run", signing: "unsigned" },
         { system: "windows" },
       ],
     });
@@ -96,7 +96,7 @@ export async function exerciseSteering(phone, { query, check, until }) {
     location.hash = "split=cols&p=a,b";
     await until(() => all(".app-frame").length === 2, "shared split link stopped working on a phone");
   } else if (!phone) {
-    const mac = query('#dock a[download][href$="/WebApps.dmg"]');
+    const mac = query('#dock a[download][href$="/ytre.dmg"]');
     check(mac?.textContent === "macOS" && mac.title.includes("0.1.5") && mac.querySelector(".icon") && mac.offsetWidth &&
       !query("#dock-macos") && all('#dock a[href$=".dmg"]').length === 1, "expected a single direct Mac download");
     const hint = query("#dock .download-hint");
@@ -107,8 +107,8 @@ export async function exerciseSteering(phone, { query, check, until }) {
     check(!/Notarized|Unsigned|127\.0\.0\.1|localhost|\b(?:MiB|MB)\b/i.test(query("#dock").textContent),
       "unexpected installer metadata or numeric address");
     check(query('#dock button[popovertarget="dock-linux"]')?.textContent === "Linux" &&
-      query('#dock-linux [href$="/WebApps-linux-amd64.run"][download]')?.textContent === "Intel or AMD" &&
-      query('#dock-linux [href$="/WebApps-linux-arm64.run"][download]')?.textContent === "Arm", "Linux processor menu");
+      query('#dock-linux [href$="/ytre-linux-amd64.run"][download]')?.textContent === "Intel or AMD" &&
+      query('#dock-linux [href$="/ytre-linux-arm64.run"][download]')?.textContent === "Arm", "Linux processor menu");
     tools();
     const image = qrImage(link);
     await until(() => query("#steer-preview img")?.src === image, "missing local QR preview");

@@ -5,6 +5,7 @@
 // sign in, or touch keys. On a device, it renames nothing and adds no device either: those are the computer's. Making and changing apps are the shell's own tools of its turns (apptools.go). The
 // descriptions are the agent's, in English, whatever the page's language.
 import { CREATOR, LAYOUTS, MAX_PANES, makeOf, sizesFor, viewOf } from "./layout.js";
+import { product } from "./words.js";
 const LAYOUT_WORDS = {
     cols: "side by side",
     rows: "stacked",
@@ -145,7 +146,7 @@ export function assistantFunctions(host) {
         },
         ...(rename ? [{
                 name: "rename_computer",
-                description: "Gives WebApps on this computer the name the person calls it: its window, its icon and other devices show it.",
+                description: "Gives " + product + " on this computer the name the person calls it: its window, its icon and other devices show it.",
                 input: { type: "object", properties: { name: nameProp("The name") }, required: ["name"] },
                 run: async (args) => {
                     const name = textOf(args.name);

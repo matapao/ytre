@@ -329,7 +329,7 @@ func readApp(dir string) (AppInfo, error) {
 		return app, fmt.Errorf("app.json: id %q must be lowercase letters, digits and dashes", app.ID)
 	}
 	if app.ID == "shell" { // the shell's own: its chat is the person's own agent
-		return app, errors.New(`app.json: the id "shell" is WebApps' own`)
+		return app, errors.New(identity.Say(`app.json: the id "shell" is {product's} own`))
 	}
 	if app.Name == "" {
 		app.Name = app.ID
@@ -517,7 +517,7 @@ func scanShipped(data, shipped string, srv *gates.Server, base []byte) ([]AppInf
 		}
 		plan := installation{kind: "shipped", id: app.ID, check: func(a AppInfo) error { return validateOffline(data, a, base) }}
 		if have, err := readApp(appDir(data, app.ID)); err == nil {
-			// One kept before WebApps recorded where apps come from starts over (install.go).
+			// One kept before ytre recorded where apps come from starts over (install.go).
 			kept := m == (appMeta{})
 			if !newer(app.Version, have.Version) || !kept && (m.Kind != "shipped" || m.Source != nil || m.Locked && !m.Maker) {
 				continue
@@ -729,7 +729,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 			appMeta
 			Build   string     `json:"build,omitempty"`
 			Starter bool       `json:"starter,omitempty"`
-			Changed bool       `json:"changed,omitempty"` // locked, and changed outside WebApps since (seal.go)
+			Changed bool       `json:"changed,omitempty"` // locked, and changed outside ytre since (seal.go)
 			Status  *appStatus `json:"status,omitempty"`  // what waits for the person, works or ended since they last looked
 		}
 		who := callerOf(r)

@@ -13,7 +13,7 @@ import (
 
 // A name is what a file's name may be on each system, on one line.
 func TestCheckName(t *testing.T) {
-	for in, want := range map[string]string{"  Kontoret på Sogn ": "Kontoret på Sogn", "WebApps": "WebApps", "Robot 2": "Robot 2"} {
+	for in, want := range map[string]string{"  Kontoret på Sogn ": "Kontoret på Sogn", "Kontoret": "Kontoret", "Robot 2": "Robot 2"} {
 		if got, err := checkName(in); err != nil || got != want {
 			t.Errorf("%q: %q %v", in, got, err)
 		}
@@ -28,14 +28,14 @@ func TestCheckName(t *testing.T) {
 // The macOS app is renamed beside where it is, never over another app.
 func TestRenameApp(t *testing.T) {
 	dir := t.TempDir()
-	app := filepath.Join(dir, "WebApps.app")
+	app := filepath.Join(dir, "Office.app")
 	if err := os.MkdirAll(filepath.Join(app, "Contents", "Helpers"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if got := appBundleOf(filepath.Join(app, "Contents", "Helpers", "webapps-shell")); got != app {
+	if got := appBundleOf(filepath.Join(app, "Contents", "Helpers", "program")); got != app {
 		t.Fatalf("bundle: %q", got)
 	}
-	if got := appBundleOf(filepath.Join(dir, "webapps-shell")); got != "" {
+	if got := appBundleOf(filepath.Join(dir, "program")); got != "" {
 		t.Fatalf("a program in no app: %q", got)
 	}
 	to, err := renameApp(app, "Kontoret")

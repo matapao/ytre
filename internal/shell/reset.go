@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
@@ -125,7 +126,7 @@ func sameSource(have, src *source) bool {
 
 // errElsewhere: the command line replaces no app installed from elsewhere,
 // whose data and permissions would go with it unseen.
-var errElsewhere = errors.New("an app of that id is installed from elsewhere: replace it in WebApps (Add an app), which says what goes with it")
+var errElsewhere = errors.New(identity.Say("an app of that id is installed from elsewhere: replace it in {product} (Add an app), which says what goes with it"))
 
 // Capture the old tools before a replacement or deletion changes the graph.
 func (s *shell) retirement(id, host string) func() error {

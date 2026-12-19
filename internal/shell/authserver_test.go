@@ -40,7 +40,7 @@ func (r *remoteEnv) noFollow() *http.Client {
 	return &c
 }
 
-// openConnect opens a connection in WebApps, as the person does: the
+// openConnect opens a connection in ytre, as the person does: the
 // connector's address and the code to sign a chat in with.
 func (r *remoteEnv) openConnect(body string) (code string) {
 	r.t.Helper()
@@ -199,7 +199,7 @@ func TestOAuthDiscovery(t *testing.T) {
 }
 
 // The MCP SDK's own client, registering (RFC 7591), signs in on the page with
-// the code of a connection open in WebApps, and makes an app with the
+// the code of a connection open in ytre, and makes an app with the
 // permission given there; a second chat can't use the same connection.
 func TestOAuthSignInRegistered(t *testing.T) {
 	r := newRemote(t)
@@ -445,7 +445,7 @@ func TestOAuthLoopbackMismatch(t *testing.T) {
 // Every rule, by plain HTTP as any client sends it.
 func TestOAuthRules(t *testing.T) {
 	r := newRemote(t)
-	// Registering needs a connection open in WebApps.
+	// Registering needs a connection open in ytre.
 	if st, _ := r.register(t); st != 403 {
 		t.Fatalf("registered with no connection open: %d", st)
 	}
@@ -606,7 +606,7 @@ func TestOAuthRules(t *testing.T) {
 }
 
 // A code used twice ends the sign-in it gave; revoking a refresh token, or
-// removing the chat in WebApps, ends one at once.
+// removing the chat in ytre, ends one at once.
 func TestOAuthEnds(t *testing.T) {
 	r := newRemote(t)
 	signIn := func() (access, refresh, client, authCode, verifier string) {
@@ -652,7 +652,7 @@ func TestOAuthEnds(t *testing.T) {
 	}
 	r.s.remote.mu.Unlock()
 	if res, _ := r.do("DELETE", "/shell/remote/assistants/"+id, "", nil); res.StatusCode != 204 || r.mcpStatus(t, access, "") != 401 {
-		t.Fatal("a chat removed in WebApps kept its token")
+		t.Fatal("a chat removed here kept its token")
 	}
 	// A connection past its five minutes signs nothing in.
 	code := r.openConnect(`{}`)

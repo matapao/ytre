@@ -80,11 +80,11 @@ func TestLaunchHandsOverToNewerProgram(t *testing.T) {
 	stepped := make(chan struct{}, 1)
 	e.s.stepDown = func() { stepped <- struct{}{} }
 	printOf := func(body string) string {
-		p := filepath.Join(t.TempDir(), "webapps-shell")
+		p := filepath.Join(t.TempDir(), "program")
 		backupWrite(t, p, body)
 		return programPrint(p)
 	}
-	exe := filepath.Join(t.TempDir(), "webapps-shell")
+	exe := filepath.Join(t.TempDir(), "program")
 	backupWrite(t, exe, "the program as it started")
 	e.s.exe, e.s.program = exe, programPrint(exe)
 	ask := func(token string, me launcher) error {
@@ -117,7 +117,7 @@ func TestLaunchHandsOverToNewerProgram(t *testing.T) {
 	newer := printOf("the program that replaced it")
 	opened(launcher{})
 	opened(launcher{program: e.s.program})
-	opened(launcher{program: newer}) // another copy of WebApps: this one's own file is as it was
+	opened(launcher{program: newer}) // another copy of ytre: this one's own file is as it was
 	backupWrite(t, exe, "the program that replaced it")
 	handedOver(launcher{program: newer})
 	opened(launcher{program: printOf("the program as it started")}) // the older copy doesn't take over

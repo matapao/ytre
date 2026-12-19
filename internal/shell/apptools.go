@@ -4,7 +4,7 @@ package shell
 // app's maker, and a Claude Code or Codex the person adds the shell to as an
 // MCP server (/mcp). With them an agent reads what an app's page can use,
 // and puts an app it made among the person's apps, where its icon shows on
-// the shell's home. They say what WebApps offers, never how an app looks.
+// the shell's home. They say what ytre offers, never how an app looks.
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/ytre/internal/gates"
+	"github.com/matapao/ytre/internal/identity"
 )
 
 type appTool struct {
@@ -29,14 +30,14 @@ func (s *shell) appTools(edits *turnEdits) []appTool {
 	tools := []appTool{
 		{
 			tool: &mcp.Tool{Name: "app_api", Title: "What an app can use", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-				Description: "What a WebApps app's page can use: app.json, its origin and token, and the API for its document, " +
+				Description: identity.Say("What a {product} app's page can use: app.json, its origin and token, and the API for its document, ") +
 					"its actions, folders, its connections to services and its calls waiting for the person.",
 				InputSchema: map[string]any{"type": "object"}},
 			run: func(map[string]any) *mcp.CallToolResult { return textResult(appAPI) },
 		},
 		{
 			tool: &mcp.Tool{Name: "list_apps", Title: "The installed apps", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-				Description: "The web apps installed in WebApps: each one's id, name, version and description.",
+				Description: identity.Say("The web apps installed in {product}: each one's id, name, version and description."),
 				InputSchema: map[string]any{"type": "object"}},
 			run: func(map[string]any) *mcp.CallToolResult {
 				var out strings.Builder
@@ -62,7 +63,7 @@ func (s *shell) appTools(edits *turnEdits) []appTool {
 }
 
 func (s *shell) installTool(edits *turnEdits) appTool {
-	description := "Install a web app in WebApps from a folder on this computer, or update the one installed with its id. "
+	description := identity.Say("Install a web app in {product} from a folder on this computer, or update the one installed with its id. ")
 	install := s.installApp
 	if edits != nil {
 		description = "Install a new app from a complete local folder. For an existing app use read_app and deploy_app. "
@@ -74,7 +75,7 @@ func (s *shell) installTool(edits *turnEdits) appTool {
 				"The folder holds app.json and the app's page, index.html, with what the page loads beside it (relative paths): " +
 				"any framework or library it uses too, so it works offline. " +
 				`app.json: {"id": lowercase letters, digits and dashes, "name", "version", "description", "icon": an image file in the folder}. ` +
-				"WebApps serves the folder as the app's own site, and its icon shows on the WebApps home.",
+				identity.Say("{product} serves the folder as the app's own site, and its icon shows on the {product} home."),
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 				"folder": strProp("The app's folder: an absolute path"),
 			}, "required": []string{"folder"}}},
@@ -84,7 +85,7 @@ func (s *shell) installTool(edits *turnEdits) appTool {
 			if err != nil {
 				return errorResult("%s", err)
 			}
-			return textResult(fmt.Sprintf("Installed %s %s (%s). It is on the WebApps home now.", app.Name, app.Version, app.ID))
+			return textResult(fmt.Sprintf("Installed %s %s (%s). It is on the %s home now.", app.Name, app.Version, app.ID, identity.This.Name))
 		},
 	}
 }
@@ -120,9 +121,9 @@ func (s *shell) installApp(folder string) (AppInfo, error) {
 }
 
 // appAPI is what an app's page can use, as app_api tells it.
-const appAPI = `A WebApps app is a folder of static files: app.json and index.html, with what the page loads beside it (relative paths):
+var appAPI = identity.Say(`A {product} app is a folder of static files: app.json and index.html, with what the page loads beside it (relative paths):
 any framework or library it uses too, copied or built into the folder, so it loads nothing from elsewhere and works offline.
-WebApps serves it at an origin of its own, at /apps/<id>/, and opens it with #token=<the app's token> in its address: the
+{product} serves it at an origin of its own, at /apps/<id>/, and opens it with #token=<the app's token> in its address: the
 page takes the token from location.hash, keeps it (sessionStorage), and sends it with every call below as
 "Authorization: Bearer <token>", to its own origin. Its id is in its address (location.pathname is /apps/<id>/): the
 page reads it from there rather than writing it in, so a copy of the app, under an id of its own, works as well. An app
@@ -134,7 +135,7 @@ app.json
   updated only from where it came.
 - https (optional): [{"name", "method": "GET" | "POST", "url"}]: exact addresses the page may reach, each through
   GET or POST /shell/apps/<id>/https/<name>. The browser blocks direct external requests. Bundle assets
-  locally and keep credentials out of the app. Changing these grants requires the owner's review in WebApps.
+  locally and keep credentials out of the app. Changing these grants requires the owner's review in {product}.
 
 Its document
 - GET /shell/apps/<id>/state: the app's one JSON document (null before the first save), its revision in the ETag header.
@@ -148,7 +149,7 @@ Actions and optional work
   run:async ({text}) => saveNote(text)}]). Reuse the same handlers, validation and permission checks as the controls.
   Register once per page. Names use lowercase letters, digits and underscores and start with a letter. Inputs are strings.
   Return only the data needed for that step. Never offer an approval, evaluation of arbitrary code, credentials or raw storage.
-- GET /shell/work returns {available}. Only for work the person chose to send to WebApps, POST /shell/work with
+- GET /shell/work returns {available}. Only for work the person chose to send to {product}, POST /shell/work with
   {"description":text, "context"?:[text], "label"?:text, "destination"?:text, "folder"?:folder ("none" for temporary),
    "thread"?:earlier session in this folder, "resources"?:[tool names], "actions"?:[{"name","description","input":JSON Schema}],
    "keep"?:true to continue when the page closes}. The shell binds the app and selects the runtime. "work-chat" is reserved.
@@ -163,7 +164,7 @@ Its folders
 - /shell/folders/<id>/<folder>?op=list|read&path=<path in it> (GET), ?op=write|mkdir&path=… (POST; write's body is
   the file), DELETE: the folder gone.
 
-Its connections: services the person's agent uses as tools, whose keys and sign-in WebApps keeps
+Its connections: services the person's agent uses as tools, whose keys and sign-in {product} keeps
 - GET /shell/connections?app=<id>: {connections: its own, shared: the person's own and other apps' they let it use on
   their behalf}, each with its tools' names, which a turn's tools name. What a turn sends with a shared one waits for
   the person, whatever the app's own rule for it.
@@ -179,11 +180,11 @@ Optional resources for independent channels within this installation
   alias in graph exports. The same tool may have different aliases for different instances. Omitting instance uses
   this app's default channel.
 - Or POST {"kind":"https","name":"work","target":"feedback","method":"POST"} for an exact app.json address.
-  Send the id as X-WebApps-Instance on that address's /https request. The header stays in WebApps.
+  Send the id as X-WebApps-Instance on that address's /https request. The header stays in {product}.
 - Up to 64 named instances per app. Names are unique per kind. DELETE /shell/apps/<id>/resources/<instance> to
   cancel and release. A restart, replacement or withdrawn grant ends the affected IDs. Never reuse an old ID.
 - For a call with an instance, show its name, keep cards separate by item ID and send the instance and displayed
   digest with the person's decision. A standing approval for an instance ends when it does.
 
 Its calls waiting for the person: a tool's call in "ask" mode waits until the person decides
-- GET /boxes: those waiting. POST /boxes/<item>/approve or /reject.`
+- GET /boxes: those waiting. POST /boxes/<item>/approve or /reject.`)

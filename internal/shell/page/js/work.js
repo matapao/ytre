@@ -5,7 +5,7 @@ import { connect, definitions, ready, reviewable, validInput } from "./actions.j
 import { Conversation, conversationDom, emptyConversation } from "./chat.js";
 import { byId as $, h, icon, refreshTimes, timeEl } from "./dom.js";
 import { icons } from "./icons.js";
-import { w } from "./words.js";
+import { product, w } from "./words.js";
 function appName(app) {
     const name = app.name.replace(/[\p{Cc}\p{Bidi_Control}\u200b\u2028\u2029]/gu, "").trim();
     return name && name !== app.id ? name + " · " + app.id : app.id;
@@ -373,7 +373,7 @@ export function setupWork(appFor, stopped, ask, open, close) {
     function workRow(t) {
         const project = t.app === "shell" && t.folder?.startsWith("make:") ? t.folder.slice(5) : "";
         const app = appFor(t.app);
-        const from = project ? w("creator") : t.app === "shell" ? "WebApps" : app ? appName(app) : t.app;
+        const from = project ? w("creator") : t.app === "shell" ? product : app ? appName(app) : t.app;
         const runtime = t.runtime === "claude-code" ? "Claude Code" : t.runtime === "codex" ? "Codex" : "";
         const place = t.folder === "work-chat" || t.folder === "chat" ? w("conversation") : t.folder;
         const to = [project || t.label || place, t.destination, runtime].filter(Boolean).join(" · ");

@@ -63,7 +63,7 @@ type fileChange struct {
 // maxPatch is the most of one file's diff shown.
 const maxPatch = 256 << 10
 
-var errLocked = errors.New("the app is locked: unlock it in WebApps first")
+var errLocked = errors.New(identity.Say("the app is locked: unlock it in {product} first"))
 
 func appDir(data, id string) string { return filepath.Join(data, "apps", id) }
 func revDir(data, id string) string { return filepath.Join(data, "revisions", id) }
@@ -100,7 +100,7 @@ func commitLocked(data, id, message string) (string, error) {
 		return "", err
 	}
 	// A page may need generated assets ignored by its own development
-	// repository. Include every served file in WebApps' private history.
+	// repository. Include every served file in ytre's private history.
 	paths, err := filesOf(appDir(data, id))
 	if err != nil {
 		return "", err

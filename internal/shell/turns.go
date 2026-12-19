@@ -35,6 +35,7 @@ import (
 	"github.com/matapao/ytre/internal/agentruntimes"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/textutil"
 )
 
@@ -386,14 +387,14 @@ func (ts *turns) Start(spec turnSpec) (*turn, error) {
 		spec.Label, spec.Destination = workLabel(spec.Label), workLabel(spec.Destination)
 	}
 	if ts.stopping || ts.base.Err() != nil {
-		return nil, errors.New("WebApps is closing")
+		return nil, errors.New(identity.Say("{product} is closing"))
 	}
 	if !ts.s.agentOn(spec.Runtime) {
-		return nil, fmt.Errorf("%s is off in WebApps. Turn it on in Settings", runtimeName(spec.Runtime))
+		return nil, fmt.Errorf("%s is off in %s. Turn it on in Settings", runtimeName(spec.Runtime), identity.This.Name)
 	}
 	if spec.Make != "" {
 		if spec.App != "shell" {
-			return nil, errors.New("only WebApps' own turns make apps")
+			return nil, errors.New(identity.Say("only {product's} own turns make apps"))
 		}
 		if _, ok := ts.s.installed(spec.Make); !ok {
 			return nil, errors.New("no such app")
@@ -543,16 +544,16 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		}
 		summary := "A turn " + word + ": " + textutil.Clip(textutil.FirstLine(text+failure), 160)
 		if spec.App == "shell" {
-			// Activity describes WebApps' own result. A runtime's reply is not proof of an install.
+			// Activity describes ytre's own result. A runtime's reply is not proof of an install.
 			summary = spec.ownerLabel() + " replied."
 			switch {
 			case !ok || t.overflow || ctx.Err() != nil:
 				summary = spec.ownerLabel() + " could not finish."
 			case revision != "":
-				summary = "Saved changes to " + spec.Make + " in WebApps."
+				summary = "Saved changes to " + spec.Make + identity.Say(" in {product}.")
 			case saved:
 				data["savedApp"], data["savedBuild"] = edits.savedApp, edits.savedBuild
-				summary = "Saved " + edits.savedApp + " in WebApps."
+				summary = "Saved " + edits.savedApp + identity.Say(" in {product}.")
 			}
 		}
 		if !spec.ownerChat {
@@ -638,7 +639,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	if own {
 		rule := appRule
 		if spec.Make != "" {
-			rule += " You are editing the open app with id " + spec.Make + ". Use this id directly. WebApps saves queued changes when the turn succeeds."
+			rule += " You are editing the open app with id " + spec.Make + identity.Say(". Use this id directly. {product} saves queued changes when the turn succeeds.")
 		}
 		instructions = append(slices.Clone(instructions), rule)
 	} else if spec.ownerChat {
@@ -677,7 +678,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 			_, revision, err = edits.pending()
 			if err != nil {
 				res.OK = false
-				res.Err = "WebApps could not save the app: " + err.Error()
+				res.Err = identity.Say("{product} could not save the app: ") + err.Error()
 			}
 		}
 	} else if spec.Make != "" {
@@ -714,18 +715,18 @@ var permissionFunc = funcSpec{Name: "permission", Description: "Asks the person 
 
 // The Assistant and maker both deliver apps on this computer, including
 // when the runtime cannot write files itself.
-const appRule = "When asked to build or change an app, deliver it inside this local WebApps installation. " +
-	"When you need a decision from the person, use the WebApps ask_user tool and wait for their answer. Never request credentials in chat. " +
-	"Use WebApps MCP tools. Create an app with deploy_app using name and files. For edits, use list_apps only if the id is unknown, " +
+var appRule = identity.Say("When asked to build or change an app, deliver it inside this local {product} installation. " +
+	"When you need a decision from the person, use the {product} ask_user tool and wait for their answer. Never request credentials in chat. " +
+	"Use {product} MCP tools. Create an app with deploy_app using name and files. For edits, use list_apps only if the id is unknown, " +
 	"read the needed files with read_app and submit the changes together in one deploy_app call with the app id. " +
 	"Prefer these tools over individual file edits and shell commands. They work with a read-only terminal. Never work around a denied request. " +
 	"Apps have app.json and index.html with local CSS, JavaScript and assets, use relative paths and work offline. " +
 	"Direct external requests are blocked. See app_api for exact HTTPS grants, which require owner approval. " +
-	"For app tasks, send a description and structured context to /shell/work. WebApps selects the agent. " +
+	"For app tasks, send a description and structured context to /shell/work. {product} selects the agent. " +
 	"To offer actions to the owner, use registerActions from /.webapps/actions.js with the app's existing handlers. " +
 	"Never create a ChatGPT Page, Site, canvas, hosted preview or sharing link for an app. Never publish elsewhere. " +
-	"Only report a save after WebApps confirms it. If local delivery fails, explain the failure. " +
-	"Keep routine replies short. Say what changed and how to use it. Mention any limits or failed checks."
+	"Only report a save after {product} confirms it. If local delivery fails, explain the failure. " +
+	"Keep routine replies short. Say what changed and how to use it. Mention any limits or failed checks.")
 
 // function asks the app's page to answer one of its functions.
 func (ts *turns) function(ctx context.Context, t *turn, name string, args map[string]any, ask string) *mcp.CallToolResult {
@@ -747,7 +748,7 @@ func (ts *turns) function(ctx context.Context, t *turn, name string, args map[st
 		if agentruntimes.SensitiveCommand(command) {
 			// Never ask the person to consent to a command they cannot review.
 			t.progress(map[string]any{"kind": "tool", "event": "permission", "name": "private_command", "state": "failed"})
-			return textResult(`{"behavior":"deny","message":"WebApps cannot show a command containing credentials. Use Settings for keys."}`)
+			return textResult(identity.Say(`{"behavior":"deny","message":"{product} cannot show a command containing credentials. Use Settings for keys."}`))
 		}
 	}
 	t.mu.Lock()

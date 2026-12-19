@@ -16,6 +16,7 @@ import (
 
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/resources"
 )
 
@@ -224,7 +225,7 @@ const maxWait = 280
 // names of the turn's tools, functions and asks. ask is the ask whose agent
 // it is, or "" for the turn's own.
 func (ts *turns) server(t *turn, origin *graph.Origin, exposed map[string]bool, ask string) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: "WebApps", Version: graph.Version}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: identity.This.Name, Version: graph.Version}, nil)
 	gs, g := ts.s.srv, ts.s.g
 	// A delegated question can share a connector with its caller. Sharing
 	// the connector never gives it the caller's paginated responses.

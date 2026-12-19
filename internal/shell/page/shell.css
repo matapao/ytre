@@ -4113,7 +4113,7 @@ body.resizing .maker-frame { pointer-events: none; }
   }
 }
 
-/* A locked app changed outside WebApps: said under its name, as it isn't run. */
+/* A locked app changed outside ytre: said under its name, as it isn't run. */
 .app-changed {
   max-width: 10rem;
   overflow-wrap: anywhere;
@@ -4476,7 +4476,7 @@ body.resizing .maker-frame { pointer-events: none; }
   color: color-mix(in srgb, var(--wall-ink) 78%, transparent);
 }
 
-/* WebApps' license, in small type at the very foot, under the dock: the whole of it when chosen. */
+/* ytre's license, in small type at the very foot, under the dock: the whole of it when chosen. */
 .public:not(.steering) .dock {
   bottom: calc(40px + env(safe-area-inset-bottom));
 }

@@ -13,7 +13,7 @@ if (role === "legacy") {
   delete JSON.rawJSON;
 }
 Object.defineProperty(navigator, "languages", { value: [locale] });
-const { w, lang, program } = await import("/shell/js/words.js");
+const { w, lang, product, program } = await import("/shell/js/words.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
@@ -69,7 +69,7 @@ let offlineApp = role === "seat-pwa";
 const app = (id, installation) => ({ id, installation, build: "original", name: id.toUpperCase(), url: "/frame?" + installation });
 let apps = [app("a", "first"), app("b", "second")];
 if (role === "seat-pwa") apps[1].url = location.origin + "/.webapps/open/b";
-// WebApps as it is first opened: no app, no Creator and no agent.
+// ytre as it is first opened: no app, no Creator and no agent.
 const fresh = role === "fresh";
 if (fresh) apps = [];
 let parts = fresh ? { creator: false, agents: [] } : { creator: true, agents: ["claude-code", "codex"] };
@@ -372,7 +372,7 @@ async function directPairing() {
   HTMLAnchorElement.prototype.click = function () { file = this; };
   dialog.querySelector(".remote-code button").click();
   HTMLAnchorElement.prototype.click = click;
-  check(file?.download === "WebApps.cer" && file.href.startsWith("blob:"), "no local certificate download");
+  check(file?.download === product + ".cer" && file.href.startsWith("blob:"), "no local certificate download");
   dialog.querySelector(".primary").click();
   directCert = btoa("wrong");
   await refused("accepted a mismatched certificate");

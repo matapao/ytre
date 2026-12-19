@@ -1,7 +1,7 @@
 package shell
 
-// The parts of WebApps the person can do without: Creator, and the agents
-// that may work here. A new WebApps starts with none: the person adds apps and
+// The parts of ytre the person can do without: Creator, and the agents
+// that may work here. A new ytre starts with none: the person adds apps and
 // uses them, and turns on the rest in Settings. No agent starts before that,
 // and only Settings looks for one.
 

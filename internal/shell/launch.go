@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/matapao/ytre/internal/gates"
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // Native launchers prove possession of this profile's token. Approved local
@@ -187,16 +188,16 @@ func awaitProfile(ctx context.Context, data string) error {
 			return f.Close()
 		}
 		if wait.Err() != nil {
-			return errors.New("the WebApps that was running didn't close: open WebApps again in a moment")
+			return errors.New(identity.Say("the {product} that was running didn't close: open {product} again in a moment"))
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 }
 
 var (
-	errWrongShell  = errors.New("the address is in use by a different program or WebApps profile")
-	errHandedOver  = errors.New("the WebApps that was running steps down for this one")
-	errOlderWebApp = errors.New("another WebApps is already running, perhaps an older one: restart the computer, then open WebApps again")
+	errWrongShell  = errors.New(identity.Say("the address is in use by a different program or {product} profile"))
+	errHandedOver  = errors.New(identity.Say("the {product} that was running steps down for this one"))
+	errOlderWebApp = errors.New(identity.Say("another {product} is already running, perhaps an older one: restart the computer, then open {product} again"))
 )
 
 type launcher struct {

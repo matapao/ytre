@@ -1,6 +1,6 @@
 // The owner sees a combined queue. App origins see only their own calls.
 // Every decision still names one server-issued ID and its reviewed digest.
-import { w } from "./words.js";
+import { product, w } from "./words.js";
 import { api, apiResponse, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview } from "./api.js";
 import { byId as $, h, icon, timeEl, refreshTimes, timestamp } from "./dom.js";
 import { icons } from "./icons.js";
@@ -142,7 +142,7 @@ export function setupBoxes({ visible, onPending, title, isStopped }) {
         const req = it.request || {};
         const flags = Array.isArray(it.flags) ? it.flags : [];
         const errLine = h("p", { class: "error-line small", role: "alert", hidden: true });
-        const source = it.app && it.app !== "shell" ? [it.app, it.folder].filter(Boolean).join(" / ") : "WebApps";
+        const source = it.app && it.app !== "shell" ? [it.app, it.folder].filter(Boolean).join(" / ") : product;
         const service = req.service || req.client || it.node;
         const direction = (box === "outbox" ? [source, service] : [service, source]).join(" → ");
         const head = h("header", { class: "card-head" }, h("div", { class: "card-what" }, h("span", { class: "action action-" + effectClass(req), text: actionOf(req, box) }), h("span", { class: "dot", "aria-hidden": "true", text: "·" }), h("span", { class: "service", text: req.service || req.client || "" })), timeEl(it.created));

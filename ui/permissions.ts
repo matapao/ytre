@@ -2,7 +2,7 @@
 // redacted input. Neither the preview nor the full details are sent back.
 import { exactReviewNumbers, isRecord, text } from "./api.js";
 import { h, timeEl } from "./dom.js";
-import { w } from "./words.js";
+import { product, w } from "./words.js";
 
 // The previous UI saved its built-in tool decisions as plain notes.
 const previous = new Map(["Read", "Write", "Edit", "Bash"].flatMap((tool) => [
@@ -54,7 +54,7 @@ export function permissionTitle(agent: string, tool: string): HTMLElement {
       title.textContent = w("wantsToUse", agent).replace("{tool}", () => tool);
       return title;
   }
-  const source = tool.startsWith("mcp__webapps__") ? "WebApps" : tool;
+  const source = tool.startsWith("mcp__webapps__") ? product : tool;
   title.append(h("span", { class: "muted small", text: agent + " · " + source }), action);
   return title;
 }

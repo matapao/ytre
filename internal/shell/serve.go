@@ -198,7 +198,7 @@ func Serve(ctx context.Context, o Options) error {
 // when none does, and opens a dedicated window where available.
 //
 // With what, a package file or an address (a package's, a catalogue's, a
-// webapps: link) opened with WebApps, it opens on what that offers, to install
+// webapps: link) opened with ytre, it opens on what that offers, to install
 // at the person's word.
 func Open(ctx context.Context, addr, data, app, what string) error {
 	return open(ctx, addr, data, app, what, true)
@@ -211,7 +211,7 @@ func OpenBrowser(ctx context.Context, addr, data, app, what string) error {
 
 func open(ctx context.Context, addr, data, app, what string, window bool) error {
 	if !localAddr(addr) {
-		return errors.New("WebApps opens at a loopback address only")
+		return errors.New(identity.Say("{product} opens at a loopback address only"))
 	}
 	if err := adoptData(ctx, addr, data); err != nil {
 		return err
@@ -330,7 +330,7 @@ func open(ctx context.Context, addr, data, app, what string, window bool) error 
 	return browse(ctx, page)
 }
 
-// webAppsAt says whether a WebApps page answers at addr: one of another data
+// webAppsAt says whether a ytre page answers at addr: one of another data
 // folder, or an older one, from before the launcher proved which one it is.
 func webAppsAt(ctx context.Context, addr string) bool {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/shell/", nil)
@@ -349,7 +349,7 @@ func webAppsAt(ctx context.Context, addr string) bool {
 
 // offerFile gives the running shell a package file, as an offer.
 func offerFile(ctx context.Context, client *http.Client, addr, tok, file string) (string, error) {
-	f, err := os.Open(file) //nolint:gosec // the file the person opened with WebApps
+	f, err := os.Open(file) //nolint:gosec // the file the person opened with ytre
 	if err != nil {
 		return "", err
 	}
@@ -373,7 +373,7 @@ func offerFile(ctx context.Context, client *http.Client, addr, tok, file string)
 	}
 	_ = json.NewDecoder(res.Body).Decode(&got)
 	if res.StatusCode != http.StatusOK || got.Offer.ID == "" {
-		return "", fmt.Errorf("%s isn't an app WebApps installs: %s", filepath.Base(file), got.Error)
+		return "", fmt.Errorf("%s isn't an app %s installs: %s", filepath.Base(file), identity.This.Name, got.Error)
 	}
 	return got.Offer.ID, nil
 }
@@ -407,7 +407,7 @@ func lockProfile(data string) (*os.File, error) {
 	}
 	f, err := exclusiveFile(filepath.Join(data, "profile.lock"))
 	if err != nil {
-		return nil, fmt.Errorf("cannot open this profile exclusively, close WebApps and try again: %w", err)
+		return nil, fmt.Errorf("cannot open this profile exclusively, close %s and try again: %w", identity.This.Name, err)
 	}
 	return f, nil
 }

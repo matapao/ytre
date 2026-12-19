@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="referrer" content="no-referrer" />
-    <!-- The program's name on this computer, for what the page says to run. The shell fills it in (page.go). -->
+    <!-- What this build and its program are called. The shell fills the names in (page.go). -->
+    <meta name="product" content="@NAME@" />
     <meta name="program" content="@PROGRAM@" />
-    <title>WebApps</title>
+    <title>@NAME@</title>
     <link rel="icon" id="favicon" href="/shell/icon.svg" type="image/svg+xml" />
     <!-- Added to a phone's home screen or installed, the page opens as an app of its own. -->
     <link rel="manifest" href="/shell/manifest.json" />
@@ -26,7 +27,7 @@
            a new tab, and the browser's own menu has the rest. -->
       <main class="home" id="home" aria-labelledby="home-title" hidden>
         <header class="bar">
-          <h1 class="bar-title" id="home-title">WebApps</h1>
+          <h1 class="bar-title" id="home-title">@NAME@</h1>
           <nav class="bar-nav" id="home-nav">
             <!-- What the person does with the apps, here and nowhere over an app: several side by side, or changing one. -->
             <button class="pill" id="to-split" type="button" aria-pressed="false"></button>
@@ -63,7 +64,7 @@
             <p class="error-line" id="apps-error" role="alert" hidden></p>
           </section>
         </div>
-        <!-- The computer's dock makes and adds apps. A public home offers WebApps itself. -->
+        <!-- The computer's dock makes and adds apps. A public home offers ytre itself. -->
         <nav class="dock" id="dock" hidden></nav>
         <dialog class="add-sheet" id="add-sheet" aria-labelledby="sheet-title"></dialog>
         <!-- The first time: what is where, a step at a time (tour.ts). -->
@@ -168,7 +169,7 @@
               <label class="switch-row" id="remote-master" hidden>
                 <input type="checkbox" role="switch" id="remote-on" />
                 <span>
-                  <strong id="remote-on-label">Through the WebApps hub: devices anywhere</strong>
+                  <strong id="remote-on-label">Through the @NAME@ hub: devices anywhere</strong>
                   <span class="muted" id="remote-status"></span>
                 </span>
               </label>

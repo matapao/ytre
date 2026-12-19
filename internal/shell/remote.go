@@ -2013,51 +2013,52 @@ func (rm *remote) fill(words string, device ...string) string {
 // pageWords are the device's pages' words, in its browser's language:
 // {shell} and {device} are filled in (fill).
 func pageWords(r *http.Request) deviceWords {
+	product := identity.This.Name
 	al := strings.ToLower(r.Header.Get("Accept-Language"))
 	if strings.HasPrefix(al, "nn") {
 		return deviceWords{
-			scan:       "Skann koden i WebApps for å kople til denne eininga.",
+			scan:       "Skann koden i " + product + " for å kople til denne eininga.",
 			waiting:    "Dette er <strong>{device}</strong>. På <strong>{shell}</strong>: skriv inn denne koden for å godkjenne ho. Kjem ikkje koden fram der, så godkjenn ikkje.",
 			pair:       "Kople denne eininga til <strong>{shell}</strong>, med eingongskoden derifrå.",
-			pairPlain:  "Kople denne eininga til, med eingongskoden frå WebApps.",
-			label:      "Kva kallar du eininga? Det er namnet ho står med i WebApps.",
-			needName:   "Gi eininga eit namn først: det er slik du kjenner ho att i WebApps.",
+			pairPlain:  "Kople denne eininga til, med eingongskoden frå " + product + ".",
+			label:      "Kva kallar du eininga? Det er namnet ho står med i " + product + ".",
+			needName:   "Gi eininga eit namn først: det er slik du kjenner ho att i " + product + ".",
 			codeLabel:  "Eingongskode",
 			pairButton: "Kople til",
-			badCode:    "Koden verkar ikkje: han er brukt, gått ut eller feil. Lag ein ny i WebApps.",
+			badCode:    "Koden verkar ikkje: han er brukt, gått ut eller feil. Lag ein ny i " + product + ".",
 			cantOpen:   "Appen kan ikkje opnast no. Prøv att om litt.",
-			noSession:  "Appen fekk ikkje starta ei økt. Sjekk at nettlesaren tillèt informasjonskapslar for WebApps.",
+			noSession:  "Appen fekk ikkje starta ei økt. Sjekk at nettlesaren tillèt informasjonskapslar for " + product + ".",
 			retry:      "Prøv igjen",
 		}
 	}
 	if strings.HasPrefix(al, "nb") || strings.HasPrefix(al, "no") {
 		return deviceWords{
-			scan:       "Skann koden i WebApps for å koble til denne enheten.",
+			scan:       "Skann koden i " + product + " for å koble til denne enheten.",
 			waiting:    "Dette er <strong>{device}</strong>. På <strong>{shell}</strong>: skriv inn denne koden for å godkjenne den. Kommer ikke koden fram der, så ikke godkjenn.",
 			pair:       "Koble denne enheten til <strong>{shell}</strong>, med engangskoden derfra.",
-			pairPlain:  "Koble til denne enheten, med engangskoden fra WebApps.",
-			label:      "Hva kaller du enheten? Det er navnet den står med i WebApps.",
-			needName:   "Gi enheten et navn først: det er slik du kjenner den igjen i WebApps.",
+			pairPlain:  "Koble til denne enheten, med engangskoden fra " + product + ".",
+			label:      "Hva kaller du enheten? Det er navnet den står med i " + product + ".",
+			needName:   "Gi enheten et navn først: det er slik du kjenner den igjen i " + product + ".",
 			codeLabel:  "Engangskode",
 			pairButton: "Koble til",
-			badCode:    "Koden virker ikke: den er brukt, utløpt eller feil. Lag en ny i WebApps.",
+			badCode:    "Koden virker ikke: den er brukt, utløpt eller feil. Lag en ny i " + product + ".",
 			cantOpen:   "Appen kan ikke åpnes nå. Prøv igjen om litt.",
-			noSession:  "Appen fikk ikke startet en økt. Sjekk at nettleseren tillater informasjonskapsler for WebApps.",
+			noSession:  "Appen fikk ikke startet en økt. Sjekk at nettleseren tillater informasjonskapsler for " + product + ".",
 			retry:      "Prøv igjen",
 		}
 	}
 	return deviceWords{
-		scan:       "Scan the code in WebApps to connect this device.",
+		scan:       "Scan the code in " + product + " to connect this device.",
 		waiting:    "This is <strong>{device}</strong>. On <strong>{shell}</strong>, enter this code to approve it. If it doesn't ask for one there, don't approve it.",
 		pair:       "Connect this device to <strong>{shell}</strong>, with the one-time code from there.",
-		pairPlain:  "Connect this device, with the one-time code from WebApps.",
-		label:      "What do you call this device? It's the name WebApps lists it by.",
-		needName:   "Give this device a name first: it's how you'll know it in WebApps.",
+		pairPlain:  "Connect this device, with the one-time code from " + product + ".",
+		label:      "What do you call this device? It's the name " + product + " lists it by.",
+		needName:   "Give this device a name first: it's how you'll know it in " + product + ".",
 		codeLabel:  "One-time code",
 		pairButton: "Connect",
-		badCode:    "That code doesn't work: it's used, expired or wrong. Make a new one in WebApps.",
+		badCode:    "That code doesn't work: it's used, expired or wrong. Make a new one in " + product + ".",
 		cantOpen:   "That app can't be opened now. Try again in a moment.",
-		noSession:  "The app couldn’t start a session. Check that the browser allows cookies for WebApps.",
+		noSession:  "The app couldn’t start a session. Check that the browser allows cookies for " + product + ".",
 		retry:      "Retry",
 	}
 }
@@ -2079,7 +2080,7 @@ func devicePage(w http.ResponseWriter, status int, text, more string, wait bool)
 	w.WriteHeader(status)
 	// The fragments come from this file. fill and pairForm escape all supplied text.
 	// nosemgrep: go.lang.security.audit.xss.no-fprintf-to-responsewriter.no-fprintf-to-responsewriter
-	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">%s<title>WebApps</title>
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">%s<title>`+identity.This.Name+`</title>
 <style>
 :root{color-scheme:light dark;--fg:#1d1f24;--muted:#5d6270;--bg:#eef0f4;--card:#fff;--line:#d7dbe3;--accent:#3557d6}
 @media (prefers-color-scheme:dark){:root{--fg:#e9ebf0;--muted:#9aa0ad;--bg:#111317;--card:#1b1e25;--line:#2c313b;--accent:#8ea6ff}}

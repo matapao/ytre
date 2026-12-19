@@ -10,7 +10,7 @@
 import { api, errorMessage, errorStatus, installationsOf, listIn, objectOf, stream } from "./api.js";
 import { byId as $, download, h, icon, refreshTimes, timeEl, grantButtons, appLabel, type AppIdentity } from "./dom.js";
 import { icons } from "./icons.js";
-import { w } from "./words.js";
+import { product, w } from "./words.js";
 
 interface Device {
   id: string;
@@ -435,7 +435,7 @@ function pairing(c: Code, way: Way): HTMLElement {
       root && h("span", { text: w(direct ? "directTrust" : "codeRoot") }),
       root && h("code", { text: "SHA-256 " + root.toUpperCase().replace(/.{4}/g, "$& ").trimEnd() }),
       certificate && h("button", { type: "button", class: "button", text: w("directDownload"),
-        onclick: () => download(certificate, "WebApps.cer") }),
+        onclick: () => download(certificate, product + ".cer") }),
       c.links.filter((l) => l.way === way).map((l) =>
         h("figure", { class: "remote-qr" }, h("img", { src: l.qr, alt: w("pairQR"), width: 200, height: 200 }),
           !direct && last.wrappedRelay ? copyAddress(l.link, true) : null))));

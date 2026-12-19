@@ -30,6 +30,7 @@ import (
 
 	"github.com/matapao/ytre/internal/agentruntimes"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
@@ -361,7 +362,7 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 			}
 			f := list[i]
 			if !f.Usable {
-				writeJSON(w, 400, map[string]any{"error": "WebApps can't call that one: only your agent reaches it"})
+				writeJSON(w, 400, map[string]any{"error": identity.Say("{product} can't call that one: only your agent reaches it")})
 				return
 			}
 			v, err = s.addConnector(f.Name, f.URL, "", nil, f.headers, f.From, true)
@@ -452,7 +453,7 @@ func (s *shell) connectorTools() []appTool {
 	return []appTool{
 		{
 			tool: &mcp.Tool{Name: "list_connectors", Title: "The connectors", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-				Description: "The services WebApps connects, as tools for the person's apps and agent: the person's own and each app's, " +
+				Description: identity.Say("The services {product} connects, as tools for the person's apps and agent: the person's own and each app's, ") +
 					"whether each is on, its tools, and which apps may use it on the person's behalf.",
 				InputSchema: map[string]any{"type": "object"}},
 			run: func(map[string]any) *mcp.CallToolResult {
@@ -482,7 +483,7 @@ func (s *shell) connectorTools() []appTool {
 			tool: &mcp.Tool{Name: "add_connector", Title: "Add a connector",
 				Description: "Add a service the person describes as one of their own connectors: an MCP server by its address (url), " +
 					"or a web API by its base address (base_url) and its calls. It is added off: the person turns it on, gives its key " +
-					"or signs in, and chooses the apps that may use it, in WebApps' Settings, under Connectors. Never ask for a key " +
+					identity.Say("or signs in, and chooses the apps that may use it, in {product's} Settings, under Connectors. Never ask for a key ") +
 					"or password in the chat. Prefer the provider's own MCP server where it has one.",
 				InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 					"title":    strProp("The service's name, as the person knows it"),
@@ -506,7 +507,7 @@ func (s *shell) connectorTools() []appTool {
 					return errorResult("%s", err.Error())
 				}
 				return textResult(fmt.Sprintf("Added %s, off. The person turns it on, gives its key or signs in, and chooses the apps "+
-					"that may use it in WebApps' Settings, under Connectors.", cmp.Or(v.Title, v.ID)))
+					identity.Say("that may use it in {product's} Settings, under Connectors."), cmp.Or(v.Title, v.ID)))
 			},
 		},
 	}

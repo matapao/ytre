@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>WebApps</title>
+<title>@NAME@</title>
 <style>
   :root{font:17px/1.5 system-ui,sans-serif;color-scheme:light dark}
   body{display:grid;place-items:center;min-height:90svh;margin:0 auto;padding:1rem}
@@ -13,7 +13,7 @@
   :focus-visible{outline:3px solid currentColor;outline-offset:4px}
 </style>
 <main>
-  <h1>WebApps</h1>
+  <h1>@NAME@</h1>
   <p id="status" role="status">Connecting…</p>
   <form hidden><label><span></span><input id="name" autocomplete="off" required maxlength="40"></label>
   <button id="connect" type="submit"></button></form>
@@ -29,12 +29,12 @@
   const form = document.querySelector("form")
   const name = document.querySelector("#name")
   const app = location.hostname.startsWith("a")
-  const retry = text("Open a fresh pairing link from WebApps on the computer.", "Åpne en ny koblingslenke fra WebApps på datamaskinen.", "Opne ei ny koplingslenkje frå WebApps på datamaskina.")
+  const retry = text("Open a fresh pairing link from @NAME@ on the computer.", "Åpne en ny koblingslenke fra @NAME@ på datamaskinen.", "Opne ei ny koplingslenkje frå @NAME@ på datamaskina.")
   const unavailable = text("Open the link in a browser with site storage enabled.", "Åpne lenken i en nettleser som tillater lagring.", "Opne lenkja i ein nettlesar som tillèt lagring.")
   const fail = () => {
     if (app) {
       form.hidden = true
-      status.textContent = text("Open this app again from WebApps.", "Åpne appen igjen fra WebApps.", "Opne appen på nytt frå WebApps.")
+      status.textContent = text("Open this app again from @NAME@.", "Åpne appen igjen fra @NAME@.", "Opne appen på nytt frå @NAME@.")
       return
     }
     status.textContent = retry

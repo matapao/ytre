@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"strings"
 )
 
 // Identity is one distribution's data file. Once something is installed by
@@ -51,6 +52,16 @@ func built() Identity {
 		panic("the build's identity: " + err.Error())
 	}
 	return id
+}
+
+// Say is a text for people or agents with this build's name in it, for each
+// {product}, and its possessive for each {product's}.
+func Say(text string) string {
+	its := This.Name + "'s"
+	if strings.HasSuffix(This.Name, "s") {
+		its = This.Name + "'"
+	}
+	return strings.NewReplacer("{product}", This.Name, "{product's}", its).Replace(text)
 }
 
 // What the installers' scripts, file names and registry entries can take.

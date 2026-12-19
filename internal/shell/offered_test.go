@@ -44,7 +44,7 @@ func TestOfferedApps(t *testing.T) {
 	if st != 200 || strings.Contains(b, "private") || strings.Contains(b, "installed") || h.Get("Content-Type") != "application/json" {
 		t.Fatalf("list: %d %s %v", st, b, h)
 	}
-	// As another WebApps reads it, and then fetches the package.
+	// As another ytre reads it, and then fetches the package.
 	c, ok := readCatalogue([]byte(b), "https://"+homeName+wellKnown)
 	if !ok || len(c.Apps) != 1 || c.Apps[0].Package != "https://"+homeName+"/notes.webapp" || c.Apps[0].SHA256 != digest {
 		t.Fatalf("read: %+v", c)
