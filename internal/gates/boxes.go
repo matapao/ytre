@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -76,6 +77,7 @@ type BoxItem struct {
 	AuditFailed bool           `json:"auditFailed,omitempty"`
 	Settled     *bool          `json:"settled,omitempty"` // the person's word on whether a call cut off as it went arrived
 	held        *mcp.CallToolResult
+	device      string // the paired device it was decided on
 }
 
 // matches reports whether the rule decides the item.
@@ -137,8 +139,9 @@ type boxStore struct {
 	onDeliver map[string]func() error // inbox item -> what delivering it commits
 }
 
-// KeepLog appends every decision and rule change to file, one JSON object per
-// line. Nothing is ever rewritten, so it serves as the audit trail. The file is
+// KeepLog appends every decision, sending, ending and rule change to file, one
+// JSON object per line: who asked, through what, for what, and what came of it.
+// It never holds what a call carried, only its digest. Nothing is ever rewritten, so it serves as the audit trail. The file is
 // opened for each line, so it is never held open between decisions.
 func (b *boxStore) KeepLog(file string) error {
 	if err := appendLine(file, nil); err != nil {
@@ -161,6 +164,34 @@ func (b *boxStore) record(event string, v map[string]any) bool {
 		return false
 	}
 	return true
+}
+
+// note is record for a caller without the lock.
+func (b *boxStore) note(event string, v map[string]any) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.record(event, v)
+}
+
+// about is what the log says of a call: who asked, whose tool it is and what
+// the call does there.
+func about(r *graph.Request) map[string]any {
+	e := map[string]any{"node": r.Node, "client": r.Client, "kind": r.Kind, "service": graph.Redact(r.Service),
+		"effect": r.Effect, "request": r.Digest, "askedBy": graph.Redact(r.AskedBy), "owner": r.Owner}
+	if o := r.Origin; o != nil {
+		e["app"], e["installation"], e["instance"], e["folder"], e["turn"], e["device"] =
+			o.App, o.Installation, o.Instance, o.Folder, o.Turn, o.Device
+	}
+	maps.DeleteFunc(e, func(_ string, v any) bool { return v == "" })
+	return e
+}
+
+// aboutRule is what the log says of a rule: what it covers, and who it is from.
+func aboutRule(r *graph.Rule) map[string]any {
+	e := map[string]any{"rule": r.ID, "by": graph.Redact(r.By), "decision": r.Decision, "box": r.Box, "node": r.Node, "client": r.Client,
+		"service": graph.Redact(r.Service), "effect": r.Effect, "caller": r.Caller, "target": r.Target, "request": r.Digest, "answer": r.Answer}
+	maps.DeleteFunc(e, func(_ string, v any) bool { return v == "" })
+	return e
 }
 
 // appendLine appends v to file as one line of JSON, creating the file; with v
@@ -298,11 +329,10 @@ func (b *boxStore) decide(it *BoxItem, approve bool, by, note string, edit *BoxI
 		}
 	}
 	delete(b.onDeliver, it.ID)
-	r := it.Request
-	e := map[string]any{"item": it.ID, "box": it.Box, "call": it.Call, "node": it.Node, "status": it.Status, "by": graph.Redact(by),
-		"client": r.Client, "kind": r.Kind, "request": r.Digest}
-	if it.Instance != "" {
-		e["instance"] = it.Instance
+	e := about(it.Request)
+	e["item"], e["box"], e["call"], e["status"], e["by"] = it.ID, it.Box, it.Call, it.Status, graph.Redact(by)
+	if it.device != "" {
+		e["decidedOn"] = it.device
 	}
 	if it.Box == "inbox" {
 		e["answer"] = original
@@ -377,6 +407,7 @@ func (b *boxStore) resolve(id string, approve bool, d decision, replacement *gra
 			return nil, err
 		}
 	}
+	it.device = d.device
 	b.decide(it, approve, cmp.Or(d.By, "approver"), d.Note, edit)
 	b.cond.Broadcast()
 	c := *it
@@ -516,6 +547,9 @@ func (b *boxStore) expire(h *Held) {
 	}
 	h.timer.Stop()
 	h.cancel()
+	if !h.Done {
+		b.record("ended", map[string]any{"call": h.ID, "node": h.Node, "stage": "expired", "isError": true})
+	}
 	for id, it := range b.items {
 		if it.Call != h.ID {
 			continue
@@ -538,6 +572,7 @@ func (b *boxStore) sending(h *Held, id string) bool {
 		return false
 	}
 	h.sending = id
+	b.record("sent", map[string]any{"item": id, "call": h.ID, "node": h.Node})
 	return true
 }
 
@@ -559,6 +594,7 @@ func (b *boxStore) setLocked(h *Held, stage string, final *mcp.CallToolResult) b
 		}
 		h.Done, h.Final = true, final
 		h.cancel()
+		b.record("ended", map[string]any{"call": h.ID, "node": h.Node, "stage": stage, "isError": final.IsError})
 	}
 	b.cond.Broadcast()
 	return true
@@ -567,8 +603,24 @@ func (b *boxStore) setLocked(h *Held, stage string, final *mcp.CallToolResult) b
 func (b *boxStore) cancelCall(id, owner, by, reason string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	h := b.helds[id]
-	if h == nil || h.Done || h.Owner != owner {
+	if h := b.helds[id]; h != nil && h.Owner == owner {
+		b.cancelLocked(h, by, reason)
+	}
+}
+
+// cancelAll cancels every call owner has held, as a turn that is stopped does.
+func (b *boxStore) cancelAll(owner, by, reason string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, h := range b.helds {
+		if h.Owner == owner {
+			b.cancelLocked(h, by, reason)
+		}
+	}
+}
+
+func (b *boxStore) cancelLocked(h *Held, by, reason string) {
+	if h.Done {
 		return
 	}
 	if it := b.items[h.Waiting]; it != nil && it.Status == "pending" {
@@ -613,16 +665,18 @@ func (b *boxStore) allowInstance(r *graph.Rule, it *BoxItem) {
 	b.temporary[r] = it.Request.OnWithdrawal(func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		b.removeInstanceRule(r)
+		b.removeInstanceRule(r, identity.This.Name)
 	})
-	b.record("rule added", map[string]any{"rule": r.ID, "by": graph.Redact(r.By), "instance": it.Instance})
+	e := aboutRule(r)
+	e["instance"] = it.Instance
+	b.record("rule added", e)
 }
 
-func (b *boxStore) removeInstanceRule(r *graph.Rule) {
+func (b *boxStore) removeInstanceRule(r *graph.Rule, by string) {
 	if stop := b.temporary[r]; stop != nil {
 		delete(b.temporary, r)
 		stop()
-		b.record("rule removed", map[string]any{"rule": r.ID})
+		b.record("rule removed", map[string]any{"rule": r.ID, "by": by})
 	}
 }
 
@@ -643,17 +697,17 @@ func (b *boxStore) addRule(r graph.Rule) (*graph.Rule, error) {
 		return nil, err
 	}
 	b.seq["r"], b.rules = seq, next
-	b.record("rule added", map[string]any{"rule": r.ID, "by": graph.Redact(r.By)})
+	b.record("rule added", aboutRule(&r))
 	cp := r
 	return &cp, nil
 }
 
-func (b *boxStore) RemoveRule(id string) error {
+func (b *boxStore) RemoveRule(id, by string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for r := range b.temporary {
 		if r.ID == id {
-			b.removeInstanceRule(r)
+			b.removeInstanceRule(r, by)
 			return nil
 		}
 	}
@@ -664,7 +718,7 @@ func (b *boxStore) RemoveRule(id string) error {
 				return err
 			}
 			b.rules = next
-			b.record("rule removed", map[string]any{"rule": id})
+			b.record("rule removed", map[string]any{"rule": id, "by": by})
 			return nil
 		}
 	}
@@ -844,12 +898,12 @@ func (b *boxStore) ForgetApp(app string, match func(graph.Rule) bool) error {
 		}
 		b.rules = kept
 		for _, r := range gone {
-			b.record("rule removed", map[string]any{"rule": r.ID})
+			b.record("rule removed", map[string]any{"rule": r.ID, "by": identity.This.Name})
 		}
 	}
 	for r := range b.temporary {
 		if r.Caller == caller || (match != nil && match(*r)) {
-			b.removeInstanceRule(r)
+			b.removeInstanceRule(r, identity.This.Name)
 		}
 	}
 	// Hold checks h.Done under this same lock. A service replying after

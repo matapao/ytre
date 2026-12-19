@@ -59,7 +59,7 @@ func TestInstanceRulesEndWithTheAllocation(t *testing.T) {
 			t.Fatal("temporary and permanent rules were mixed")
 		}
 		i := slices.IndexFunc(live, func(r graph.Rule) bool { return r.Target != "" })
-		if i < 0 || s.boxes.RemoveRule(live[i].ID) != nil || len(s.boxes.Rules()) != 5 {
+		if i < 0 || s.boxes.RemoveRule(live[i].ID, "approver") != nil || len(s.boxes.Rules()) != 5 {
 			t.Fatal("could not remove an instance rule")
 		}
 		s.g.Release(n.Behind.Client, one.Identity())
@@ -96,8 +96,9 @@ func TestEditedCallsKeepTheirInstance(t *testing.T) {
 		}
 		path := "/boxes/" + it.ID + "/"
 		if command(mux, "reader", path+"always", `{"scope":"tool"}`) != 403 ||
-			command(mux, "reader", path+"approve", `{"instance":"b"}`) != 409 {
-			t.Fatal("accepted a borrowed permission or a mismatched instance")
+			command(mux, "reader", path+"approve", `{"instance":"a"}`) != 403 ||
+			command(mux, "person", path+"approve", `{"instance":"b"}`) != 409 {
+			t.Fatal("accepted a borrowed permission, an app's own approval of it or a mismatched instance")
 		}
 		body := `{"instance":"a","arguments":{"key":"edited"}}`
 		if box == "inbox" {
@@ -120,7 +121,7 @@ func TestEditedCallsKeepTheirInstance(t *testing.T) {
 	}
 	s.g.Release(c.Name, other.Request.Origin.Identity())
 	if approved, _ := s.boxes.Wait(b.Waiting); approved || hits.Load() != 1 ||
-		command(mux, "reader", "/boxes/"+b.Waiting+"/approve", `{"arguments":{}}`) != 409 {
+		command(mux, "person", "/boxes/"+b.Waiting+"/approve", `{"arguments":{}}`) != 409 {
 		t.Fatal("released call could still be approved or edited")
 	}
 }

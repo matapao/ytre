@@ -82,6 +82,7 @@ type Origin struct {
 	App, Folder, Turn string
 	Installation      string // nonempty once an app has been replaced
 	Instance          string // shell-issued connector instance, empty for the app default
+	Device            string // the paired device the turn was started from, empty for this computer
 	CanSend           func() bool
 }
 

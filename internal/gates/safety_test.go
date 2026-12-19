@@ -87,10 +87,10 @@ func startAs(t *testing.T, s *Server, n *graph.Node, o *graph.Origin, by string)
 	return s.boxes.Settle(h.ID)
 }
 
-// A borrowed call (an app's, on what another owns) waits for the person on
-// the app's own cards: its own rule doesn't send it, the owner never sees it,
-// and the borrowing app decides it there.
-func TestBorrowedToolWaitsOnItsAppsCards(t *testing.T) {
+// A borrowed call (an app's, on what another owns) waits for the person. The
+// app sees it and may stop it, but neither its rule nor its page lets it
+// through, and the owner never sees it.
+func TestBorrowedToolWaitsForThePerson(t *testing.T) {
 	s, mux, n, count := localMux(t)
 	h := startAs(t, s, n, &graph.Origin{App: "borrower", Turn: "turn"}, "borrower's rule")
 	for _, box := range []string{"outbox", "inbox"} {
@@ -106,13 +106,60 @@ func TestBorrowedToolWaitsOnItsAppsCards(t *testing.T) {
 		if box == "outbox" && count.Load() != 0 {
 			t.Fatal("sent before consent")
 		}
-		if code := command(mux, "borrower", "/boxes/"+it.ID+"/approve", "{}"); code != 200 {
+		for _, action := range []string{"approve", "always"} {
+			if code := command(mux, "borrower", "/boxes/"+it.ID+"/"+action, `{"scope":"tool"}`); code != 403 {
+				t.Fatalf("its page could %s in the %s: %d", action, box, code)
+			}
+		}
+		if code := command(mux, "person", "/boxes/"+it.ID+"/approve", "{}"); code != 200 {
 			t.Fatal(code)
 		}
 		h = s.boxes.Settle(h.ID)
 	}
 	if !h.Done || h.Final.IsError || count.Load() != 1 {
 		t.Fatal(h)
+	}
+	h = startAs(t, s, n, &graph.Origin{App: "borrower", Turn: "turn"}, "")
+	if code := command(mux, "borrower", "/boxes/"+h.Waiting+"/reject", "{}"); code != 200 || count.Load() != 1 {
+		t.Fatalf("its page could not stop its own call: %d", code)
+	}
+}
+
+// A turn that is stopped takes the calls it has held with it: none of them
+// can be approved after, and another turn's are left alone.
+func TestStoppedTurnCancelsItsCalls(t *testing.T) {
+	s, mux, n, count := localMux(t)
+	log := filepath.Join(t.TempDir(), "log")
+	if err := s.KeepLog(log); err != nil {
+		t.Fatal(err)
+	}
+	stopped := startAs(t, s, n, &graph.Origin{App: "provider", Turn: "one", Device: "phone"}, "")
+	other := startAs(t, s, n, &graph.Origin{App: "provider", Turn: "two"}, "")
+	s.CancelTurn("one")
+	if h, _ := s.Held(stopped.ID); !h.Done || !h.Final.IsError {
+		t.Fatal("a stopped turn's call is still held")
+	}
+	if code := command(mux, "person", "/boxes/"+stopped.Waiting+"/approve", "{}"); code != 409 {
+		t.Fatalf("approved after the turn was stopped: %d", code)
+	}
+	if code := command(mux, "person", "/boxes/"+other.Waiting+"/approve", "{}"); code != 200 {
+		t.Fatalf("another turn's call went with it: %d", code)
+	}
+	if h := s.boxes.Settle(other.ID); !h.Done || h.Final.IsError || count.Load() != 1 {
+		t.Fatal(h)
+	}
+	raw, err := os.ReadFile(log) //nolint:gosec // the log the test named in its own temporary folder
+	if err != nil {
+		t.Fatal(err)
+	}
+	var line struct{ Event, App, Turn, Device, Effect, Status, By, Call string }
+	first, _, _ := strings.Cut(string(raw), "\n")
+	if err := json.Unmarshal([]byte(first), &line); err != nil {
+		t.Fatal(err)
+	}
+	if line.Event != "decision" || line.App != "provider" || line.Turn != "one" || line.Device != "phone" || line.Effect == "" ||
+		line.Status != "rejected" || line.By != "the turn (stopped)" || line.Call != stopped.ID {
+		t.Fatalf("the log doesn't say who asked, for what and what came of it: %s", first)
 	}
 }
 
@@ -149,7 +196,7 @@ func TestDecisionAtomicity(t *testing.T) {
 		t.Fatal("more than one decision or permission")
 	}
 	s.boxes.rulesFile = dir
-	if s.boxes.RemoveRule(rules[0].ID) == nil || len(s.boxes.Rules()) != 1 {
+	if s.boxes.RemoveRule(rules[0].ID, "approver") == nil || len(s.boxes.Rules()) != 1 {
 		t.Fatal("failed removal was published")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "rules")); err != nil {
@@ -610,7 +657,7 @@ func TestDeniedAnswerEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/boxes/" + ib + "/approve"
-	if command(mux, "borrower", path, `{"text":"blocked"}`) != 409 {
+	if command(mux, "person", path, `{"text":"blocked"}`) != 409 {
 		t.Fatal("delivered an edit matching a denied answer")
 	}
 	if command(mux, "person", path, `{"text":"allowed"}`) != 200 || textOf(s.boxes.Settle(h.ID).Final) != "allowed" {

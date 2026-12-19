@@ -188,4 +188,6 @@ Optional resources for independent channels within this installation
   digest with the person's decision. A standing approval for an instance ends when it does.
 
 Its calls waiting for the person: a tool's call in "ask" mode waits until the person decides
-- GET /boxes: those waiting. POST /boxes/<item>/approve or /reject.`)
+- GET /boxes: those waiting. POST /boxes/<item>/approve or /reject.
+- One with borrowed: true uses a shared connection, on the person's authority. The page can't approve it, only reject it. The
+  person decides in {product} itself, under "Waiting for you", on this computer. Show that it waits there.`)

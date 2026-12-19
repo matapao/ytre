@@ -61,6 +61,7 @@ type turnSpec struct {
 	Destination     string            `json:"destination,omitempty"`
 	choice          *workChoice
 	ownerChat       bool
+	device          string // the paired device it was started from
 	// Make: the app the shell's own turn changes, in the app's own folder; each turn that changed it is a revision.
 	Make string `json:"make,omitempty"`
 }
@@ -590,7 +591,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	if spec.Make != "" {
 		before = head(ts.s.data, spec.Make)
 	}
-	origin := &graph.Origin{App: spec.App, Folder: spec.Folder, Turn: t.ID}
+	origin := &graph.Origin{App: spec.App, Folder: spec.Folder, Turn: t.ID, Device: spec.device}
 	// The shell's own chat is the person's own Claude Code or Codex, as they set it up: none of the graph's tools
 	// (those belong to app turns), the shell's own (appTools), and Claude Code's
 	// permission questions asked of the person in the chat.
@@ -670,6 +671,9 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		stopReviews()
 	}
 	stop() // cancel and drain nested work before committing a maker's changes
+	if ctx.Err() != nil {
+		ts.s.srv.CancelTurn(t.ID)
+	}
 	ts.s.srv.ForgetTurnResults(t.ID)
 	if edits != nil && edits.pending != nil {
 		// deploy commits and publishes its own revision. A rejected change
@@ -937,6 +941,9 @@ func (ts *turns) startStream(w http.ResponseWriter, r *http.Request, spec turnSp
 	if !ts.s.deviceCurrent(r, spec.App) {
 		http.NotFound(w, r)
 		return
+	}
+	if d, _ := r.Context().Value(deviceKey{}).(*Device); d != nil {
+		spec.device = d.ID
 	}
 	t, err := ts.Start(spec) //nolint:contextcheck // a turn outlives the request that starts it: the page attaches to it again
 	if err != nil {

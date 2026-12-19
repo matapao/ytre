@@ -194,9 +194,15 @@ func (s *Server) ForgetApp(app string, match func(graph.Rule) bool) error {
 	return s.boxes.ForgetApp(app, match)
 }
 
-// KeepLog appends every decision and rule change to file, one JSON object per
-// line.
+// KeepLog appends what becomes of every call, and every rule change, to file
+// (boxStore.KeepLog).
 func (s *Server) KeepLog(file string) error { return s.boxes.KeepLog(file) }
+
+// CancelTurn ends the calls a stopped turn still has held. Nothing that
+// waited is sent, and one already at its service is cut off.
+func (s *Server) CancelTurn(turn string) {
+	s.boxes.cancelAll(turn, "the turn (stopped)", "The turn was stopped.")
+}
 
 // SetMCPAuth authenticates a local MCP credential before the SDK sees it.
 func (s *Server) SetMCPAuth(f func(*http.Request) (string, bool)) { s.mcpAuth = f }

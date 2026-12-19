@@ -45,6 +45,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/indre/x/reach"
+	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
@@ -1226,7 +1227,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 			defer rm.detach(c)
 		}
 	}
-	ctx := context.WithValue(r.Context(), deviceKey{}, d)
+	ctx := gates.FromDevice(context.WithValue(r.Context(), deviceKey{}, d), d.ID)
 	ctx = context.WithValue(ctx, pageOriginKey{}, strings.ToLower(wy.origin))
 	q := r.Clone(context.WithValue(ctx, framerKey{}, home))
 	q.Host, q.RemoteAddr, q.TLS = strings.TrimPrefix(local, "http://"), "127.0.0.1:0", nil

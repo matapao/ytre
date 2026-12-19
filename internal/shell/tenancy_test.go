@@ -277,7 +277,14 @@ func TestSharedConnectorInstances(t *testing.T) {
 	decide := func(it gates.BoxItem, action string) {
 		t.Helper()
 		body := fmt.Sprintf(`{"instance":%q}`, it.Instance)
-		if res, _ := e.do("POST", "/boxes/"+it.ID+"/"+action, body, e.as(it.App, nil)); res.StatusCode != 200 {
+		who := e.as(it.App, nil)
+		if action == "approve" { // a shared connection's calls are the person's to let through
+			if res, _ := e.do("POST", "/boxes/"+it.ID+"/approve", body, who); res.StatusCode != 403 {
+				t.Fatalf("%s approved its own call on a shared connection: %d", it.App, res.StatusCode)
+			}
+			who = nil
+		}
+		if res, _ := e.do("POST", "/boxes/"+it.ID+"/"+action, body, who); res.StatusCode != 200 {
 			t.Fatalf("%s %s for %s: %d", action, it.Box, it.App, res.StatusCode)
 		}
 	}

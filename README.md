@@ -4,9 +4,10 @@ Run web apps on your computer, open them together and share selected apps with a
 ytre keeps each app’s files, data and history on the computer. Claude Code and Codex are optional.
 
 ytre is the outer layer: the interface, and the rules for what an app may do. The inner one,
-[indre](https://github.com/matapao/indre), carries the connections.
+indre, carries the connections.
 A distribution is ytre with a name, look and addresses of its own. The first is
 [webapps.sh](distributions/webapps.sh/README.md), which people download as WebApps.
+The [principles](principles/README.md) explain the idea and the rules.
 
 ## Install and open
 
@@ -55,6 +56,9 @@ apps. A graph describes the tools an app can use and the services behind them.
 | External chat over MCP | Choose which apps the chat can edit. Permission to create apps is separate. The editing tools expose code and history. Changed code runs with the app’s existing access. |
 
 An app’s rules apply only to its own tools. The owner controls access to shared connectors.
+A call on a shared connector waits under **Waiting for you** on the computer. The app’s page can stop it, never approve it.
+Stopping a turn cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
+and how the call ended. It leaves out what a call carried.
 Sharing a connector separates requests and approvals by installation. The service still sees the
 same account. Use separate accounts to keep records apart at that service.
 Enter keys in **Settings**. Keep the local data folder and backups private. They contain credentials.
@@ -148,7 +152,7 @@ install side by side. Once people have installed one, keep its names: an update 
 
 ## Operate a hub
 
-[indre](https://github.com/matapao/indre) carries streams through NATS. The [deployment tools](deploy/)
+indre carries streams through NATS. The [deployment tools](deploy/)
 generate a **new** hub identity offline. Use a fresh output directory and keep the account seed offline.
 Never regenerate an existing identity to renew a certificate. Give each service only its own credentials.
 Limit each shell to its own NATS subjects. Verify CAA restrictions before enabling sealed names.
@@ -165,4 +169,4 @@ public list and download directory. Verify file hashes and publish `remote/insta
 To offer apps to add, put each package in the download directory as `<id>.webapp`, then list it with its
 SHA-256 in `remote/webapps.json`. Its `package` is `/<id>.webapp`.
 
-[Report a vulnerability privately](https://github.com/matapao/ytre/security/advisories/new) · [MIT license](LICENSE)
+Report a vulnerability privately under **Security** in this repository on GitHub. [MIT license](LICENSE)

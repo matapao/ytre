@@ -1256,16 +1256,20 @@ func TestDecisionLog(t *testing.T) {
 	e.api("POST", "/rules", map[string]any{"box": "outbox", "node": "orders_get", "decision": "deny"}, e.token)
 	raw, _ := os.ReadFile(file) //nolint:gosec // the log file the test named in its own temporary folder
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	if len(lines) != 3 {
+	if len(lines) != 5 {
 		t.Fatalf("%d lines:\n%s", len(lines), raw)
 	}
 	must(t, lines[0], `"by":"approver"`)
 	mustNot(t, lines[0], "Kari")
 	mustNot(t, lines[0], "L1")
 	must(t, lines[0], `"request":"`)
-	must(t, lines[1], `"status":"rejected"`)
-	must(t, lines[1], `"answer":"`)
-	must(t, lines[2], `"event":"rule added"`)
+	must(t, lines[0], `"effect":"`)
+	must(t, lines[1], `"event":"sent"`)
+	must(t, lines[2], `"status":"rejected"`)
+	must(t, lines[2], `"answer":"`)
+	must(t, lines[3], `"event":"ended"`)
+	must(t, lines[4], `"event":"rule added"`)
+	must(t, lines[4], `"decision":"deny"`)
 }
 
 func TestGraphFileRulesAreFixed(t *testing.T) {

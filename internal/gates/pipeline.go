@@ -111,6 +111,9 @@ func (s *Server) editOutbox(cur BoxItem, args map[string]any) (*graph.Request, e
 // direct sends without gates (internal traffic).
 func (s *Server) direct(ctx context.Context, n *graph.Node, r *graph.Request) *mcp.CallToolResult {
 	res, commit := s.send(ctx, n, r)
+	e := about(r)
+	e["isError"] = res.IsError
+	s.boxes.note("sent inside", e)
 	if commit != nil {
 		if err := commit(); err != nil {
 			return ErrorResult("No tools added: %v", err)

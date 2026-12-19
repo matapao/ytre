@@ -6,6 +6,7 @@ package gates
 // approver token and a local connection.
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
@@ -116,6 +118,14 @@ func WriteJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+type deviceKey struct{}
+
+// FromDevice marks a request as one a paired device sent, for the record of
+// what is decided through it.
+func FromDevice(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, deviceKey{}, id)
+}
+
 type decision struct {
 	Instance *string `json:"instance"` // optional check, never a change of destination
 	Digest   string  `json:"digest"`
@@ -125,6 +135,7 @@ type decision struct {
 	Scope    string  `json:"scope"` // always: identical | tool | tool-reads
 	// Arguments: outbox, approve only: send the call with these instead.
 	Arguments map[string]any `json:"arguments"`
+	device    string
 }
 
 func (s *Server) approvalRoutes(mux *http.ServeMux) {
@@ -157,16 +168,20 @@ func (s *Server) approvalRoutes(mux *http.ServeMux) {
 			if who != "" {
 				d.By = "app " + who
 			}
+			d.device, _ = r.Context().Value(deviceKey{}).(string)
+			// A page can't show that the person agreed. It may let its own
+			// app's tools through, or stop any of its calls. What goes out on
+			// the person's authority waits for the person.
+			if action != "reject" && who != "" && cur.Request.Owner != who {
+				WriteJSON(w, 403, map[string]any{"error": identity.Say("only the person can approve this, in {product}")})
+				return
+			}
 			var rule *graph.Rule
 			if action != "reject" && (action == "always" || cur.Request.Discover || cur.Instance != "") && !cur.Request.Current() {
 				WriteJSON(w, 409, map[string]any{"error": "the original permission or tool changed"})
 				return
 			}
 			if action == "always" {
-				if who != "" && cur.Request.Owner != who {
-					WriteJSON(w, 403, map[string]any{"error": "only the person can allow a borrowed tool"})
-					return
-				}
 				rule = &graph.Rule{Box: cur.Box, Node: cur.Node, Client: cur.Request.Client, Caller: cur.Request.Caller, Target: cur.Request.Target, Decision: "allow", By: d.By, Note: d.Note, Service: cur.Request.Service, Summary: cur.Request.Summary}
 				switch d.Scope {
 				case "identical":
@@ -243,7 +258,7 @@ func (s *Server) approvalRoutes(mux *http.ServeMux) {
 		if !s.person(w, r) {
 			return
 		}
-		if err := s.boxes.RemoveRule(r.PathValue("id")); err != nil {
+		if err := s.boxes.RemoveRule(r.PathValue("id"), "approver"); err != nil {
 			WriteJSON(w, 409, map[string]any{"error": err.Error()})
 			return
 		}
