@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -176,4 +178,38 @@ func FuzzStreamBatch(f *testing.F) {
 			t.Fatal("ambiguous framing")
 		}
 	})
+}
+
+// stuck is a connection whose reader stopped: a write ends at its deadline, and
+// without one it never would.
+type stuck struct {
+	http.ResponseWriter
+	deadline time.Time
+	cleared  bool
+}
+
+func (s *stuck) SetWriteDeadline(t time.Time) error {
+	s.deadline, s.cleared = t, t.IsZero()
+	return nil
+}
+
+func (s *stuck) Write([]byte) (int, error) {
+	if s.deadline.IsZero() {
+		panic("a write without a deadline")
+	}
+	return 0, os.ErrDeadlineExceeded
+}
+
+func TestStreamDeadline(t *testing.T) {
+	w := &stuck{ResponseWriter: httptest.NewRecorder()}
+	if err := sendFrame(w, streamPing, nil); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("a stuck reader: %v", err)
+	}
+	if left := time.Until(w.deadline); left <= 0 || left > writeWait {
+		t.Fatalf("its deadline is in %v", left)
+	}
+	(&client{stream: &stream{}}).pipe(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	if !w.cleared {
+		t.Fatal("the stream left its deadline on the connection")
+	}
 }

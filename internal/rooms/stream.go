@@ -147,6 +147,9 @@ func sendFrame(w http.ResponseWriter, typ byte, b []byte) error {
 		return io.ErrShortBuffer
 	}
 	binary.BigEndian.PutUint32(h[1:], uint32(len(b))) //nolint:gosec // G115: bounded by maxFrame above
+	// As for a socket, a reader that stopped reading goes. Where a connection has no deadlines, its own end is the limit.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(writeWait))
 	// Binary frames a script reads, sent as octet-stream with nosniff: never a page.
 	// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 	if _, err := w.Write(h[:]); err != nil {
@@ -158,12 +161,13 @@ func sendFrame(w http.ResponseWriter, typ byte, b []byte) error {
 			return err
 		}
 	}
-	return http.NewResponseController(w).Flush()
+	return rc.Flush()
 }
 
 // Only this goroutine writes to the response or handles inbound frames.
 // A lost reader stops answering pings even if a proxy keeps the GET open.
 func (c *client) pipe(w http.ResponseWriter, r *http.Request) {
+	defer func() { _ = http.NewResponseController(w).SetWriteDeadline(time.Time{}) }() // the connection's next request has its own
 	if sendFrame(w, streamOpen, c.stream.key[:]) != nil {
 		return
 	}
