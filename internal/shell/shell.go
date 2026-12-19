@@ -891,6 +891,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /shell/apps/{id}/https/{name}", s.guard(forApp("id", s.reach)))
 	mux.HandleFunc("POST /shell/launch", s.launch)
 	s.registryRoutes(mux)
+	s.serviceRoutes(mux)
 	s.resourceRoutes(mux)
 	s.turns.Routes(mux)
 }

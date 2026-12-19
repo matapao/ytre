@@ -186,8 +186,14 @@ window.fetch = async (path, { method, body, headers } = {}) => {
         directRoot: directCert && "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" });
     }
     case "/shell/remote/assistants": return json({ id: "fallback", url: "https://example.invalid/legacy" });
+    case "/shell/services": return json({ services: [
+      { id: "weather", name: "Weather", owner: "Office", about: { en: "Forecasts.", nb: "Varsler." }, inputs: [] },
+      { id: "books", name: "Books", owner: "Shop", about: { en: "Accounts.", nb: "Regnskap." }, returns: "http://127.0.0.1:1/callback", inputs: [
+        { name: "id", label: { en: "ID", nb: "ID" }, hint: { en: "On its page.", nb: "På siden." } },
+        { name: "secret", secret: true, label: { en: "Secret", nb: "Hemmelighet" }, hint: { en: "Once.", nb: "Én gang." } }] },
+      { id: "mine", name: "Mine", owner: "Me", about: { en: "Added.", nb: "Lagt til." }, inputs: [] }] });
     case "/shell/connectors": return json({ apps: apps.map((a) => ({ ...a, own: [], uses: [], services: [], reaches: [] })), connectors: [
-      { app: "_you", id: "demo", enabled: true, kind: "mcp", revision: 4, tools: [], headers: [], grant: "code", ...discovery },
+      { app: "_you", id: "demo", enabled: true, kind: "mcp", revision: 4, tools: [], headers: [], grant: "code", service: "mine", ...discovery },
     ] });
     case "/shell/connectors/_you/demo/rediscover":
       discovery = { discovering: true };
@@ -599,6 +605,26 @@ async function connector() {
   } finally {
     window.open = open;
   }
+  // Those that come with the program: one is added at once, one asks for its values first, and one is there already.
+  await showConnectors(root);
+  const ready = () => [...root.querySelectorAll(".conn-ready")];
+  check(ready().map((li) => li.querySelector("strong").textContent).join() === "Weather,Books", "wrong services to add");
+  const added = () => requests.filter((r) => r.path === "/shell/connectors" && r.method === "POST").map((r) => r.body);
+  ready()[0].querySelector("button").click();
+  await until(() => added().length === 1 && !root.inert, "service not added");
+  check(added()[0].service === "weather" && Object.keys(added()[0].inputs).length === 0, "wrong service added");
+  const form = ready()[1].querySelector("form");
+  check(form.hidden && form.textContent.includes("http://127.0.0.1:1/callback"), "asked before it was chosen, or without its return address");
+  ready()[1].querySelector("button").click();
+  const [id, secret] = form.querySelectorAll("input");
+  check(!form.hidden && secret.type === "password" && id.type === "text", "service's values not asked for");
+  form.requestSubmit();
+  check(added().length === 1, "added without its values");
+  id.value = "an id";
+  secret.value = "a secret";
+  form.requestSubmit();
+  await until(() => added().length === 2 && !root.inert, "service with values not added");
+  check(added()[1].service === "books" && added()[1].inputs.id === "an id" && added()[1].inputs.secret === "a secret", "wrong values sent");
 }
 
 async function catalogue() {

@@ -1,0 +1,260 @@
+{
+  "name": "Brønnøysundregistrene",
+  "owner": "Brønnøysundregistrene",
+  "about": {
+    "en": "Norwegian companies: search, sub-units, roles and annual accounts.",
+    "nb": "Norske bedrifter: søk, underenheter, roller og årsregnskap."
+  },
+  "base_url": "https://data.brreg.no",
+  "nodes": {
+    "search_companies": {
+      "title": "Search companies",
+      "description": "Find businesses (main units) in Enhetsregisteret by name, organisation numbers, company form, industry, municipality, size or status.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "navn": {
+            "type": "string",
+            "description": "Name or part of the name."
+          },
+          "organisasjonsnummer": {
+            "type": "string",
+            "description": "One or more 9-digit organisation numbers, separated by commas."
+          },
+          "organisasjonsform": {
+            "type": "string",
+            "description": "Company form code, e.g. AS, ENK, ASA, NUF."
+          },
+          "naeringskode": {
+            "type": "string",
+            "description": "Industry code (SN2025), e.g. 56.110."
+          },
+          "kommunenummer": {
+            "type": "string",
+            "description": "4-digit municipality number of the business address, e.g. 0301 for Oslo."
+          },
+          "fraAntallAnsatte": {
+            "type": "integer",
+            "description": "At least this many employees."
+          },
+          "tilAntallAnsatte": {
+            "type": "integer",
+            "description": "At most this many employees."
+          },
+          "registrertIMvaregisteret": {
+            "type": "boolean",
+            "description": "Only VAT-registered businesses (true) or only those that are not (false)."
+          },
+          "konkurs": {
+            "type": "boolean",
+            "description": "Bankrupt (true) or not (false)."
+          },
+          "underAvvikling": {
+            "type": "boolean",
+            "description": "Being wound up (true) or not (false)."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page to fetch, from 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Results per page (default 20; keep it at 100 or below)."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/enhetsregisteret/api/enheter",
+          "query": [
+            "navn",
+            "organisasjonsnummer",
+            "organisasjonsform",
+            "naeringskode",
+            "kommunenummer",
+            "fraAntallAnsatte",
+            "tilAntallAnsatte",
+            "registrertIMvaregisteret",
+            "konkurs",
+            "underAvvikling",
+            "page",
+            "size"
+          ]
+        }
+      }
+    },
+    "get_company": {
+      "title": "Get a company",
+      "description": "Everything Enhetsregisteret holds about one organisation number: name, form, addresses, industry, employees, VAT registration, bankruptcy and winding-up status.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "organisasjonsnummer": {
+            "type": "string",
+            "description": "The 9-digit organisation number, without spaces."
+          }
+        },
+        "required": [
+          "organisasjonsnummer"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/enhetsregisteret/api/enheter/{organisasjonsnummer}"
+        }
+      }
+    },
+    "get_roles": {
+      "title": "Get roles",
+      "description": "Who holds a business's roles: board, CEO, the owner of an ENK, auditor, accountant.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "organisasjonsnummer": {
+            "type": "string",
+            "description": "The 9-digit organisation number, without spaces."
+          }
+        },
+        "required": [
+          "organisasjonsnummer"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/enhetsregisteret/api/enheter/{organisasjonsnummer}/roller"
+        }
+      }
+    },
+    "search_subunits": {
+      "title": "Search sub-units",
+      "description": "Find sub-units (a business's places of business), for example all of one company's shops or clinics.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "overordnetEnhet": {
+            "type": "string",
+            "description": "Organisation number of the main unit."
+          },
+          "navn": {
+            "type": "string",
+            "description": "Name or part of the name."
+          },
+          "kommunenummer": {
+            "type": "string",
+            "description": "4-digit municipality number."
+          },
+          "naeringskode": {
+            "type": "string",
+            "description": "Industry code (SN2025)."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page to fetch, from 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Results per page (default 20; keep it at 100 or below)."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/enhetsregisteret/api/underenheter",
+          "query": [
+            "overordnetEnhet",
+            "navn",
+            "kommunenummer",
+            "naeringskode",
+            "page",
+            "size"
+          ]
+        }
+      }
+    },
+    "get_subunit": {
+      "title": "Get a sub-unit",
+      "description": "Everything Enhetsregisteret holds about one sub-unit.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "organisasjonsnummer": {
+            "type": "string",
+            "description": "The 9-digit organisation number, without spaces."
+          }
+        },
+        "required": [
+          "organisasjonsnummer"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/enhetsregisteret/api/underenheter/{organisasjonsnummer}"
+        }
+      }
+    },
+    "get_accounts": {
+      "title": "Get annual accounts",
+      "description": "Key figures from the annual accounts in Regnskapsregisteret: income, operating result, result for the year, assets, equity and debt.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "organisasjonsnummer": {
+            "type": "string",
+            "description": "The 9-digit organisation number, without spaces."
+          },
+          "year": {
+            "type": "integer",
+            "description": "Accounting year; leave out for the years available."
+          },
+          "regnskapstype": {
+            "type": "string",
+            "description": "The company itself (SELSKAP) or its group (KONSERN).",
+            "enum": [
+              "SELSKAP",
+              "KONSERN"
+            ]
+          }
+        },
+        "required": [
+          "organisasjonsnummer"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/regnskapsregisteret/regnskap/{organisasjonsnummer}",
+          "query": [
+            "year",
+            "regnskapstype"
+          ],
+          "rename": {
+            "year": "år"
+          }
+        }
+      }
+    }
+  }
+}

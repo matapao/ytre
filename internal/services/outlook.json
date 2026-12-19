@@ -1,0 +1,931 @@
+{
+  "name": "Outlook",
+  "owner": "Microsoft",
+  "about": {
+    "en": "Mail and calendar in Outlook.",
+    "nb": "E-post og kalender i Outlook."
+  },
+  "inputs": [
+    {
+      "name": "client_id",
+      "label": {
+        "en": "Application (client) ID",
+        "nb": "Application (client) ID"
+      },
+      "hint": {
+        "en": "From your own app registration in Microsoft Entra, for accounts in any organisation and personal accounts, with http://localhost/callback under Mobile and desktop applications.",
+        "nb": "Fra din egen appregistrering i Microsoft Entra, for kontoer i alle organisasjoner og personlige kontoer, med http://localhost/callback under Mobile and desktop applications."
+      }
+    }
+  ],
+  "base_url": "https://graph.microsoft.com/v1.0",
+  "headers": {
+    "Prefer": "outlook.body-content-type=\"text\""
+  },
+  "auth": {
+    "grant": "code",
+    "authorizationUrl": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    "tokenUrl": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    "scopes": [
+      "offline_access",
+      "Mail.ReadWrite",
+      "Mail.Send",
+      "Calendars.ReadWrite"
+    ],
+    "clientId": "{client_id}",
+    "authParams": {
+      "prompt": "select_account"
+    },
+    "tokenParams": {
+      "scope": "offline_access Mail.ReadWrite Mail.Send Calendars.ReadWrite"
+    },
+    "tokenAuth": "none",
+    "redirectHost": "localhost"
+  },
+  "nodes": {
+    "list_mail_folders": {
+      "title": "List mail folders",
+      "description": "The folders at the top of the mailbox (Inbox, Sent Items, Archive and the person's own) with id, displayName, unreadItemCount and totalItemCount. Folders inside them come from list_child_folders.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "top": {
+            "type": "integer",
+            "description": "How many folders to return.",
+            "default": 50
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/me/mailFolders",
+          "query": [
+            "top"
+          ],
+          "rename": {
+            "top": "$top"
+          }
+        }
+      }
+    },
+    "list_child_folders": {
+      "title": "List folders inside a folder",
+      "description": "The folders inside one folder, such as the person's own folders under the Inbox, with id, displayName and item counts.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "folder_id": {
+            "type": "string",
+            "description": "A folder id from list_mail_folders, or a well-known name such as inbox."
+          },
+          "top": {
+            "type": "integer",
+            "description": "How many folders to return.",
+            "default": 50
+          }
+        },
+        "required": [
+          "folder_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/me/mailFolders/{folder_id}/childFolders",
+          "query": [
+            "top"
+          ],
+          "rename": {
+            "top": "$top"
+          }
+        }
+      }
+    },
+    "list_messages": {
+      "title": "List messages in a folder",
+      "description": "Messages in one folder, the Inbox unless you name another: id, subject, sender, receivedDateTime (UTC), isRead, flag and a short bodyPreview. Read a whole message with get_message.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "A folder id, or a well-known name: inbox, sentitems, drafts, archive, deleteditems or junkemail.",
+            "default": "inbox"
+          },
+          "filter": {
+            "type": "string",
+            "description": "OData filter, e.g. isRead eq false, or receivedDateTime ge 2026-10-01T00:00:00Z. With orderby, its first condition must be on the property it sorts by."
+          },
+          "orderby": {
+            "type": "string",
+            "description": "Sort order, e.g. receivedDateTime desc."
+          },
+          "top": {
+            "type": "integer",
+            "description": "How many messages, 1 to 1000.",
+            "default": 25
+          },
+          "select": {
+            "type": "string",
+            "description": "Comma-separated fields to return.",
+            "default": "id,subject,from,receivedDateTime,isRead,bodyPreview,hasAttachments,flag,conversationId"
+          }
+        },
+        "required": [
+          "folder"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/me/mailFolders/{folder}/messages",
+          "query": [
+            "filter",
+            "orderby",
+            "top",
+            "select"
+          ],
+          "rename": {
+            "filter": "$filter",
+            "orderby": "$orderby",
+            "top": "$top",
+            "select": "$select"
+          }
+        }
+      }
+    },
+    "search_messages": {
+      "title": "Search mail",
+      "description": "Searches every folder of the mailbox for words in the sender, subject and body, or with property words such as from: and subject:. Sorted by when they were sent, at most 1,000 results.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "In double quotes, e.g. \"invoice 1043\", \"from:kari@example.no\", \"subject:quote\" or \"hasAttachments:true\"."
+          },
+          "top": {
+            "type": "integer",
+            "description": "How many messages to return.",
+            "default": 25
+          },
+          "select": {
+            "type": "string",
+            "description": "Comma-separated fields to return.",
+            "default": "id,subject,from,receivedDateTime,isRead,bodyPreview,hasAttachments,flag,conversationId,parentFolderId"
+          }
+        },
+        "required": [
+          "search"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/me/messages",
+          "query": [
+            "search",
+            "top",
+            "select"
+          ],
+          "rename": {
+            "search": "$search",
+            "top": "$top",
+            "select": "$select"
+          }
+        }
+      }
+    },
+    "get_message": {
+      "title": "Read a message",
+      "description": "One message with its body as plain text, the sender, recipients, dates (UTC), flag, categories and whether it has attachments. With expand, also its attachments (id, name, type, size).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "description": "The message id from list_messages or search_messages."
+          },
+          "select": {
+            "type": "string",
+            "description": "Comma-separated fields to return. uniqueBody holds only this message's own text, without the quoted earlier messages.",
+            "default": "id,subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,sentDateTime,body,hasAttachments,isRead,isDraft,flag,categories,conversationId,webLink"
+          },
+          "expand": {
+            "type": "string",
+            "description": "attachments($select=id,name,contentType,size) lists its attachments with the message."
+          }
+        },
+        "required": [
+          "message_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/me/messages/{message_id}",
+          "query": [
+            "select",
+            "expand"
+          ],
+          "rename": {
+            "select": "$select",
+            "expand": "$expand"
+          }
+        }
+      }
+    },
+    "list_attachments": {
+      "title": "List a message's attachments",
+      "description": "The files attached to a message: id, name, contentType, size (bytes) and isInline (a picture in the text).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "description": "The message id."
+          },
+          "select": {
+            "type": "string",
+            "description": "Comma-separated fields to return.",
+            "default": "id,name,contentType,size,isInline"
+          }
+        },
+        "required": [
+          "message_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/me/messages/{message_id}/attachments",
+          "query": [
+            "select"
+          ],
+          "rename": {
+            "select": "$select"
+          }
+        }
+      }
+    },
+    "create_draft": {
+      "title": "Draft a new message",
+      "description": "Saves a new message in Drafts; nothing is sent. Returns the draft and its id. Submit a complete message for approval to send it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "The subject line."
+          },
+          "content": {
+            "type": "object",
+            "description": "The text: {\"contentType\": \"text\", \"content\": \"...\"}, or contentType html for formatted mail."
+          },
+          "toRecipients": {
+            "type": "array",
+            "description": "[{\"emailAddress\": {\"address\": \"kari@example.no\", \"name\": \"Kari Nordmann\"}}]"
+          },
+          "ccRecipients": {
+            "type": "array",
+            "description": "Copy recipients, in the same form as toRecipients."
+          }
+        },
+        "required": [
+          "subject",
+          "content"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "behind": {
+        "call": {
+          "method": "POST",
+          "path": "/me/messages",
+          "rename": {
+            "content": "body"
+          }
+        }
+      }
+    },
+    "create_reply_draft": {
+      "title": "Draft a reply",
+      "description": "Makes a draft that replies to the sender, with your text above the quoted message; nothing is sent. Returns the draft with its id and recipients.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "description": "The id of the message to reply to."
+          },
+          "comment": {
+            "type": "string",
+            "description": "The reply text, put above the quoted message."
+          }
+        },
+        "required": [
+          "message_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "behind": {
+        "call": {
+          "method": "POST",
+          "path": "/me/messages/{message_id}/createReply"
+        }
+      }
+    },
+    "add_attachment": {
+      "title": "Attach a file to a draft",
+      "description": "Attaches a file to a draft (from create_draft or create_reply_draft), up to 3 MB; nothing is sent. Give the file's contents in contentBytes, encoded as base64. Call it once for each file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "description": "The draft's id."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Always a file attachment.",
+            "enum": [
+              "#microsoft.graph.fileAttachment"
+            ],
+            "default": "#microsoft.graph.fileAttachment"
+          },
+          "contentBytes": {
+            "type": "string",
+            "description": "Supply the complete contents encoded as base64. Local paths are unsupported.",
+            "contentEncoding": "base64",
+            "minLength": 1,
+            "maxLength": 4000000,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name as the recipient sees it, e.g. \"invoice-1043.pdf\"."
+          },
+          "contentType": {
+            "type": "string",
+            "description": "Its media type, e.g. \"application/pdf\"."
+          }
+        },
+        "required": [
+          "message_id",
+          "kind",
+          "contentBytes",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "behind": {
+        "call": {
+          "method": "POST",
+          "path": "/me/messages/{message_id}/attachments",
+          "rename": {
+            "kind": "@odata.type"
+          },
+          "body": "fields",
+          "required": [
+            "message_id",
+            "kind",
+            "contentBytes",
+            "name"
+          ]
+        }
+      }
+    },
+    "send_mail": {
+      "title": "Send an e-mail",
+      "description": "Sends a new e-mail at once to everyone in its toRecipients, ccRecipients and bccRecipients, with the files given in it, and saves it in Sent Items. An empty answer (202 Accepted) means it was taken. Submit the complete message with its attachments for approval.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "object",
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "toRecipients"
+                    ],
+                    "properties": {
+                      "toRecipients": {
+                        "minItems": 1
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "ccRecipients"
+                    ],
+                    "properties": {
+                      "ccRecipients": {
+                        "minItems": 1
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "bccRecipients"
+                    ],
+                    "properties": {
+                      "bccRecipients": {
+                        "minItems": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "body"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "attachments"
+                    ],
+                    "properties": {
+                      "attachments": {
+                        "minItems": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "properties": {
+              "subject": {
+                "type": "string"
+              },
+              "from": {
+                "type": "object",
+                "required": [
+                  "emailAddress"
+                ],
+                "properties": {
+                  "emailAddress": {
+                    "type": "object",
+                    "required": [
+                      "address"
+                    ],
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "sender": {
+                "type": "object",
+                "required": [
+                  "emailAddress"
+                ],
+                "properties": {
+                  "emailAddress": {
+                    "type": "object",
+                    "required": [
+                      "address"
+                    ],
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "replyTo": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "emailAddress"
+                  ],
+                  "properties": {
+                    "emailAddress": {
+                      "type": "object",
+                      "required": [
+                        "address"
+                      ],
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "toRecipients": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "emailAddress"
+                  ],
+                  "properties": {
+                    "emailAddress": {
+                      "type": "object",
+                      "required": [
+                        "address"
+                      ],
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "ccRecipients": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "emailAddress"
+                  ],
+                  "properties": {
+                    "emailAddress": {
+                      "type": "object",
+                      "required": [
+                        "address"
+                      ],
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "bccRecipients": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "emailAddress"
+                  ],
+                  "properties": {
+                    "emailAddress": {
+                      "type": "object",
+                      "required": [
+                        "address"
+                      ],
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "body": {
+                "type": "object",
+                "required": [
+                  "content"
+                ],
+                "properties": {
+                  "contentType": {
+                    "type": "string"
+                  },
+                  "content": {
+                    "type": "string"
+                  }
+                }
+              },
+              "attachments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "@odata.type",
+                    "name",
+                    "contentBytes"
+                  ],
+                  "properties": {
+                    "@odata.type": {
+                      "type": "string",
+                      "enum": [
+                        "#microsoft.graph.fileAttachment"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "contentType": {
+                      "type": "string"
+                    },
+                    "contentBytes": {
+                      "type": "string",
+                      "description": "Supply the complete contents encoded as base64. Local paths are unsupported.",
+                      "contentEncoding": "base64",
+                      "minLength": 1,
+                      "maxLength": 4000000,
+                      "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+                    }
+                  }
+                }
+              },
+              "importance": {
+                "type": "string"
+              },
+              "categories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "internetMessageHeaders": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "isReadReceiptRequested": {
+                "type": "boolean"
+              },
+              "isDeliveryReceiptRequested": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "behind": {
+        "call": {
+          "method": "POST",
+          "path": "/me/sendMail",
+          "body": "fields",
+          "required": [
+            "message"
+          ]
+        }
+      }
+    },
+    "update_message": {
+      "title": "Mark, flag or edit a message",
+      "description": "Marks a message read or unread, flags it or sets its categories; on a draft it can also change the subject, text and recipients. Returns the changed message.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "description": "The message or draft id."
+          },
+          "isRead": {
+            "type": "boolean",
+            "description": "true for read, false for unread."
+          },
+          "flag": {
+            "type": "object",
+            "description": "{\"flagStatus\": \"flagged\"}, or \"complete\" or \"notFlagged\"."
+          },
+          "categories": {
+            "type": "array",
+            "description": "Category names, e.g. [\"Customer\"]; replaces the message's list."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Drafts only: the new subject."
+          },
+          "content": {
+            "type": "object",
+            "description": "Drafts only: the whole new text, {\"contentType\": \"text\", \"content\": \"...\"}."
+          },
+          "toRecipients": {
+            "type": "array",
+            "description": "Drafts only: replaces the To list, [{\"emailAddress\": {\"address\": \"...\"}}]."
+          },
+          "ccRecipients": {
+            "type": "array",
+            "description": "Drafts only: replaces the Cc list."
+          }
+        },
+        "required": [
+          "message_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "behind": {
+        "call": {
+          "method": "PATCH",
+          "path": "/me/messages/{message_id}",
+          "rename": {
+            "content": "body"
+          }
+        }
+      }
+    },
+    "move_message": {
+      "title": "Move a message",
+      "description": "Moves a message to another folder, such as archive or one of the person's own. The moved message gets a new id, which comes back with it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "description": "The message id."
+          },
+          "destinationId": {
+            "type": "string",
+            "description": "A folder id from list_mail_folders or list_child_folders, or a well-known name: archive, inbox, junkemail or deleteditems."
+          }
+        },
+        "required": [
+          "message_id",
+          "destinationId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "behind": {
+        "call": {
+          "method": "POST",
+          "path": "/me/messages/{message_id}/move"
+        }
+      }
+    },
+    "list_events": {
+      "title": "Calendar for a time range",
+      "description": "The events in the person's calendar between two times, with recurring meetings as single occurrences: subject, start and end (in UTC), location, organizer, attendees and the Teams link if any.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startDateTime": {
+            "type": "string",
+            "description": "Start of the range, ISO 8601 with an offset, e.g. 2026-10-20T00:00:00+02:00 (without an offset it is UTC)."
+          },
+          "endDateTime": {
+            "type": "string",
+            "description": "End of the range, in the same form."
+          },
+          "top": {
+            "type": "integer",
+            "description": "How many events at most.",
+            "default": 50
+          },
+          "select": {
+            "type": "string",
+            "description": "Comma-separated fields to return.",
+            "default": "id,subject,start,end,isAllDay,location,organizer,attendees,showAs,isOnlineMeeting,onlineMeeting,bodyPreview,webLink"
+          }
+        },
+        "required": [
+          "startDateTime",
+          "endDateTime"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "behind": {
+        "call": {
+          "method": "GET",
+          "path": "/me/calendarView",
+          "query": [
+            "startDateTime",
+            "endDateTime",
+            "top",
+            "select"
+          ],
+          "rename": {
+            "top": "$top",
+            "select": "$select"
+          }
+        }
+      }
+    },
+    "create_event": {
+      "title": "Add a calendar event",
+      "description": "Adds an event to the person's calendar. With attendees, Outlook sends them invitations at once, which can't be turned off. Returns the event with its id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "The event's title."
+          },
+          "start": {
+            "type": "object",
+            "description": "{\"dateTime\": \"2026-10-21T10:00:00\", \"timeZone\": \"W. Europe Standard Time\"}; a Windows time zone name, or UTC."
+          },
+          "end": {
+            "type": "object",
+            "description": "The end, in the same form as start."
+          },
+          "location": {
+            "type": "object",
+            "description": "{\"displayName\": \"Office, meeting room 2\"}"
+          },
+          "content": {
+            "type": "object",
+            "description": "The event's text: {\"contentType\": \"text\", \"content\": \"...\"}."
+          },
+          "attendees": {
+            "type": "array",
+            "description": "[{\"emailAddress\": {\"address\": \"...\", \"name\": \"...\"}, \"type\": \"required\"}]; type is required, optional or resource."
+          },
+          "isAllDay": {
+            "type": "boolean",
+            "description": "true for an all-day event; start and end must then be at midnight in the same time zone."
+          },
+          "isOnlineMeeting": {
+            "type": "boolean",
+            "description": "true to make it an online meeting; give onlineMeetingProvider too."
+          },
+          "onlineMeetingProvider": {
+            "type": "string",
+            "description": "teamsForBusiness for a Microsoft Teams meeting link.",
+            "enum": [
+              "teamsForBusiness"
+            ]
+          },
+          "transactionId": {
+            "type": "string",
+            "description": "An id you make up, e.g. a new GUID, so that a retried request doesn't add the event twice."
+          }
+        },
+        "required": [
+          "subject",
+          "start",
+          "end"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "behind": {
+        "call": {
+          "method": "POST",
+          "path": "/me/events",
+          "rename": {
+            "content": "body"
+          }
+        }
+      }
+    }
+  }
+}

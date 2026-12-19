@@ -73,6 +73,8 @@ type connection struct {
 	// From: where one of the person's own came from: "" added in Settings,
 	// assistant, claude-code or codex.
 	From string `json:"from,omitempty"`
+	// Service: the one that comes with the program this is (services.go).
+	Service string `json:"service,omitempty"`
 }
 
 // A grant lasts until this app loses access. Keep it through unrelated edits
@@ -271,6 +273,7 @@ func readRegistry(file string) (*registry, bool, error) {
 			if c.Revision <= 0 {
 				c.Revision = 1
 			}
+			c.refresh()
 			c.setGrants(c.Grants)
 			r.conns[c.client()] = c
 		}
@@ -351,6 +354,9 @@ func (r *registry) place(c *connection) error {
 		if f, ok := c.fill(v); ok {
 			headers[k] = f
 		}
+	}
+	if c.Kind == "http" && !slices.ContainsFunc(slices.Collect(maps.Keys(headers)), func(k string) bool { return strings.EqualFold(k, "User-Agent") }) {
+		headers["User-Agent"] = agent()
 	}
 	spec := map[string]any{"kind": c.Kind, "title": c.Title, "headers": headers, "timeout_sec": 120}
 	at, _ := c.fill(c.URL)
@@ -457,14 +463,15 @@ type connView struct {
 	SignInError     string          `json:"signInError,omitempty"`
 	Meta            json.RawMessage `json:"meta,omitempty"`
 	From            string          `json:"from,omitempty"`
-	Apps            []string        `json:"apps,omitempty"` // the person's view: the other apps that may use it
+	Service         string          `json:"service,omitempty"` // the one that comes with the program it is
+	Apps            []string        `json:"apps,omitempty"`    // the person's view: the other apps that may use it
 }
 
 // view is a connection as its owner sees it: the app, or the person for their
 // own, who gave its address. Anyone else sees it shortened (seenByOthers).
 func (r *registry) view(c *connection, tools map[string][]*graph.Node) connView {
 	v := connView{App: c.App, ID: c.ID, Kind: c.Kind, Title: c.Title, URL: c.URL, BaseURL: c.BaseURL, Headers: []string{},
-		Enabled: c.Enabled, Revision: c.Revision, Tools: []connTool{}, Filled: []string{}, Meta: c.Meta, From: c.From}
+		Enabled: c.Enabled, Revision: c.Revision, Tools: []connTool{}, Filled: []string{}, Meta: c.Meta, From: c.From, Service: c.Service}
 	// The person supplied a manual address. One copied from an agent runtime, including its
 	// immediate create or change response, may contain private path values.
 	if c.App == yours && c.From != "" && c.From != "assistant" {
@@ -693,6 +700,9 @@ func (r *registry) putLocked(c *connection) (connView, error) {
 	if !c.validID() {
 		return connView{}, errors.New("invalid or reserved app or connection id")
 	}
+	if err := c.describe(); err != nil {
+		return connView{}, err
+	}
 	if c.Kind != "http" && c.Kind != "mcp" {
 		return connView{}, errors.New("unknown connection kind")
 	}
@@ -757,6 +767,9 @@ func (r *registry) change(app, id, action string, values map[string]string, meta
 	case "inputs", "headers":
 		dest := &c.Inputs
 		if action == "headers" {
+			if c.Service != "" {
+				return connView{}, errors.New("its description says what it sends: give it its values")
+			}
 			dest = &c.Headers
 		}
 		if *dest == nil {
@@ -771,6 +784,9 @@ func (r *registry) change(app, id, action string, values map[string]string, meta
 		}
 		if c.address() != old.address() {
 			c.moved(values)
+		}
+		if err := c.describe(); err != nil {
+			return connView{}, err
 		}
 		if !maps.Equal(old.Inputs, c.Inputs) || !maps.Equal(old.Headers, c.Headers) {
 			c.Token, c.Apps, c.Generation, c.SignInError = nil, nil, randID(), ""
@@ -886,7 +902,7 @@ func connectionReply(w http.ResponseWriter, v any, err error) {
 
 func connectionStatus(err error, fallback int) int {
 	switch {
-	case errors.Is(err, errChanged):
+	case errors.Is(err, errChanged), errors.Is(err, errAlreadyAdded):
 		return http.StatusConflict
 	case errors.Is(err, errNotFound):
 		return http.StatusNotFound

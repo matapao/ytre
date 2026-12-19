@@ -4132,6 +4132,7 @@ body.resizing .maker-frame { pointer-events: none; }
 }
 
 .conn-row > span,
+.conn-found > span,
 .conn-lines {
   display: flex;
   flex-direction: column;
@@ -4139,9 +4140,27 @@ body.resizing .maker-frame { pointer-events: none; }
 }
 
 .conn-found {
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+}
+
+/* What a service that comes with ytre asks for, inside its card. */
+.conn-ready .conn-add {
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.conn-ready .conn-add[hidden] {
+  display: none;
+}
+
+.conn-ready .button {
+  flex: none;
 }
 
 .conn-use,
