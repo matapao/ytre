@@ -6,6 +6,8 @@ A gateway opens streams and hears their replies. Enrollment has a public side th
 
 **Promises.** An unknown role is an error and never an empty permission, which NATS takes as unrestricted. Subjects, queues and roles are published: an installed program asks for them by name.
 
+**Relies on** indre's `transport` for the subjects of the streams.
+
 **Doesn't** sign anything or hold a key.
 
 **Proved by** `internal/shell/hub_permissions_test.go`, which connects each role to a NATS server and tries what it may and may not do.

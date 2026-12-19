@@ -5,6 +5,7 @@ package hubconfig
 import (
 	"fmt"
 
+	"github.com/matapao/indre/transport"
 	"github.com/nats-io/jwt/v2"
 )
 
@@ -32,12 +33,15 @@ func Permissions(role string) (jwt.Permissions, error) {
 	r := EnrollmentFor(wrapped)
 	switch role {
 	case "gateway", "control-gateway":
-		channel, inbox := "tunnel", "gateway"
+		const anyHost = "*" // one token of a subject, as a host's name is
+		open, up, down := transport.DataSubjects(anyHost)
+		inbox := "gateway"
 		if role == "control-gateway" {
-			channel, inbox = "control", "control"
+			open, up, down = transport.ControlSubjects(anyHost)
+			inbox = "control"
 		}
-		p.Pub.Allow.Add(channel+".*.open", channel+".*.*.up")
-		p.Sub.Allow.Add(channel+".*.*.down", "_INBOX."+inbox+".>")
+		p.Pub.Allow.Add(open, up)
+		p.Sub.Allow.Add(down, "_INBOX."+inbox+".>")
 	case r.Public:
 		p.Pub.Allow.Add(r.Subject)
 		p.Sub.Allow.Add(r.Inbox() + ".>")
