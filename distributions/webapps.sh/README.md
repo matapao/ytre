@@ -1,13 +1,13 @@
 # webapps.sh
 
-webapps.sh is ytre’s first distribution. People visit [webapps.sh](https://webapps.sh/), download WebApps there and see
+webapps.sh is ytre’s first distribution. People visit webapps.sh, download WebApps there and see
 that name on their computer. It is ytre as it is, with the names, icons and domains in this folder.
 
 ## Install WebApps
 
 | System | Installation |
 | --- | --- |
-| macOS | Open [WebApps.dmg](https://webapps.sh/WebApps.dmg), drag WebApps into Applications and eject the disk image. One download covers Apple silicon and Intel. |
+| macOS | Download `WebApps.dmg` from webapps.sh, open it, drag WebApps into Applications and eject the disk image. One download covers Apple silicon and Intel. |
 | Linux | Choose your processor and run `sh WebApps-linux-amd64.run` or `sh WebApps-linux-arm64.run`. |
 | Windows | Use a private invitation. Choose x64 or ARM64 and run the downloaded installer. |
 

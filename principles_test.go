@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,25 @@ func eachFile(t *testing.T, do func(repo fs.FS, file string)) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Documentation links only to what is in the repository (D13).
+func TestNothingLinksOutside(t *testing.T) {
+	outside := regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s)]*|\]\(//|\bwww\.|\bmailto:`)
+	eachFile(t, func(repo fs.FS, file string) {
+		if path.Ext(file) != ".md" {
+			return
+		}
+		b, err := fs.ReadFile(repo, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range outside.FindAllString(string(b), -1) {
+			if !strings.HasPrefix(m, "http://127.0.0.1") && !strings.HasPrefix(m, "http://localhost") {
+				t.Errorf("%s links outside the repository: %s", file, m)
+			}
+		}
+	})
 }
 
 // ytre opens no connection of its own (L9): the guards on where one may go,
