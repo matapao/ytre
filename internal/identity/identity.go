@@ -36,6 +36,7 @@ type Identity struct {
 	Site        string `json:"site"`        // the domain with its downloads and the apps it offers, or none
 	Pages       string `json:"pages"`       // the domain of people's pages through the hub, or none
 	Privacy     string `json:"privacy"`     // where its privacy policy is, without https://, or none
+	Terms       string `json:"terms"`       // and the terms of its services
 
 	// The Windows package, as the Microsoft Store's Partner Center gives them.
 	Package       string `json:"package"`       // its name
@@ -96,7 +97,7 @@ func Parse(b []byte) (Identity, error) {
 		"Name": nameIs, "Program": fileIs, "Window": fileIs, "Stem": fileIs, "Bundle": fileIs, "Setup": fileIs, "Folder": nameIs,
 		"Data": fileIs, "Scheme": schemeIs, "Files": fileIs, "Rank": rankIs, "Certificate": nameIs, "Address": addressIs,
 		"Direct": portIs, "Cookie": schemeIs,
-		"Site": domainIs, "Pages": domainIs, "Privacy": pageIs,
+		"Site": domainIs, "Pages": domainIs, "Privacy": pageIs, "Terms": pageIs,
 		"Package": packageIs, "Publisher": subjectIs, "PublisherName": nameIs,
 	} {
 		if v := reflect.ValueOf(id).FieldByName(field).String(); !want.MatchString(v) {

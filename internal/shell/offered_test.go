@@ -71,41 +71,49 @@ func TestOfferedApps(t *testing.T) {
 	}
 }
 
-// A public home serves the privacy policy its operator puts there, as a page
-// that runs and loads nothing, and no other name does.
-func TestPublicPrivacy(t *testing.T) {
+// A public home serves the privacy policy and the terms its operator puts
+// there, as pages that run and load nothing, and no other name does.
+func TestPublicTexts(t *testing.T) {
+	for _, page := range []string{"privacy", "terms"} {
+		t.Run(page, func(t *testing.T) { testPublicText(t, "/"+page, page+".html") })
+	}
+}
+
+func testPublicText(t *testing.T, at, file string) {
 	r := newRemote(t)
-	if st, _, _ := r.fetch("GET", homeName, "/privacy"); st != 404 {
+	if st, _, _ := r.fetch("GET", homeName, at); st != 404 {
 		t.Fatalf("without one: %d", st)
 	}
-	const policy = "<!doctype html><title>Privacy</title>"
-	if err := os.WriteFile(filepath.Join(r.s.remote.dir, "privacy.html"), []byte(policy), 0o600); err != nil {
+	const text = "<!doctype html><title>Text</title>"
+	if err := os.WriteFile(filepath.Join(r.s.remote.dir, file), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, b, h := r.fetch("GET", homeName, "/privacy")
-	if st != 200 || b != policy || h.Get("Content-Type") != "text/html; charset=utf-8" ||
+	st, b, h := r.fetch("GET", homeName, at)
+	if st != 200 || b != text || h.Get("Content-Type") != "text/html; charset=utf-8" ||
 		!strings.HasPrefix(h.Get("Content-Security-Policy"), "default-src 'none'; ") {
-		t.Fatalf("the policy: %d %v", st, h)
+		t.Fatalf("the page: %d %v", st, h)
 	}
-	for _, at := range [][2]string{{homeName, "/privacy.html"}, {homeName, "/privacy/"}, {pubName, "/privacy"}} {
-		if st, _, _ := r.fetch("GET", at[0], at[1]); st != 404 {
-			t.Errorf("%s%s: %d", at[0], at[1], st)
+	for _, not := range [][2]string{{homeName, "/" + file}, {homeName, at + "/"}, {pubName, at}} {
+		if st, _, _ := r.fetch("GET", not[0], not[1]); st != 404 {
+			t.Errorf("%s%s: %d", not[0], not[1], st)
 		}
 	}
-	if st, _, _ := r.fetch("POST", homeName, "/privacy"); st != 405 {
+	if st, _, _ := r.fetch("POST", homeName, at); st != 405 {
 		t.Errorf("POST: %d", st)
 	}
 }
 
-// webapps.sh's own policy fits what a public home serves.
-func TestWebAppsPolicy(t *testing.T) {
-	b, err := readStored(filepath.Join("..", "..", "distributions", "webapps.sh", "privacy.html"), 256<<10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, not := range []string{"<script", "<link", "src=", "url(", "@import"} {
-		if strings.Contains(string(b), not) {
-			t.Errorf("the policy has %s, which its page's rules refuse", not)
+// webapps.sh's own policy and terms fit what a public home serves.
+func TestWebAppsTexts(t *testing.T) {
+	for _, file := range []string{"privacy.html", "terms.html"} {
+		b, err := readStored(filepath.Join("..", "..", "distributions", "webapps.sh", file), 256<<10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, not := range []string{"<script", "<link", "src=", "url(", "@import"} {
+			if strings.Contains(string(b), not) {
+				t.Errorf("%s has %s, which its page's rules refuse", file, not)
+			}
 		}
 	}
 }

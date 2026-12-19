@@ -288,6 +288,7 @@ const en = {
   soon: "Coming soon",
   licenseLine: "License (MIT)",
   privacyLine: "Privacy",
+  termsLine: "Terms",
   licenseTitle: "MIT License",
   licenseWhat: "{product} is free and open source under the MIT License: its code, the installers and programs you download here, and the {product} software that runs this site.",
   licenseAsIs: "{product} is provided “as is”, without warranty of any kind, express or implied, including merchantability, fitness for a particular purpose and noninfringement. In no event are its authors or copyright holders liable for any claim, damages or other liability arising from it or from using it.",
@@ -906,6 +907,7 @@ const nb: Words = {
   soon: "Kommer snart",
   licenseLine: "Lisens (MIT)",
   privacyLine: "Personvern",
+  termsLine: "Vilkår",
   licenseTitle: "MIT-lisensen",
   licenseWhat: "{product} er fri og åpen kildekode under MIT-lisensen: koden, installasjonsprogrammene og programmene du laster ned her, og {product}-programvaren som driver dette nettstedet.",
   licenseAsIs: "{product} leveres «som det er», uten noen form for garanti, verken uttrykkelig eller underforstått, heller ikke for salgbarhet, egnethet for et bestemt formål eller at det ikke krenker andres rettigheter. Opphavspersonene og rettighetshaverne er ikke i noe tilfelle ansvarlige for krav, skader eller annet ansvar som følger av det eller av bruken av det.",
@@ -1521,6 +1523,7 @@ const nn: Words = {
   soon: "Kjem snart",
   licenseLine: "Lisens (MIT)",
   privacyLine: "Personvern",
+  termsLine: "Vilkår",
   licenseTitle: "MIT-lisensen",
   licenseWhat: "{product} er fri og open kjeldekode under MIT-lisensen: koden, installasjonsprogramma og programma du lastar ned her, og {product}-programvara som driv denne nettstaden.",
   licenseAsIs: "{product} vert levert «som det er», utan nokon form for garanti, verken uttrykkeleg eller underforstått, heller ikkje for at det kan seljast, at det passar til eit bestemt føremål eller at det ikkje krenkjer rettane til andre. Opphavspersonane og rettshavarane er ikkje i noko tilfelle ansvarlege for krav, skadar eller anna ansvar som kjem av det eller av bruken av det.",
@@ -1868,8 +1871,8 @@ export const lang = chosen.lang;
 const given = (name: string): string => // outside a page, as in Node's tests, there is none
   globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? "";
 
-/** What this build is called, its program's name on the command line, and where its privacy policy is, if it has one. The shell that serves the page says them. */
-export const product = given("product"), program = given("program"), privacy = given("privacy");
+/** What this build is called, its program's name on the command line, and where its privacy policy and terms are, if it has them. The shell that serves the page says them. */
+export const product = given("product"), program = given("program"), privacy = given("privacy"), terms = given("terms");
 const its = product + (product.endsWith("s") ? "'" : "'s");
 
 /** A word of the page's, with {name} filled in, and the build's {product}, {product's} and {program}. */

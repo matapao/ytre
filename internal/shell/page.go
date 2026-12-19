@@ -10,9 +10,9 @@ import (
 )
 
 // namedPages are the page's files that say what the shell is called: each
-// @NAME@, @PROGRAM@ and @PRIVACY@ in them is the distribution's. By their path in the page.
+// @NAME@, @PROGRAM@, @PRIVACY@ and @TERMS@ in them is the distribution's. By their path in the page.
 var namedPages = func() map[string][]byte {
-	fill := strings.NewReplacer("@NAME@", identity.This.Name, "@PROGRAM@", identity.This.Program, "@PRIVACY@", identity.This.Privacy)
+	fill := strings.NewReplacer("@NAME@", identity.This.Name, "@PROGRAM@", identity.This.Program, "@PRIVACY@", identity.This.Privacy, "@TERMS@", identity.This.Terms)
 	pages := map[string][]byte{}
 	for _, file := range []string{"index.html", "license.html", "manifest.json"} {
 		b, err := pageFiles.ReadFile("page/" + file)

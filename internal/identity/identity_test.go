@@ -29,6 +29,7 @@ var webapps = Identity{
 	Site:        "webapps.sh",
 	Pages:       "p.webapps.sh",
 	Privacy:     "webapps.sh/privacy",
+	Terms:       "webapps.sh/terms",
 
 	Package:       "Matapao.WebApps",
 	Publisher:     "CN=1A11FE94-B072-4751-8A48-802CFD3217BC",
@@ -63,7 +64,7 @@ func TestPlainSharesNothingWithWebApps(t *testing.T) {
 			t.Errorf("%s is %q in both", field, ours.Field(i))
 		}
 	}
-	if id.Name != "ytre" || !strings.HasPrefix(id.Bundle, "dev.ytre.") || id.Site != "" || id.Pages != "" || id.Privacy != "" {
+	if id.Name != "ytre" || !strings.HasPrefix(id.Bundle, "dev.ytre.") || id.Site != "" || id.Pages != "" || id.Privacy != "" || id.Terms != "" {
 		t.Errorf("plain: %+v", id)
 	}
 }

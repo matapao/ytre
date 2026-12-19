@@ -153,11 +153,11 @@ func (rm *remote) serveInstaller(w http.ResponseWriter, r *http.Request, name st
 	http.ServeContent(w, r, file, time.Time{}, f)
 }
 
-// servePrivacy serves the privacy policy the home's operator puts in
-// privacy.html beside remote.json: a page of its own, with no script and
-// nothing loaded from elsewhere.
-func (rm *remote) servePrivacy(w http.ResponseWriter, r *http.Request) {
-	b, err := readStored(filepath.Join(rm.dir, "privacy.html"), 256<<10)
+// serveText serves a page the home's operator puts beside remote.json, the
+// privacy policy or the terms: a page of its own, with no script and nothing
+// loaded from elsewhere.
+func (rm *remote) serveText(w http.ResponseWriter, r *http.Request, file string) {
+	b, err := readStored(filepath.Join(rm.dir, file), 256<<10)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -263,8 +263,8 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 	case home && p == wellKnown:
 		rm.serveOffered(w, r)
 		return
-	case home && p == "/privacy":
-		rm.servePrivacy(w, r)
+	case home && (p == "/privacy" || p == "/terms"):
+		rm.serveText(w, r, p[1:]+".html")
 		return
 	case home && homeFile(p):
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
