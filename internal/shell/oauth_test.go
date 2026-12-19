@@ -476,3 +476,26 @@ func TestLateUnauthorizedResponse(t *testing.T) {
 		t.Errorf("%d token issues for one rejected credential", p.tokens)
 	}
 }
+
+// A web API is told which program calls it, unless the connection says.
+func TestAPIToldWhoCalls(t *testing.T) {
+	e := newShell(t)
+	got := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.UserAgent()
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	e.connect(t, nil, srv.URL)
+	for _, want := range []string{agent(), "own"} {
+		if _, err := e.callMe(t); err != nil {
+			t.Fatal(err)
+		}
+		if said := <-got; said != want {
+			t.Errorf("said %q, not %q", said, want)
+		}
+		if _, err := e.s.registry.Change("demo", "acct", "headers", map[string]string{"user-agent": "own"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -177,14 +177,14 @@ Its connections: services a turn uses as tools, whose keys and sign-in {product}
 - GET /shell/connections?app=<id>: {connections: its own, shared: the person's own and other apps' they let it use on
   their behalf}, each with its tools' names, which a turn's tools name. What a turn sends with a shared one waits for
   the person, whatever the app's own rule for it.
-- GET /shell/services: {services}, those that come with {product}: weather, companies, addresses, mail, accounting. Each has an
-  id, a name, about {en, nb}, the inputs it asks for, its grant when it signs in, and its tools. The person adds one in
-  Settings and lets apps use it. Prefer this: say which one the app uses and what works without it.
-- POST /shell/connections {"app", "id", "service": its id, "enabled": true}: one of those as the app's own. One that asks
-  for inputs is better added by the person: an app never asks for a key.
-- POST /shell/connections {"app", "id", "kind": "mcp", "url", "title"?}: an MCP server.
+- POST /shell/connections {"app", "id", "kind": "mcp", "url", "title"?, "enabled": true}: an MCP server.
+- POST /shell/connections {"app", "id", "kind": "http", "base_url", "title"?, "headers"?, "inputs"?, "auth"?, "nodes", "enabled": true}:
+  a web API. nodes are its calls by name: {"title", "description", "inputSchema", "annotations"?: {"readOnlyHint": true},
+  "behind": {"call": {"method", "path": "/orders/{id}", "query": [arguments sent there; the rest go in the body]}}}.
+  Where headers, base_url and auth say {name}, {product} fills in the input of that name. auth is how it signs in with
+  OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
 - POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, signin (gives the address to open),
-  headers {"headers"}, inputs {"inputs"}.
+  headers {"headers"}, inputs {"inputs"}. {product} keeps these values and never shows them back.
 
 Live between its pages (a game on two phones, a quiz on a screen), without a server of its own
 - import { connect, joinFromLocation } from "/.webapps/rooms.js"; const rooms = await connect().

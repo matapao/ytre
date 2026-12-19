@@ -50,9 +50,9 @@ An AI chat in a browser can be connected under **Other devices**, to make and ch
 
 Each installation has its own browser origin and token. A graph describes the tools an app can use and the
 services behind them. **Settings → Connectors** has the services an app may use in a task it gives Claude Code
-or Codex. Some [come with ytre](../internal/services/README.md): add one, with the values it asks for, and choose
-the apps. Under **Add another service**, give the address of its MCP server. For a service with another kind of
-API, describe it to **Assistant**, which adds it for you to turn on.
+or Codex: those you add, and those an app brings. Add one by the address of its MCP server, and choose the apps
+that may use it. For a service with another kind of API, describe it to **Assistant**, which adds it for you to
+turn on.
 
 | Path | What to review |
 | --- | --- |

@@ -19,7 +19,7 @@ app’s own origin. The [app API](../internal/shell/apptools.go) describes the a
 | Use a declared GET or POST address | `/shell/apps/<id>/https/<name>` |
 | Offer an existing control to Assistant | [registerActions](../ui/actions.ts) on the local app page |
 | Delegate a task and follow it | `/shell/work` and `/shell/turns`. ytre selects the runtime. |
-| Use a service that comes with ytre in a task | `/shell/services` lists them. The person adds one, or the app registers it at `/shell/connections`. |
+| Use a service in a task | Register its MCP server or web API at `/shell/connections`, or use a connector the person shares with the app. |
 | Separate connector sessions | `/shell/apps/<id>/resources` and [named resources](../ui/resources.ts) |
 | Share live state | [Rooms](../ui/rooms.ts) via `/.webapps/rooms.js`. Sealed rooms require a link with the key in its fragment. |
 

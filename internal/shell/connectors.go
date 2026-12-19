@@ -32,7 +32,6 @@ import (
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
-	"github.com/matapao/ytre/internal/services"
 )
 
 // agentServer is an MCP server the person's own Claude Code or Codex reaches.
@@ -313,7 +312,6 @@ func (s *shell) appUses(conns []connView) []appUse {
 //   - GET /shell/connectors: {connectors, apps}.
 //   - GET /shell/connectors/found: {found}, what the person's agent runtimes reach.
 //   - POST /shell/connectors: {title, url, key?}, an MCP server of their own;
-//     {service, inputs}, one that comes with the program (services.go);
 //     or {from, name, where?}, one their agent runtime reaches.
 //   - POST /shell/connectors/{owner}/{id}/apps {apps, installations, expected, revision}: the other apps that may use it.
 //   - POST /shell/connectors/{owner}/{id}/{action} {revision}: enable, disable, rediscover,
@@ -347,16 +345,8 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 			From  string `json:"from"`
 			Name  string `json:"name"`
 			Where string `json:"where"`
-
-			Service string            `json:"service"`
-			Inputs  map[string]string `json:"inputs"`
 		}
 		if !readObject(w, req, 1<<20, &body) {
-			return
-		}
-		if body.Service != "" {
-			v, err := s.addService(body.Service, body.Inputs)
-			connectionReply(w, v, err)
 			return
 		}
 		var v connView
@@ -484,11 +474,7 @@ func (s *shell) connectorTools() []appTool {
 					b.WriteString("\n")
 				}
 				if b.Len() == 0 {
-					b.WriteString("No connectors yet.\n")
-				}
-				b.WriteString(identity.Say("\nThese come with {product}. The person adds one in Settings, under Connectors:\n"))
-				for _, v := range services.All() {
-					fmt.Fprintf(&b, "%s: %s\n", v.Name, v.About.En)
+					return textResult("No connectors yet.")
 				}
 				return textResult(b.String())
 			},
@@ -498,7 +484,7 @@ func (s *shell) connectorTools() []appTool {
 				Description: "Add a service the person describes as one of their own connectors: an MCP server by its address (url), " +
 					"or a web API by its base address (base_url) and its calls. It is added off: the person turns it on, gives its key " +
 					identity.Say("or signs in, and chooses the apps that may use it, in {product's} Settings, under Connectors. Never ask for a key ") +
-					"or password in the chat. Prefer one that comes with it (list_connectors), then the provider's own MCP server.",
+					"or password in the chat. Prefer the provider's own MCP server where it has one.",
 				InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 					"title":    strProp("The service's name, as the person knows it"),
 					"url":      strProp("An MCP server's address (https)"),

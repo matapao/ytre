@@ -18,7 +18,6 @@ read only as far as you need.
 | [internal/shell](internal/shell/README.md) | Serves the apps, keeps what each was granted, and shows what waits for the person |
 | [internal/gates](internal/gates/README.md) | Holds every call that leaves the computer until it is decided |
 | [internal/graph](internal/graph/README.md) | The names that can be called, and the services behind them |
-| [internal/services](internal/services/README.md) | The services that come with ytre, which any app may use |
 | [internal/resources](internal/resources/README.md) | The instances an app has asked for, such as a session of its own at a connector |
 | [internal/rooms](internal/rooms/README.md) | Live messages between an app’s pages |
 | [internal/agentruntimes](internal/agentruntimes/README.md) | Starts an agent runtime for a turn and reports what it does |

@@ -12,7 +12,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | Versions, locks, copies and backups | [revisions.go](revisions.go), [seal.go](seal.go), [making.go](making.go), [storage.go](storage.go), [exports.go](exports.go) |
 | Turns, their tools and questions | [turns.go](turns.go), [turntools.go](turntools.go), [questions.go](questions.go), [work.go](work.go), [parts.go](parts.go) |
 | What an app's page and an AI chat may use | [apptools.go](apptools.go), [assistants.go](assistants.go), [authserver.go](authserver.go), [signinpage.go](signinpage.go) |
-| Connectors, sign-in and grants | [connectors.go](connectors.go), [registry.go](registry.go), [services.go](services.go), [oauth.go](oauth.go), [resources.go](resources.go), [wires.go](wires.go) |
+| Connectors, sign-in and grants | [connectors.go](connectors.go), [registry.go](registry.go), [oauth.go](oauth.go), [resources.go](resources.go), [wires.go](wires.go) |
 | Other devices | [remote.go](remote.go), [direct.go](direct.go), [seat.go](seat.go), [relay.go](relay.go), [wrap.go](wrap.go), [enroll.go](enroll.go), [ownroot.go](ownroot.go) |
 | Live rooms and public pages | [rooms.go](rooms.go), [public.go](public.go) |
 
@@ -34,7 +34,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - Without a hub, everything here works on the computer and on its own network.
 - A new profile has apps and **Add an app**, and nothing else is on.
 
-**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [agentruntimes](../agentruntimes/README.md) for turns, [rooms](../rooms/README.md), [resources](../resources/README.md), [services](../services/README.md), [channel](../channel/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
+**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [agentruntimes](../agentruntimes/README.md) for turns, [rooms](../rooms/README.md), [resources](../resources/README.md), [channel](../channel/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
 
 **Doesn't**
 
