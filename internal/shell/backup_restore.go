@@ -44,7 +44,7 @@ func (s *shell) restoreBackup(review bool) http.HandlerFunc {
 			if review {
 				return 200, map[string]any{"name": got.app.Name, "reaches": got.reaches, "digest": got.digest}
 			}
-			s.note(activity{Kind: "app", App: got.app.ID, Text: "Brought " + got.app.Name + " back from its folder"})
+			s.note(activity{Kind: "app", App: got.app.ID, Text: "Brought " + got.app.Name + " back from its folder", What: "broughtBack", With: []string{got.app.Name}})
 			s.storage.changed(got.app.ID)
 			return 200, map[string]any{"revision": got.revision, "id": got.app.ID}
 		})

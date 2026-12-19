@@ -32,7 +32,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - A device reaches the apps the person chose, after the person approved it with a code. A guest sees one view and no app.
 - A device or page that stops reading loses its connection: after 30 seconds for what the shell says of other devices, and 10 minutes for a turn or any other reply through the hub. [rooms](../rooms/README.md) has its own limit.
 - Without a hub, everything here works on the computer and on its own network.
-- A new profile has apps and **Add an app**, and nothing else is on.
+- A new profile has apps and **Add a web app**, and nothing else is on.
 
 **Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [agentruntimes](../agentruntimes/README.md) for turns, [rooms](../rooms/README.md), [resources](../resources/README.md), [channel](../channel/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
 

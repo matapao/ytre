@@ -111,6 +111,7 @@ type authCode struct {
 	create                             bool
 	until                              time.Time
 	chat                               string // the chat it signed in, once used: used again, that sign-in ends
+	from                               *connectWindow
 }
 
 type accessToken struct {
@@ -592,7 +593,7 @@ func (rm *remote) authorizeAnswer(w http.ResponseWriter, r *http.Request, name s
 		label = "AI chat"
 	}
 	rm.oauth.codes[hashOf(code)] = &authCode{client: req.client.id, redirect: req.redirect, challenge: req.challenge,
-		label: label, manage: slices.Clone(c.manage), create: c.create, until: time.Now().Add(authCodeAge)}
+		label: label, manage: slices.Clone(c.manage), create: c.create, until: time.Now().Add(authCodeAge), from: c}
 	c.signed = true
 	delete(rm.oauth.requests, form.Get("request"))
 	rm.changedLocked()
@@ -720,6 +721,9 @@ func (rm *remote) redeemCodeLocked(form url.Values) (int, any) {
 		delete(rm.assistants, a.ID)
 		delete(rm.oauth.access, hashOf(access))
 		return 500, oauthProblem("server_error", "couldn't keep the sign-in")
+	}
+	if rm.oauth.connect == c.from {
+		rm.oauth.connect = nil // the chat is in the list now
 	}
 	return 200, tokenAnswer(access, refresh)
 }

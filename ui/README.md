@@ -7,7 +7,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 - [words.ts](words.ts) has every word of the interface in English and Bokmål. Any Norwegian browser gets Bokmål. Pages the server writes itself, such as pairing, have theirs beside their code, in the same languages.
 - [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
 
-**Promises.** Text from an app, a service or a model is set as text, never as HTML. A decision names one item and the digest the person saw. An app's page hands over only the actions its maker registered.
+**Promises.** Text from an app, a service or a model is set as text, never as HTML. A decision names one item and the digest the person saw. An app's page hands over only the actions its maker registered. An app whose code changed loads again by itself only where the person hasn't used it since it loaded, or chose **Live preview**.
 
 **Runs on** the browsers `tsconfig.json` is set for. Rooms also have `rooms.legacy.js`, for iOS 9 to 10.3's Safari, Chrome 38 to 60 and Firefox 45 to 59.
 

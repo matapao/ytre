@@ -19,20 +19,22 @@ folder. Browser storage stays with the profile that created it.
 
 ## The home screen
 
-- **Add an app** lists the apps the distribution offers. You can also paste an install link or drop a `.webapp` file.
+- **Add a web app** lists the apps the distribution offers. You can also paste an install link or drop a `.webapp` file.
   Check the source and network access before installing. Choose **Keep both** to preserve an existing
   app when the new one comes from another source. Replacing it clears its data, history and grants.
 - **Side by side** opens two to four apps. **Save together** keeps the layout as one tile.
-  **Back** follows the current history. **All apps** returns home. On small screens, tap the edge handle.
+  **Back** follows the current history. **All web apps** returns home. On small screens, tap the edge handle.
 - **Creator** edits HTML, CSS and JavaScript. Save to preview and restore earlier versions in **History**.
-  Use **Edit** to copy, lock or share an app. **Delete app** permanently removes its data and history.
+  Use **Edit** to copy, lock or share an app. **Delete web app** permanently removes its data and history.
 - **Assistant** can arrange the screen. In a split, choose one pane to use that app’s registered
   actions. Review each action before it runs. Creator has a separate conversation for editing files.
+- When an open app’s code changes, it loads again by itself. If you have used it since it loaded, choose
+  **Show the new version** when it suits you. **Live preview** loads every change at once.
 - **New WebView** opens a temporary document without scripts, network access or tools.
-  **Save view** keeps it on this computer. **Convert to app** creates an editable copy.
+  **Save view** keeps it on this computer. **Convert to web app** creates an editable copy.
 - **Activity** shows work in progress, questions and requests for approval.
 
-A new profile starts with your apps and **Add an app** only. Turn on Creator under **Settings → Creator and AI**.
+A new profile starts with your apps and **Add a web app** only. Turn on Creator under **Settings → Creator and AI**.
 **New WebView** comes with it. Requests that wait for approval always show.
 
 ## Integrate AI

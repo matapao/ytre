@@ -29,6 +29,7 @@ test("launch strips the ticket before exchange and keeps the offer", async (t) =
   assert.equal(await takeToken(), "session");
   assert.equal(w("makeCopyOf", "$&"), w("makeCopyOf", "example").replaceAll("example", () => "$&"));
   assert.ok(!w("makeCopyOf", "example").includes("{name}"));
+  assert.equal(w("act_changed", "{2}", "{3}", "$&"), "{2} changed {3}: $&");
 });
 
 test("an upload still authenticates without storage and reports an expired session", async (t) => {

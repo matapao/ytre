@@ -151,7 +151,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       { on: true, runtime: "codex", name: "Codex", installed: true, signedIn: false, login: "codex login" },
     ] });
     case "/shell/activity": return json({ items: [
-      { at: "2026-01-01", kind: "app", text: "first" },
+      { at: "2026-01-01", kind: "app", text: "first", what: "installed", with: ["Notes 1.0", "a file"] },
       { at: "2026-01-02", kind: "turn", text: "second" },
     ] });
     case storagePath: return json({ folder: "/current", kept: [
@@ -1124,7 +1124,7 @@ async function welcome() {
   check(code.nextSibling?.textContent.trim() && !query("#apps-how").textContent.includes("{code}"), "installation hint in wrong order");
   query("#to-edit").click();
   query("#to-make").click();
-  check(query("#make-dialog").open, "Make an app did not open");
+  check(query("#make-dialog").open, "New web app did not open");
   const name = query("#make-name");
   name.value = "🚀".repeat(60);
   name.dispatchEvent(new Event("input"));
@@ -1139,6 +1139,7 @@ async function welcome() {
 async function settings() {
   location.hash = "settings";
   await until(() => query(".activity-text"), "no activity");
+  check(query("#activity-list li:last-child .activity-text").textContent === w("act_installed", "Notes 1.0", w("fromFile")), "an installation not told in the page's language");
   check(query(".activity-text").textContent === "second" && query(".activity-item .kind").textContent === w("kindTurn"),
     "wrong activity order or language");
   const input = query("#name-input");
@@ -1217,6 +1218,26 @@ async function resize() {
   await until(() => new URL(a.src).searchParams.has("v"), "preview missed the published change");
   check(b.isConnected && before === b.src, "preview refreshed the other app");
   preview.click();
+  // Without it, an app nobody has used shows its change by itself. One that was used waits for the person.
+  const loads = (frame) => new URL(frame.src).searchParams.get("v");
+  apps[1].build = "edited";
+  window.dispatchEvent(new Event("focus"));
+  await until(() => loads(b), "an unused app kept its old code");
+  const shown = loads(a);
+  a.focus();
+  check(document.activeElement === a, "the app took no focus");
+  apps[0].build = "edited again";
+  window.dispatchEvent(new Event("focus"));
+  await until(() => query(".new-version"), "a used app said nothing of its new version");
+  const notice = query(".new-version");
+  check(loads(a) === shown && notice.parentElement === a.parentElement && notice.textContent.includes(apps[0].name), "a used app was loaded again, or the wrong one told");
+  notice.querySelectorAll("button")[1].click();
+  check(!query(".new-version") && loads(a) === shown, "Not now loaded it");
+  apps[0].build = "edited once more";
+  window.dispatchEvent(new Event("focus"));
+  await until(() => query(".new-version"), "the next version wasn't offered");
+  query(".new-version .primary").click();
+  check(!query(".new-version") && loads(a) !== shown && document.activeElement !== a, "the new version didn't load");
   const divider = query("#stage .line");
   divider.focus();
   divider.dispatchEvent(new KeyboardEvent("keydown", { key: divider.classList.contains("line-v") ? "ArrowRight" : "ArrowDown" }));
@@ -1778,7 +1799,7 @@ async function exercise() {
   } else {
     check(!query("#dock").hidden && query("#dock #to-make") && query("#dock #to-add"), "missing app controls");
     query("#to-add").click();
-    check(query(".add-dialog")?.open, "Add an app did not open");
+    check(query(".add-dialog")?.open, "Add a web app did not open");
     query(".add-dialog").close();
   }
   check(requests.find((r) => r.path === "/shell/apps")?.headers.Authorization === "Bearer fixture", "sent another profile's token");

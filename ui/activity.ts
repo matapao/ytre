@@ -2,7 +2,7 @@
 
 import { api, errorMessage, errorStatus, listIn } from "./api.js";
 import { byId as $, h, refreshTimes, timeEl, timestamp } from "./dom.js";
-import { w } from "./words.js";
+import { isWord, w } from "./words.js";
 
 /** Something that happened in the shell (shell.activity). */
 interface ActivityItem {
@@ -11,9 +11,26 @@ interface ActivityItem {
   app?: string;
   folder?: string;
   text: string;
+  what?: string; // its sentence here, as act_<what>, and what that names
+  with?: string[];
 }
 
 const KIND_LABEL: Record<string, string> = { turn: w("kindTurn"), decision: w("kindDecision"), call: w("kindCall"), app: w("kindApp") };
+
+/** The shell's own names for who decided, who worked and where an app came from. */
+const NAMED: Record<string, string> = { approver: w("byYou"), "the app's rule": w("byAppRule"), expired: w("byExpired"),
+  "a file": w("fromFile"), Assistant: w("chat"), Creator: w("creator") };
+
+/** What happened, in the page's language. A name this page doesn't know shows the shell's own text. */
+function sentence(it: ActivityItem): string {
+  const key = "act_" + (it.what ?? "");
+  if (!isWord(key)) return it.text || "";
+  // Only the last place can be one of the shell's names, or the only one when the Assistant or Creator replied.
+  const names = it.with ?? [];
+  const at = it.what === "replied" || it.what === "couldNotFinish" ? 0 : names.length - 1;
+  const own = ["replied", "couldNotFinish", "installed", "requestApproved", "requestDeclined", "replyApproved", "replyDeclined"].includes(it.what ?? "");
+  return w(key, ...names.map((name, i) => own && i === at ? NAMED[name] ?? name : name));
+}
 
 export function setupActivity(active: () => boolean): () => Promise<void> {
   const visible = (): boolean => active() && document.visibilityState === "visible";
@@ -46,7 +63,7 @@ export function setupActivity(active: () => boolean): () => Promise<void> {
     return h("li", { class: "activity-item kind-" + (it.kind || "other") },
       h("span", { class: "activity-dot", "aria-hidden": "true" }),
       h("div", { class: "activity-body" },
-        h("div", { class: "activity-text", text: it.text || "" }),
+        h("div", { class: "activity-text", text: sentence(it) }),
         h("div", { class: "activity-meta" },
           h("span", { class: "kind", text: KIND_LABEL[it.kind] || it.kind || "" }),
           where ? h("span", { class: "where", text: where }) : null,

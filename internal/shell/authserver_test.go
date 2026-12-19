@@ -209,7 +209,20 @@ func TestOAuthSignInRegistered(t *testing.T) {
 	code := r.openConnect(`{"label":"Claude","create":true}`)
 	dcr := &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
 		ClientName: "A chat", RedirectURIs: []string{chatCallback}, GrantTypes: []string{"authorization_code", "refresh_token"}}}
-	cs := r.sdkChat(&auth.AuthorizationCodeHandlerConfig{DynamicClientRegistrationConfig: dcr, AuthorizationCodeFetcher: r.fetcher(code), RequestRefreshToken: true})
+	view := func() map[string]any {
+		r.s.remote.mu.Lock()
+		defer r.s.remote.mu.Unlock()
+		return r.s.remote.connectViewLocked()
+	}
+	enter := r.fetcher(code)
+	cs := r.sdkChat(&auth.AuthorizationCodeHandlerConfig{DynamicClientRegistrationConfig: dcr, RequestRefreshToken: true,
+		AuthorizationCodeFetcher: func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+			got, err := enter(ctx, args)
+			if conn := view(); conn["signed"] != true || conn["code"] != nil {
+				t.Errorf("the connection once its code is used: %v", conn)
+			}
+			return got, err
+		}})
 	if text, bad := call(t, cs, "deploy_app", map[string]any{"name": "Signed in", "files": []any{
 		map[string]any{"path": "index.html", "text": "<h1>made by a chat signed in</h1>"}}}); bad || !strings.Contains(text, "Deployed") {
 		t.Fatalf("deploy: %v %s", bad, text)
@@ -219,13 +232,12 @@ func TestOAuthSignInRegistered(t *testing.T) {
 	for _, a := range r.s.remote.assistants {
 		chats = append(chats, *a)
 	}
-	conn := r.s.remote.connectViewLocked()
 	r.s.remote.mu.Unlock()
 	if len(chats) != 1 || chats[0].ClientID == "" || chats[0].Hash != "" || chats[0].Label != "Claude" || !chats[0].Approved || !chats[0].Create {
 		t.Fatalf("the chat: %+v", chats)
 	}
-	if conn["signed"] != true || conn["code"] != nil {
-		t.Fatalf("the connection after: %v", conn)
+	if conn := view(); conn != nil {
+		t.Fatalf("the connection stayed beside the chat: %v", conn)
 	}
 	// The connection is used: another chat can't sign in with it.
 	_, codeAgain := code, code

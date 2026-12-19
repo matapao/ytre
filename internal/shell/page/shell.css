@@ -801,6 +801,35 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   color: var(--text);
 }
 
+/* Over an app the person has used: its code changed, and they choose when it loads again. */
+.new-version {
+  position: absolute;
+  z-index: 1;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 10px 12px 10px 16px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(-50%);
+}
+
+.new-version span { margin-right: 4px; }
+.new-version .button { min-height: 36px; }
+
+@media (width <= 640px) {
+  .new-version span { flex-basis: 100%; }
+}
+
 .app-opening span { max-width: 38ch; }
 .app-opening button { min-height: 44px; }
 
@@ -2761,6 +2790,10 @@ body.resizing .app-frame {
   flex-direction: column;
   gap: 6px;
   flex: 1 1 18ch;
+}
+
+.remote-code > .remote-device-actions {
+  flex-flow: row wrap;
 }
 
 .remote-letters {

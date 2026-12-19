@@ -104,6 +104,10 @@ type activity struct {
 	App    string    `json:"app,omitempty"`
 	Folder string    `json:"folder,omitempty"`
 	Text   string    `json:"text"`
+	// What happened, as the name the page has its own words for, and With
+	// what they name, in order. Without one the page shows Text.
+	What string   `json:"what,omitempty"`
+	With []string `json:"with,omitempty"`
 }
 
 // AppInfo is an installed app, as its app.json says.
@@ -221,7 +225,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 			continue
 		}
 		if err := s.placeApp(app); err != nil {
-			s.note(activity{Kind: "turn", App: app.ID, Text: "Its graph couldn't be added: " + err.Error()})
+			s.note(graphFailed(app.ID, err))
 		}
 	}
 	return s, nil
@@ -270,11 +274,20 @@ func (s *shell) note(a activity) {
 	}
 }
 
+// graphFailed is an app whose tools aren't in the graph, as activity.
+func graphFailed(app string, err error) activity {
+	return activity{Kind: "turn", App: app, Text: "Its graph couldn't be added: " + err.Error(), What: "graphFailed", With: []string{err.Error()}}
+}
+
 // heard is what the gates tell: each decision, as activity.
 func (s *shell) heard(it gates.BoxItem) {
 	verb := map[bool]string{true: "approved", false: "declined"}[it.Status == "approved"]
 	text := fmt.Sprintf("%s %s in the %s (%s), by %s", it.Node, verb, it.Box, it.ID, it.DecidedBy)
-	s.note(activity{Kind: "decision", App: it.App, Folder: it.Folder, Text: text})
+	what := map[string]string{"outbox": "request", "inbox": "reply"}[it.Box]
+	if what != "" {
+		what += map[bool]string{true: "Approved", false: "Declined"}[it.Status == "approved"]
+	}
+	s.note(activity{Kind: "decision", App: it.App, Folder: it.Folder, Text: text, What: what, With: []string{it.Node, it.DecidedBy}})
 }
 
 // ------------------------------------------------------------- apps ---

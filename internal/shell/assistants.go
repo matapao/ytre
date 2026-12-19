@@ -577,6 +577,9 @@ func (s *shell) readAppTool(args map[string]any) *mcp.CallToolResult {
 	return textResult(out.String())
 }
 
+// shownWhenOpen tells a chat how the person comes to see its change (ui/stage.ts).
+const shownWhenOpen = "Where the app is open, it shows by itself, or with a button once the person has used the app."
+
 type deployFile struct {
 	Path string `json:"path"`
 	Text string `json:"text"`
@@ -605,8 +608,10 @@ func (s *shell) deployTool(editor appEditor, who string, args map[string]any) *m
 		}
 	}
 	note := str(args, "note")
+	said := activity{Kind: "app", What: "changed"}
 	if note == "" {
 		note = "changed it"
+		said.What = "changedOnly"
 	}
 	save := func() (AppInfo, string, error) {
 		message := who + ": " + note
@@ -636,11 +641,12 @@ func (s *shell) deployTool(editor appEditor, who string, args map[string]any) *m
 		return textResult(fmt.Sprintf("%s (%s): nothing changed.", app.Name, app.ID))
 	}
 	s.storage.changed(app.ID)
-	s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("%s changed %s: %s", who, app.Name, note)})
+	said.App, said.Text, said.With = app.ID, fmt.Sprintf("%s changed %s: %s", who, app.Name, note), []string{who, app.Name, note}
+	s.note(said)
 	if editor.local != nil {
 		return textResult(fmt.Sprintf("Saved %s (%s) in %s. Revision %s.", app.Name, app.ID, identity.This.Name, rev))
 	}
-	return textResult(fmt.Sprintf("Deployed %s (%s) as version %s. The person sees it the next time they open or reload the app.", app.Name, app.ID, rev))
+	return textResult(fmt.Sprintf("Deployed %s (%s) as version %s. %s", app.Name, app.ID, rev, shownWhenOpen))
 }
 
 func editAppFiles(tmp string, files []deployFile, remove []string) error {
@@ -947,9 +953,9 @@ func (s *shell) restoreTool(chatID, who string, args map[string]any) *mcp.CallTo
 	if err != nil {
 		return errorResult("%s", err.Error())
 	}
-	s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("%s took %s back to an earlier version", who, app.Name)})
+	s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("%s took %s back to an earlier version", who, app.Name), What: "tookBack", With: []string{who, app.Name}})
 	s.storage.changed(app.ID)
-	return textResult(fmt.Sprintf("%s is back as that version had it, as version %s. The person sees it the next time they open or reload the app.", app.Name, rev))
+	return textResult(fmt.Sprintf("%s is back as that version had it, as version %s. %s", app.Name, rev, shownWhenOpen))
 }
 
 // Even an MCP client that bypasses schema validation must supply every

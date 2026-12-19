@@ -100,7 +100,7 @@ export async function showConnectors(root, message = "") {
         const source = mine ? w(FROM[c.from ?? ""] ?? "connFromHere") : w("connOwnBy", appName(c.app));
         let state = w("connOff");
         if (c.enabled)
-            state = c.discovering ? w("connFinding") : w("connTools", String(c.tools.length));
+            state = c.discovering ? w("connFinding") : c.tools.length === 1 ? w("connToolOne") : w("connTools", String(c.tools.length));
         const on = h("input", { type: "checkbox", role: "switch", checked: c.enabled, "aria-label": nameOf(c) });
         on.addEventListener("change", () => {
             const action = on.checked ? "enable" : "disable";

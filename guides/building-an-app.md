@@ -25,4 +25,4 @@ app’s own origin. The [app API](../internal/shell/apptools.go) describes the a
 
 Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root.
 A site can publish a [catalogue](../internal/shell/catalogue.go) at `/.well-known/webapps.json`.
-Include each package’s SHA-256. Users can paste the site address into **Add an app**.
+Include each package’s SHA-256. Users can paste the site address into **Add a web app**.

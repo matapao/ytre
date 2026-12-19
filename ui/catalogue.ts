@@ -79,7 +79,7 @@ export function declaredServices(reaches: readonly string[]): HTMLElement {
     h("p", { class: "muted small", text: w(reaches.length ? "addOwn" : "addReachesNone") + " " + w("addAsks") }));
 }
 
-/** Opens Add an app. */
+/** Opens Add a web app. */
 export function openAdd(o: AddOptions, start: AddStart = {}): void {
   dismiss?.();
   const d = h("dialog", { class: "make-dialog storage-dialog add-dialog", "aria-labelledby": "add-title" });
@@ -304,7 +304,7 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
   else void showStart();
 }
 
-/** Saves the app id as its package, a file to send: whoever has ytre adds it from Add an app. */
+/** Saves the app id as its package, a file to send: whoever has ytre adds it from Add a web app. */
 export async function sharePackage(id: string): Promise<void> {
   const res = await apiResponse("/shell/apps/" + encodeURIComponent(id) + "/package");
   const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? id + ".webapp";

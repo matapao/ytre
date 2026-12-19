@@ -409,15 +409,20 @@ function showStatus() {
     }
 }
 // A preview is local to this tab. Reuse the private app list poll. A code
-// change reloads just that frame, never an editor, document change or replacement.
+// change reaches just that frame, never an editor, document change or replacement.
+// An app the person has used waits for them, unless they chose to see each change at once.
 let livePreview = false;
 function previewUpdates(next) {
     for (const app of apps) {
         const update = next.get(app.id);
         if (!update?.build || !sameInstallation(app, update) || app.build === update.build)
             continue;
-        if (app.build && livePreview)
-            stage?.reload(app.id);
+        if (app.build && !publicMode) {
+            if (livePreview)
+                stage?.reload(app.id);
+            else
+                stage?.changed(app.id);
+        }
         app.build = update.build;
     }
 }
@@ -707,11 +712,11 @@ function confirmDeleteApp(app) {
     dialog.showModal();
 }
 // ------------------------------------------------------------------ add ---
-/** Add an app: from a catalogue, an address, a file; or where the page was opened to start (#add=, #offer=). */
+/** Add a web app: from a catalogue, an address, a file; or where the page was opened to start (#add=, #offer=). */
 function showAdd(start = {}) {
     openAdd({ appsChanged: loadApps, open: (id) => go({ kind: "panes", layout: "cols", panes: [id], sizes: [100] }) }, start);
 }
-/** What the program's open command was given (a .webapp file, a link of its scheme), taken from the address: shown in Add an app. */
+/** What the program's open command was given (a .webapp file, a link of its scheme), taken from the address: shown in Add a web app. */
 function takeAddStart() {
     const params = new URLSearchParams(location.hash.slice(1));
     const add = params.get("add");
@@ -1127,7 +1132,7 @@ async function start() {
             void readParts?.(); // an agent runtime may have been installed or signed in meanwhile
     });
     const adding = seat ? null : takeAddStart();
-    // A .webapp file dropped on the home is offered as one chosen in Add an app.
+    // A .webapp file dropped on the home is offered as one chosen in Add a web app.
     if (!seat) {
         document.addEventListener("dragover", (e) => {
             if (view.kind === "home" && e.dataTransfer?.types.includes("Files"))

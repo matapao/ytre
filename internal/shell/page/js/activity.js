@@ -1,8 +1,22 @@
 // The activity in Settings, the latest of it on the first page, refreshed only while either is visible.
 import { api, errorMessage, errorStatus, listIn } from "./api.js";
 import { byId as $, h, refreshTimes, timeEl, timestamp } from "./dom.js";
-import { w } from "./words.js";
+import { isWord, w } from "./words.js";
 const KIND_LABEL = { turn: w("kindTurn"), decision: w("kindDecision"), call: w("kindCall"), app: w("kindApp") };
+/** The shell's own names for who decided, who worked and where an app came from. */
+const NAMED = { approver: w("byYou"), "the app's rule": w("byAppRule"), expired: w("byExpired"),
+    "a file": w("fromFile"), Assistant: w("chat"), Creator: w("creator") };
+/** What happened, in the page's language. A name this page doesn't know shows the shell's own text. */
+function sentence(it) {
+    const key = "act_" + (it.what ?? "");
+    if (!isWord(key))
+        return it.text || "";
+    // Only the last place can be one of the shell's names, or the only one when the Assistant or Creator replied.
+    const names = it.with ?? [];
+    const at = it.what === "replied" || it.what === "couldNotFinish" ? 0 : names.length - 1;
+    const own = ["replied", "couldNotFinish", "installed", "requestApproved", "requestDeclined", "replyApproved", "replyDeclined"].includes(it.what ?? "");
+    return w(key, ...names.map((name, i) => own && i === at ? NAMED[name] ?? name : name));
+}
 export function setupActivity(active) {
     const visible = () => active() && document.visibilityState === "visible";
     let timer = 0;
@@ -34,7 +48,7 @@ export function setupActivity(active) {
     }
     function item(it) {
         const where = [it.app, it.folder].filter(Boolean).join(" / ");
-        return h("li", { class: "activity-item kind-" + (it.kind || "other") }, h("span", { class: "activity-dot", "aria-hidden": "true" }), h("div", { class: "activity-body" }, h("div", { class: "activity-text", text: it.text || "" }), h("div", { class: "activity-meta" }, h("span", { class: "kind", text: KIND_LABEL[it.kind] || it.kind || "" }), where ? h("span", { class: "where", text: where }) : null, timeEl(it.at))));
+        return h("li", { class: "activity-item kind-" + (it.kind || "other") }, h("span", { class: "activity-dot", "aria-hidden": "true" }), h("div", { class: "activity-body" }, h("div", { class: "activity-text", text: sentence(it) }), h("div", { class: "activity-meta" }, h("span", { class: "kind", text: KIND_LABEL[it.kind] || it.kind || "" }), where ? h("span", { class: "where", text: where }) : null, timeEl(it.at))));
     }
     function renderActivity(items) {
         const sorted = items.toSorted((a, b) => timestamp(b.at) - timestamp(a.at));

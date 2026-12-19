@@ -112,7 +112,7 @@ func (s *shell) sourceFiles(w http.ResponseWriter, r *http.Request) {
 	default:
 		if rev != "" {
 			s.storage.changed(id)
-			s.note(activity{Kind: "app", App: id, Text: "Creator changed " + app.Name})
+			s.note(activity{Kind: "app", App: id, Text: "Creator changed " + app.Name, What: "creatorChanged", With: []string{app.Name}})
 		}
 		writeJSON(w, 200, map[string]string{"revision": rev})
 	}

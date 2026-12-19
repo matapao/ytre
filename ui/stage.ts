@@ -48,6 +48,8 @@ export interface Stage {
   forget: (app: string) => void;
   /** Loads an app's pane anew: it changed under it. */
   reload: (app: string) => void;
+  /** An app's code changed. Its pane shows that at once, or offers it where the person has used the app. */
+  changed: (app: string) => void;
 }
 
 /** A narrow screen, as a phone's held upright: apps side by side there stack, each the screen's width. */
@@ -210,6 +212,15 @@ export function setupStage(o: StageOptions): Stage {
   let view: Panes | null = null;
   let cancelDrag: (() => void) | undefined;
 
+  // The apps used since they loaded: what was typed there may be lost if they load again. Their pages are on other
+  // origins and say nothing of it here, but the focus goes to their frame.
+  const used = new WeakSet<Element>();
+  let watching = 0;
+  function noteUse(): void {
+    const at = document.activeElement;
+    if (at?.matches("iframe.app-frame")) used.add(at);
+  }
+
   function singleApp(): string | undefined {
     const key = view?.panes.length === 1 ? view.panes[0] : undefined;
     return key && key !== CREATOR && !makeOf(key) && o.app(key) ? key : undefined;
@@ -319,6 +330,7 @@ export function setupStage(o: StageOptions): Stage {
       if (o.paired && app) {
         const room = invitation?.app === key ? invitation.page : undefined;
         invitation = undefined;
+        if (room) used.add(frame); // loaded again, it would leave the room
         void openOnDevice(slot, frame, room);
       } else slot.append(frame);
     }
@@ -467,6 +479,7 @@ export function setupStage(o: StageOptions): Stage {
         for (const slot of slots.values()) slot.classList.remove("turned");
       }
       view = v;
+      watching ||= window.setInterval(noteUse, 1000);
       if (appAction) appAction.hidden = !singleApp() || (!o.paired && !o.creatorOn?.());
       if (nav) nav.title.textContent = v.panes.map((key) => paneLabel(key, o.app)).join(" · ");
       stage.hidden = false;
@@ -485,6 +498,8 @@ export function setupStage(o: StageOptions): Stage {
       handle.hidden = true;
       handle.onpointerdown = null;
       view = null;
+      clearInterval(watching);
+      watching = 0;
       stage.hidden = true;
       for (const slot of slots.values()) slot.remove();
       slots.clear();
@@ -509,9 +524,27 @@ export function setupStage(o: StageOptions): Stage {
         slot.querySelector<HTMLButtonElement>(".app-opening button")?.click();
         return;
       }
+      slot.querySelector(".new-version")?.remove();
+      if (document.activeElement === frame) frame.blur();
+      used.delete(frame);
       if (o.paired) frame.remove();
       reloadFrame(frame, url);
       if (o.paired) void openOnDevice(slot, frame);
+    },
+    changed(app) {
+      noteUse();
+      const slot = slots.get(app);
+      const frame = slot?.querySelector("iframe.app-frame");
+      if (!slot || !frame || !used.has(frame)) {
+        shown.reload(app);
+        return;
+      }
+      if (slot.querySelector(".new-version")) return;
+      const notice = h("div", { class: "new-version", role: "status" },
+        h("span", { text: w("newVersion", o.app(app)?.name ?? app) }),
+        h("button", { type: "button", class: "button primary", text: w("newVersionShow"), onclick: () => shown.reload(app) }),
+        h("button", { type: "button", class: "button", text: w("newVersionLater"), onclick: () => notice.remove() }));
+      slot.append(notice);
     },
   };
   // Turned, or the window made narrower: the same apps, placed again.

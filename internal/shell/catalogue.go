@@ -39,7 +39,7 @@ import (
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
-// DefaultCatalogue is the catalogue Add an app shows first, unless another or none is given (serve -catalogue).
+// DefaultCatalogue is the catalogue Add a web app shows first, unless another or none is given (serve -catalogue).
 // A distribution without a site has none.
 func DefaultCatalogue() string {
 	if identity.This.Site == "" {
@@ -905,7 +905,8 @@ func (s *shell) applyInstall(folder, where string, plan installation) (AppInfo, 
 	if err != nil {
 		return app, err
 	}
-	s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("Installed %s %s from %s", app.Name, app.Version, where)})
+	s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("Installed %s %s from %s", app.Name, app.Version, where),
+		What: "installed", With: []string{strings.TrimSpace(app.Name + " " + app.Version), where}})
 	s.storage.changed(app.ID)
 	return app, nil
 }

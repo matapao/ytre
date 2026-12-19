@@ -190,6 +190,15 @@ export function setupStage(o) {
     let lines = [];
     let view = null;
     let cancelDrag;
+    // The apps used since they loaded: what was typed there may be lost if they load again. Their pages are on other
+    // origins and say nothing of it here, but the focus goes to their frame.
+    const used = new WeakSet();
+    let watching = 0;
+    function noteUse() {
+        const at = document.activeElement;
+        if (at?.matches("iframe.app-frame"))
+            used.add(at);
+    }
     function singleApp() {
         const key = view?.panes.length === 1 ? view.panes[0] : undefined;
         return key && key !== CREATOR && !makeOf(key) && o.app(key) ? key : undefined;
@@ -312,6 +321,8 @@ export function setupStage(o) {
             if (o.paired && app) {
                 const room = invitation?.app === key ? invitation.page : undefined;
                 invitation = undefined;
+                if (room)
+                    used.add(frame); // loaded again, it would leave the room
                 void openOnDevice(slot, frame, room);
             }
             else
@@ -485,6 +496,7 @@ export function setupStage(o) {
                     slot.classList.remove("turned");
             }
             view = v;
+            watching ||= window.setInterval(noteUse, 1000);
             if (appAction)
                 appAction.hidden = !singleApp() || (!o.paired && !o.creatorOn?.());
             if (nav)
@@ -507,6 +519,8 @@ export function setupStage(o) {
             handle.hidden = true;
             handle.onpointerdown = null;
             view = null;
+            clearInterval(watching);
+            watching = 0;
             stage.hidden = true;
             for (const slot of slots.values())
                 slot.remove();
@@ -535,11 +549,28 @@ export function setupStage(o) {
                 slot.querySelector(".app-opening button")?.click();
                 return;
             }
+            slot.querySelector(".new-version")?.remove();
+            if (document.activeElement === frame)
+                frame.blur();
+            used.delete(frame);
             if (o.paired)
                 frame.remove();
             reloadFrame(frame, url);
             if (o.paired)
                 void openOnDevice(slot, frame);
+        },
+        changed(app) {
+            noteUse();
+            const slot = slots.get(app);
+            const frame = slot?.querySelector("iframe.app-frame");
+            if (!slot || !frame || !used.has(frame)) {
+                shown.reload(app);
+                return;
+            }
+            if (slot.querySelector(".new-version"))
+                return;
+            const notice = h("div", { class: "new-version", role: "status" }, h("span", { text: w("newVersion", o.app(app)?.name ?? app) }), h("button", { type: "button", class: "button primary", text: w("newVersionShow"), onclick: () => shown.reload(app) }), h("button", { type: "button", class: "button", text: w("newVersionLater"), onclick: () => notice.remove() }));
+            slot.append(notice);
         },
     };
     // Turned, or the window made narrower: the same apps, placed again.

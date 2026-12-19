@@ -443,7 +443,8 @@ func (ts *turns) Start(spec turnSpec) (*turn, error) {
 	ts.byID[t.ID] = t
 	ts.order = append(ts.order, t.ID)
 	if !spec.ownerChat {
-		ts.s.note(activity{Kind: "turn", App: spec.App, Folder: spec.Folder, Text: "A turn of " + runtimeName(spec.Runtime) + " started"})
+		ts.s.note(activity{Kind: "turn", App: spec.App, Folder: spec.Folder, Text: "A turn of " + runtimeName(spec.Runtime) + " started",
+			What: "turnStarted", With: []string{runtimeName(spec.Runtime)}})
 	}
 	ts.running.Go(func() { ts.run(ctx, t) })
 	return t, nil
@@ -540,26 +541,27 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 			t.cancelled = true
 			data["cancelled"] = true
 		}
-		word := "ended"
+		word, what := "ended", "turnEnded"
 		if !ok || t.overflow {
-			word = "failed"
+			word, what = "failed", "turnFailed"
 		}
-		summary := "A turn of " + t.runtime + " " + word + ": " + textutil.Clip(textutil.FirstLine(text+failure), 160)
+		first := textutil.Clip(textutil.FirstLine(text+failure), 160)
+		summary, with := "A turn of "+t.runtime+" "+word+": "+first, []string{t.runtime, first}
 		if spec.App == "shell" {
 			// Activity describes ytre's own result. A runtime's reply is not proof of an install.
-			summary = spec.ownerLabel() + " replied."
+			summary, what, with = spec.ownerLabel()+" replied.", "replied", []string{spec.ownerLabel()}
 			switch {
 			case !ok || t.overflow || ctx.Err() != nil:
-				summary = spec.ownerLabel() + " could not finish."
+				summary, what = spec.ownerLabel()+" could not finish.", "couldNotFinish"
 			case revision != "":
-				summary = "Saved changes to " + spec.Make + identity.Say(" in {product}.")
+				summary, what, with = "Saved changes to "+spec.Make+identity.Say(" in {product}."), "savedChanges", []string{spec.Make}
 			case saved:
 				data["savedApp"], data["savedBuild"] = edits.savedApp, edits.savedBuild
-				summary = "Saved " + edits.savedApp + identity.Say(" in {product}.")
+				summary, what, with = "Saved "+edits.savedApp+identity.Say(" in {product}."), "saved", []string{edits.savedApp}
 			}
 		}
 		if !spec.ownerChat {
-			ts.s.note(activity{Kind: "turn", App: spec.App, Folder: spec.Folder, Text: summary})
+			ts.s.note(activity{Kind: "turn", App: spec.App, Folder: spec.Folder, Text: summary, What: what, With: with})
 		}
 		t.emitLocked("done", data)
 		t.Ended = time.Now()

@@ -105,7 +105,7 @@ func (s *shell) makingRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return 400, err
 			}
-			s.note(activity{Kind: "app", App: app.ID, Text: "Made " + app.Name})
+			s.note(activity{Kind: "app", App: app.ID, Text: "Made " + app.Name, What: "made", With: []string{app.Name}})
 			return 200, app
 		})
 	})))
@@ -127,7 +127,7 @@ func (s *shell) makingRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return 400, err
 			}
-			s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("%s went back to an earlier version", app.Name)})
+			s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("%s went back to an earlier version", app.Name), What: "wentBack", With: []string{app.Name}})
 			s.storage.changed(app.ID)
 			return 200, map[string]any{"revision": hash}
 		})
@@ -148,7 +148,7 @@ func (s *shell) makingRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return 400, err
 			}
-			s.note(activity{Kind: "app", App: got.ID, Text: fmt.Sprintf("%s: a copy of %s", got.Name, app.Name)})
+			s.note(activity{Kind: "app", App: got.ID, Text: fmt.Sprintf("%s: a copy of %s", got.Name, app.Name), What: "copied", With: []string{got.Name, app.Name}})
 			return 200, got
 		})
 	})))
@@ -206,6 +206,6 @@ func (s *shell) reloadApp(id string) error {
 	}
 	s.retirePageChannels(AppInfo{ID: id})
 	err = errors.Join(err, s.g.Replace("app:"+id, nil, nil))
-	s.note(activity{Kind: "turn", App: id, Text: "Its graph couldn't be added: " + err.Error()})
+	s.note(graphFailed(id, err))
 	return err
 }

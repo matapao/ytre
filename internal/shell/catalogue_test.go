@@ -330,7 +330,7 @@ func TestPublicOffersNoInstall(t *testing.T) {
 	}
 }
 
-// Without a catalogue of its own, the shell lists none: Add an app takes an
+// Without a catalogue of its own, the shell lists none: Add a web app takes an
 // address or a file.
 func TestNoDefaultCatalogue(t *testing.T) {
 	e := newShell(t)
