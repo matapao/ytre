@@ -1,4 +1,4 @@
-// Only the agent's reply gets formatting. HTML, links and tool input stay inert.
+// Only the runtime's reply gets formatting. HTML, links and tool input stay inert.
 import { h } from "./dom.js";
 
 type Part = string | HTMLElement;

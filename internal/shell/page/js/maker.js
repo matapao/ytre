@@ -1,8 +1,8 @@
 // An app's maker, a pane of the stage like any app: the app as it is now fills it, and on its right a panel
-// holds the conversation with the person's own agent, which works in the app's own folder, what a version
+// holds the conversation with the person's own agent runtime, which works in the app's own folder, what a version
 // changed in the app's files, and the app's versions, each to go back to. Every turn that changed the app is
 // a version (the shell's revisions); the app reloads as one ends. ytre shapes nothing of the app: what it
-// is and looks like is the person's and their agent's.
+// is and looks like is the person's and their runtime's.
 import { sourceEditor } from "./source.js";
 import { w } from "./words.js";
 import { api, errorMessage, isRecord, listIn, profileKey, text } from "./api.js";
@@ -201,7 +201,7 @@ export function makeMaker(id, o) {
         if (!frame.hidden)
             reload();
     }) : null;
-    // The conversation: the person's agent, working in the app's own folder.
+    // The conversation: the person's agent runtime, working in the app's own folder.
     let conversation = null;
     if (o.agent) {
         const conv = conversationDom(uid("conv"));
@@ -361,7 +361,7 @@ export function makeMaker(id, o) {
             copyButton.disabled = locked();
         });
     });
-    // An agent may be turned on or off in the settings while this is kept.
+    // An agent runtime may be turned on or off in the settings while this is kept.
     let started = false;
     function syncAgent() {
         const on = o.agent && o.ask();

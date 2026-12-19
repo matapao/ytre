@@ -24,7 +24,7 @@ import (
 type toolUse struct {
 	node, name       string
 	channel          *connectorInstance
-	export, instance string                   // export selects this use, including in nested agents
+	export, instance string                   // export selects this use, including in nested asks
 	grant            string                   // fixed at admission for a borrowed tool
 	admitted         weak.Pointer[graph.Node] // don't retain a withdrawn client's credentials in turn history
 	on               bool                     // sent with no one asked first
@@ -171,7 +171,7 @@ func (ts *turns) validateTurnTools(spec *turnSpec) error {
 	return nil
 }
 
-// A turn and all its subagents keep the same tool from admission to dispatch.
+// A turn and all its asks keep the same tool from admission to dispatch.
 func (ts *turns) currentTool(u toolUse, app string) *graph.Node {
 	n := u.admitted.Value()
 	if n == nil || ts.resolveTool(u.node, app) != n {
@@ -186,7 +186,7 @@ func (ts *turns) currentTool(u toolUse, app string) *graph.Node {
 	return n
 }
 
-// exposed is what the turn's own agent sees: the entry node's exports, or,
+// exposed is what the turn's own runtime sees: the entry node's exports, or,
 // without a graph, every tool and function it was given. Tools not in the
 // graph now are named apart.
 func (ts *turns) exposed(t *turn) (map[string]bool, []string) {
@@ -217,12 +217,12 @@ func (ts *turns) exposed(t *turn) (map[string]bool, []string) {
 }
 
 // maxWait is the longest a turn's tool call waits for the person, in
-// seconds: under the 300 an agent's harness waits on a quiet tool (Claude
+// seconds: under the 300 an agent runtime waits on a quiet tool (Claude
 // Code's), so the call answers that it is held, and stays held, before then.
 const maxWait = 280
 
-// server is the MCP server one agent of the turn reaches: what `exposed`
-// names of the turn's tools, functions and asks. ask is the ask whose agent
+// server is the MCP server one runtime of the turn reaches: what `exposed`
+// names of the turn's tools, functions and asks. ask is the ask whose runtime
 // it is, or "" for the turn's own.
 func (ts *turns) server(t *turn, origin *graph.Origin, exposed map[string]bool, ask string) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: identity.This.Name, Version: graph.Version}, nil)

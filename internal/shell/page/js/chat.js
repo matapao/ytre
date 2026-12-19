@@ -39,7 +39,7 @@ async function loadRuntimes() {
     for (const c of conversations)
         c.runtimesChanged();
 }
-/** The person turned an agent on or off: every conversation offers those that are on now. */
+/** The person turned an agent runtime on or off: every conversation offers those that are on now. */
 export function agentsChanged() {
     void loadRuntimes();
 }
@@ -197,7 +197,7 @@ export class Conversation {
             this.finish({ ok: false, error: w("notStarted") });
         }
     }
-    /** It came on screen: the agents looked at again when a while has passed, and the times aged. */
+    /** It came on screen: the runtimes looked at again when a while has passed, and the times aged. */
     shown() {
         if (Date.now() - runtimesAt > 15000)
             void loadRuntimes();

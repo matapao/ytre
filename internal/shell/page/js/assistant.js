@@ -3,7 +3,7 @@
 // saves apps together as a tile on the home, or removes one; renames the computer; shows a code to add a device;
 // shows the tour. What isn't here it never does: approve or forget a device, switch how devices reach the computer,
 // sign in, or touch keys. On a device, it renames nothing and adds no device either: those are the computer's. Making and changing apps are the shell's own tools of its turns (apptools.go). The
-// descriptions are the agent's, in English, whatever the page's language.
+// descriptions are for the runtime, in English, whatever the page's language.
 import { CREATOR, LAYOUTS, MAX_PANES, makeOf, sizesFor, viewOf } from "./layout.js";
 import { product } from "./words.js";
 const LAYOUT_WORDS = {

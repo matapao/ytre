@@ -40,7 +40,7 @@ folder. Browser storage stays with the profile that created it.
 - **Activity** shows work in progress, questions and requests for approval.
 
 A new profile starts with your apps and **Add an app** only. Turn on Creator, Claude Code or Codex under
-**Settings → Creator and AI**. ytre installs neither agent. **Assistant** needs one of them installed,
+**Settings → Creator and AI**. Both are agent runtimes: ytre coordinates them, and installs neither. **Assistant** needs one of them installed,
 signed in and turned on. **New WebView** comes with Creator. Requests that wait for approval always show.
 
 ## Decide what an app may reach
@@ -59,7 +59,7 @@ Sharing a connector separates requests and approvals by installation. The servic
 same account. Use separate accounts to keep records apart at that service.
 Enter keys in **Settings**. Keep the local data folder and backups private. They contain credentials.
 Only install code you trust. Browser restrictions leave some ways to send data, including navigation
-and WebRTC. Local agents retain their operating system permissions. ytre provides no OS sandbox.
+and WebRTC. Claude Code and Codex keep the permissions your user has on the computer. ytre provides no OS sandbox.
 
 ## Connect another device
 

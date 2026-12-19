@@ -17,7 +17,7 @@ Each principle has three parts: **rule**, **why** (the earlier idea, today's for
   - JupyterLite moved execution into the browser.
 - *Where:*
   - An app is a folder of static files in HTML, CSS and JavaScript or TypeScript, run in the browser. WebAssembly isn't part of the app model.
-  - The shell holds connectors, rules and agents, and uses indre for the rest.
+  - The shell holds connectors and rules, coordinates agent runtimes, and uses indre for the rest.
 
 **Y2. Each app is its own origin, with only what it was granted.**
 - *Why:* the browser origin as namespace; capabilities.
@@ -51,10 +51,11 @@ Each principle has three parts: **rule**, **why** (the earlier idea, today's for
 - *Why:*
   - acme let humans and programs edit the same windows.
   - REST hypermedia described the next step to any client; WebMCP brings the same idea into browsers.
-- *How:* each action is a name with its contract (I3, I21), a plain description and a read-only flag. A button, a program and an agent call the same name, so the person sees every call made on their authority.
+- *How:* each action is a name with its contract (I3, I21), a plain description and a read-only flag. A person at a button and any system, such as a program or an agent runtime, call the same name, so the person sees every call made on their authority.
 
 **Y8. MCP is a door onto the names, and ytre chooses the view.**
 - *How:*
+  - MCP needs no AI. A script, a program or another shell uses the names through it the way an agent runtime does (Y11).
   - A view per grantee: each MCP client sees only the names granted to it, whatever the client is.
   - Prefix combined tool names and keep their order fixed.
   - indre serves the view (I14) and forwards cancellation, progress and `input_required`.
@@ -63,8 +64,8 @@ Each principle has three parts: **rule**, **why** (the earlier idea, today's for
 **Y9. Whatever acts on someone's behalf gets a narrow view, a budget and a record.**
 - *Why:* when calls are composed on someone's behalf, nobody sees the whole chain the way one sees a pipe.
 - *How:*
-  - A hop limit on nested calls (I28) and a deadline on every call (S10), for graphs, apps and agent turns alike.
-  - An agent turn also gets a token budget and one working folder. Its prompt, settings, start-up report, tools, calls and outcome are recorded, drawing on the hook's record (I12).
+  - A hop limit on nested calls (I28) and a deadline on every call (S10), for graphs, apps and turns alike.
+  - A turn also gets a token budget and one working folder. Its prompt, settings, start-up report, tools, calls and outcome are recorded, drawing on the hook's record (I12).
 
 **Y10. Keep the providers' own tools, mediated rather than removed, and request every setting explicitly.**
 - *Why:*
@@ -80,7 +81,7 @@ Each principle has three parts: **rule**, **why** (the earlier idea, today's for
     - Built-in tools stay on, with the app's folder as the working directory.
     - Writes are confined to that folder by the provider's own sandbox where it has one, and network access stays off.
     - Permission questions go to the shell, which pre-approves none of the built-in tools.
-    - The person's project-level and folder-level agent settings are excluded. The app's folder is writable, so an agent could otherwise grant itself rules.
+    - The person's project-level and folder-level settings for the agent runtime are excluded. The app's folder is writable, so a turn could otherwise grant itself rules.
     - Only the shell's MCP server is loaded.
   - **Strict: the shell's tools only, as far as each provider allows,** for apps whose connectors carry sensitive accounts.
     - Where a provider can remove its built-in tools, they are removed.
@@ -88,8 +89,8 @@ Each principle has three parts: **rule**, **why** (the earlier idea, today's for
     - A strict turn that fails for lack of a provider tool fails visibly, and the person is asked once whether to switch that app to the default mode. Never widen automatically.
 - *In both modes:*
   - Every setting is requested explicitly on every turn, including those a provider's default happens to match.
-  - A turn proceeds only if what the agent reports at start-up matches what was asked: its tools, MCP servers, permission mode and version (S2). The report goes into the turn's record (Y9).
-  - What isn't covered is said plainly. ytre promises no OS sandbox. Provider tools run as the person's OS user. Reads outside the app's folder are confined only where the provider confines them. Anything the person's own agent settings pre-approve also applies.
+  - A turn proceeds only if what the agent runtime reports at start-up matches what was asked: its tools, MCP servers, permission mode and version (S2). The report goes into the turn's record (Y9).
+  - What isn't covered is said plainly. ytre promises no OS sandbox. Provider tools run as the person's OS user. Reads outside the app's folder are confined only where the provider confines them. Anything the person's own settings for the agent runtime pre-approve also applies.
   - Each provider's exact settings are described with the part that runs it ([where the docs live](https://github.com/matapao/indre/blob/main/principles/README.md#where-the-docs-live)).
 
 **Y11. Nothing essential depends on a model.**

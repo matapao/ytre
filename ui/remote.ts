@@ -20,7 +20,7 @@ interface Device {
   /** It reaches every app, those added later too; else apps alone. */
   all?: boolean;
   apps?: string[];
-  /** It may manage versions, copies and locks, without access to an agent. */
+  /** It may manage versions, copies and locks, without access to an agent runtime. */
   edit?: boolean;
   /** A guest can only read one saved WebView. */
   guestView?: string;

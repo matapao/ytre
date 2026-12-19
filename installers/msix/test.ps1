@@ -37,7 +37,7 @@ function Wait-For($seconds, $script) {
 }
 
 . "$PSScriptRoot\..\windows\terminals.ps1"
-# Nothing ytre or an agent does may show a terminal, not even a minimised one.
+# Nothing ytre or an agent runtime does may show a terminal, not even a minimised one.
 function No-Terminal($label) {
     $seen = @(Get-Terminals)
     Note "$label, no terminal" (-not $seen) ($seen -join '; ')

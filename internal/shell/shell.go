@@ -1,6 +1,6 @@
 // Package shell is the shell the person uses: web apps served beside the
-// graph, each with its one document and its folders, its turns of the
-// person's agent, its connections and their sign-in, and the shell's own page.
+// graph, each with its one document and its folders, its turns of an
+// agent runtime, its connections and their sign-in, and the shell's own page.
 package shell
 
 // The shell: web apps served beside the graph, for the person at this
@@ -93,7 +93,7 @@ type shell struct {
 	usage        usage // whether anything still needs it (rest.go)
 
 	catalogue string      // the catalogue shown first (catalogue.go)
-	agents    agentSetups // where the person's agents keep their MCP servers (connectors.go)
+	agents    agentSetups // where the person's agent runtimes keep their MCP servers (connectors.go)
 	offers    offers      // packages unpacked aside, waiting for the person's word
 }
 
@@ -131,7 +131,7 @@ type AppInfo struct {
 }
 
 // Grant is one address an app may reach: its own plumbing (a licence, its
-// feedback), not an agent's call, which goes through the graph's gates.
+// feedback), not a turn's call, which goes through the graph's gates.
 type Grant struct {
 	Name   string `json:"name"`
 	Method string `json:"method"` // GET | POST
@@ -147,7 +147,7 @@ var folderName = regexp.MustCompile(`^[^./\\\x00][^/\\\x00]{0,127}$`)
 
 // DefaultData is where the shell keeps its data when not told: the person's
 // config folder, and on Windows their local one, which never roams to a
-// network folder (an agent's folder there wouldn't start in cmd.exe).
+// network folder (a turn's folder there wouldn't start in cmd.exe).
 func DefaultData() string {
 	where := os.UserConfigDir
 	if runtime.GOOS == "windows" {
@@ -328,7 +328,7 @@ func readApp(dir string) (AppInfo, error) {
 	if !appID.MatchString(app.ID) {
 		return app, fmt.Errorf("app.json: id %q must be lowercase letters, digits and dashes", app.ID)
 	}
-	if app.ID == "shell" { // the shell's own: its chat is the person's own agent
+	if app.ID == "shell" { // the shell's own: its chat is the person's own agent runtime
 		return app, errors.New(identity.Say(`app.json: the id "shell" is {product's} own`))
 	}
 	if app.Name == "" {
@@ -554,7 +554,7 @@ func (s *shell) state(id string) *appState {
 	return st
 }
 
-// ------------------------------------------------------------ agents ---
+// ----------------------------------------------------- agent runtimes ---
 
 // seenAt is when the person last opened the app (zero: not since the shell started).
 func (s *shell) seenAt(app string) time.Time {
@@ -563,7 +563,7 @@ func (s *shell) seenAt(app string) time.Time {
 	return s.seen[app]
 }
 
-// runtimeStatus is an agent the shell runs turns on, as it is here now.
+// runtimeStatus is an agent runtime the shell coordinates, as it is here now.
 type runtimeStatus struct {
 	Runtime   string `json:"runtime"` // claude-code | codex
 	Name      string `json:"name"`
@@ -583,7 +583,7 @@ func runtimeName(name string) string {
 	return rt.Name
 }
 
-// Runtimes says which agents are here, looked at again after half a minute.
+// Runtimes says which agent runtimes are here, looked at again after half a minute.
 func (s *shell) Runtimes(ctx context.Context) []runtimeStatus {
 	s.rmu.Lock()
 	defer s.rmu.Unlock()

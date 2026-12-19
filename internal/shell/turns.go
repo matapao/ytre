@@ -10,8 +10,8 @@ package shell
 //     as any other, tagged with the app, the folder and the turn, and waited
 //     for while a person decides (on the app's own card, or in the shell's);
 //   - its functions: tools the app's page answers while the turn runs;
-//   - the other agents it may ask (an app's graph of nodes): each answers on
-//     the same runtime as the turn.
+//   - the asks it may make (an app's graph of nodes): each is answered by a
+//     turn of its own on the same runtime.
 //
 // The turn's events stream to the page that started it; a kept turn goes on
 // when that page goes, and any page of the app attaches to it again.
@@ -206,7 +206,7 @@ func (t *turn) recordLocked(name string, b []byte, call string) {
 func (t *turn) say(text string) { t.emit("activity", map[string]any{"text": text}) }
 
 // Only the person's own conversations see the runtime timeline. App
-// turns retain the smaller activity protocol, including for nested agents.
+// turns retain the smaller activity protocol, including for nested asks.
 func (t *turn) progress(data map[string]any) {
 	if t.spec.App != "shell" && !t.spec.ownerChat || len(data) == 0 {
 		return
@@ -689,7 +689,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 			res.Err = strings.TrimSpace(res.Err + " Its changes couldn't be kept as a revision: " + err.Error())
 		}
 		if now := head(ts.s.data, spec.Make); revision == "" && now != before {
-			revision = now // the agent installed it itself (install_app): its revision is the turn's
+			revision = now // the runtime installed it itself (install_app): its revision is the turn's
 		}
 		if revision != "" || err != nil {
 			if reloadErr := ts.s.reloadApp(spec.Make); reloadErr != nil {
@@ -722,7 +722,7 @@ var appRule = identity.Say("When asked to build or change an app, deliver it ins
 	"Prefer these tools over individual file edits and shell commands. They work with a read-only terminal. Never work around a denied request. " +
 	"Apps have app.json and index.html with local CSS, JavaScript and assets, use relative paths and work offline. " +
 	"Direct external requests are blocked. See app_api for exact HTTPS grants, which require owner approval. " +
-	"For app tasks, send a description and structured context to /shell/work. {product} selects the agent. " +
+	"For app tasks, send a description and structured context to /shell/work. {product} selects Claude Code or Codex. " +
 	"To offer actions to the owner, use registerActions from /.webapps/actions.js with the app's existing handlers. " +
 	"Never create a ChatGPT Page, Site, canvas, hosted preview or sharing link for an app. Never publish elsewhere. " +
 	"Only report a save after {product} confirms it. If local delivery fails, explain the failure. " +
@@ -889,13 +889,13 @@ func (ts *turns) askNode(ctx context.Context, t *turn, origin *graph.Origin, n g
 }
 
 // serve gives an MCP server an address of its own, under a key only the
-// agent it is for is given.
+// runtime it is for is given.
 func (ts *turns) serve(parent context.Context, srv *mcp.Server) (string, func()) {
 	key := randID() + randID()
 	life, cancel := context.WithCancel(parent)
 	var active sync.RWMutex
 	// A runtime can exit without closing an MCP session. Scope every
-	// method to its agent, including nested asks and the person's tools.
+	// method to its runtime, including nested asks and the person's tools.
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			active.RLock()

@@ -86,7 +86,7 @@
         </section>
       </dialog>
 
-      <!-- A new app: its name first, then its maker, where the person's own agent makes it. -->
+      <!-- A new app: its name first, then its maker, where the person's own agent runtime makes it. -->
       <dialog class="make-dialog" id="make-dialog" aria-labelledby="make-title">
         <form id="make-form">
           <h2 id="make-title">Make an app</h2>
@@ -149,13 +149,13 @@
           </section>
           <section class="settings-block" aria-labelledby="parts-title">
             <header class="settings-head"><h2 id="parts-title">Creator and AI</h2></header>
-            <!-- Creator, and the person's own agents that may work here: each is theirs to turn on (parts.ts). -->
+            <!-- Creator, and the person's own agent runtimes that may work here: each is theirs to turn on (parts.ts). -->
             <div class="settings-stack" id="parts"></div>
             <p class="error-line" id="parts-error" role="alert" hidden></p>
           </section>
           <section class="settings-block" aria-labelledby="connectors-title">
             <header class="settings-head"><h2 id="connectors-title">Connectors</h2></header>
-            <!-- Every connector, the apps that may use each, and those the person's agents reach (connectors.ts). -->
+            <!-- Every connector, the apps that may use each, and those the person's agent runtimes reach (connectors.ts). -->
             <div class="settings-stack connectors" id="connectors"></div>
           </section>
           <section class="settings-block" aria-labelledby="remote-title">

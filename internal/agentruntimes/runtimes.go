@@ -1,6 +1,7 @@
-// Package agentruntimes runs the agent runtimes the shell coordinates, Claude
-// Code and Codex, which do the agent's part: where their installers put them,
-// whether they are signed in, and the headless harness a turn runs one in.
+// Package agentruntimes starts and follows the agent runtimes the shell
+// coordinates, Claude Code and Codex, which do the agent's part: where their
+// installers put them, whether they are signed in, and the headless harness a
+// turn runs one in.
 package agentruntimes
 
 // Agent runtimes. A runtime is one more client kind of the graph: behind a

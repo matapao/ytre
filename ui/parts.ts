@@ -1,5 +1,5 @@
-// The parts of ytre the person can do without, in the settings: Creator, and the agents on this computer
-// that may work here. ytre installs no agent, so one that isn't here, or isn't signed in, can't be turned on.
+// The parts of ytre the person can do without, in the settings: Creator, and the agent runtimes on this computer
+// that may work here. ytre installs none, so one that isn't here, or isn't signed in, can't be turned on.
 
 import { api, errorMessage, isRecord, listIn } from "./api.js";
 import { byId as $, h, withCode } from "./dom.js";
@@ -7,7 +7,7 @@ import { w } from "./words.js";
 
 export interface Parts {
   creator: boolean;
-  /** Whether any agent may work here. Without one there is no assistant. */
+  /** Whether any agent runtime may work here. Without one there is no assistant. */
   agents: boolean;
 }
 

@@ -1,6 +1,6 @@
 // Command model stands in for the services Claude Code and Codex think with, on this computer alone: it asks
 // each, once, to run a command, and ends the turn when it has the output. Nothing is signed in and no model is
-// called. The package's test uses it to see that a working agent opens no terminal.
+// called. The package's test uses it to see that a working agent runtime opens no terminal.
 //
 //	model ADDRESS LOG COMMAND
 package main

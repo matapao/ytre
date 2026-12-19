@@ -465,7 +465,7 @@ type connView struct {
 func (r *registry) view(c *connection, tools map[string][]*graph.Node) connView {
 	v := connView{App: c.App, ID: c.ID, Kind: c.Kind, Title: c.Title, URL: c.URL, BaseURL: c.BaseURL, Headers: []string{},
 		Enabled: c.Enabled, Revision: c.Revision, Tools: []connTool{}, Filled: []string{}, Meta: c.Meta, From: c.From}
-	// The person supplied a manual address. An agent's import, including its
+	// The person supplied a manual address. One copied from an agent runtime, including its
 	// immediate create or change response, may contain private path values.
 	if c.App == yours && c.From != "" && c.From != "assistant" {
 		v.URL, v.BaseURL = displayAddress(c.URL), displayAddress(c.BaseURL)
@@ -502,7 +502,7 @@ func (r *registry) view(c *connection, tools map[string][]*graph.Node) connView 
 	return v
 }
 
-// seenByOthers is a connection as an app or agent other than its owner sees
+// seenByOthers is a connection as an app other than its owner sees
 // it, or the person among every app's: its address without the path or query
 // that may hold a key.
 func (r *registry) seenByOthers(c *connection, tools map[string][]*graph.Node) connView {
@@ -819,7 +819,7 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 			return
 		}
 		if callerOf(req) != "" {
-			// Which other apps use it, and which of the person's agents it
+			// Which other apps use it, and which agent runtime it
 			// came from, are the person's to say, never an app's.
 			c.Apps, c.From, c.Names = nil, "", ""
 		}

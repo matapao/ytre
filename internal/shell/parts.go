@@ -1,8 +1,8 @@
 package shell
 
-// The parts of ytre the person can do without: Creator, and the agents
-// that may work here. A new ytre starts with none: the person adds apps and
-// uses them, and turns on the rest in Settings. No agent starts before that,
+// The parts of ytre the person can do without: Creator, and the agent
+// runtimes that may work here. A new ytre starts with none: the person adds apps and
+// uses them, and turns on the rest in Settings. No runtime starts before that,
 // and only Settings looks for one.
 
 import (
@@ -41,7 +41,7 @@ func startParts(data string) error {
 }
 
 // readParts is what the person chose. A choice that can't be read turns no
-// agent on, as it may have turned one off.
+// runtime on, as it may have turned one off.
 func readParts(data string) parts {
 	b, err := os.ReadFile(filepath.Join(data, partsFile)) //nolint:gosec // fixed name inside the selected profile
 	if errors.Is(err, fs.ErrNotExist) {
@@ -72,7 +72,7 @@ func (s *shell) agentOn(name string) bool {
 	return slices.Contains(readParts(s.data).Agents, name)
 }
 
-// agentsOn is the agents that may work here, as they are now. With none on,
+// agentsOn is the agent runtimes that may work here, as they are now. With none on,
 // none is looked for.
 func (s *shell) agentsOn(ctx context.Context) []runtimeStatus {
 	on := readParts(s.data).Agents
@@ -99,7 +99,7 @@ func (s *shell) partRoutes(mux *http.ServeMux) {
 		if !readObject(w, r, 1<<10, &change) {
 			return
 		}
-		// A turn starts under the same lock, so none starts on an agent as it is turned off.
+		// A turn starts under the same lock, so none starts on a runtime as it is turned off.
 		lockedReply(w, &s.turns.mu, func() (int, any) {
 			p := readParts(s.data)
 			if change.Creator != nil {
@@ -107,7 +107,7 @@ func (s *shell) partRoutes(mux *http.ServeMux) {
 			}
 			for name, on := range change.Agents {
 				if !slices.Contains(agentNames, name) {
-					return 400, map[string]any{"error": "no such agent"}
+					return 400, map[string]any{"error": "no such agent runtime"}
 				}
 				if !on && s.turns.worksLocked(name) {
 					return 409, map[string]any{"error": fmt.Sprintf("%s is working. Let it finish or stop it first", runtimeName(name))}

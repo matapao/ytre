@@ -2252,7 +2252,7 @@ body.resizing .app-frame {
   }
 }
 
-/* --------------------------------------------------- the agent's asks --- */
+/* --------------------------------------------------- the runtime's asks --- */
 
 .ask-history {
   flex: none;
@@ -2289,7 +2289,7 @@ body.resizing .app-frame {
   flex: none;
 }
 
-/* The agent's own permission question, in the conversation: what it wants to do, and the person's Allow or Deny. */
+/* The runtime's own permission question, in the conversation: what it wants to do, and the person's Allow or Deny. */
 .ask-card {
   display: flex;
   flex: none;

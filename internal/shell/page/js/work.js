@@ -23,7 +23,7 @@ export function actionFields(action, proposal) {
     const el = h("div", {}, inputs.map((input, i) => h("label", {}, action.fields[i].replaceAll("_", " "), input)));
     return { el, read: () => Object.fromEntries(inputs.map((field, i) => [action.fields[i], field.value])) };
 }
-/** ask says whether an agent is on. With none, the panel shows only what waits for the person and what works. */
+/** ask says whether an agent runtime is on. With none, the panel shows only what waits for the person and what works. */
 export function setupWork(appFor, stopped, ask, open, close) {
     const drawer = $("chat-drawer", HTMLDialogElement);
     const home = $("pane-chat");
@@ -493,7 +493,7 @@ export function setupWork(appFor, stopped, ask, open, close) {
     return {
         refresh,
         pending(n) { requests = n; badge(); },
-        /** The agents were turned on or off. */
+        /** The agent runtimes were turned on or off. */
         agentsChanged() { if (!drawer.open)
             select(); syncLauncher(); },
         close() {

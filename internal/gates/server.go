@@ -376,8 +376,8 @@ func resultTool() *mcp.Tool {
 			"offset": map[string]any{"type": "integer", "minimum": 0}}, "required": []string{"id"}}}
 }
 
-// AddTurnResult exposes this turn's pages to an agent. The immutable map
-// holds only the connector instances exported to this agent.
+// AddTurnResult exposes this turn's pages to an agent runtime. The immutable map
+// holds only the connector instances exported to this one.
 func (s *Server) AddTurnResult(srv *mcp.Server, turn string, instances map[string]resources.Handle) {
 	srv.AddTool(resultTool(), func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args, err := DecodeArguments(req.Params.Arguments)

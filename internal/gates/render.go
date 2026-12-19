@@ -200,7 +200,7 @@ func (s *Server) DeliverForTurn(r *mcp.CallToolResult, turn, app, instance strin
 }
 
 // ForgetTurnResults releases the remaining pages once this turn and all
-// its nested agents have stopped. No other caller can retrieve these pages.
+// its nested asks have stopped. No other caller can retrieve these pages.
 func (s *Server) ForgetTurnResults(turn string) {
 	r := &s.results
 	r.mu.Lock()

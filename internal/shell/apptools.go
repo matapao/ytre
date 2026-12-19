@@ -1,10 +1,11 @@
 package shell
 
-// The shell's own tools, for the person's own agents: the shell's chat, an
-// app's maker, and a Claude Code or Codex the person adds the shell to as an
-// MCP server (/mcp). With them an agent reads what an app's page can use,
-// and puts an app it made among the person's apps, where its icon shows on
-// the shell's home. They say what ytre offers, never how an app looks.
+// The shell's own tools, over MCP, for whatever system the person lets use
+// them: the shell's chat, an app's maker, and anything that speaks MCP and has
+// the shell added as a server (/mcp), Claude Code and Codex among them. None
+// of it needs AI. With them a system reads what an app's page can use, and puts
+// an app it made among the person's apps, where its icon shows on the shell's
+// home. They say what ytre offers, never how an app looks.
 
 import (
 	"context"
@@ -164,7 +165,7 @@ Its folders
 - /shell/folders/<id>/<folder>?op=list|read&path=<path in it> (GET), ?op=write|mkdir&path=… (POST; write's body is
   the file), DELETE: the folder gone.
 
-Its connections: services the person's agent uses as tools, whose keys and sign-in {product} keeps
+Its connections: services a turn uses as tools, whose keys and sign-in {product} keeps
 - GET /shell/connections?app=<id>: {connections: its own, shared: the person's own and other apps' they let it use on
   their behalf}, each with its tools' names, which a turn's tools name. What a turn sends with a shared one waits for
   the person, whatever the app's own rule for it.

@@ -5,7 +5,7 @@ package shell
 // served. Each install, each turn of the app's maker that changed it and each
 // going back is a commit, so every version is kept and what changed is a diff
 // of its files. A copy of an app has its history and all, under an id of its
-// own. The person can lock an app: then no agent changes it, and it is not
+// own. The person can lock an app: then no system changes it, and it is not
 // copied or put back.
 
 import (

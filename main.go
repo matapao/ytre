@@ -1,11 +1,11 @@
 // Command ytre serves web apps for the person at this computer, with
-// a chat with their own agent (Claude Code or Codex), and holds every call
+// a chat through their own agent runtime (Claude Code or Codex), and holds every call
 // that leaves the computer until the person lets it through.
 //
 //	ytre open [file | address] start it if it isn't running, and open it (on an app to install)
 //	ytre install ./some-app    install a folder with its app.json, a package (.webapp) or an address
 //	ytre serve                 serve in the foreground
-//	ytre runtimes              which agents are installed and signed in
+//	ytre runtimes              which agent runtimes are installed and signed in
 //	ytre remote join ...       reach apps from remote devices, through a hub
 //	ytre gateway               pass remote devices' TLS to their hosts (run on a public server)
 //	ytre enroll-service        give each new shell its credentials at the hub (run beside it)

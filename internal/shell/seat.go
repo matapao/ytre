@@ -6,7 +6,7 @@ package shell
 // alone. A guest has just one read-only WebView and no app access.
 // One the person lets change apps (Device.Edit) also takes those apps
 // back to a version, locks them and copies them. A device never starts a turn:
-// no assistant, no maker, no agent of this computer's at all. The devices, the
+// no assistant, no maker, no agent runtime of this computer's at all. The devices, the
 // settings and the computer's name are this computer's alone. The page leaves out what a device can't do,
 // and the server refuses it all the same.
 

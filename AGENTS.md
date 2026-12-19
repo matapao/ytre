@@ -2,8 +2,10 @@
 
 ytre is the project and its code. webapps.sh is its first distribution: what people visit, download and see as WebApps.
 A distribution is data in `distributions/`, and the code names none. Plain `go build` and the tests have ytre’s own names.
-Keep apps usable without an agent. Preserve local work and keep the shell independent of specific apps.
-Use parallel agents for independent tasks. Agree on file ownership before editing.
+Tell a person from a system. An agent is one type of system; Claude Code and Codex are agent runtimes, which ytre
+coordinates. MCP describes and calls tools for any system, with or without AI.
+Keep apps usable without an agent runtime. Preserve local work and keep the shell independent of specific apps.
+Work in parallel on independent tasks. Agree on file ownership before editing.
 
 ## Verify every change
 
@@ -64,7 +66,7 @@ go build -o "$work/ytre" .
   Creator and editing tools must use the same deployment checks.
 - Limit external chats to authorized app creation, code and history. Never expose app data, actions
   or approvals through those tools.
-- Keep credentials in Settings. The shell copies agent credentials directly. Never send secrets
+- Keep credentials in Settings. The shell copies agent runtimes’ credentials directly. Never send secrets
   through pages, prompts, logs or approval cards. Enroll with the public key only.
   Never store or log enrollment requests.
 - Show the source and network access and ask before installing an external app. A replacement from another

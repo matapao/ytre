@@ -124,7 +124,7 @@ func (ts *turns) work(w http.ResponseWriter, r *http.Request) {
 		if spec.Session != "" {
 			writeJSON(w, 400, map[string]string{"error": "this thread is unavailable in this folder"})
 		} else {
-			writeJSON(w, 503, map[string]string{"error": "no signed-in agent is available"})
+			writeJSON(w, 503, map[string]string{"error": "neither Claude Code nor Codex is signed in and turned on"})
 		}
 		return
 	}
@@ -229,7 +229,7 @@ func (c *workChoice) answer(text string) (string, bool) {
 }
 
 // Descriptive text only. Never infer a task label from its prompt, a
-// folder's contents, tool input or an agent's answer.
+// folder's contents, tool input or a runtime's answer.
 func workLabel(s string) string {
 	if s == "" || len(s) > 8192 {
 		return ""

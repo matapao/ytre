@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// This is a shell-to-owner call. It is reserved, never an agent tool or
+// This is a shell-to-owner call. It is reserved, never a turn's tool or
 // an app's function. Neither a standing rule nor an ask_user reply applies.
 const reviewNetwork = "review_network"
 

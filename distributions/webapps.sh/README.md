@@ -35,7 +35,7 @@ by them, so they never change.
 | Domains | `webapps.sh` for downloads and apps to add, `p.webapps.sh` for people’s pages through the hub |
 
 [icon](icon) has the installers’ icons, [page](page) those of the interface, and [fly.toml](fly.toml) runs the page host for `p.webapps.sh`.
-The `.webapp` format, the paths under `/.webapps/` and the names apps and agents use belong to ytre, whichever the distribution.
+The `.webapp` format, the paths under `/.webapps/` and the names apps and other systems use belong to ytre, whichever the distribution.
 
 ## Build it
 

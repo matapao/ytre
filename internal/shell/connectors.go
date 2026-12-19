@@ -6,8 +6,8 @@ package shell
 // Claude Code and Codex reach, read from their setup without starting any of
 // it. One of those the shell can call (an MCP server at an address) is added
 // as the person's own, its address and keys copied by the shell: the page
-// never sees them. One it can't (a program the agent starts, or the older
-// SSE transport) is shown as only that agent's. The Assistant adds one too,
+// never sees them. One it can't (a program the runtime starts, or the older
+// SSE transport) is shown as only that runtime's. The Assistant adds one too,
 // off until the person turns it on, never with a key: keys are given here.
 
 import (
@@ -34,20 +34,20 @@ import (
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
-// agentServer is an MCP server the person's own agent reaches.
+// agentServer is an MCP server the person's own Claude Code or Codex reaches.
 type agentServer struct {
 	From   string `json:"from"`            // claude-code | codex
-	Name   string `json:"name"`            // as the agent names it
+	Name   string `json:"name"`            // as the runtime names it
 	Where  string `json:"where,omitempty"` // the folder a Claude Code server is for, when not for every folder
 	URL    string `json:"url,omitempty"`
 	Usable bool   `json:"usable"`        // the shell can call it
-	Why    string `json:"why,omitempty"` // why it can't: command (a program the agent starts) or sse
+	Why    string `json:"why,omitempty"` // why it can't: command (a program the runtime starts) or sse
 	Added  bool   `json:"added"`         // one of the person's own has its address
-	// headers: what the agent sends it, keys too; copied, never shown.
+	// headers: what the runtime sends it, keys too; copied, never shown.
 	headers map[string]string
 }
 
-// agentSetups is where the person's agents keep their MCP servers.
+// agentSetups is where the person's agent runtimes keep their MCP servers.
 type agentSetups struct {
 	claudeFile func() string                             // Claude Code's settings file
 	codexList  func(ctx context.Context) ([]byte, error) // `codex mcp list --json`
@@ -96,7 +96,7 @@ type codexServer struct {
 	} `json:"transport"`
 }
 
-// findInAgents is what the person's Claude Code and Codex reach: an agent
+// findInAgents is what the person's Claude Code and Codex reach: a runtime
 // that isn't there, is off, or can't say, adds nothing.
 func (s *shell) findInAgents(ctx context.Context) []agentServer {
 	var out []agentServer
@@ -310,9 +310,9 @@ func (s *shell) appUses(conns []connView) []appUse {
 // connectorRoutes: the person's, on this computer alone.
 //
 //   - GET /shell/connectors: {connectors, apps}.
-//   - GET /shell/connectors/found: {found}, what the person's agents reach.
+//   - GET /shell/connectors/found: {found}, what the person's agent runtimes reach.
 //   - POST /shell/connectors: {title, url, key?}, an MCP server of their own;
-//     or {from, name, where?}, one their agent reaches.
+//     or {from, name, where?}, one their agent runtime reaches.
 //   - POST /shell/connectors/{owner}/{id}/apps {apps, installations, expected, revision}: the other apps that may use it.
 //   - POST /shell/connectors/{owner}/{id}/{action} {revision}: enable, disable, rediscover,
 //     signin, signout, key {key}; remove, for one of the person's own.
@@ -357,12 +357,12 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 				return f.From == body.From && f.Name == body.Name && f.Where == body.Where
 			})
 			if i < 0 {
-				writeJSON(w, 404, map[string]any{"error": "your agent doesn't reach that one now"})
+				writeJSON(w, 404, map[string]any{"error": "Claude Code and Codex don't reach that one now"})
 				return
 			}
 			f := list[i]
 			if !f.Usable {
-				writeJSON(w, 400, map[string]any{"error": identity.Say("{product} can't call that one: only your agent reaches it")})
+				writeJSON(w, 400, map[string]any{"error": identity.Say("{product} can't call that one: only Claude Code or Codex reaches it")})
 				return
 			}
 			v, err = s.addConnector(f.Name, f.URL, "", nil, f.headers, f.From, true)
@@ -453,7 +453,7 @@ func (s *shell) connectorTools() []appTool {
 	return []appTool{
 		{
 			tool: &mcp.Tool{Name: "list_connectors", Title: "The connectors", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-				Description: identity.Say("The services {product} connects, as tools for the person's apps and agent: the person's own and each app's, ") +
+				Description: identity.Say("The services {product} connects, as tools for the person's apps and agent runtimes: the person's own and each app's, ") +
 					"whether each is on, its tools, and which apps may use it on the person's behalf.",
 				InputSchema: map[string]any{"type": "object"}},
 			run: func(map[string]any) *mcp.CallToolResult {

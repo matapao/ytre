@@ -13,7 +13,7 @@ import { replyText } from "./reply.js";
 import { questionCard, questionHistory, type Exchange } from "./questions.js";
 import { childCount, elapsed, eventDetails, progressLabel, Timeline, type Progress } from "./progress.js";
 
-/** An agent the shell runs turns on, as it is here now (shell.runtimeStatus). */
+/** An agent runtime the shell coordinates, as it is here now (shell.runtimeStatus). */
 interface Runtime {
   runtime: string; // claude-code | codex
   name: string;
@@ -58,7 +58,7 @@ interface PageReply {
   error?: string;
 }
 
-/** A permission question the agent waits on: the tool it wants to use, with what. */
+/** A permission question the runtime waits on: the tool it wants to use, with what. */
 interface Ask {
   id: string;
   tool: string;
@@ -111,7 +111,7 @@ interface ConvEls {
   stop: HTMLButtonElement;
 }
 
-/** A function the agent may call, which this page answers: what it does here, and its answer, for the agent. */
+/** A function the runtime may call, which this page answers: what it does here, and its answer. */
 export interface PageFunction {
   name: string;
   description: string;
@@ -131,7 +131,7 @@ interface ConvOptions {
   blocked?: () => string;
   onDone?: (end: TurnEnd) => void;
   onAppSaved?: (id: string) => Promise<App | undefined>;
-  /** What the agent may do in this window, as functions of its turns. */
+  /** What the runtime may do in this window, as functions of its turns. */
   functions?: readonly PageFunction[];
 }
 
@@ -163,7 +163,7 @@ async function loadRuntimes(): Promise<void> {
   for (const c of conversations) c.runtimesChanged();
 }
 
-/** The person turned an agent on or off: every conversation offers those that are on now. */
+/** The person turned an agent runtime on or off: every conversation offers those that are on now. */
 export function agentsChanged(): void {
   void loadRuntimes();
 }
@@ -321,7 +321,7 @@ export class Conversation {
     }
   }
 
-  /** It came on screen: the agents looked at again when a while has passed, and the times aged. */
+  /** It came on screen: the runtimes looked at again when a while has passed, and the times aged. */
   shown(): void {
     if (Date.now() - runtimesAt > 15000) void loadRuntimes();
     refreshTimes(this.els.messages);

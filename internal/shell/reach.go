@@ -65,7 +65,7 @@ func approveReach(data string, app AppInfo) error {
 	return setMeta(data, app.ID, func(m *appMeta) { m.Reach = digest })
 }
 
-// Bootstrap existing installations once, before agents or connections run.
+// Bootstrap existing installations once, before turns or connections run.
 // A later revision of a raw maker edit is never evidence of approval.
 func (s *shell) initReach() error {
 	marker := filepath.Join(s.data, "reach-v1")

@@ -54,7 +54,7 @@ func built() Identity {
 	return id
 }
 
-// Say is a text for people or agents with this build's name in it, for each
+// Say is a text for people or systems with this build's name in it, for each
 // {product}, and its possessive for each {product's}.
 func Say(text string) string {
 	its := This.Name + "'s"

@@ -59,15 +59,15 @@ let publicMode = false;
  * the computer itself.
  */
 let seat: { label: string; edit: boolean; guestView: string } | null = null;
-/** Whether this page may make and change apps, with the person's own agent. */
-// The device home has no maker agent. Individual apps can run their own tasks there.
+/** Whether this page may make and change apps, with the person's own agent runtime. */
+// The device home has no maker. Individual apps can run their own tasks there.
 const canEdit = (): boolean => !publicMode && seat === null;
 
 /** The parts the person has on, as they were here last until the shell tells them with the apps. */
 let parts: Parts = partsIn({ parts: prefs.get("parts") });
 const canMake = (): boolean => canEdit() && parts.creator;
 const canAsk = (): boolean => canEdit() && parts.agents;
-/** What the assistant's panel is called: without an agent it shows only what waits for the person. */
+/** What the assistant's panel is called: without an agent runtime it shows only what waits for the person. */
 const panelTitle = (): string => w(canAsk() ? "chat" : "activity");
 let chat: ReturnType<typeof setupChat> | null = null;
 let chatStarted = false;
@@ -182,7 +182,7 @@ function route(): void {
       return;
     }
   }
-  // A public home has no chat, nor a device that changes nothing. Without an agent the panel opens while something
+  // A public home has no chat, nor a device that changes nothing. Without an agent runtime the panel opens while something
   // waits, and stays until it is closed.
   const asks = canEdit() && (parts.agents || pending > 0 || !appsLoaded || $("chat-drawer", HTMLDialogElement).open);
   if (!asks && v.kind === "home" && v.chat) return go({ kind: "home" }, true);
@@ -198,7 +198,7 @@ function route(): void {
   if (v.kind === "panes") markSeen(v.panes);
   view = v;
   if (v.kind !== "panes" || !v.panes.includes(CREATOR)) chooser = undefined;
-  // Back on the home: the apps as they are now, one an agent installed meanwhile too.
+  // Back on the home: the apps as they are now, one installed meanwhile too.
   if (cameHome && appsLoaded) void loadApps();
   $("home").hidden = v.kind !== "home";
   showChat((v.kind === "home" && v.chat === true) || (v.kind === "panes" &&
@@ -1074,7 +1074,7 @@ async function start(): Promise<void> {
   window.addEventListener("hashchange", route);
   window.addEventListener("focus", () => {
     if (view.kind !== "settings") void loadApps();
-    else void readParts?.(); // an agent may have been installed or signed in meanwhile
+    else void readParts?.(); // an agent runtime may have been installed or signed in meanwhile
   });
 
   const adding = seat ? null : takeAddStart();

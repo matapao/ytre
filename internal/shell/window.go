@@ -88,7 +88,7 @@ func windowProfile(data, account, browser string) string {
 	return filepath.Join(abs, dir)
 }
 
-// Pass desktop session settings, never the shell's, connectors' or agents' credentials.
+// Pass desktop session settings, never the shell's, connectors' or agent runtimes' credentials.
 func windowEnv(env []string) []string {
 	out := make([]string, 0, 16)
 	for _, entry := range env {

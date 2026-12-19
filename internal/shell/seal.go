@@ -8,7 +8,7 @@ package shell
 // folder in some browser runs there, but not in ytre. An app its maker
 // locked stays locked: the person can't unlock or copy it, and only what
 // comes after it where it came from replaces it. The sums are kept in the
-// data folder, beside the app: they stop a change by hand, by an agent or by
+// data folder, beside the app: they stop a change by hand or by
 // another program, not someone who changes both.
 
 import (

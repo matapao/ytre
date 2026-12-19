@@ -15,7 +15,7 @@ import (
 
 // packageData is the data folder of the packaged program, in the home folder.
 // Windows keeps what a package writes under AppData from the browser and the
-// agents it starts, and removes it with the package.
+// agent runtimes it starts, and removes it with the package.
 func packageData() string { return "." + identity.This.Data }
 
 var errMoveBusy = errors.New(identity.Say("{product} from the earlier installer is still open or working. Close its window, let any work finish, then open {product} again. Your apps and data then move to this version"))
