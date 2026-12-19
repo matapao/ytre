@@ -1,31 +1,84 @@
-// A WebView is a document, never an app identity. Only the shell owns its controls.
-// Even a generated document supplies no URL, markup, script, tool or storage key.
+// A View is content, never an app identity. Only the shell owns its controls.
+// Even a generated View supplies no markup, script, tool or storage key: view.ts draws it.
 import { reviewable } from "./actions.js";
 import { api, errorStatus, isRecord, listIn } from "./api.js";
 import { h, icon } from "./dom.js";
 import { icons } from "./icons.js";
-import { lang, w } from "./words.js";
+import { drawView, viewStyle } from "./view.js";
+import { lang, product, w } from "./words.js";
 export const endpoint = "/shell/webviews";
+const invalid = () => new Error(w("viewInvalid"));
+// An address names a source without a sign-in, a query or a value in its fragment, which is where keys travel.
+const guarded = /https?:\/\/(?:[^\s/@?#]+@|[^\s"'<>?#]*(?:\?[^\s"'<>#]|#[^\s"'<>]*=))/;
 function field(s, max) {
     if (typeof s !== "string" || !s.trim() || s.length > 2 * max || [...s].length > max ||
-        /[\p{Cc}\p{Bidi_Control}\u200b\u2028\u2029]/u.test(s) || !reviewable(s))
-        throw new Error(w("viewInvalid"));
+        /[\p{Cc}\p{Bidi_Control}\u200b\u2028\u2029]/u.test(s) || !reviewable(s) || guarded.test(s))
+        throw invalid();
     return s.trim();
 }
+/** A field a system may leave out, or leave empty. */
+const absent = (v) => v === undefined || v === null || v === "";
+/** The record, with no other fields than these. */
+function fields(raw, ...names) {
+    if (!isRecord(raw) || Object.keys(raw).some(key => !names.includes(key)))
+        throw invalid();
+    return raw;
+}
+function list(raw, min, max, each) {
+    if (!Array.isArray(raw) || raw.length < min || raw.length > max)
+        throw invalid();
+    return raw.map(each);
+}
+// The same limits as webviews.go.
+function chart(raw) {
+    const { type, unit, labels, series } = fields(raw, "type", "unit", "labels", "series");
+    if (type !== "line" && type !== "bar")
+        throw invalid();
+    const along = list(labels, 1, type === "line" ? 400 : 60, v => field(v, 60));
+    return {
+        type, ...(!absent(unit) && { unit: field(unit, 60) }), labels: along,
+        series: list(series, 1, 6, one => {
+            const { name, values } = fields(one, "name", "values");
+            const numbers = list(values, along.length, along.length, v => {
+                if (v !== null && (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > 1e15))
+                    throw invalid();
+                return v;
+            });
+            if (numbers.every(v => v === null))
+                throw invalid();
+            return { name: field(name, 60), values: numbers };
+        }),
+    };
+}
+function table(raw) {
+    const got = fields(raw, "columns", "rows");
+    const columns = list(got.columns, 1, 12, v => field(v, 60));
+    return { columns, rows: list(got.rows, 1, 200, row => list(row, columns.length, columns.length, v => v === "" ? "" : field(v, 200))) };
+}
+function item(raw) {
+    const got = fields(raw, "name", "detail", "figures", "chart", "table");
+    const shown = ["figures", "chart", "table"].filter(key => !absent(got[key]));
+    if (shown.length > 1 || (!shown.length && absent(got.detail)))
+        throw invalid();
+    return {
+        name: field(got.name, 100), ...(!absent(got.detail) && { detail: field(got.detail, 600) }),
+        ...(shown[0] === "figures" && { figures: list(got.figures, 1, 12, v => {
+                const { name, value } = fields(v, "name", "value");
+                return { name: field(name, 60), value: field(value, 40) };
+            }) }),
+        ...(shown[0] === "chart" && { chart: chart(got.chart) }),
+        ...(shown[0] === "table" && { table: table(got.table) }),
+    };
+}
 export function content(raw) {
-    if (!isRecord(raw) || Object.keys(raw).length !== 2 || !Array.isArray(raw.items) ||
-        !raw.items.length || raw.items.length > 64)
-        throw new Error(w("viewInvalid"));
-    const items = raw.items.map((row) => {
-        if (!isRecord(row) || Object.keys(row).length !== 2)
-            throw new Error(w("viewInvalid"));
-        return { name: field(row.name, 100), detail: field(row.detail, 600) };
-    });
-    return { title: field(raw.title, 80), items };
+    const got = fields(raw, "title", "items", "sources");
+    const items = list(got.items, 1, 64, item);
+    const sources = absent(got.sources) ? [] : list(got.sources, 0, 16, v => field(v, 300));
+    return { title: field(got.title, 80), items, ...(sources.length && { sources }) };
 }
 export function webView(raw) {
     if (!isRecord(raw) || typeof raw.id !== "string" || !/^[a-f0-9]{32}$/.test(raw.id))
-        throw new Error(w("viewInvalid"));
+        throw invalid();
     const { id, ...data } = raw;
     return { id, ...content(data) };
 }
@@ -33,70 +86,128 @@ export function webView(raw) {
 // exceptions, including scripts, same-origin, forms, links and new windows.
 export function documentFrame(doc) {
     const frame = h("iframe", { class: "view-frame", title: doc.title, sandbox: "", referrerpolicy: "no-referrer" });
-    const style = `:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;color:light-dark(#202538,#f5f7fa);background:light-dark(#fff,#191c25)}
-body{margin:clamp(16px,6vw,56px) auto;padding:0 clamp(16px,5vw,48px);max-width:46rem;overflow-wrap:anywhere}
-h1{font-size:clamp(22px,4vw,34px);line-height:1.15;letter-spacing:-.035em;margin:0 0 1em}
-details{border-top:1px solid light-dark(#d9dce5,#4a5060)}summary{font-weight:600;cursor:pointer;padding:15px 4px}
-summary:focus-visible{outline:3px solid light-dark(#3a4fbb,#b8caff)}p{margin:0 4px 20px}`;
-    const body = h("main", {}, h("h1", { dir: "auto", text: doc.title }), doc.items.map(row => h("details", { open: true }, h("summary", { dir: "auto", text: row.name }), h("p", { dir: "auto", text: row.detail }))));
-    frame.srcdoc = `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${style}</style>${body.outerHTML}</html>`;
+    frame.srcdoc = `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${viewStyle}</style>${drawView(doc, lang).outerHTML}</html>`;
     return frame;
 }
+/** The Assistant's way to a View. show says whether the View took the window, or waits on the home. */
 export function showWebView(show) {
-    const string = (maxLength) => ({ type: "string", minLength: 1, maxLength });
+    const string = (maxLength, description) => ({ type: "string", minLength: 1, maxLength, ...(description && { description }) });
+    const array = (minItems, maxItems, items) => ({ type: "array", minItems, maxItems, items });
+    const object = (required, properties, description) => ({ type: "object", additionalProperties: false, required, properties, ...(description && { description }) });
     return {
         name: "show_webview",
-        description: "Show a temporary WebView in this window for a task, checklist or report. Plain text only. No credentials, URLs with private parameters, code or HTML. The person can save it or convert it to a local app.",
-        input: { type: "object", additionalProperties: false, required: ["title", "items"], properties: {
-                title: string(80), items: { type: "array", minItems: 1, maxItems: 64, items: {
-                        type: "object", additionalProperties: false, required: ["name", "detail"], properties: { name: string(100), detail: string(600) },
-                    } },
-            } },
-        run: async (args) => {
-            show(content(args));
-            return "Displayed in this window. Only the person can save, share or convert the WebView.";
-        },
+        description: "Show the person a View in this window: a light page to look at once or for a while, such as a report, a comparison, " +
+            "a checklist or a dashboard. It needs no app and no Creator. Give the content alone, and " + product + " draws it. No code, HTML or credentials. " +
+            "Get the numbers first with your own tools, from the sources the person names or from open ones. Never make a number up: " +
+            "say in detail what is missing or estimated. Say what a chart shows and how its numbers were worked out. " +
+            "The person can save it, share it read-only or make a web app of it.",
+        input: object(["title", "items"], {
+            title: string(80),
+            items: array(1, 64, object(["name"], {
+                name: string(100, "The section's heading"),
+                detail: string(600, "Its text. With figures, a chart or a table, what they show"),
+                figures: { ...array(1, 12, object(["name", "value"], { name: string(60), value: string(40, "As it is read, with its unit") })), description: "Key figures" },
+                chart: object(["type", "labels", "series"], {
+                    type: { type: "string", enum: ["line", "bar"], description: "line over time, bar to compare things by name, largest first" },
+                    unit: string(60, "What the numbers count, such as vehicles a day"),
+                    labels: { ...array(1, 400, string(60)), description: "Along a line, up to 400 and short, such as Jan. A bar each, up to 60" },
+                    series: array(1, 6, object(["name", "values"], {
+                        name: string(60), values: { ...array(1, 400, { type: ["number", "null"] }), description: "A number for each label, null where there is none" },
+                    })),
+                }),
+                table: object(["columns", "rows"], { columns: array(1, 12, string(60)), rows: array(1, 200, array(1, 12, { type: "string", maxLength: 200 })) }),
+            }, "A section: detail alone, or one of figures, chart and table")),
+            sources: { ...array(1, 16, string(300)), description: "Where the content came from: each source's name and address up to any ?, with the credit its terms ask for" },
+        }),
+        run: async (args) => show(content(args))
+            ? "Displayed in this window. Only the person can save, share or convert the View."
+            : "The person is on another page now. The View waits on their home, under Views. Only the person can save, share or convert it.",
     };
 }
-/** Compose the same document by hand without starting a conversation. */
-export function composeView(show) {
-    const input = h("input", { required: true, maxlength: 80 });
-    const rows = h("div", { class: "view-rows" });
-    const more = h("button", { type: "button", class: "button", text: w("viewAddRow") });
-    const add = () => {
-        const name = h("input", { required: true, maxlength: 100 });
-        const detail = h("input", { required: true, maxlength: 600 });
-        const row = h("fieldset", {}, h("label", {}, w("viewHeading"), name), h("label", {}, w("viewDetail"), detail));
-        if (rows.children.length)
-            row.append(h("button", { type: "button", class: "icon-button", "aria-label": w("viewDropRow"),
-                onclick: () => { row.remove(); more.disabled = false; more.focus(); } }, icon(icons.cross)));
-        rows.append(row);
-        more.disabled = rows.children.length >= 64;
-        name.focus();
-    };
-    more.onclick = add;
-    add();
+/** Fills the form for a new View: a request to the Assistant, or the content itself. */
+export function newView(form, { close, show, ask }) {
     const error = h("p", { class: "error-line", role: "alert" });
-    const form = h("form", {}, h("h2", { id: "view-new", text: w("newWebView") }), h("label", {}, w("viewDocTitle"), input), rows, more, error, h("div", { class: "dialog-actions" }, h("button", { type: "button", class: "button", text: w("cancel"), onclick: () => dialog.close() }), h("button", { type: "submit", class: "button primary", text: w("viewPreview") })));
-    const dialog = h("dialog", { class: "make-dialog view-compose", "aria-labelledby": "view-new" }, form);
-    form.onsubmit = e => {
-        e.preventDefault();
-        const items = Array.from(rows.children, row => {
-            const [name, detail] = row.querySelectorAll("input");
-            return { name: name?.value, detail: detail?.value };
-        });
-        try {
-            const doc = content({ title: input.value, items });
-            dialog.close();
-            show(doc);
-        }
-        catch {
-            error.textContent = w("viewInvalid");
-        }
+    const actions = (...more) => h("div", { class: "dialog-actions" }, h("button", { type: "button", class: "button", text: w("cancel"), onclick: close }), more);
+    /** Fields the person adds one by one, the first there from the start. */
+    const several = (label, max, make) => {
+        const rows = h("div", { class: "view-rows" });
+        const more = h("button", { type: "button", class: "button", text: label });
+        const add = () => {
+            const row = make();
+            if (rows.children.length)
+                row.append(h("button", { type: "button", class: "icon-button", "aria-label": w("viewDropRow"),
+                    onclick: () => { row.remove(); more.disabled = false; more.focus(); } }, icon(icons.cross)));
+            rows.append(row);
+            more.disabled = rows.children.length >= max;
+            row.querySelector("input")?.focus();
+        };
+        more.onclick = add;
+        add();
+        return { rows, more };
     };
-    dialog.onclose = () => dialog.remove();
-    document.body.append(dialog);
-    dialog.showModal();
+    const write = () => {
+        const input = h("input", { required: true, maxlength: 80 });
+        const { rows, more } = several(w("viewAddRow"), 64, () => h("fieldset", {}, h("label", {}, w("viewHeading"), h("input", { required: true, maxlength: 100 })), h("label", {}, w("viewDetail"), h("input", { required: true, maxlength: 600 }))));
+        form.replaceChildren(h("label", {}, w("viewDocTitle"), input), rows, more, error, actions(h("button", { type: "submit", class: "button primary", text: w("viewPreview") })));
+        form.onsubmit = e => {
+            e.preventDefault();
+            const items = Array.from(rows.children, row => {
+                const [name, detail] = row.querySelectorAll("input");
+                return { name: name?.value, detail: detail?.value };
+            });
+            try {
+                const doc = content({ title: input.value, items });
+                close();
+                show(doc);
+            }
+            catch {
+                error.textContent = w("viewInvalid");
+            }
+        };
+        input.focus();
+    };
+    const askFor = (send) => {
+        const what = h("textarea", { required: true, rows: 3, maxlength: 2000 });
+        const { rows, more } = several(w("viewAddSource"), 16, () => h("div", { class: "view-source" }, h("input", { maxlength: 300, inputmode: "url", autocapitalize: "off", spellcheck: "false", placeholder: "https://", "aria-labelledby": "view-sources" })));
+        form.replaceChildren(h("label", {}, w("viewAsk"), what), h("div", { id: "view-sources", text: w("viewSources") }), rows, more, h("p", { class: "muted small", text: w("viewAskHelp") }), error, actions(h("button", { type: "button", class: "button", text: w("viewWrite"), onclick: () => { error.textContent = ""; write(); } }), h("button", { type: "submit", class: "button primary", text: w("viewAskSend") })));
+        form.onsubmit = e => {
+            e.preventDefault();
+            const sources = Array.from(rows.querySelectorAll("input"), input => input.value.trim()).filter(Boolean);
+            // A key pasted with an address never reaches the chat.
+            if (![what.value, ...sources].every(text => reviewable(text) && !/\/\/[^\s/@?#]+@/.test(text))) {
+                error.textContent = w("viewNoKeys");
+                return;
+            }
+            close();
+            send([w("viewAskText", what.value.trim()), ...(sources.length ? [w("viewAskFrom"), ...sources.map(s => "- " + s)] : [])].join("\n"));
+        };
+        what.focus();
+    };
+    form.oninput = () => { error.textContent = ""; };
+    if (ask)
+        askFor(ask);
+    else
+        write();
+}
+const pictures = new Map();
+let pictureStyle;
+/** A small picture of a View for its tile: its first chart, or else how it begins. Its content never changes, so one drawing lasts as long as the page. */
+export function viewPicture({ id, ...doc }) {
+    let picture = pictures.get(id);
+    if (!picture) {
+        if (!pictureStyle) {
+            pictureStyle = new CSSStyleSheet();
+            pictureStyle.replaceSync(viewStyle.replace(":root", ":host") + "h1{display:none}details.text:first-of-type,section:first-of-type{border:0}");
+        }
+        const page = h("div", {});
+        const root = page.attachShadow({ mode: "closed" });
+        root.adoptedStyleSheets = [pictureStyle];
+        const charts = doc.items.flatMap(({ name, chart }) => chart ? [{ name, chart }] : []);
+        root.append(drawView({ title: doc.title, items: charts.length ? charts.slice(0, 1) : doc.items.slice(0, 4) }, lang));
+        picture = h("span", { class: "view-picture", "aria-hidden": "true", inert: true }, page);
+        pictures.set(id, picture);
+    }
+    return picture;
 }
 /** A guest never boots home, registers peers, or resolves a fragment. Clear
  * the document while hidden and fail closed on lost or revoked access. */
@@ -145,10 +256,10 @@ export function showGuest(id) {
     refresh();
 }
 export function webViewPane(key, doc, host) {
-    const { id, title, items } = doc;
+    const { id, ...body } = doc, { title } = doc;
     const temporary = id.startsWith("t");
     const error = h("p", { class: "error-line", role: "alert", hidden: true });
-    const bar = h("div", { class: "view-strip" }, h("span", { class: "muted small", text: temporary ? w("viewTemporary") : "WebView · " + id.slice(0, 8) }));
+    const bar = h("div", { class: "view-strip" }, h("span", { class: "muted small", text: temporary ? w("viewTemporary") : w("viewKind") + " · " + id.slice(0, 8) }));
     const panel = h("section", { class: "web-view", "aria-label": title }, bar, error, documentFrame(doc));
     let busy = false;
     function command(label, run, primary = false) {
@@ -176,14 +287,14 @@ export function webViewPane(key, doc, host) {
     }
     if (temporary)
         command(w("viewSave"), async () => {
-            const saved = webView(await api(endpoint, { method: "POST", body: { title, items } }));
+            const saved = webView(await api(endpoint, { method: "POST", body }));
             host.saved(saved);
             host.remove(key);
         }, true);
     else
         command(w("viewShare"), () => host.share(id, title));
     command(w("viewConvert"), async () => {
-        const got = await api(endpoint + "/convert", { method: "POST", body: { title, items } });
+        const got = await api(endpoint + "/convert", { method: "POST", body });
         if (!isRecord(got) || typeof got.id !== "string" || !/^task-[0-9a-f]{32}$/.test(got.id))
             throw new Error();
         await host.reload();

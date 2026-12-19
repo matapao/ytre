@@ -16,7 +16,7 @@ import { savedArt, statusOf, tileFor } from "./home.js";
 import { setupWork } from "./work.js";
 import { partsIn, setupParts } from "./parts.js";
 import { setupBoxes } from "./cards.js";
-import { composeView, endpoint, showGuest, showWebView, webView, webViewPane } from "./webviews.js";
+import { endpoint, newView, showGuest, showWebView, viewPicture, webView, webViewPane } from "./webviews.js";
 import { SETTINGS, CREATOR, LAYOUTS, MAX_PANES, isWebView, viewKey, hashOf, makeKey, makeOf, sizesFor, viewOf } from "./layout.js";
 import { creatorMark, creatorStart } from "./creator.js";
 import { screen, phone } from "./steer.js";
@@ -76,11 +76,9 @@ function showParts() {
     ask.title = panelTitle();
     if (!pending)
         ask.setAttribute("aria-label", panelTitle());
-    for (const id of ["to-make", "to-view"]) {
-        const make = document.getElementById(id);
-        if (make)
-            make.hidden = !canMake();
-    }
+    const make = document.getElementById("to-make");
+    if (make)
+        make.hidden = !canMake() && !canAsk();
     $("apps-how").replaceChildren(...(canEdit() && !parts.creator ? [w("addFirst")] : withCode(w("appsHow"), program + " install <folder>")));
 }
 function takeParts(next) {
@@ -137,6 +135,7 @@ let appsLoaded = false;
 /** Apps saved together, each a tile on the home after the apps'. */
 let saved = [];
 const documents = new Map();
+const viewTitle = (key) => documents.get(key)?.title;
 let view = { kind: "home" };
 let stage = null;
 const viewListeners = [];
@@ -327,7 +326,7 @@ function setTitle() {
         base = w("settings");
     else if (view.kind === "panes") {
         const panes = view.panes;
-        base = panes.map((key) => documents.get(key)?.title ?? paneLabel(key, appOf)).join(" · ");
+        base = panes.map((key) => paneLabel(key, { app: appOf, viewTitle })).join(" · ");
         const only = panes.length === 1 ? appOf(makeOf(panes[0] ?? "") || panes[0] || "") : undefined;
         if (only?.icon)
             favicon = only.icon;
@@ -573,9 +572,10 @@ function pick(id) {
 }
 const pickMark = (i) => i < 0 ? null : h("span", { class: "pick-mark", "aria-hidden": "true", text: String(i + 1) });
 function renderApps() {
-    const grid = $("app-grid");
-    const focused = grid.contains(document.activeElement) ? document.activeElement : null;
+    const grid = $("app-grid"), viewGrid = $("view-grid");
+    const focused = [grid, viewGrid].some((g) => g.contains(document.activeElement)) ? document.activeElement : null;
     grid.replaceChildren();
+    viewGrid.replaceChildren();
     for (const app of apps) {
         // A plain link: a click opens the app in this tab, Cmd or Ctrl and click (or the middle button) in a new one,
         // and the browser's own menu offers a new window, copying the address, and the rest. Choosing, it is the choice.
@@ -608,12 +608,12 @@ function renderApps() {
         const choosing = mode === "split";
         for (const [key, doc] of documents) {
             const index = picked.indexOf(key);
-            const label = doc.id.startsWith("t") ? w("viewTemporary") : "WebView · " + doc.id.slice(0, 8);
-            grid.append(h("li", {}, h("button", {
-                type: "button", class: "app-tile doc-tile" + (index >= 0 ? " picked" : ""),
+            const label = doc.id.startsWith("t") ? w("viewTemporary") : w("viewKind") + " · " + doc.id.slice(0, 8);
+            viewGrid.append(h("li", {}, h("button", {
+                type: "button", class: "doc-tile" + (index >= 0 ? " picked" : ""),
                 dataset: { view: doc.id }, title: doc.title + " · " + label, "aria-pressed": choosing ? String(index >= 0) : null,
                 onclick: () => choosing ? pick(key) : go(viewOf("#view=" + doc.id)),
-            }, h("span", { class: "app-art" }, icon(icons.panel)), h("span", { class: "app-name", dir: "auto", text: doc.title }), h("span", { class: "muted small", text: doc.id.startsWith("t") ? w("viewUnsaved") : "WebView" }), pickMark(index))));
+            }, viewPicture(doc), h("span", { class: "app-name", dir: "auto", text: doc.title }), doc.id.startsWith("t") ? h("span", { class: "muted small", text: w("viewUnsaved") }) : null, pickMark(index))));
         }
         const selected = picked.indexOf(CREATOR);
         if (canMake())
@@ -645,9 +645,13 @@ function renderApps() {
             grid.append(h("li", {}, link, button));
         }
     }
+    // Two kinds on the home once there are Views: each then has its heading.
+    const both = viewGrid.children.length > 0;
+    $("views").hidden = !both;
+    $("apps-title").classList.toggle("visually-hidden", !both);
     if (canEdit())
         $("dock").hidden = mode === "split";
-    $("apps-empty").hidden = apps.length + documents.size > 0;
+    $("apps-empty").hidden = apps.length > 0;
     // The owner can use Creator beside the first app.
     const split = $("to-split", HTMLButtonElement);
     split.disabled = apps.length + documents.size < (canMake() ? 1 : 2) || (publicMode && phoneScreen);
@@ -656,6 +660,8 @@ function renderApps() {
     renderModeBar();
     if (focused?.id)
         document.getElementById(focused.id)?.focus({ preventScroll: true });
+    else if (focused?.dataset.view)
+        viewGrid.querySelector('[data-view="' + focused.dataset.view + '"]')?.focus({ preventScroll: true });
     else if (focused?.dataset.app)
         grid.querySelector('[data-app="' + CSS.escape(focused.dataset.app) + '"]')?.focus({ preventScroll: true });
 }
@@ -742,13 +748,23 @@ function changePane(from, to = "") {
     go({ ...view, panes, sizes: replace ? view.sizes : sizesFor(view.layout, panes.length, []) });
 }
 let chooser;
-function previewDocument(doc) {
-    if (stopped || !canEdit() || view.kind !== "home" || !appsLoaded)
+/** Opens a View that isn't saved. One the person didn't just write themselves opens over the home alone, and from
+ *  elsewhere waits there. Says whether it opened. */
+function previewDocument(doc, written = false) {
+    if (stopped || !canEdit() || !appsLoaded)
         throw new Error(w("viewGone"));
     const id = "t" + crypto.randomUUID().replaceAll("-", "");
     documents.set(viewKey(id), { ...doc, id });
     renderApps();
+    if (view.kind !== "home" && !written)
+        return false;
     go(viewOf("#view=" + id));
+    return true;
+}
+/** The message is the person's own: they see it in the Assistant, and it goes at once when the Assistant is ready. */
+function askAssistant(message) {
+    go({ kind: "home", chat: true });
+    chat?.ask(message);
 }
 function openDocument(key) {
     const doc = documents.get(key);
@@ -775,7 +791,7 @@ function creatorFor() {
     refreshChooser();
     return chooser.el;
 }
-/** The dialog that asks a new app's name, and makes it. */
+/** The dialog for something new: a web app, with Creator on, or a View. */
 function openMake() {
     if (stopped || !canEdit())
         return;
@@ -784,7 +800,23 @@ function openMake() {
     input.value = "";
     input.setCustomValidity("");
     $("make-error").hidden = true;
+    $("make-kind").hidden = !canMake();
+    // Chosen before it shows, so it opens as it stays.
+    chooseKind(canMake() ? "app" : "view");
     dialog.showModal();
+    dialog.querySelector("form:not([hidden]) :is(input, textarea)")?.focus();
+}
+function chooseKind(kind) {
+    const dialog = $("make-dialog", HTMLDialogElement), form = $("view-make", HTMLFormElement);
+    $("make-kind-" + kind, HTMLInputElement).checked = true;
+    $("make-about").textContent = w(kind === "app" ? "appAbout" : "viewAbout");
+    $("make-form").hidden = kind !== "app";
+    form.hidden = kind !== "view";
+    form.replaceChildren();
+    if (kind === "app")
+        $("make-name").focus();
+    else
+        newView(form, { close: () => dialog.close(), show: (doc) => void previewDocument(doc, true), ask: canAsk() ? askAssistant : undefined });
 }
 async function makeApp() {
     const name = $("make-name", HTMLInputElement).value.trim();
@@ -982,7 +1014,7 @@ async function start() {
         setupRemote();
         const dock = $("dock");
         dock.setAttribute("aria-label", w("apps"));
-        dock.append(h("button", { class: "dock-item", id: "to-make", type: "button", onclick: openMake }, icon(icons.newChat), w("make")), h("button", { class: "dock-item", id: "to-view", type: "button", onclick: () => composeView(previewDocument) }, icon(icons.panel), w("newWebView")), h("button", { class: "dock-item", id: "to-add", type: "button", onclick: () => showAdd() }, icon(icons.download), w("addTitle")));
+        dock.append(h("button", { class: "dock-item", id: "to-make", type: "button", onclick: openMake }, icon(icons.newChat), w("make")), h("button", { class: "dock-item", id: "to-add", type: "button", onclick: () => showAdd() }, icon(icons.download), w("addTitle")));
     }
     $("settings-home-label").textContent = w("apps");
     $("settings-title").textContent = w("settings");
@@ -990,6 +1022,7 @@ async function start() {
     $("settings-pages").setAttribute("aria-label", w("settings"));
     $("settings-pages").append(...SETTINGS.map((page) => h("a", { href: "#" + hashOf({ kind: "settings", page }), text: w(pageWords[page]) })));
     $("apps-title").textContent = w("apps");
+    $("views-title").textContent = w("views");
     for (const [id, key] of [
         ["name-title", "nameTitle"], ["name-label", "nameLabel"], ["name-help", "nameHelp"], ["name-save", "save"],
         ["tour-again-title", "tourAgainTitle"], ["tour-again-help", "tourAgainHelp"], ["tour-again", "tourAgain"],
@@ -1012,6 +1045,10 @@ async function start() {
         input.form?.closest("dialog")?.addEventListener("close", () => input.setCustomValidity(""));
     }
     $("make-title").textContent = w("make");
+    for (const [kind, key] of [["app", "appKind"], ["view", "viewKind"]]) {
+        document.querySelector('label[for="make-kind-' + kind + '"]')?.replaceChildren(w(key));
+        $("make-kind-" + kind).addEventListener("change", () => chooseKind(kind));
+    }
     $("make-name-label").textContent = w("makeName");
     $("make-start").textContent = w("makeStart");
     $("make-cancel").textContent = w("cancel");
@@ -1070,7 +1107,7 @@ async function start() {
     });
     stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), maker: makerFor, paired: !!seat,
         ...(canEdit() && {
-            creator: creatorFor, webView: openDocument,
+            creator: creatorFor, webView: openDocument, viewTitle,
             openCreator: (app) => go({ kind: "panes", layout: "cols", panes: [app, CREATOR], sizes: [50, 50] }),
             editStarter: (app) => changePane(app, makeKey(app)),
             creatorOn: canMake,
@@ -1099,7 +1136,7 @@ async function start() {
             },
             functions: [
                 ...assistantFunctions({ apps: () => apps, loadApps, views: () => saved, current: () => view, go, saveView, removeView, tour: showTour, ...computer }),
-                showWebView(previewDocument),
+                showWebView((doc) => previewDocument(doc)),
             ],
         })
         : null;
@@ -1445,6 +1482,7 @@ async function startPublic() {
     $("home-title").textContent = shellName;
     renderTopLine();
     $("apps-title").textContent = w("apps");
+    $("views-title").textContent = w("views");
     $("apps-none").textContent = w("appsNone");
     stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), maker: () => h("div", {}) });
     apps = listIn(got, "apps");

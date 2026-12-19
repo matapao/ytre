@@ -674,7 +674,7 @@ func TestShellChatIsTheirOwnAgent(t *testing.T) {
 		t.Fatalf("args:\n%s", args)
 	}
 	// ytre's one rule for an app, and nothing else of its own.
-	if got := waitFile(t, filepath.Join(out, "instructions")); got != appRule {
+	if got := waitFile(t, filepath.Join(out, "instructions")); got != appRule+viewRule {
 		t.Fatalf("instructions: %q", got)
 	}
 	for _, not := range []string{"--strict-mcp-config", "--allowedTools", "--permission-mode"} {

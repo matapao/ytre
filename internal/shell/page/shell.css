@@ -739,6 +739,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   text-align: center;
   line-height: 1.3;
   overflow-wrap: anywhere;
+  margin-inline: -4px; /* half the gap between two tiles, so an eleven-letter word fits on a phone */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -4808,6 +4809,7 @@ body.license-page {
   }
 
   body:not(.public) .dock-item {
+    flex: 1 1 auto;
     min-width: 0;
     padding: 0 6px;
     overflow-wrap: anywhere;
@@ -5087,10 +5089,33 @@ body.license-page {
 .view-frame { flex: 1; min-height: 0; width: 100%; display: block; border: 0; }
 .guest-view { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .guest-view > :not(iframe) { padding: 16px; }
-.doc-tile .app-art { background: linear-gradient(145deg,#266059,#173b48); color: #fff; }
-.doc-tile .icon { width: 48%; height: 48%; }
-.doc-tile > .small { color: var(--wall-label); }
-.view-compose form, .view-rows { display: grid; gap: 12px; }
+/* The Views on the home: each a small picture of its content, with its name under it. */
+.home-views { display: flex; flex-direction: column; gap: 16px; margin-top: 44px; }
+.home-apps > h2, .home-views > h2 { margin: 0; font-size: 17px; font-weight: 650; color: var(--wall-label); }
+.view-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 24px 12px; }
+.doc-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; padding: 6px 4px; border: 0; border-radius: 16px; font: inherit; color: var(--wall-label); background: transparent; cursor: pointer; }
+.doc-tile.picked { background: var(--glass); box-shadow: 0 0 0 1px var(--glass-line); }
+.doc-tile .pick-mark { right: calc(50% - 88px); }
+.doc-tile > .small { margin-top: -6px; color: inherit; opacity: 0.8; }
+.view-picture { display: block; width: 160px; height: 112px; border-radius: 14px; overflow: hidden; pointer-events: none; text-align: start; box-shadow: 0 0 0 1px var(--glass-line), 0 6px 18px rgb(0 0 0 / 16%); transition: transform 0.15s; }
+.view-picture > div { width: 400px; height: 280px; padding: 14px 18px; transform: scale(0.4); transform-origin: 0 0; }
+.doc-tile:hover .view-picture { transform: translateY(-2px) scale(1.03); }
+@media (max-width: 600px) {
+  .view-grid { grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); }
+  .view-picture { width: 140px; height: 98px; }
+  .view-picture > div { transform: scale(0.35); }
+}
+.make-head { display: grid; gap: 12px; padding: 26px 26px 0; }
+.make-head .segmented { margin: 0; }
+.make-head .segmented label { flex: 1; justify-content: center; min-height: 36px; font-size: 14px; }
+#make-form { padding-top: 16px; }
+.make-dialog form.view-compose { padding-top: 16px; gap: 12px; }
+.view-rows { display: grid; gap: 12px; }
+.view-compose label { display: grid; gap: 6px; }
+.view-compose textarea { width: 100%; min-height: 84px; padding: 10px 12px; resize: vertical; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+.view-compose > .button { justify-self: start; align-self: start; }
+.view-compose .dialog-actions { flex-wrap: wrap; }
+.view-source { display: flex; gap: 6px; }
 .view-rows fieldset { display: grid; gap: 8px; margin: 0; border: 0; border-radius: 16px; padding: 12px; min-width: 0; background: var(--accent-soft); }
 .view-rows fieldset .icon-button { justify-self: end; }
 .view-compose input { min-width: 0; width: 100%; }
@@ -5098,8 +5123,4 @@ body.license-page {
   .view-strip { padding: 6px; gap: 4px; }
   .view-strip > span { flex-basis: 100%; }
   .view-strip .button { font-size: 13px; padding: 6px 8px; }
-}
-@media (max-width: 580px) {
-  .dock:has(#to-view) { display: grid; width: min(370px, 95%); grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
-  .dock:has(#to-view) .dock-item { padding: 4px; font-size: 13px; flex-direction: column; gap: 4px; white-space: normal; text-align: center; }
 }

@@ -1,11 +1,15 @@
 package shell
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"html"
 	"io"
+	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,57 +19,212 @@ import (
 	"unicode/utf8"
 )
 
-// A task view is immutable plain text. Only the owner can save it or turn
-// it into an editable app. A second save always has a separate identity.
+// A View is immutable content: text, figures, charts and tables, never code.
+// The page draws it (ui/view.ts). Only the owner can save it or turn it into
+// an editable app. A second save always has a separate identity.
 type webView struct {
-	ID    string        `json:"id"`
-	Title string        `json:"title"`
-	Items []webViewItem `json:"items"`
+	ID string `json:"id"`
+	viewContent
 }
 
-type webViewItem struct {
-	Name   string `json:"name"`
-	Detail string `json:"detail"`
+type viewContent struct {
+	Title   string     `json:"title"`
+	Items   []viewItem `json:"items"`
+	Sources []string   `json:"sources,omitempty"`
+}
+
+// An item is text, or figures, a chart or a table with the text about it.
+type viewItem struct {
+	Name    string       `json:"name"`
+	Detail  string       `json:"detail,omitempty"`
+	Figures []viewFigure `json:"figures,omitempty"`
+	Chart   *viewChart   `json:"chart,omitempty"`
+	Table   *viewTable   `json:"table,omitempty"`
+}
+
+type viewFigure struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type viewChart struct {
+	Type   string       `json:"type"`
+	Unit   string       `json:"unit,omitempty"`
+	Labels []string     `json:"labels"`
+	Series []viewSeries `json:"series"`
+}
+
+type viewSeries struct {
+	Name   string     `json:"name"`
+	Values []*float64 `json:"values"`
+}
+
+type viewTable struct {
+	Columns []string   `json:"columns"`
+	Rows    [][]string `json:"rows"`
 }
 
 // The preview, save and conversion paths accept content alone, never an ID.
-func (v *webView) readContent(b []byte) bool {
-	var input struct {
-		Title string        `json:"title"`
-		Items []webViewItem `json:"items"`
+// The error says what to change and never repeats the content.
+func readViewContent(b []byte) (viewContent, error) {
+	var c viewContent
+	if json.Unmarshal(b, &c, json.RejectUnknownMembers(true)) != nil {
+		return viewContent{}, errors.New("a View has a title, items and perhaps sources, each field once and with its type")
 	}
-	if json.Unmarshal(b, &input, json.RejectUnknownMembers(true)) != nil {
-		return false
+	if err := c.check(); err != nil {
+		return viewContent{}, err
 	}
-	*v = webView{Title: input.Title, Items: input.Items}
-	return v.valid()
+	return c, nil
 }
 
 // Match the page's private assignments and protocol-relative user info
 // even when they occur in prose rather than a JSON object or URL.
 var webViewPrivate = regexp.MustCompile(`(?i)(?:authorization|password|passwd|secret|token|api[_-]?key|private[_-]?key|cookie|credential)['"]?\s*[:=]\s*\S|//[^\s/@?#]+@`)
 
-func (v webView) valid() bool {
-	text := func(s string, maxRunes int) bool {
-		if strings.TrimSpace(s) == "" || utf8.RuneCountInString(s) > maxRunes {
-			return false
-		}
-		for _, r := range s {
-			if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u200b' || r == '\u2028' || r == '\u2029' {
-				return false
-			}
-		}
-		return !webViewPrivate.MatchString(s) && reviewableAction(s)
+// A View may name where its content came from. An address says so without a
+// sign-in, a query or a value in its fragment, which is where keys travel.
+var viewAddress = regexp.MustCompile(`https?://[^\s"'<>]+`)
+
+func plainAddress(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.User != nil || u.RawQuery != "" || strings.Contains(u.Fragment, "=") || !reviewableAction(u.Path) {
+		return address
 	}
-	if !text(v.Title, 80) || len(v.Items) == 0 || len(v.Items) > 64 {
+	return "address"
+}
+
+func viewText(s string, maxRunes int) bool {
+	if strings.TrimSpace(s) == "" || utf8.RuneCountInString(s) > maxRunes {
 		return false
 	}
-	for _, item := range v.Items {
-		if !text(item.Name, 100) || !text(item.Detail, 600) {
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u200b' || r == '\u2028' || r == '\u2029' {
 			return false
 		}
 	}
-	return true
+	// Any address left is refused: the copy for review shortens it.
+	s = viewAddress.ReplaceAllStringFunc(s, plainAddress)
+	return !webViewPrivate.MatchString(s) && reviewableAction(s)
+}
+
+// check holds the same limits as ui/webviews.ts.
+func (c *viewContent) check() error {
+	plain := func(where string, limit int) error {
+		return fmt.Errorf("%s: use plain text on one line, up to %d characters, without keys, credentials or what follows ? in an address", where, limit)
+	}
+	if !viewText(c.Title, 80) {
+		return plain("title", 80)
+	}
+	if len(c.Items) == 0 || len(c.Items) > 64 {
+		return errors.New("items: give 1 to 64")
+	}
+	if len(c.Sources) > 16 {
+		return errors.New("sources: give up to 16")
+	}
+	for i, source := range c.Sources {
+		if !viewText(source, 300) {
+			return plain(fmt.Sprintf("sources[%d]", i), 300)
+		}
+	}
+	for i := range c.Items {
+		item, where := &c.Items[i], fmt.Sprintf("items[%d]", i)
+		if !viewText(item.Name, 100) {
+			return plain(where+".name", 100)
+		}
+		if item.Detail != "" && !viewText(item.Detail, 600) {
+			return plain(where+".detail", 600)
+		}
+		shown := 0
+		for _, has := range []bool{len(item.Figures) > 0, item.Chart != nil, item.Table != nil} {
+			if has {
+				shown++
+			}
+		}
+		if shown > 1 || shown == 0 && item.Detail == "" {
+			return errors.New(where + ": give detail, or one of figures, chart and table")
+		}
+		if len(item.Figures) > 12 {
+			return errors.New(where + ".figures: give up to 12")
+		}
+		for j, f := range item.Figures {
+			if !viewText(f.Name, 60) || !viewText(f.Value, 40) {
+				return plain(fmt.Sprintf("%s.figures[%d]", where, j), 40)
+			}
+		}
+		if item.Chart != nil {
+			if err := item.Chart.check(); err != nil {
+				return fmt.Errorf("%s.chart: %w", where, err)
+			}
+		}
+		if item.Table != nil {
+			if err := item.Table.check(); err != nil {
+				return fmt.Errorf("%s.table: %w", where, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (c *viewChart) check() error {
+	most := map[string]int{"line": 400, "bar": 60}[c.Type]
+	switch {
+	case most == 0:
+		return errors.New("type is line or bar")
+	case len(c.Labels) == 0 || len(c.Labels) > most:
+		return fmt.Errorf("a %s chart has 1 to %d labels", c.Type, most)
+	case len(c.Series) == 0 || len(c.Series) > 6:
+		return errors.New("give 1 to 6 series")
+	case c.Unit != "" && !viewText(c.Unit, 60):
+		return errors.New("unit: use plain text, up to 60 characters")
+	}
+	for _, label := range c.Labels {
+		if !viewText(label, 60) {
+			return errors.New("labels: use plain text, up to 60 characters each")
+		}
+	}
+	for i, s := range c.Series {
+		if !viewText(s.Name, 60) {
+			return fmt.Errorf("series[%d].name: use plain text, up to 60 characters", i)
+		}
+		if len(s.Values) != len(c.Labels) {
+			return fmt.Errorf("series[%d] has %d values for %d labels: give one for each, null where there is none", i, len(s.Values), len(c.Labels))
+		}
+		given := false
+		for _, v := range s.Values {
+			if v != nil {
+				if math.Abs(*v) > 1e15 {
+					return fmt.Errorf("series[%d]: a value is too large to draw", i)
+				}
+				given = true
+			}
+		}
+		if !given {
+			return fmt.Errorf("series[%d] has no values", i)
+		}
+	}
+	return nil
+}
+
+func (t *viewTable) check() error {
+	if len(t.Columns) == 0 || len(t.Columns) > 12 || len(t.Rows) == 0 || len(t.Rows) > 200 {
+		return errors.New("give 1 to 12 columns and 1 to 200 rows")
+	}
+	for _, name := range t.Columns {
+		if !viewText(name, 60) {
+			return errors.New("columns: use plain text, up to 60 characters each")
+		}
+	}
+	for i, row := range t.Rows {
+		if len(row) != len(t.Columns) {
+			return fmt.Errorf("rows[%d] has %d cells for %d columns", i, len(row), len(t.Columns))
+		}
+		for _, cell := range row {
+			if cell != "" && !viewText(cell, 200) {
+				return fmt.Errorf("rows[%d]: use plain text, up to 200 characters a cell, without keys or credentials", i)
+			}
+		}
+	}
+	return nil
 }
 
 const maxWebViewStore = 4 << 20
@@ -82,12 +241,12 @@ func (s *shell) webViewsLocked() ([]webView, error) {
 	}
 	var views []webView
 	if err != nil || json.Unmarshal(b, &views, json.RejectUnknownMembers(true)) != nil || views == nil {
-		return nil, errors.New("cannot read saved task views")
+		return nil, errors.New("cannot read the saved Views")
 	}
 	seen := make(map[string]bool)
 	for _, v := range views {
-		if !webViewID.MatchString(v.ID) || seen[v.ID] || !v.valid() {
-			return nil, errors.New("invalid saved task view")
+		if !webViewID.MatchString(v.ID) || seen[v.ID] || v.check() != nil {
+			return nil, errors.New("invalid saved View")
 		}
 		seen[v.ID] = true
 	}
@@ -134,12 +293,15 @@ func (s *shell) webViews(w http.ResponseWriter, r *http.Request) {
 	var v webView
 	if r.Method == "POST" {
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-		if err != nil || !v.readContent(b) {
-			writeJSON(w, 400, map[string]string{"error": "expected a title and 1 to 64 plain text items"})
+		if err == nil {
+			v.viewContent, err = readViewContent(b)
+		}
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
 		if r.URL.Path == "/shell/webviews/convert" {
-			app, err := s.convertWebView(v)
+			app, err := s.convertWebView(v.viewContent)
 			if err != nil {
 				writeJSON(w, 500, map[string]string{"error": "cannot create the app"})
 				return
@@ -165,10 +327,10 @@ func (s *shell) webViews(w http.ResponseWriter, r *http.Request) {
 		}
 		b, err := json.Marshal(views)
 		if len(b) > maxWebViewStore {
-			return 413, errors.New("saved task views are full")
+			return 413, errors.New("the saved Views take too much space")
 		}
 		if err != nil || writeStored(s.webViewsFile(), b) != nil {
-			return 500, errors.New("cannot save task views")
+			return 500, errors.New("cannot save the View")
 		}
 		if r.Method == "DELETE" {
 			return 204, nil
@@ -177,33 +339,42 @@ func (s *shell) webViews(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-const webViewStyle = `:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;color:light-dark(#202538,#f5f7fa);background:light-dark(#fff,#191c25)}
-body{margin:clamp(16px,6vw,56px) auto;padding:0 clamp(16px,5vw,48px);max-width:46rem;overflow-wrap:anywhere}
-h1{font-size:clamp(22px,4vw,34px);line-height:1.15;letter-spacing:-.035em;margin:0 0 1em}
-details{border-top:1px solid light-dark(#d9dce5,#4a5060)}summary{font-weight:600;cursor:pointer;padding:15px 4px}
-summary:focus-visible{outline:3px solid light-dark(#3a4fbb,#b8caff)}p{margin:0 4px 20px}`
+// An app made from a View keeps its content in view.json and draws it with a
+// copy of the page's own view.js, so both can be changed in Creator.
+const viewAppScript = `import { drawView, viewStyle } from "./view.js";
 
-func (s *shell) convertWebView(v webView) (AppInfo, error) {
+const style = document.createElement("style");
+style.textContent = viewStyle;
+document.head.append(style);
+const content = await fetch("view.json");
+document.body.append(drawView(await content.json(), navigator.language));
+`
+
+func (s *shell) convertWebView(c viewContent) (AppInfo, error) {
 	dir, err := os.MkdirTemp(s.data, ".webview-")
 	if err != nil {
 		return AppInfo{}, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	id := "task-" + randID()
-	manifest, _ := json.Marshal(map[string]string{"id": id, "name": oneLine(v.Title, maxAppNameRunes), "version": "1.0.0"})
-	var page strings.Builder
-	title := html.EscapeString(v.Title)
-	page.WriteString(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"><title>` + title + `</title><main><h1 dir="auto">` + title + `</h1>`)
-	for _, item := range v.Items {
-		page.WriteString(`<details open><summary dir="auto">` + html.EscapeString(item.Name) + `</summary><p dir="auto">` + html.EscapeString(item.Detail) + `</p></details>`)
+	manifest, _ := json.Marshal(map[string]string{"id": id, "name": oneLine(c.Title, maxAppNameRunes), "version": "1.0.0"})
+	content, err := json.Marshal(c, jsontext.WithIndent("  "))
+	if err != nil {
+		return AppInfo{}, err
 	}
-	page.WriteString("</main>")
+	draw, err := pageFiles.ReadFile("page/js/view.js")
+	if err != nil {
+		return AppInfo{}, err
+	}
+	page := `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` +
+		html.EscapeString(c.Title) + `</title><body><script type="module" src="start.js"></script>`
 	if err := editAppFiles(dir, []deployFile{
-		{Path: "app.json", Text: string(manifest)}, {Path: "index.html", Text: page.String()}, {Path: "style.css", Text: webViewStyle},
+		{Path: "app.json", Text: string(manifest)}, {Path: "index.html", Text: page}, {Path: "view.json", Text: string(content)},
+		{Path: "start.js", Text: viewAppScript}, {Path: "view.js", Text: string(draw)},
 	}, nil); err != nil {
 		return AppInfo{}, err
 	}
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
-	return s.applyInstall(dir, "a task view", installation{id: id, kind: "folder", newOnly: true, fromChat: true})
+	return s.applyInstall(dir, "a View", installation{id: id, kind: "folder", newOnly: true, fromChat: true})
 }

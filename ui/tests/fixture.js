@@ -1136,6 +1136,47 @@ async function welcome() {
   query("#to-edit").click();
 }
 
+/** A View from New: made by hand, drawn without a script, and a picture on the home under its own heading. */
+async function viewsFromNew() {
+  const { drawView } = await import("/shell/js/view.js");
+  const markup = "<img src=x onerror=alert(1)>";
+  const drawn = drawView({ title: markup, sources: ["https://example.invalid/data"], items: [
+    { name: markup, chart: { type: "line", unit: markup, labels: ["Jan", "Feb", "Mar", "Apr"], series: [{ name: markup, values: [1, null, 3, 4] }, { name: "b", values: [4, 3, 2, 1] }] } },
+    { name: "Roads", chart: { type: "bar", labels: ["E18", markup], series: [{ name: "a", values: [50, -25] }] } },
+    { name: "Table", table: { columns: ["Road", "Count"], rows: [["E18", "1 200"], [markup, ""]] } }] }, "nn-NO");
+  const bars = [...drawn.querySelectorAll(".track i")].map((bar) => bar.getAttribute("style"));
+  check(!drawn.querySelector("img, script, a, [onerror]") && drawn.querySelector("h1").textContent === markup, "content drawn as markup");
+  check(drawn.querySelectorAll(".plot path").length === 2 && drawn.querySelector(".plot path").getAttribute("d").match(/M/g).length === 2, "a gap drawn as a value");
+  check(bars.join(" ") === "left:33.333%;width:66.667% left:0%;width:33.333%", "bars: " + bars);
+  check(drawn.querySelectorAll("td.n").length === 2 + 8 && drawn.querySelector(".numbers summary").textContent === "Vis tallene", "numbers not told as a table");
+
+  check(query("#views").hidden && query("#apps-title").classList.contains("visually-hidden"), "a heading for no Views");
+  query("#to-make").click();
+  check(shows("#make-form") && !shows("#view-make") && query("#make-kind-app").checked, "New did not begin with a web app");
+  query("#make-kind-view").click();
+  check(!shows("#make-form") && shows("#view-make textarea") && query("#make-about").textContent === w("viewAbout"), "no View to ask for");
+  const press = (word) => [...document.querySelectorAll("#view-make button")].find((b) => b.textContent === w(word)).click();
+  query("#view-make textarea").value = "Traffic";
+  query("#view-make .view-source input").value = "https://example.invalid/?token=test-value";
+  press("viewAskSend");
+  check(query("#make-dialog").open && query("#view-make .error-line").textContent === w("viewNoKeys"), "a key went to the chat");
+  press("viewWrite");
+  const fields = document.querySelectorAll("#view-make input");
+  for (const [i, value] of ["Packing", markup, "Socks"].entries()) fields[i].value = value;
+  press("viewPreview");
+  await until(() => query("#stage iframe.view-frame"), "the View did not open");
+  const frame = query("#stage iframe.view-frame");
+  check(frame.getAttribute("sandbox") === "" && !/<script|<img/.test(frame.srcdoc) && frame.srcdoc.includes("Socks"), "the View could run something");
+  location.hash = "";
+  await until(() => shows("#views") && query("#view-grid .doc-tile"), "no View on the home");
+  check(!query("#apps-title").classList.contains("visually-hidden") && query("#view-grid .app-name").textContent === "Packing" &&
+    !query("#app-grid .doc-tile") && query("#view-grid .view-picture").inert, "the two kinds are mixed");
+  query("#view-grid .doc-tile").click();
+  await until(() => query("#stage .view-strip"), "the tile did not open its View");
+  query("#stage .view-strip .icon-button").click();
+  await until(() => !query("#home").hidden && query("#views").hidden, "a closed temporary View stayed");
+}
+
 async function settings() {
   location.hash = "settings";
   await until(() => query(".activity-text"), "no activity");
@@ -1466,7 +1507,7 @@ async function freshHome() {
   const refresh = () => window.dispatchEvent(new Event("focus"));
   const poll = () => document.dispatchEvent(new Event("visibilitychange"));
   await until(() => shows("#apps-empty"), "new home not ready");
-  check(!shows("#to-chat") && !shows("#to-make") && !shows("#to-view") && !query("#to-creator") && shows("#to-add"), "a part shows before it is turned on");
+  check(!shows("#to-chat") && !shows("#to-make") && !query("#to-creator") && shows("#to-add"), "a part shows before it is turned on");
   check(query("#apps-how").textContent === w("addFirst"), "the empty home names something that isn't there");
   // The tour names only what is there.
   const steps = [];
@@ -1514,7 +1555,7 @@ async function freshHome() {
   check(JSON.stringify(body("/shell/parts", "PUT")) === '{"creator":true}', "another part was changed");
   apps = [app("a", "first")];
   await back("", "#to-creator");
-  check(shows("#to-make") && shows("#to-view") && !shows("#to-chat"), "Creator did not show by itself");
+  check(shows("#to-make") && !shows("#to-chat"), "Creator did not show by itself");
   refresh();
   await until(() => query('[data-app="a"]'), "app missing");
   await back("make=a", ".panel-files");
@@ -1860,6 +1901,7 @@ async function exercise() {
     await assistantPanel();
     await composer();
     await welcome();
+    await viewsFromNew();
     await settings();
     await settingsPages();
   }

@@ -14,6 +14,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | What an app's page and an AI chat may use | [apptools.go](apptools.go), [assistants.go](assistants.go), [authserver.go](authserver.go), [signinpage.go](signinpage.go) |
 | Connectors, sign-in and grants | [connectors.go](connectors.go), [registry.go](registry.go), [oauth.go](oauth.go), [resources.go](resources.go), [wires.go](wires.go) |
 | Other devices | [remote.go](remote.go), [direct.go](direct.go), [seat.go](seat.go), [relay.go](relay.go), [wrap.go](wrap.go), [enroll.go](enroll.go), [ownroot.go](ownroot.go) |
+| Views, and layouts saved as tiles | [webviews.go](webviews.go), [views.go](views.go) |
 | Live rooms and public pages | [rooms.go](rooms.go), [public.go](public.go) |
 
 **Promises**
@@ -29,7 +30,8 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - An AI chat may create and change the apps it was given, and read their code and versions. It never uses one, reads its data or sees an approval.
 - A key entered in Settings, or copied from an agent runtime's own setup, is written and used and never shown again.
 - A shell enrolls at a hub with its public key alone.
-- A device reaches the apps the person chose, after the person approved it with a code. A guest sees one view and no app.
+- A View is content alone, checked before it is shown and before it is saved. The page draws it without scripts, network access or links, and it never holds a key or an address with a query.
+- A device reaches the apps the person chose, after the person approved it with a code. A guest sees one View and no app.
 - A device or page that stops reading loses its connection: after 30 seconds for what the shell says of other devices, and 10 minutes for a turn or any other reply through the hub. [rooms](../rooms/README.md) has its own limit.
 - Without a hub, everything here works on the computer and on its own network.
 - A new profile has apps and **Add a web app**, and nothing else is on.

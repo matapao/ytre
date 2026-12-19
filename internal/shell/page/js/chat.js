@@ -960,6 +960,17 @@ export class Conversation {
             this.status(message, true);
         }
     }
+    /** Puts a request in the composer and sends it. Not ready, or with a draft there, it waits for the person to send it. */
+    ask(message) {
+        const { input } = this.els;
+        const draft = input.value.trim();
+        input.value = draft ? draft + "\n\n" + message : message;
+        this.autosize();
+        this.updateComposer();
+        input.focus();
+        if (!draft)
+            void this.send();
+    }
     autosize() {
         const input = this.els.input;
         input.style.height = "auto";

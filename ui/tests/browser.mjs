@@ -5,6 +5,7 @@ import { Rooms } from "../../internal/shell/page/js/rooms.js";
 import { api, errorStatus, onUnauthorised, stream, takeToken, useToken } from "../../internal/shell/page/js/api.js";
 import { LAYOUTS, arrange, hashOf, sizesFor, viewOf } from "../../internal/shell/page/js/layout.js";
 import { Conversation } from "../../internal/shell/page/js/chat.js";
+import { scaleOf } from "../../internal/shell/page/js/view.js";
 import { showWebView, webView } from "../../internal/shell/page/js/webviews.js";
 import { assistantFunctions } from "../../internal/shell/page/js/assistant.js";
 import { w } from "../../internal/shell/page/js/words.js";
@@ -638,16 +639,29 @@ test("manual inputs and encoded page replies distinguish ordinary prose from cre
   }
 });
 
-test("WebView previews accept only plain documents and round-trip outside the app namespace", async (t) => {
-  const preview = t.mock.fn(), show = showWebView(preview);
+test("Views accept only content and round-trip outside the app namespace", async (t) => {
+  const preview = t.mock.fn(() => true), show = showWebView(preview);
   const doc = { title: "Plan", items: [{ name: "Next", detail: "Review" }] };
   const id = "a".repeat(32);
+  const line = { type: "line", unit: "vehicles a day", labels: ["Jan", "Feb"], series: [{ name: "2025", values: [1, null] }] };
+  const section = (more) => ({ title: "Plan", items: [{ name: "Next", ...more }] });
   for (const input of [{ ...doc, id }, { ...doc, script: "x" }, { ...doc, title: "a".repeat(81) },
-    { ...doc, items: [] }, { ...doc, items: Array(65).fill(doc.items[0]) },
-    ...["", "a\u202eb", "line\nbreak", "token=test-value", "x".repeat(601)].map(detail =>
-      ({ title: doc.title, items: [{ name: "Next", detail }] }))]) {
+    { ...doc, items: [] }, { ...doc, items: Array(65).fill(doc.items[0]) }, { ...doc, sources: ["token=test-value"] },
+    ...["me:key@example.invalid/", "example.invalid/data?sig=test", "example.invalid/#code=test"].map(at => ({ ...doc, sources: ["Roads, https://" + at] })),
+    ...["", "a\u202eb", "line\nbreak", "token=test-value", "x".repeat(601)].map(detail => section({ detail })),
+    ...[{ type: "pie" }, { labels: ["Jan"] }, { labels: [] }, { series: [] }, { html: "x" }, { series: [{ name: "2025", values: [null, null] }] },
+      { series: [{ name: "2025", values: [1, "2"] }] }, { series: [{ name: "2025", values: [1, 1e16] }] }].map(more => section({ chart: { ...line, ...more } })),
+    section({ chart: line, figures: [{ name: "a", value: "b" }] }), section({ table: { columns: ["a", "b"], rows: [["c"]] } })]) {
     await assert.rejects(show.run(input));
   }
+  const full = { title: "Traffic", items: [{ name: "Months", detail: "All counters", chart: line }, { name: "In short", figures: [{ name: "A day", value: "2.2 million" }] },
+    { name: "Roads", table: { columns: ["Road", "Count"], rows: [["E18", ""]] } }], sources: ["Is it https://example.invalid/data?", "https://example.invalid/#/about"] };
+  assert.deepEqual(webView({ id, ...full }), { id, ...full });
+  // What a system leaves empty is left out.
+  assert.deepEqual(webView({ id, ...section({ detail: "", chart: { ...line, unit: "" } }), sources: [] }).items[0].chart.unit, undefined);
+  preview.mock.mockImplementationOnce(() => false);
+  assert.match(await show.run(full), /waits on their home/);
+  preview.mock.resetCalls();
   await show.run(doc);
   assert.equal(preview.mock.callCount(), 1);
   assert.deepEqual(preview.mock.calls[0].arguments[0], doc);
@@ -660,5 +674,16 @@ test("WebView previews accept only plain documents and round-trip outside the ap
   }
   for (const hash of ["#view=board", "#app=:view=" + id, "#view=" + id + "&app=board"]) {
     assert.equal(viewOf(hash).kind, "home");
+  }
+});
+
+test("a chart's scale has round steps around its values and starts at zero unless that hides them", () => {
+  const ends = (values) => { const { ticks, at } = scaleOf(values); return [ticks[0], ticks.at(-1), at(ticks[0]), Math.round(at(ticks.at(-1)))]; };
+  assert.deepEqual(ends([1988053, 2405888]), [0, 2500000, 0, 100]);
+  assert.deepEqual(ends([100, 104]), [100, 104, 0, 100]);
+  assert.deepEqual(ends([-3, 2]), [-3, 2, 0, 100]);
+  for (const values of [[0], [7], [-7], [1e15, 1e15], [1e-9, 2e-9], [-1e15, 1e15], [999999999999999, 1e15]]) {
+    const { ticks, at } = scaleOf(values);
+    assert.ok(ticks.length >= 2 && ticks.length <= 12 && values.every(v => at(v) >= -0.001 && at(v) <= 100.001), JSON.stringify([values, ticks, values.map(at)]));
   }
 });

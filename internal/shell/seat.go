@@ -3,7 +3,7 @@ package shell
 // A device's seat: at its home, the shell's own page, as this computer has
 // it, with what a device may do there and nothing more. It opens the apps it
 // reaches, alone or side by side, and the views it saved of them, its own
-// alone. A guest has just one read-only WebView and no app access.
+// alone. A guest has just one read-only View and no app access.
 // One the person lets change apps (Device.Edit) also takes those apps
 // back to a version, locks them and copies them. A device never starts a turn:
 // no assistant, no maker, no agent runtime of this computer's at all. The devices, the
@@ -76,7 +76,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, wy way
 		return
 	}
 	if guest {
-		// Always read the immutable ID again. A deleted WebView cannot
+		// Always read the immutable ID again. A deleted View cannot
 		// be recovered by keeping a home tab or its token open.
 		v, err := rm.s.webViewByID(d.GuestView)
 		if err != nil || !rm.attach(r, d, deviceHome) {

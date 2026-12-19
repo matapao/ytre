@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -14,19 +15,27 @@ import (
 
 const taskViewJSON = `{"title":"Packing","items":[{"name":"Book","detail":"Take two"}]}`
 
+// Every kind of section, as a system gives it.
+const fullViewJSON = `{"title":"Traffic","sources":["Road data, https://example.invalid/data"],"items":[
+	{"name":"In short","figures":[{"name":"A day","value":"2,200,000"}]},
+	{"name":"By month","detail":"Vehicles passing the counters","chart":{"type":"line","unit":"vehicles a day","labels":["Jan","Feb","Mar"],
+		"series":[{"name":"2024","values":[1,null,3]},{"name":"2025","values":[2,2.5,-3]}]}},
+	{"name":"By road","chart":{"type":"bar","labels":["E18","E6"],"series":[{"name":"Vehicles","values":[80590,69703]}]}},
+	{"name":"Counters","table":{"columns":["Road","Count"],"rows":[["E18","80,590"],["E6",""]]}}]}`
+
 func TestWebViewPreviewReplay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ts, tr := &turns{}, progressTurn(t)
 		tr.ID, tr.spec.Folder, tr.calls = "turn", "chat", make(map[string]chan funcAnswer)
 		for _, detail := range []string{"Bearer PRIVATE", `{"cookie":"PRIVATE"}`, "cookie=PRIVATE", "//PRIVATE@host", "\u202efake", strings.Repeat("x", 601)} {
-			args := map[string]any{"title": "Trip", "items": []webViewItem{{Name: "Bag", Detail: detail}}}
+			args := map[string]any{"title": "Trip", "items": []viewItem{{Name: "Bag", Detail: detail}}}
 			res := ts.function(t.Context(), tr, "show_webview", args, "")
 			if !res.IsError || strings.Contains(textOf(res), "PRIVATE") || len(tr.events) != 0 || tr.nCalls != 0 {
 				t.Fatal("invalid preview entered the page or turn replay")
 			}
 		}
 		var args map[string]any
-		if err := json.Unmarshal([]byte(taskViewJSON), &args); err != nil {
+		if err := json.Unmarshal([]byte(fullViewJSON), &args); err != nil {
 			t.Fatal(err)
 		}
 		done := make(chan bool, 1)
@@ -115,6 +124,18 @@ func TestWebViewInput(t *testing.T) {
 		strings.Replace(taskViewJSON, "Take two", "Bearer dummy", 1),
 		strings.Replace(taskViewJSON, "Take two", `{\"cookie\":\"dummy\"}`, 1),
 		strings.Replace(taskViewJSON, "Packing", " ", 1),
+		strings.Replace(fullViewJSON, "https://", "https://me:key@", 1),
+		strings.Replace(fullViewJSON, "/data", "/data?sig=dummy", 1),
+		strings.Replace(fullViewJSON, "/data", "/#code=dummy", 1),
+		strings.Replace(fullViewJSON, `"type":"line"`, `"type":"pie"`, 1),
+		strings.Replace(fullViewJSON, `"line","unit"`, `"line","script":"x","unit"`, 1),
+		strings.Replace(fullViewJSON, "[1,null,3]", "[1,3]", 1),
+		strings.Replace(fullViewJSON, "[1,null,3]", "[null,null,null]", 1),
+		strings.Replace(fullViewJSON, "[1,null,3]", `[1,"2",3]`, 1),
+		strings.Replace(fullViewJSON, "[1,null,3]", "[1,2,1e16]", 1),
+		strings.Replace(fullViewJSON, `["E6",""]`, `["E6"]`, 1),
+		strings.Replace(fullViewJSON, `["E6",""]`, `["E6","token=test-value"]`, 1),
+		strings.Replace(fullViewJSON, `"figures":`, `"table":{"columns":["a"],"rows":[["b"]]},"figures":`, 1),
 	} {
 		for _, route := range []string{"/shell/webviews", "/shell/webviews/convert"} {
 			if r, _ := e.do("POST", route, bad, nil); r.StatusCode != 400 {
@@ -125,8 +146,17 @@ func TestWebViewInput(t *testing.T) {
 	if len(e.s.Apps()) != 1 || e.exists("webviews.json") {
 		t.Fatal("malformed requests changed the profile")
 	}
-	item := webViewItem{Name: strings.Repeat("ø", 100), Detail: strings.Repeat("🐳", 600)}
-	items := make([]webViewItem, 65)
+	r, body := e.do("POST", "/shell/webviews", fullViewJSON, nil)
+	var full webView
+	if r.StatusCode != 200 || json.Unmarshal([]byte(body), &full) != nil || len(full.Items) != 4 || len(full.Sources) != 1 ||
+		full.Items[1].Chart.Series[0].Values[1] != nil || *full.Items[1].Chart.Series[1].Values[2] != -3 || full.Items[3].Table.Rows[1][1] != "" {
+		t.Fatalf("lost part of a View: %d", r.StatusCode)
+	}
+	if got, err := e.s.webViewByID(full.ID); err != nil || got.Items[2].Chart == nil {
+		t.Fatal("a saved View did not read back")
+	}
+	item := viewItem{Name: strings.Repeat("ø", 100), Detail: strings.Repeat("🐳", 600)}
+	items := make([]viewItem, 65)
 	for i := range items {
 		items[i] = item
 	}
@@ -141,8 +171,8 @@ func TestWebViewInput(t *testing.T) {
 func TestWebViewConversion(t *testing.T) {
 	e := newShell(t)
 	title := `</title><script>alert(1)</script>` + strings.Repeat("æ", 40)
-	item := webViewItem{Name: `</summary><img onerror="run()">`, Detail: `<a href="data:text/html,test">test & 'more'</a>`}
-	raw, _ := json.Marshal(map[string]any{"title": title, "items": []webViewItem{item}})
+	item := viewItem{Name: `</summary><img onerror="run()">`, Detail: `<a href="data:text/html,test">test & 'more'</a>`}
+	raw, _ := json.Marshal(map[string]any{"title": title, "items": []viewItem{item}})
 	before := head(e.data, "demo")
 	seen := map[string]bool{}
 	for range 2 {
@@ -158,17 +188,24 @@ func TestWebViewConversion(t *testing.T) {
 			t.Fatal("expected an editable offline app with its own history")
 		}
 		headers := e.as(app.ID, nil)
-		res, page := e.do("GET", app.URL, "", headers)
-		if res.StatusCode != 200 || strings.Contains(page, "<script") || strings.Contains(page, "<img") || strings.Contains(page, "<a ") {
+		get := func(path string) string {
+			r, b := e.do("GET", app.URL+path, "", headers)
+			if r.StatusCode != 200 {
+				t.Fatalf("missing %s", path)
+			}
+			return b
+		}
+		// The page holds its own script and the title as text. The content is data beside it.
+		page := get("")
+		if strings.Count(page, "<script") != 1 || strings.Contains(page, "<img") || !strings.Contains(page, html.EscapeString(title)) {
 			t.Fatal("unsafe app page")
 		}
-		for _, value := range []string{title, item.Name, item.Detail} {
-			if !strings.Contains(page, html.EscapeString(value)) {
-				t.Fatal("lost or unescaped text")
-			}
+		var content viewContent
+		if json.Unmarshal([]byte(get("view.json")), &content) != nil || content.Title != title || !reflect.DeepEqual(content.Items, []viewItem{item}) {
+			t.Fatal("lost content")
 		}
-		if r, css := e.do("GET", app.URL+"style.css", "", headers); r.StatusCode != 200 || css != webViewStyle {
-			t.Fatal("missing static stylesheet")
+		if draw, err := pageFiles.ReadFile("page/js/view.js"); err != nil || get("view.js") != string(draw) || get("start.js") != viewAppScript {
+			t.Fatal("the app does not draw its View")
 		}
 	}
 	if head(e.data, "demo") != before || e.exists("webviews.json") {

@@ -642,7 +642,9 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	instructions := spec.Instructions
 	if own {
 		rule := appRule
-		if spec.Make != "" {
+		if spec.Make == "" {
+			rule += viewRule
+		} else {
 			rule += " You are editing the open app with id " + spec.Make + identity.Say(". Use this id directly. {product} saves queued changes when the turn succeeds.")
 		}
 		instructions = append(slices.Clone(instructions), rule)
@@ -740,6 +742,10 @@ var appRule = identity.Say("When asked to build or change an app, deliver it ins
 	"Only report a save after {product} confirms it. If local delivery fails, explain the failure. " +
 	"Keep routine replies short. Say what changed and how to use it. Mention any limits or failed checks.")
 
+// The Assistant alone shows Views. Creator's conversation changes one app.
+const viewRule = " For something to look at, such as a report, a comparison, a chart or a dashboard, use show_webview instead of an app. " +
+	"It shows a View, which has content and no code. Offer an app only when it needs to take input, keep data or run by itself."
+
 // function asks the app's page to answer one of its functions.
 func (ts *turns) function(ctx context.Context, t *turn, name string, args map[string]any, ask string) *mcp.CallToolResult {
 	if t.spec.ownerChat && (ctx.Err() != nil || !reviewableAction(args)) {
@@ -747,10 +753,12 @@ func (ts *turns) function(ctx context.Context, t *turn, name string, args map[st
 	}
 	// A call enters replay before the page sees it. Check home previews here too.
 	if t.spec.App == "shell" && t.spec.Make == "" && name == "show_webview" {
-		var view webView
 		b, err := json.Marshal(args)
-		if err != nil || !view.readContent(b) {
-			return errorResult("Use short, plain text without keys or credentials.")
+		if err == nil {
+			_, err = readViewContent(b)
+		}
+		if err != nil {
+			return errorResult("The View can't be shown. %s.", err)
 		}
 	}
 	permission := t.spec.App == "shell" && name == permissionFunc.Name

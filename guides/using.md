@@ -30,12 +30,18 @@ folder. Browser storage stays with the profile that created it.
   actions. Review each action before it runs. Creator has a separate conversation for editing files.
 - When an open app’s code changes, it loads again by itself. If you have used it since it loaded, choose
   **Show the new version** when it suits you. **Live preview** loads every change at once.
-- **New WebView** opens a temporary document without scripts, network access or tools.
-  **Save view** keeps it on this computer. **Convert to web app** creates an editable copy.
+- **New** makes one of two kinds. A **Web app** has its own code and can save data. A **View** is a light page
+  with text, figures, tables and charts. It has no code and no network access.
+- For a **View**, say what it should show and name the sources to use. **Assistant** gets the content with your agent
+  runtime’s own web access and permissions, and lists its sources in the View. You can also write one yourself,
+  with text alone. Check the numbers against the sources before you rely on them.
+- A View lasts until the tab closes or reloads. **Save View** keeps it on this computer, as a picture under **Views**.
+  Open it alone or side by side with apps. A layout with a View can’t be saved. **Convert to web app** makes an app
+  with the content in `view.json` and the code that draws it.
 - **Activity** shows work in progress, questions and requests for approval.
 
 A new profile starts with your apps and **Add a web app** only. Turn on Creator under **Settings → Creator and AI**.
-**New WebView** comes with it. Requests that wait for approval always show.
+**New** comes with Creator or an agent runtime. Requests that wait for approval always show.
 
 ## Integrate AI
 
@@ -90,7 +96,7 @@ policy applies.
 
 Choose **Add device**, select the apps and scan the QR code. The same window then asks for the number
 the device shows. Change its access or choose **Forget** there at any time.
-**Share read-only** gives a guest one saved WebView. Each device keeps its own layouts.
+**Share read-only** gives a guest one saved View. Each device keeps its own layouts.
 Saving a layout grants no app access.
 
 On a public display, scan the steering QR and compare the six digits before choosing **Allow**.

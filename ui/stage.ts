@@ -24,6 +24,7 @@ interface StageOptions {
   /** Only the owner's shell supplies its new-app pane. */
   creator?: () => HTMLElement;
   webView?: (key: string) => HTMLElement;
+  viewTitle?: (key: string) => string | undefined;
   /** Open Creator beside the running app without leaving the stage. */
   openCreator?: (app: string) => void;
   /** Whether Creator is on: the person turns it on and off in the settings. */
@@ -32,9 +33,9 @@ interface StageOptions {
 }
 
 /** The same name in the tab title and the split controls. */
-export function paneLabel(key: string, app: StageOptions["app"]): string {
+export function paneLabel(key: string, { app, viewTitle }: Pick<StageOptions, "app" | "viewTitle">): string {
   if (key === CREATOR) return w("creator");
-  if (isWebView(key)) return "WebView";
+  if (isWebView(key)) return viewTitle?.(key) ?? w("viewKind");
   const made = makeOf(key);
   const name = app(made || key)?.name || made || key;
   return made ? w("making", name) : name;
@@ -250,7 +251,7 @@ export function setupStage(o: StageOptions): Stage {
     editing = i;
     const pair = view.panes.length === 2;
     const turns = (pair ? view.panes : []).map((key) => {
-      const label = w("turnPane", paneLabel(key, o.app));
+      const label = w("turnPane", paneLabel(key, o));
       const turn = h("button", { type: "button", class: "split-turn",
         "aria-pressed": String(slots.get(key)?.classList.contains("turned") ?? false) }, icon(icons.turn), label);
       turn.onclick = () => {
@@ -361,7 +362,7 @@ export function setupStage(o: StageOptions): Stage {
       el.className = "line line-" + l.dir;
       if (l.dir === "v") Object.assign(el.style, { left: l.x + "%", top: l.y + "%", height: l.len + "%", width: "" });
       else Object.assign(el.style, { top: l.y + "%", left: l.x + "%", width: l.len + "%", height: "" });
-      const name = paneLabel(panes[l.pane] ?? "", o.app);
+      const name = paneLabel(panes[l.pane] ?? "", o);
       const value = String(Math.round(l.size * 10) / 10);
       el.setAttribute("aria-label", w(l.dir === "v" ? "paneWidth" : "paneHeight", name));
       el.setAttribute("aria-controls", "stage-pane-" + l.pane);
@@ -481,7 +482,7 @@ export function setupStage(o: StageOptions): Stage {
       view = v;
       watching ||= window.setInterval(noteUse, 1000);
       if (appAction) appAction.hidden = !singleApp() || (!o.paired && !o.creatorOn?.());
-      if (nav) nav.title.textContent = v.panes.map((key) => paneLabel(key, o.app)).join(" · ");
+      if (nav) nav.title.textContent = v.panes.map((key) => paneLabel(key, o)).join(" · ");
       stage.hidden = false;
       for (const [key, slot] of slots) {
         if (v.panes.includes(key)) continue;

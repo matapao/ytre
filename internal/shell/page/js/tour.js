@@ -5,7 +5,8 @@ import { byId as $, h } from "./dom.js";
 import { w } from "./words.js";
 const STEPS = [
     { at: "#app-grid > li:first-child", title: "tourAppsTitle", text: "tourApps" },
-    { at: "#to-make", title: "make", text: "tourMake" },
+    { at: "#to-make", title: "make", text: "tourMake", creator: true },
+    { at: "#to-make", title: "make", text: "viewAbout", creator: false },
     { at: "#to-add", title: "addTitle", text: "addFirst", creator: false },
     { at: "#to-split", title: "tourSplitTitle", text: "tourSplit" },
     { at: "#to-edit", title: "tourEditTitle", text: "tourEdit", creator: true },

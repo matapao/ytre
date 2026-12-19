@@ -137,7 +137,7 @@ type Device struct {
 	Apps []string `json:"apps,omitempty"`
 	// Edit: it may manage versions, copies and locks, but never start a turn.
 	Edit bool `json:"edit,omitempty"`
-	// A guest sees only one immutable WebView. Its title is filled in for
+	// A guest sees only one immutable View. Its title is filled in for
 	// the owner's page only, never copied to the device state.
 	GuestView  string `json:"guestView,omitempty"`
 	GuestTitle string `json:"guestTitle,omitempty"`
@@ -1407,7 +1407,7 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, wy way) {
 }
 
 // newCode is the one-time code, in place of any before: good once, for
-// codeLife, for a device that reaches apps or a guest that sees one WebView.
+// codeLife, for a device that reaches apps or a guest that sees one View.
 func (rm *remote) newCode(sc scope) pairCode {
 	// An offline editor may still show an old app with this same id. Issue
 	// a code only for the installation it chose, on one side of any swap.
@@ -1600,7 +1600,7 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 	return v, ring
 }
 
-// A guest scope names just one saved WebView and gives no app access.
+// A guest scope names just one saved View and gives no app access.
 type scope struct {
 	GuestView     string            `json:"guestView,omitempty"`
 	All           bool              `json:"all"`
@@ -1622,11 +1622,11 @@ func (s *shell) readScope(w http.ResponseWriter, r *http.Request) (scope, bool) 
 	}
 	if _, guest := fields["guestView"]; guest {
 		if r.Method != http.MethodPost || len(fields) != 1 || sc.GuestView == "" {
-			writeJSON(w, 400, map[string]any{"error": "choose one WebView alone"})
+			writeJSON(w, 400, map[string]any{"error": "choose one View alone"})
 			return sc, false
 		}
 		if _, err := s.webViewByID(sc.GuestView); err != nil {
-			writeJSON(w, 404, map[string]any{"error": "no such WebView"})
+			writeJSON(w, 404, map[string]any{"error": "no such View"})
 			return sc, false
 		}
 		return sc, true
@@ -1924,7 +1924,7 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 		rm.change(w, id, body.Revision, func(rm *remote, d *Device) error {
 			if d.GuestView != "" {
 				if _, err := rm.s.webViewByID(d.GuestView); err != nil {
-					return errors.New("the WebView is unavailable")
+					return errors.New("the View is unavailable")
 				}
 			}
 			d.Approved = true

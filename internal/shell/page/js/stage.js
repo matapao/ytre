@@ -8,11 +8,11 @@ import { icons } from "./icons.js";
 import { CREATOR, MIN_SHARE, arrange, isWebView, makeOf, roomPage, viewOf } from "./layout.js";
 import { w } from "./words.js";
 /** The same name in the tab title and the split controls. */
-export function paneLabel(key, app) {
+export function paneLabel(key, { app, viewTitle }) {
     if (key === CREATOR)
         return w("creator");
     if (isWebView(key))
-        return "WebView";
+        return viewTitle?.(key) ?? w("viewKind");
     const made = makeOf(key);
     const name = app(made || key)?.name || made || key;
     return made ? w("making", name) : name;
@@ -232,7 +232,7 @@ export function setupStage(o) {
         editing = i;
         const pair = view.panes.length === 2;
         const turns = (pair ? view.panes : []).map((key) => {
-            const label = w("turnPane", paneLabel(key, o.app));
+            const label = w("turnPane", paneLabel(key, o));
             const turn = h("button", { type: "button", class: "split-turn",
                 "aria-pressed": String(slots.get(key)?.classList.contains("turned") ?? false) }, icon(icons.turn), label);
             turn.onclick = () => {
@@ -358,7 +358,7 @@ export function setupStage(o) {
                 Object.assign(el.style, { left: l.x + "%", top: l.y + "%", height: l.len + "%", width: "" });
             else
                 Object.assign(el.style, { top: l.y + "%", left: l.x + "%", width: l.len + "%", height: "" });
-            const name = paneLabel(panes[l.pane] ?? "", o.app);
+            const name = paneLabel(panes[l.pane] ?? "", o);
             const value = String(Math.round(l.size * 10) / 10);
             el.setAttribute("aria-label", w(l.dir === "v" ? "paneWidth" : "paneHeight", name));
             el.setAttribute("aria-controls", "stage-pane-" + l.pane);
@@ -500,7 +500,7 @@ export function setupStage(o) {
             if (appAction)
                 appAction.hidden = !singleApp() || (!o.paired && !o.creatorOn?.());
             if (nav)
-                nav.title.textContent = v.panes.map((key) => paneLabel(key, o.app)).join(" · ");
+                nav.title.textContent = v.panes.map((key) => paneLabel(key, o)).join(" · ");
             stage.hidden = false;
             for (const [key, slot] of slots) {
                 if (v.panes.includes(key))
