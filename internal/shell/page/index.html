@@ -127,42 +127,36 @@
             <a class="pill" id="settings-home" href="#"><span id="settings-home-label">Apps</span></a>
           </nav>
         </header>
+        <nav class="settings-pages" id="settings-pages"></nav>
         <div class="settings-body">
-          <section class="settings-block" aria-labelledby="name-title">
-            <header class="settings-head"><h2 id="name-title">Name</h2></header>
-            <form class="name-row" id="name-form">
-              <span>
-                <label for="name-input"><strong id="name-label">What you call it on this computer</strong></label>
-                <span class="muted" id="name-help">Its icon in your apps, the Start menu or your applications menu takes this name, and so does this tab.</span>
-              </span>
-              <span class="name-field">
-                <input type="text" id="name-input" autocomplete="off" required />
-                <button type="submit" class="button primary" id="name-save">Save</button>
-              </span>
-              <span class="muted small" id="name-saved" role="status"></span>
-            </form>
-            <p class="error-line" id="name-error" role="alert" hidden></p>
-          </section>
-          <section class="settings-block" aria-labelledby="tour-again-title">
-            <header class="settings-head"><h2 id="tour-again-title">Getting started</h2></header>
-            <div class="name-row">
-              <span class="muted" id="tour-again-help">A short tour of what is where.</span>
-              <span><button type="button" class="button" id="tour-again">Show the tour</button></span>
+          <!-- What waits for the person, what has access, and the latest (overview.ts). Each line leads to its page. -->
+          <section class="settings-block" data-page="overview" aria-labelledby="overview-waiting-title">
+            <div id="overview-waiting-block" hidden>
+              <header class="settings-head"><h2 id="overview-waiting-title">Waiting for you</h2></header>
+              <ul class="overview-list" id="overview-waiting"></ul>
             </div>
           </section>
-          <section class="settings-block" aria-labelledby="parts-title">
+          <section class="settings-block" data-page="overview" aria-labelledby="parts-title">
             <header class="settings-head"><h2 id="parts-title">Creator and AI</h2></header>
             <!-- Creator, and the person's own agent runtimes that may work here: each is theirs to turn on (parts.ts). -->
             <div class="settings-stack" id="parts"></div>
             <p class="error-line" id="parts-error" role="alert" hidden></p>
           </section>
-          <section class="settings-block" aria-labelledby="connectors-title">
-            <header class="settings-head"><h2 id="connectors-title">Connectors</h2></header>
-            <!-- Every connector, the apps that may use each, and those the person's agent runtimes reach (connectors.ts). -->
-            <div class="settings-stack connectors" id="connectors"></div>
+          <section class="settings-block" data-page="overview" aria-labelledby="overview-access-title">
+            <header class="settings-head"><h2 id="overview-access-title">Access</h2></header>
+            <ul class="overview-list" id="overview-access"></ul>
           </section>
-          <section class="settings-block" aria-labelledby="remote-title">
-            <header class="settings-head"><h2 id="remote-title">Other devices</h2></header>
+          <section class="settings-block" data-page="overview" aria-labelledby="overview-latest-title">
+            <div id="overview-latest" hidden>
+              <header class="settings-head">
+                <h2 id="overview-latest-title">Latest activity</h2>
+                <a class="small" id="overview-all" href="#settings=activity">All activity</a>
+              </header>
+              <ol class="activity" id="overview-activity"></ol>
+            </div>
+          </section>
+          <section class="settings-block" data-page="devices" aria-labelledby="remote-title">
+            <header class="settings-head"><h2 class="visually-hidden" id="remote-title">Other devices</h2></header>
             <div class="settings-stack">
               <label class="switch-row" id="remote-direct-row" hidden>
                 <input type="checkbox" role="switch" id="remote-direct" />
@@ -191,14 +185,41 @@
               <p class="error-line" id="remote-error" role="alert" hidden></p>
             </div>
           </section>
-          <section class="settings-block" aria-labelledby="activity-title">
+          <section class="settings-block" data-page="connectors" aria-labelledby="connectors-title">
+            <header class="settings-head"><h2 class="visually-hidden" id="connectors-title">Connectors</h2></header>
+            <!-- Every connector, the apps that may use each, and those the person's agent runtimes reach (connectors.ts). -->
+            <div class="settings-stack connectors" id="connectors"></div>
+          </section>
+          <section class="settings-block" data-page="activity" aria-labelledby="activity-title">
             <header class="settings-head">
-              <h2 id="activity-title">Activity</h2>
+              <h2 class="visually-hidden" id="activity-title">Activity</h2>
               <span class="muted small" id="activity-updated"></span>
             </header>
             <ol class="activity" id="activity-list"></ol>
             <p class="empty small" id="activity-empty" hidden>Nothing has happened yet.</p>
             <p class="error-line" id="activity-error" role="alert" hidden></p>
+          </section>
+          <section class="settings-block" data-page="general" aria-labelledby="name-title">
+            <header class="settings-head"><h2 id="name-title">Name</h2></header>
+            <form class="name-row" id="name-form">
+              <span>
+                <label for="name-input"><strong id="name-label">What you call it on this computer</strong></label>
+                <span class="muted" id="name-help">Its icon in your apps, the Start menu or your applications menu takes this name, and so does this tab.</span>
+              </span>
+              <span class="name-field">
+                <input type="text" id="name-input" autocomplete="off" required />
+                <button type="submit" class="button primary" id="name-save">Save</button>
+              </span>
+              <span class="muted small" id="name-saved" role="status"></span>
+            </form>
+            <p class="error-line" id="name-error" role="alert" hidden></p>
+          </section>
+          <section class="settings-block" data-page="general" aria-labelledby="tour-again-title">
+            <header class="settings-head"><h2 id="tour-again-title">Getting started</h2></header>
+            <div class="name-row">
+              <span class="muted" id="tour-again-help">A short tour of what is where.</span>
+              <span><button type="button" class="button" id="tour-again">Show the tour</button></span>
+            </div>
           </section>
           <p class="settings-foot" id="settings-foot" hidden></p>
         </div>

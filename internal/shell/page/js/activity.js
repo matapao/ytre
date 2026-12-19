@@ -1,4 +1,4 @@
-// The activity list in Settings, refreshed only while it is visible.
+// The activity in Settings, the latest of it on the first page, refreshed only while either is visible.
 import { api, errorMessage, errorStatus, listIn } from "./api.js";
 import { byId as $, h, refreshTimes, timeEl, timestamp } from "./dom.js";
 import { w } from "./words.js";
@@ -32,20 +32,24 @@ export function setupActivity(active) {
                 timer = setTimeout(poll, 3000);
         }
     }
+    function item(it) {
+        const where = [it.app, it.folder].filter(Boolean).join(" / ");
+        return h("li", { class: "activity-item kind-" + (it.kind || "other") }, h("span", { class: "activity-dot", "aria-hidden": "true" }), h("div", { class: "activity-body" }, h("div", { class: "activity-text", text: it.text || "" }), h("div", { class: "activity-meta" }, h("span", { class: "kind", text: KIND_LABEL[it.kind] || it.kind || "" }), where ? h("span", { class: "where", text: where }) : null, timeEl(it.at))));
+    }
     function renderActivity(items) {
         const sorted = items.toSorted((a, b) => timestamp(b.at) - timestamp(a.at));
         const sig = JSON.stringify(sorted);
         const list = $("activity-list");
+        const latest = $("overview-activity");
         if (sig !== activitySig) {
             activitySig = sig;
-            list.replaceChildren();
-            for (const it of sorted) {
-                const where = [it.app, it.folder].filter(Boolean).join(" / ");
-                list.append(h("li", { class: "activity-item kind-" + (it.kind || "other") }, h("span", { class: "activity-dot", "aria-hidden": "true" }), h("div", { class: "activity-body" }, h("div", { class: "activity-text", text: it.text || "" }), h("div", { class: "activity-meta" }, h("span", { class: "kind", text: KIND_LABEL[it.kind] || it.kind || "" }), where ? h("span", { class: "where", text: where }) : null, timeEl(it.at)))));
-            }
+            list.replaceChildren(...sorted.map(item));
+            latest.replaceChildren(...sorted.slice(0, 3).map(item));
         }
         else
-            refreshTimes(list);
+            for (const el of [list, latest])
+                refreshTimes(el);
+        $("overview-latest").hidden = sorted.length === 0;
         $("activity-empty").hidden = sorted.length > 0;
         $("activity-updated").textContent = w("activityEvery");
     }

@@ -59,6 +59,8 @@ export function roomPage(hash) {
     page.hash = params.toString();
     return { app, page };
 }
+/** The pages of the settings. They open on the first. */
+export const SETTINGS = ["overview", "devices", "connectors", "activity", "general"];
 /** The view an address's fragment names. */
 export function viewOf(hash) {
     const fragment = hash.replace(/^#/, "");
@@ -74,7 +76,7 @@ export function viewOf(hash) {
         if (isWebView(doc))
             return { kind: "panes", layout: "cols", panes: [doc], sizes: [100] };
         if (params.has("settings"))
-            return { kind: "settings" };
+            return { kind: "settings", page: SETTINGS.find((p) => p === params.get("settings")) ?? "overview" };
         if (params.has("chat"))
             return { kind: "home", chat: true };
         const id = params.get("app") ?? params.get("make") ?? "";
@@ -101,7 +103,7 @@ export function hashOf(v) {
     if (v.kind === "home")
         return v.chat ? "chat" : "";
     if (v.kind === "settings")
-        return "settings";
+        return v.page === "overview" ? "settings" : "settings=" + v.page;
     const [only] = v.panes;
     if (v.panes.length === 1 && only !== undefined) {
         if (isWebView(only))

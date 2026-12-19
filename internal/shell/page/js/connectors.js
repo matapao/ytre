@@ -14,6 +14,14 @@ const FROM = {
 const WHY = { command: "connWhyCommand", sse: "connWhySse", address: "connWhyAddress" };
 const nameOf = (c) => c.title || c.id;
 const path = (c, action) => "/shell/connectors/" + encodeURIComponent(c.app) + "/" + encodeURIComponent(c.id) + "/" + action;
+/** The connectors that are on, and the apps whose pages reach websites without asking, by name. */
+export async function connectorSummary() {
+    const got = await api("/shell/connectors");
+    return {
+        on: listIn(got, "connectors").filter((c) => c.enabled).map(nameOf),
+        reach: listIn(got, "apps").filter((a) => a.reaches.length).map((a) => a.name),
+    };
+}
 const showing = new WeakMap();
 const saving = new WeakSet();
 /** Shows the connectors in root, read now. */
@@ -153,7 +161,7 @@ export async function showConnectors(root, message = "") {
     const name = h("input", { type: "text", id: "conn-name", autocomplete: "off" });
     const address = h("input", { type: "url", id: "conn-address", autocomplete: "off", spellcheck: "false", placeholder: "https://…" });
     const key = h("input", { type: "password", id: "conn-key", autocomplete: "off" });
-    const add = h("form", { class: "conn-add" }, h("label", { for: "conn-name", text: w("connName") }), name, h("label", { for: "conn-address", text: w("connAddress") }), address, h("label", { for: "conn-key", text: w("connKey") }), key, h("span", {}, h("button", { type: "submit", class: "button", text: w("connAddIt") })));
+    const add = h("form", { class: "conn-add" }, h("label", { for: "conn-name", text: w("connName") }), name, h("label", { for: "conn-address", text: w("connAddress") }), address, h("label", { for: "conn-key", text: w("connKey") }), key, h("span", {}, h("button", { type: "submit", class: "button primary", text: w("connAddIt") })));
     add.addEventListener("submit", (e) => {
         e.preventDefault();
         if (!address.value.trim())
@@ -178,13 +186,13 @@ export async function showConnectors(root, message = "") {
         agents.replaceChildren();
         agents.append(h("li", { class: "error-line", text: w("connError") + errorMessage(err) }));
     });
-    // Each app: the connectors it uses, and what it reaches of its own.
-    const byApp = h("ul", { class: "conn-list" }, apps.map((a) => {
+    // Each app that uses a connector, brings a service or reaches a website of its own. The others aren't listed.
+    const byApp = apps.flatMap((a) => {
         const uses = [...a.own.map((id) => titleOf(a.id + "." + id)), ...a.uses.map(titleOf)];
-        const line = (label, items) => items.length ? h("span", { class: "muted small", text: label + ": " + items.join(", ") }) : null;
+        const line = (label, items) => items.length ? h("span", { class: "muted small", text: label + ": " + [...new Set(items)].join(", ") }) : null;
         const lines = [line(w("connUses"), uses), line(w("connBrings"), a.services), line(w("connPageReaches"), a.reaches)]
             .filter((x) => x !== null);
-        return h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), lines.length ? h("span", { class: "conn-lines" }, lines) : h("span", { class: "muted small", text: w("connNothing") }));
-    }));
-    root.replaceChildren(h("div", { class: "conn-body" }, h("p", { class: "muted", text: w("connIntro") }), error, h("h3", { text: w("connYours") }), yours.length ? h("ul", { class: "conn-list" }, yours.map(row)) : h("p", { class: "muted small", text: w("connYoursNone") }), theirs.length ? h("h3", { text: w("connAppsOwn") }) : null, theirs.length ? h("ul", { class: "conn-list" }, theirs.map(row)) : null, h("h3", { text: w("connAdd") }), add, h("p", { class: "muted small", text: w("connWebApi") }), h("h3", { id: "conn-agents", text: w("connAgents") }), agents, h("p", { class: "muted small", text: w("connClaudeAi") }), apps.length ? h("h3", { text: w("connByApp") }) : null, apps.length ? byApp : null));
+        return lines.length ? [h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, lines))] : [];
+    });
+    root.replaceChildren(h("div", { class: "conn-body" }, h("p", { class: "muted", text: w("connIntro") }), error, h("h3", { text: w("connYours") }), yours.length ? h("ul", { class: "conn-list" }, yours.map(row)) : h("p", { class: "muted small", text: w("connYoursNone") }), theirs.length ? h("h3", { text: w("connAppsOwn") }) : null, theirs.length ? h("ul", { class: "conn-list" }, theirs.map(row)) : null, h("h3", { text: w("connAdd") }), add, h("p", { class: "muted small", text: w("connWebApi") }), h("h3", { id: "conn-agents", text: w("connAgents") }), agents, h("p", { class: "muted small", text: w("connClaudeAi") }), byApp.length ? h("h3", { text: w("connByApp") }) : null, byApp.length ? h("ul", { class: "conn-list" }, byApp) : null));
 }

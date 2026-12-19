@@ -56,6 +56,7 @@ async function loadedApp(why) {
   return frame;
 }
 
+const shows = (selector) => !!query(selector)?.getClientRects().length;
 const json = (x, status = 200) => Response.json(x, { status });
 const seat = role === "seat" || role === "seat-pwa";
 const profile = "0123456789abcdef0123456789abcdef";
@@ -1161,6 +1162,41 @@ async function settings() {
   await until(() => !query("#home").hidden, "did not close settings");
 }
 
+// The first page says what waits and what has access. Every line leads to the page where it is changed.
+async function settingsPages() {
+  const shown = () => [...document.querySelectorAll("#settings [data-page]")].filter((el) => !el.hidden).map((el) => el.dataset.page);
+  const open = async (hash, page) => {
+    location.hash = hash;
+    await until(() => shown().length && shown().every((p) => p === page), "no page " + page);
+    check(query("#settings-pages a[aria-current]").hash === (page === "overview" ? "#settings" : "#settings=" + page), "wrong page marked");
+  };
+  const line = (title) => [...document.querySelectorAll(".overview-row")].find((el) => el.querySelector("strong").textContent === title);
+  const says = (title) => line(title)?.querySelector(".muted").textContent;
+  const device = { id: "x", label: "Kitchen", revision: 1, apps: ["a"], approved: true, connected: true };
+  const state = { apps, joined: true, on: true, connected: true, ai: true, direct: false };
+  push({ ...state, on: false, devices: [device] });
+  await open("settings", "overview");
+  await until(() => says(w("remoteTitle"))?.startsWith(w("connOff")), "devices that are off look on");
+  check(says(w("aiTitle")) === w("aiNeedsHub"), "AI chats are hidden without a reason");
+  push({ ...state, devices: [device, { ...device, id: "y", label: "Guest", approved: false, connected: false }],
+    assistants: [{ id: "c", label: "Chat", version: 1, approved: true }, { id: "n", label: "New chat", version: 1, asked: true }] });
+  await until(() => says("Guest") === w("remoteEnterCode") && says("New chat") === w("aiEnterCode"), "requests missing from the first page");
+  check(says(w("remoteTitle")) === [w("overviewOn"), w("overviewApproved", "1"), w("overviewLive", "Kitchen")].join(" · ") &&
+    says(w("aiTitle")) === "Chat" && shows("#overview-waiting-block"), "wrong access on the first page");
+  await until(() => says(w("connTitle")) === "demo" && says(w("overviewReach")) === w("overviewNone"), "wrong connectors on the first page");
+  check(document.querySelectorAll("#overview-activity .activity-item").length === 2, "latest activity missing");
+  line("Guest").click();
+  await until(() => shown().every((p) => p === "devices") && shows("#remote-devices"), "a line did not lead to its page");
+  push(state);
+  await open("settings=connectors", "connectors");
+  await until(() => query("#connectors .conn-add"), "no connectors");
+  check(!query("#connectors .conn-app") && !query("#connectors").textContent.includes(w("connByApp")), "listed apps that use nothing");
+  await open("settings", "overview");
+  await until(() => !shows("#overview-waiting-block"), "an answered request stayed");
+  location.hash = "";
+  await until(() => !query("#home").hidden, "did not close settings");
+}
+
 async function resize() {
   const seen = () => requests.filter((r) => r.path.endsWith("/seen")).length;
   const preview = query("#live-preview");
@@ -1395,7 +1431,6 @@ async function creatorSplit() {
 }
 
 async function freshHome() {
-  const shows = (selector) => !!query(selector)?.getClientRects().length;
   const asked = () => requests.some((r) => r.path === "/shell/runtimes");
   const refresh = () => window.dispatchEvent(new Event("focus"));
   const poll = () => document.dispatchEvent(new Event("visibilitychange"));
@@ -1795,6 +1830,7 @@ async function exercise() {
     await composer();
     await welcome();
     await settings();
+    await settingsPages();
   }
   await resize();
   await layoutOrReplacement();

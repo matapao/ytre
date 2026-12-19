@@ -11,6 +11,25 @@ import { byId as $, download, h, icon, refreshTimes, timeEl, grantButtons, appLa
 import { icons } from "./icons.js";
 import { product, w } from "./words.js";
 let last = { joined: false };
+const listeners = [];
+/** Tells fn each time what it says may have changed. */
+export function onRemote(fn) {
+    listeners.push(fn);
+}
+function summaryOf(r) {
+    const devices = r.devices ?? [];
+    const approved = devices.filter((d) => d.approved);
+    const chats = r.on ? r.assistants ?? [] : [];
+    return {
+        present: present(r),
+        on: anyWay(r),
+        paired: approved.length,
+        live: approved.filter((d) => d.connected).map(nameOf),
+        chats: !r.on ? (r.joined || r.canJoin ? null : undefined) : r.ai ? chats.filter((a) => a.approved).map((a) => a.label) : undefined,
+        asking: [...devices.filter((d) => !d.approved).map((d) => ({ name: nameOf(d), chat: false })),
+            ...chats.filter((a) => a.asked && !a.approved).map((a) => ({ name: a.label, chat: true }))],
+    };
+}
 let listening = null;
 let switchingHub;
 /** An AI chat just added: its address, shown here once, until the person is done with it. */
@@ -617,7 +636,7 @@ function renderMenu(r) {
                     menu.hidePopover();
                     addDevice();
                 } })
-            : null, h("a", { class: "remote-menu-link", href: "#settings", text: w("remoteMenuSettings"), onclick: () => menu.hidePopover() })),
+            : null, h("a", { class: "remote-menu-link", href: "#settings=devices", text: w("remoteMenuSettings"), onclick: () => menu.hidePopover() })),
     ];
     menu.replaceChildren(...parts.filter((p) => p !== null));
 }
@@ -668,6 +687,8 @@ function render(r) {
     }
     renderStatus(r);
     renderMenu(r);
+    for (const tell of listeners)
+        tell(summaryOf(r));
     $("remote-direct-row").hidden = r.direct === undefined;
     renderAssistants(r);
     $("remote-direct", HTMLInputElement).checked = r.direct === true;

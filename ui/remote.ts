@@ -94,6 +94,39 @@ interface Code<T = Blob> {
 }
 
 let last: Remote = { joined: false };
+
+/** What the settings' first page says of the devices and AI chats. */
+export interface RemoteSummary {
+  /** There are devices to show. */
+  present: boolean;
+  on: boolean;
+  paired: number;
+  live: string[];
+  /** The AI chats approved. null: they need the hub on. undefined: there can be none here. */
+  chats: string[] | null | undefined;
+  asking: { name: string; chat: boolean }[];
+}
+
+const listeners: ((summary: RemoteSummary) => void)[] = [];
+/** Tells fn each time what it says may have changed. */
+export function onRemote(fn: (summary: RemoteSummary) => void): void {
+  listeners.push(fn);
+}
+
+function summaryOf(r: Remote): RemoteSummary {
+  const devices = r.devices ?? [];
+  const approved = devices.filter((d) => d.approved);
+  const chats = r.on ? r.assistants ?? [] : [];
+  return {
+    present: present(r),
+    on: anyWay(r),
+    paired: approved.length,
+    live: approved.filter((d) => d.connected).map(nameOf),
+    chats: !r.on ? (r.joined || r.canJoin ? null : undefined) : r.ai ? chats.filter((a) => a.approved).map((a) => a.label) : undefined,
+    asking: [...devices.filter((d) => !d.approved).map((d) => ({ name: nameOf(d), chat: false })),
+      ...chats.filter((a) => a.asked && !a.approved).map((a) => ({ name: a.label, chat: true }))],
+  };
+}
 let listening: AbortController | null = null;
 let switchingHub: boolean | undefined;
 
@@ -786,7 +819,7 @@ function renderMenu(r: Remote): void {
             addDevice();
           } })
         : null,
-      h("a", { class: "remote-menu-link", href: "#settings", text: w("remoteMenuSettings"), onclick: () => menu.hidePopover() })),
+      h("a", { class: "remote-menu-link", href: "#settings=devices", text: w("remoteMenuSettings"), onclick: () => menu.hidePopover() })),
   ];
   menu.replaceChildren(...parts.filter((p) => p !== null));
 }
@@ -838,6 +871,7 @@ function render(r: Remote): void {
   }
   renderStatus(r);
   renderMenu(r);
+  for (const tell of listeners) tell(summaryOf(r));
   $("remote-direct-row").hidden = r.direct === undefined;
   renderAssistants(r);
   $("remote-direct", HTMLInputElement).checked = r.direct === true;

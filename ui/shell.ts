@@ -18,7 +18,7 @@ import { setupWork } from "./work.js";
 import { partsIn, setupParts, type Parts } from "./parts.js";
 import { setupBoxes } from "./cards.js";
 import { composeView, endpoint, showGuest, showWebView, webView, webViewPane, type Content, type WebView } from "./webviews.js";
-import { CREATOR, LAYOUTS, MAX_PANES, isWebView, viewKey, hashOf, makeKey, makeOf, sizesFor, viewOf, type Layout, type View } from "./layout.js";
+import { SETTINGS, CREATOR, LAYOUTS, MAX_PANES, isWebView, viewKey, hashOf, makeKey, makeOf, sizesFor, viewOf, type Layout, type View } from "./layout.js";
 import { creatorMark, creatorStart } from "./creator.js";
 import { screen, phone } from "./steer.js";
 import { paneLabel, setupStage, standalone, type Stage } from "./stage.js";
@@ -28,6 +28,7 @@ import { assistantFunctions, type SavedView } from "./assistant.js";
 import { openStorage } from "./storage.js";
 import { openAdd, sharePackage, type AddStart } from "./catalogue.js";
 import { showConnectors } from "./connectors.js";
+import { setupOverview } from "./overview.js";
 
 const prefs = {
   /** The preference saved under key, or undefined when there is none. */
@@ -188,6 +189,7 @@ function route(): void {
   if (!asks && v.kind === "home" && v.chat) return go({ kind: "home" }, true);
   const previous = view.kind === "panes" ? view.panes : [];
   const cameHome = v.kind === "home" && view.kind !== "home";
+  const cameToSettings = view.kind !== "settings";
   // The chat opened from the home is closed by going back to it: so Back closes it too.
   if (v.kind !== "home" || !v.chat) chatPushed = false;
   else if (view.kind === "home" && !view.chat) chatPushed = !$("home").hidden;
@@ -219,15 +221,31 @@ function route(): void {
   }
   updateTour();
   if (v.kind === "settings") {
-    const input = $("name-input", HTMLInputElement);
-    input.setCustomValidity("");
-    input.value = shellName;
-    $("name-saved").textContent = "";
-    void showConnectors($("connectors"));
-    void readParts?.();
+    if (cameToSettings) {
+      const input = $("name-input", HTMLInputElement);
+      input.setCustomValidity("");
+      input.value = shellName;
+      $("name-saved").textContent = "";
+    }
+    showSettings(v.page);
   }
   setTitle();
   for (const fn of viewListeners) fn();
+}
+
+/** One page of the settings, read as it is now. */
+function showSettings(page: (typeof SETTINGS)[number]): void {
+  for (const part of document.querySelectorAll<HTMLElement>("#settings [data-page]")) part.hidden = part.dataset.page !== page;
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("#settings-pages a")) {
+    if (link.hash === "#" + hashOf({ kind: "settings", page })) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  $("settings").scrollTop = 0;
+  if (page === "connectors") void showConnectors($("connectors"));
+  if (page === "overview") {
+    void readParts?.();
+    void readOverview?.();
+  }
 }
 
 /** What the person calls the shell on this computer (/shell/name), and whether they have named it yet. */
@@ -305,9 +323,11 @@ function setTitle(): void {
 // The owner's /boxes already includes work from individual apps.
 let pending = 0;
 function setPendingTotal(n: number): void {
+  const changed = n !== pending;
   pending = n;
   showParts();
   work?.pending(n);
+  if (changed && view.kind === "settings" && view.page === "overview") void readOverview?.();
   setTitle();
 }
 
@@ -318,6 +338,8 @@ let chatPushed = false;
 let work: ReturnType<typeof setupWork> | undefined;
 /** Reads the settings' switches for the parts again. */
 let readParts: (() => Promise<void>) | undefined;
+/** Shows the settings' first page as it is now. */
+let readOverview: (() => Promise<void>) | undefined;
 
 function showChat(open: boolean): void {
   const drawer = $("chat-drawer", HTMLDialogElement);
@@ -937,6 +959,7 @@ async function start(): Promise<void> {
     if (!seat.edit) $("to-edit").hidden = true;
   } else {
     if (local) setupBrowsers();
+    readOverview = setupOverview(() => pending);
     setupRemote();
     const dock = $("dock");
     dock.setAttribute("aria-label", w("apps"));
@@ -949,11 +972,15 @@ async function start(): Promise<void> {
 
   $("settings-home-label").textContent = w("apps");
   $("settings-title").textContent = w("settings");
+  const pageWords = { overview: "overview", devices: "remoteTitle", connectors: "connTitle", activity: "activity", general: "general" } as const;
+  $("settings-pages").setAttribute("aria-label", w("settings"));
+  $("settings-pages").append(...SETTINGS.map((page) => h("a", { href: "#" + hashOf({ kind: "settings", page }), text: w(pageWords[page]) })));
   $("apps-title").textContent = w("apps");
   for (const [id, key] of [
     ["name-title", "nameTitle"], ["name-label", "nameLabel"], ["name-help", "nameHelp"], ["name-save", "save"],
     ["tour-again-title", "tourAgainTitle"], ["tour-again-help", "tourAgainHelp"], ["tour-again", "tourAgain"],
-    ["parts-title", "partsTitle"], ["activity-title", "activity"], ["activity-empty", "activityNone"], ["connectors-title", "connTitle"],
+    ["parts-title", "partsTitle"], ["overview-waiting-title", "overviewWaiting"], ["overview-access-title", "overviewAccess"],
+    ["overview-latest-title", "overviewLatest"], ["overview-all", "overviewAll"], ["activity-title", "activity"], ["activity-empty", "activityNone"], ["connectors-title", "connTitle"],
   ] as const) $(id).textContent = w(key);
   $("apps-none").textContent = w("appsNone");
   const pages = textLinks("muted", "_blank");
@@ -1060,7 +1087,7 @@ async function start(): Promise<void> {
     boxes?.viewChanged();
     chat?.shown();
   }, closeChat);
-  const pollActivity = setupActivity(() => !stopped && view.kind === "settings");
+  const pollActivity = setupActivity(() => !stopped && view.kind === "settings" && (view.page === "overview" || view.page === "activity"));
   viewListeners.push(() => {
     void pollActivity();
     void work?.refresh();
@@ -1077,7 +1104,7 @@ async function start(): Promise<void> {
   window.addEventListener("hashchange", route);
   window.addEventListener("focus", () => {
     if (view.kind !== "settings") void loadApps();
-    else void readParts?.(); // an agent runtime may have been installed or signed in meanwhile
+    else if (view.page === "overview") void readParts?.(); // an agent runtime may have been installed or signed in meanwhile
   });
 
   const adding = seat ? null : takeAddStart();

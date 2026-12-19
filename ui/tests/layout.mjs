@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CREATOR, LAYOUTS, MIN_SHARE, arrange, roomPage, hashOf, makeKey, makeOf, sizesFor, viewOf } from "../../internal/shell/page/js/layout.js";
+import { SETTINGS, CREATOR, LAYOUTS, MIN_SHARE, arrange, roomPage, hashOf, makeKey, makeOf, sizesFor, viewOf } from "../../internal/shell/page/js/layout.js";
 
 test("Creator has its own route even if an app is named create", () => {
   assert.equal(CREATOR, ":create");
@@ -33,6 +33,14 @@ test("Creator retains the other pane and divider when resizing a split", () => {
         assert.ok(rects.every(({ w, h }) => w >= 10 && h >= 10));
       }
     }
+  }
+});
+
+test("each page of the settings has an address, and an unknown one opens the first", () => {
+  assert.equal(hashOf({ kind: "settings", page: SETTINGS[0] }), "settings");
+  for (const page of SETTINGS) assert.deepEqual(viewOf("#" + hashOf({ kind: "settings", page })), { kind: "settings", page });
+  for (const route of ["settings=", "settings=other", "settings=overview"]) {
+    assert.deepEqual(viewOf("#" + route), { kind: "settings", page: "overview" }, route);
   }
 });
 

@@ -55,10 +55,13 @@ export function roomPage(hash: string): { app: string; page: URL } | undefined {
   return { app, page };
 }
 
+/** The pages of the settings. They open on the first. */
+export const SETTINGS = ["overview", "devices", "connectors", "activity", "general"] as const;
+
 export type View =
   /** The icons; chat: with the chat open over them. */
   | { kind: "home"; chat?: boolean }
-  | { kind: "settings" }
+  | { kind: "settings"; page: (typeof SETTINGS)[number] }
   /** One pane or more, each an app ID, a maker (makeKey), or CREATOR. */
   | { kind: "panes"; layout: Layout; panes: string[]; sizes: number[] };
 
@@ -73,7 +76,7 @@ export function viewOf(hash: string): View {
     if (params.get("create") === "") return { kind: "panes", layout: "cols", panes: [CREATOR], sizes: [100] };
     const doc = viewKey(params.get("view") ?? "");
     if (isWebView(doc)) return { kind: "panes", layout: "cols", panes: [doc], sizes: [100] };
-    if (params.has("settings")) return { kind: "settings" };
+    if (params.has("settings")) return { kind: "settings", page: SETTINGS.find((p) => p === params.get("settings")) ?? "overview" };
     if (params.has("chat")) return { kind: "home", chat: true };
     const id = params.get("app") ?? params.get("make") ?? "";
     if (validID(id)) return { kind: "panes", layout: "cols", panes: [params.has("make") ? makeKey(id) : id], sizes: [100] };
@@ -94,7 +97,7 @@ export function viewOf(hash: string): View {
 /** A view's fragment without its #. A single pane uses app=…, make=… or create. */
 export function hashOf(v: View): string {
   if (v.kind === "home") return v.chat ? "chat" : "";
-  if (v.kind === "settings") return "settings";
+  if (v.kind === "settings") return v.page === "overview" ? "settings" : "settings=" + v.page;
   const [only] = v.panes;
   if (v.panes.length === 1 && only !== undefined) {
     if (isWebView(only)) return only.slice(1);

@@ -57,7 +57,7 @@ export function setupBrowsers(): void {
     h("span", {}, h("label", { for: input.id }, h("strong", { text: w("browserCode") })),
       h("span", { id: "pair-help", class: "muted", text: w("browserAccess") })),
     h("span", { class: "name-field" }, input, allow, forget), status);
-  $("remote-title").closest("section")?.before(h("section", { class: "settings-block", "aria-labelledby": "pair-title" },
+  $("remote-title").closest("section")?.after(h("section", { class: "settings-block", "aria-labelledby": "pair-title", dataset: { page: "devices" } },
     h("header", { class: "settings-head" }, h("h2", { id: "pair-title", text: w("browserTitle") })), form));
 
   async function submit(clear: boolean): Promise<void> {

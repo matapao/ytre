@@ -61,6 +61,15 @@ const nameOf = (c: Connector): string => c.title || c.id;
 const path = (c: Connector, action: string): string =>
   "/shell/connectors/" + encodeURIComponent(c.app) + "/" + encodeURIComponent(c.id) + "/" + action;
 
+/** The connectors that are on, and the apps whose pages reach websites without asking, by name. */
+export async function connectorSummary(): Promise<{ on: string[]; reach: string[] }> {
+  const got = await api("/shell/connectors");
+  return {
+    on: listIn<Connector>(got, "connectors").filter((c) => c.enabled).map(nameOf),
+    reach: listIn<AppUse>(got, "apps").filter((a) => a.reaches.length).map((a) => a.name),
+  };
+}
+
 const showing = new WeakMap<HTMLElement, object>();
 const saving = new WeakSet<HTMLElement>();
 
@@ -206,7 +215,7 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
     h("label", { for: "conn-name", text: w("connName") }), name,
     h("label", { for: "conn-address", text: w("connAddress") }), address,
     h("label", { for: "conn-key", text: w("connKey") }), key,
-    h("span", {}, h("button", { type: "submit", class: "button", text: w("connAddIt") })));
+    h("span", {}, h("button", { type: "submit", class: "button primary", text: w("connAddIt") })));
   add.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!address.value.trim()) return;
@@ -236,16 +245,15 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
     agents.append(h("li", { class: "error-line", text: w("connError") + errorMessage(err) }));
   });
 
-  // Each app: the connectors it uses, and what it reaches of its own.
-  const byApp = h("ul", { class: "conn-list" }, apps.map((a) => {
+  // Each app that uses a connector, brings a service or reaches a website of its own. The others aren't listed.
+  const byApp = apps.flatMap((a) => {
     const uses = [...a.own.map((id) => titleOf(a.id + "." + id)), ...a.uses.map(titleOf)];
     const line = (label: string, items: string[]): HTMLElement | null =>
-      items.length ? h("span", { class: "muted small", text: label + ": " + items.join(", ") }) : null;
+      items.length ? h("span", { class: "muted small", text: label + ": " + [...new Set(items)].join(", ") }) : null;
     const lines = [line(w("connUses"), uses), line(w("connBrings"), a.services), line(w("connPageReaches"), a.reaches)]
       .filter((x) => x !== null);
-    return h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }),
-      lines.length ? h("span", { class: "conn-lines" }, lines) : h("span", { class: "muted small", text: w("connNothing") }));
-  }));
+    return lines.length ? [h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, lines))] : [];
+  });
 
   root.replaceChildren(h("div", { class: "conn-body" },
     h("p", { class: "muted", text: w("connIntro") }), error,
@@ -255,7 +263,7 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
     theirs.length ? h("ul", { class: "conn-list" }, theirs.map(row)) : null,
     h("h3", { text: w("connAdd") }), add, h("p", { class: "muted small", text: w("connWebApi") }),
     h("h3", { id: "conn-agents", text: w("connAgents") }), agents, h("p", { class: "muted small", text: w("connClaudeAi") }),
-    apps.length ? h("h3", { text: w("connByApp") }) : null,
-    apps.length ? byApp : null,
+    byApp.length ? h("h3", { text: w("connByApp") }) : null,
+    byApp.length ? h("ul", { class: "conn-list" }, byApp) : null,
   ));
 }
