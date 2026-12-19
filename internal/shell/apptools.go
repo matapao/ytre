@@ -29,13 +29,7 @@ type appTool struct {
 // installed, and the connectors (connectors.go).
 func (s *shell) appTools(edits *turnEdits) []appTool {
 	tools := []appTool{
-		{
-			tool: &mcp.Tool{Name: "app_api", Title: "What an app can use", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-				Description: identity.Say("What a {product} app's page can use: app.json, its origin and token, and the API for its document, ") +
-					"its actions, folders, its connections to services and its calls waiting for the person.",
-				InputSchema: map[string]any{"type": "object"}},
-			run: func(map[string]any) *mcp.CallToolResult { return textResult(appAPI) },
-		},
+		appAPITool(),
 		{
 			tool: &mcp.Tool{Name: "list_apps", Title: "The installed apps", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 				Description: identity.Say("The web apps installed in {product}: each one's id, name, version and description."),
@@ -121,6 +115,17 @@ func (s *shell) installApp(folder string) (AppInfo, error) {
 	return s.addApp(folder, folder, true)
 }
 
+// appAPITool is app_api, the same for every caller.
+func appAPITool() appTool {
+	return appTool{
+		tool: &mcp.Tool{Name: "app_api", Title: "What an app can use", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+			Description: identity.Say("What a {product} app's page can use: app.json, its origin and token, and the API for its document, actions, ") +
+				"work, folders, live rooms, connections to services and calls waiting for the person.",
+			InputSchema: objectSchema(map[string]any{})},
+		run: func(map[string]any) *mcp.CallToolResult { return textResult(appAPI) },
+	}
+}
+
 // appAPI is what an app's page can use, as app_api tells it.
 var appAPI = identity.Say(`A {product} app is a folder of static files: app.json and index.html, with what the page loads beside it (relative paths):
 any framework or library it uses too, copied or built into the folder, so it loads nothing from elsewhere and works offline.
@@ -137,6 +142,9 @@ app.json
 - https (optional): [{"name", "method": "GET" | "POST", "url"}]: exact addresses the page may reach, each through
   GET or POST /shell/apps/<id>/https/<name>. The browser blocks direct external requests. Bundle assets
   locally and keep credentials out of the app. Changing these grants requires the owner's review in {product}.
+- sandboxed (optional): ["folder"]: folders of the app with pages it shows but doesn't trust, such as a game it
+  hosts. Their pages have an opaque origin, so they can't reach the app's data. Only the app's own pages may frame them.
+- graph and localTools (optional): tools the app came with, and whether they work in it. Keep them as they are.
 
 Its document
 - GET /shell/apps/<id>/state: the app's one JSON document (null before the first save), its revision in the ETag header.
@@ -172,6 +180,19 @@ Its connections: services a turn uses as tools, whose keys and sign-in {product}
 - POST /shell/connections {"app", "id", "kind": "mcp", "url", "title"?}: an MCP server.
 - POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, signin (gives the address to open),
   headers {"headers"}, inputs {"inputs"}.
+
+Live between its pages (a game on two phones, a quiz on a screen), without a server of its own
+- import { connect, joinFromLocation } from "/.webapps/rooms.js"; const rooms = await connect().
+- To start: const o = await rooms.open({participants:8, observers:4, code:true}), then
+  await rooms.join({room:o.room, owner:o.owner, name, role}). o.code is a short code to type.
+- To join: const at = joinFromLocation(); if it isn't null, await rooms.join({...at, name}). Or rooms.join({code, name}).
+- const l = await rooms.link({role}): l.url opens this page on another device and joins once. await rooms.qr(l.url) is
+  its QR code as a data URL. The other device must be able to open the app: paired with {product}, or by a link it shared.
+- rooms.send(data, {to:"all" | "leader" | a member's number}). rooms.state(data) sets this member's state, whole: who
+  joins or comes back gets everyone's. rooms.you, rooms.members and rooms.leading say who is here and who leads.
+- rooms.on("message", ({from, data}) => …), and "members" {members, leader}, "leader" {leader}, "state" {from, data},
+  "closed" {reason}, "connection" {connected}. It connects again by itself. Nothing is kept after the room ends, so
+  save what should last in the document. Let the leader decide what counts, and send the whole state, not steps.
 
 Optional resources for independent channels within this installation
 - GET /shell/apps/<id>/resources returns {resources:[{id,kind,name,target,method?}]} for all its pages.

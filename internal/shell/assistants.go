@@ -428,11 +428,7 @@ func (s *shell) assistantTools(id string) []appTool {
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	label := func() string { return s.remote.assistantLabel(id) }
 	return []appTool{
-		{tool: &mcp.Tool{Name: "app_api", Title: "What an app can use", Annotations: ro,
-			Description: identity.Say("What a {product} app's page can use: app.json, its origin and token, and the API for its document, ") +
-				"turns of Claude Code or Codex, its folders, its connections to services and its calls waiting for the person.",
-			InputSchema: objectSchema(map[string]any{})},
-			run: func(map[string]any) *mcp.CallToolResult { return textResult(appAPI) }},
+		appAPITool(),
 		{tool: &mcp.Tool{Name: "list_apps", Title: "Apps this chat may manage", Annotations: ro,
 			Description: "List only the apps authorized for this chat, with each app's ID, name, version, description and lock status.",
 			InputSchema: objectSchema(map[string]any{})},
