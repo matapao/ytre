@@ -25,7 +25,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/graph"
 )
 
 const marker = "MARKER-7f3a" // appears only in upstream content

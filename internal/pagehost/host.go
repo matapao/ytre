@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/matapao/webapps-shell/internal/channel"
+	"github.com/matapao/ytre/internal/channel"
 )
 
 //go:embed index.html

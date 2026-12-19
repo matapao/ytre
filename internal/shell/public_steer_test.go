@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/matapao/webapps-shell/internal/rooms"
+	"github.com/matapao/ytre/internal/rooms"
 )
 
 func TestPublicSteering(t *testing.T) {

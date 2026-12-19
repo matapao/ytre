@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 type browserConnKey struct{}

@@ -1,5 +1,6 @@
-# Working on WebApps
+# Working on ytre
 
+ytre is the project and its code. webapps.sh is its first distribution: what people visit, download and see as WebApps.
 Keep apps usable without an agent. Preserve local work and keep the shell independent of specific apps.
 Use parallel agents for independent tasks. Agree on file ownership before editing.
 
@@ -26,9 +27,9 @@ Never test on the owner’s profile or port 8099. Stop the test server when fini
 
 ```sh
 work=$(mktemp -d)
-go build -o "$work/webapps-shell" .
-"$work/webapps-shell" install -data "$work/data" ./some-app
-"$work/webapps-shell" serve -data "$work/data" -addr 127.0.0.1:4721
+go build -o "$work/ytre" .
+"$work/ytre" install -data "$work/data" ./some-app
+"$work/ytre" serve -data "$work/data" -addr 127.0.0.1:4721
 ```
 
 ## Find the right code

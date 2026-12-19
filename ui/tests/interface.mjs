@@ -74,7 +74,7 @@ test("device access, approvals, connectors, offers and installation changes in t
       // Headless Chrome has no cutout. Give the installed phone profile a 48px status area.
       const pwa = lang === "en&pwa" || lang === "en&seat-pwa";
       files.set("/shell/shell.css", ["text/css", pwa ? css.replaceAll("env(safe-area-inset-top)", "48px") : css]);
-      const profile = await mkdtemp(join(tmpdir(), "webapps-page-"));
+      const profile = await mkdtemp(join(tmpdir(), "ytre-page-"));
       try {
         const { stdout } = await promisify(execFile)(browser, [
           "--headless", "--use-mock-keychain", "--disable-background-networking", "--disable-extensions", "--disable-component-update",

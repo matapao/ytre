@@ -16,7 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/graph"
 )
 
 // localMux is gates in front of a service on 127.0.0.1 that counts the calls

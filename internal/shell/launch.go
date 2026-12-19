@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/gates"
+	"github.com/matapao/ytre/internal/gates"
 )
 
 // Native launchers prove possession of this profile's token. Approved local

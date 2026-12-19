@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/matapao/webapps-shell/internal/hubconfig"
+	"github.com/matapao/ytre/internal/hubconfig"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
 )

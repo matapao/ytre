@@ -32,7 +32,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
-	"github.com/matapao/webapps-shell/internal/textutil"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // revMu keeps one change at a time to any app's folder and repository.

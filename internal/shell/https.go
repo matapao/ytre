@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/resources"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/resources"
 )
 
 // Page grants are exact method/address pairs. Ambiguity must never select

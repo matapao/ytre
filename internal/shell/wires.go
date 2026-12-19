@@ -13,7 +13,7 @@ import (
 	"github.com/matapao/indre/mount"
 	"github.com/matapao/indre/port"
 	"github.com/matapao/indre/wire"
-	"github.com/matapao/webapps-shell/internal/gates"
+	"github.com/matapao/ytre/internal/gates"
 )
 
 const (

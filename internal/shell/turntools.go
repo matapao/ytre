@@ -14,9 +14,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/gates"
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/resources"
+	"github.com/matapao/ytre/internal/gates"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/resources"
 )
 
 // toolUse is one of a turn's tools, as it may use it.

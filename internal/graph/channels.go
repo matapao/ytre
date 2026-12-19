@@ -3,7 +3,7 @@ package graph
 import (
 	"context"
 
-	"github.com/matapao/webapps-shell/internal/resources"
+	"github.com/matapao/ytre/internal/resources"
 )
 
 // Only configuration and credentials are shared. The client itself serves

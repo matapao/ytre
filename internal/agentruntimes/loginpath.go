@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const pathMark = "@@webapps-shell-path@@"
+const pathMark = "@@ytre-path@@"
 
 // systemPath is the PATH a program opened from the Dock or a desktop menu
 // starts with: the person's shell is asked from it, so what it answers is

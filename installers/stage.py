@@ -69,7 +69,7 @@ def stage(source, target):
         if not isinstance(manifest.get(field), str):
             raise ValueError(f"app.json needs a string field named {field!r}")
     app, version = manifest["id"], manifest["version"]
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", app) or app in ("shell", "webapps-shell"):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", app) or app in ("shell", "webapps-shell", "ytre"):
         raise ValueError("invalid or reserved installer app id")
     check_part(app)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,62}", version) or version.endswith("."):

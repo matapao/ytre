@@ -14,8 +14,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/resources"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/resources"
 )
 
 type pageScope struct {

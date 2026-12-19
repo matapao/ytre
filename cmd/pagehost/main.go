@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/pagehost"
+	"github.com/matapao/ytre/internal/pagehost"
 )
 
 func main() {

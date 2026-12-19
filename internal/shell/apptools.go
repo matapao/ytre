@@ -15,7 +15,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/gates"
+	"github.com/matapao/ytre/internal/gates"
 )
 
 type appTool struct {

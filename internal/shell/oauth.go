@@ -34,7 +34,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/graph"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 )

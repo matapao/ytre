@@ -11,9 +11,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/jsonutil"
-	"github.com/matapao/webapps-shell/internal/textutil"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // App work has no caller, provider or management fields. Convert it once at

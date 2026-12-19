@@ -15,7 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/matapao/webapps-shell/internal/rooms"
+	"github.com/matapao/ytre/internal/rooms"
 )
 
 // roomsAt opens a page's rooms socket at url, its Origin origin, through

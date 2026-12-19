@@ -1,4 +1,4 @@
-"""Write internal/shell/page/notices.txt: the licenses of the parts of WebApps made by others.
+"""Write internal/shell/page/notices.txt: the licenses of the parts of ytre made by others.
 
 The program is built into every installer and serves this file (/shell/notices.txt), so each copy of it carries
 the license and NOTICE files of Go and of every module compiled into it, for any system it is built for.
@@ -53,12 +53,12 @@ def section(title, files):
 
 
 def render():
-    head = ("Licenses of the parts of WebApps made by others\n\n"
-            "WebApps itself is under the MIT License (/shell/license.html). Its program is built with Go and includes\n"
+    head = ("Licenses of the parts of ytre made by others\n\n"
+            "ytre itself is under the MIT License (/shell/license.html). Its program is built with Go and includes\n"
             "the modules below, each under its own license, as their authors publish them, with their NOTICE files.\n"
             "Each is provided without warranty, as its license says. Every module is named on a line of its own:\n"
             "\"Module: <path> <version>\". The source of each is public at that version: https://pkg.go.dev/<path>@<version>,\n"
-            "and Go's at https://go.dev/dl/. WebApps' own source is at https://github.com/matapao/webapps-shell.\n\n")
+            "and Go's at https://go.dev/dl/. ytre's own source is at https://github.com/matapao/ytre.\n\n")
     goroot = Path(go("env", "GOROOT").strip())
     body = section("Go: its standard library and runtime", [(n, t) for n, t in texts(goroot) if n in ("LICENSE", "PATENTS")])
     for path, (version, folder) in modules().items():

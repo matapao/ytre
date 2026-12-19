@@ -34,8 +34,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/jsonutil"
-	"github.com/matapao/webapps-shell/internal/resources"
+	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/resources"
 )
 
 // Version is the program's version, as its MCP clients and servers give it.

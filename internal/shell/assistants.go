@@ -31,9 +31,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/matapao/webapps-shell/internal/gates"
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/textutil"
+	"github.com/matapao/ytre/internal/gates"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

@@ -32,10 +32,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/agentruntimes"
-	"github.com/matapao/webapps-shell/internal/gates"
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/textutil"
+	"github.com/matapao/ytre/internal/agentruntimes"
+	"github.com/matapao/ytre/internal/gates"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // turnSpec is a turn as an app asks for it.
@@ -570,7 +570,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	case spec.Make != "":
 		dir = appDir(ts.s.data, spec.Make)
 	case spec.Folder == "none" || spec.ownerChat:
-		dir, err = os.MkdirTemp("", "webapps-shell-turn-")
+		dir, err = os.MkdirTemp("", "ytre-turn-")
 		if temp := dir; err == nil {
 			defer func() { _ = os.RemoveAll(temp) }()
 		}
@@ -870,7 +870,7 @@ func (ts *turns) askNode(ctx context.Context, t *turn, origin *graph.Origin, n g
 	dir := t.dir
 	t.mu.Unlock()
 	if work {
-		tmp, err := os.MkdirTemp("", "webapps-shell-ask-")
+		tmp, err := os.MkdirTemp("", "ytre-ask-")
 		if err != nil {
 			t.emit("ask", map[string]any{"state": "done", "node": n.ID, "ask": id, "ok": false, "error": "Could not open the working folder."})
 			return errorResult("Could not open the working folder.")

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // DecodeArguments keeps numbers exact from the caller through approval and

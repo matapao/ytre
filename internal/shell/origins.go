@@ -24,7 +24,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/matapao/webapps-shell/internal/gates"
+	"github.com/matapao/ytre/internal/gates"
 )
 
 // Keep the original URLs of profiles already opened in a browser. New

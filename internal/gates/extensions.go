@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/graph"
 )
 
 type taskPrincipal struct{}

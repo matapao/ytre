@@ -19,9 +19,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/jsonutil"
-	"github.com/matapao/webapps-shell/internal/resources"
-	"github.com/matapao/webapps-shell/internal/textutil"
+	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/resources"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // Outcome is what came back from a request.

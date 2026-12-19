@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/matapao/webapps-shell/internal/jsonutil"
-	"github.com/matapao/webapps-shell/internal/textutil"
+	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // ValidateAddress is the common policy for service endpoints, including

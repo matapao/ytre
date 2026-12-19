@@ -50,7 +50,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 const (

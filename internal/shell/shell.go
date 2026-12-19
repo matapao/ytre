@@ -32,12 +32,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/agentruntimes"
-	"github.com/matapao/webapps-shell/internal/gates"
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/jsonutil"
-	"github.com/matapao/webapps-shell/internal/resources"
-	"github.com/matapao/webapps-shell/internal/rooms"
+	"github.com/matapao/ytre/internal/agentruntimes"
+	"github.com/matapao/ytre/internal/gates"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/resources"
+	"github.com/matapao/ytre/internal/rooms"
 )
 
 //go:embed all:page

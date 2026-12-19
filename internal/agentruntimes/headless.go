@@ -31,7 +31,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/matapao/webapps-shell/internal/textutil"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // turnRuntimes is the turn API's name for each runtime.
@@ -178,7 +178,7 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 	}
 	files := ""
 	if h.Runtime != "codex" { // Claude Code reads its MCP config and instructions from files of the run
-		if files, err = os.MkdirTemp("", "webapps-shell-run-"); err != nil {
+		if files, err = os.MkdirTemp("", "ytre-run-"); err != nil {
 			return Result{Err: "Could not create the runtime's temporary folder"}
 		}
 		defer func() { _ = os.RemoveAll(files) }()

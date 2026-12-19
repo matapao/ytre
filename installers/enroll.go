@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/matapao/webapps-shell/internal/shell"
+	"github.com/matapao/ytre/internal/shell"
 )
 
 func main() {

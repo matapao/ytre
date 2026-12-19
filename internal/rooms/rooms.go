@@ -25,7 +25,7 @@ import (
 
 	"github.com/matapao/indre/group"
 	"github.com/matapao/indre/port"
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // Close codes: RFC 6455's, and the rooms' own.

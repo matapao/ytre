@@ -28,7 +28,7 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
-	"github.com/matapao/webapps-shell/internal/pagehost"
+	"github.com/matapao/ytre/internal/pagehost"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats.go"
 	"golang.org/x/crypto/acme/autocert"
@@ -351,7 +351,7 @@ func (rm *remote) connect(ctx context.Context) error {
 	}
 	conf, _ := rm.confNow()
 	opts := []nats.Option{nats.UserCredentials(conf.hubFile(rm.dir, "host.creds")),
-		nats.MaxReconnects(-1), nats.Name("webapps-shell"), nats.RetryOnFailedConnect(true),
+		nats.MaxReconnects(-1), nats.Name("ytre"), nats.RetryOnFailedConnect(true),
 		nats.ConnectHandler(status), nats.ReconnectHandler(status),
 		nats.DisconnectErrHandler(func(c *nats.Conn, _ error) { status(c) })}
 	ca, err := os.ReadFile(conf.hubFile(rm.dir, hubCA))

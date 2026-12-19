@@ -1,9 +1,14 @@
-# WebApps
+# ytre
 
 Run web apps on your computer, open them together and share selected apps with a phone or tablet.
-WebApps keeps each app’s files, data and history on the computer. Claude Code and Codex are optional.
+ytre keeps each app’s files, data and history on the computer. Claude Code and Codex are optional.
 
-## Install and open
+ytre is the outer layer: the interface, and the rules for what an app may do. The inner one,
+[Indre](https://github.com/matapao/indre), carries the connections.
+A distribution is ytre with a name, look and addresses of its own. The first is
+[webapps.sh](https://webapps.sh/), which people download as WebApps.
+
+## Install and open WebApps
 
 Download WebApps from [webapps.sh](https://webapps.sh/).
 
@@ -25,12 +30,12 @@ A browser verified as running under your computer account gets owner access. Use
 on a shared computer. If a browser shows a code, open **Settings → Pair a browser** in an existing
 WebApps window and enter the code within five minutes. Only enter a code from your own browser.
 
-To update, finish active tasks and replace the Mac app or rerun the installer. Keep the WebApps data
+To update, finish active tasks and replace the Mac app or rerun the installer. Keep the data
 folder. Browser storage stays with the profile that created it.
 
 ## Use the home screen
 
-- **Add an app** lists the apps webapps.sh offers. You can also paste an install link or drop a `.webapp` file.
+- **Add an app** lists the apps the distribution offers. You can also paste an install link or drop a `.webapp` file.
   Check the source and network access before installing. Choose **Keep both** to preserve an existing
   app when the new one comes from another source. Replacing it clears its data, history and grants.
 - **Side by side** opens two to four apps. **Save together** keeps the layout as one tile.
@@ -43,8 +48,8 @@ folder. Browser storage stays with the profile that created it.
   **Save view** keeps it on this computer. **Convert to app** creates an editable copy.
 - **Activity** shows work in progress, questions and requests for approval.
 
-A new WebApps starts with your apps and **Add an app** only. Turn on Creator, Claude Code or Codex under
-**Settings → Creator and AI**. WebApps installs neither agent. **Assistant** needs one of them installed,
+A new profile starts with your apps and **Add an app** only. Turn on Creator, Claude Code or Codex under
+**Settings → Creator and AI**. ytre installs neither agent. **Assistant** needs one of them installed,
 signed in and turned on. **New WebView** comes with Creator. Requests that wait for approval always show.
 
 ## Decide what an app may reach
@@ -63,7 +68,7 @@ Sharing a connector separates requests and approvals by installation. The servic
 same account. Use separate accounts to keep records apart at that service.
 Enter keys in **Settings**. Keep the local data folder and backups private. They contain credentials.
 Only install code you trust. Browser restrictions leave some ways to send data, including navigation
-and WebRTC. Local agents retain their operating system permissions. WebApps provides no OS sandbox.
+and WebRTC. Local agents retain their operating system permissions. ytre provides no OS sandbox.
 
 ## Connect another device
 
@@ -72,7 +77,7 @@ In **Settings → Other devices**, choose a connection. Both start off.
 - **Direct** uses Wi-Fi, a hotspot or a private VPN. Choose **Download certificate** and compare the full
   SHA-256 fingerprint on both screens before trusting it. Never bypass a certificate warning.
   Older HTTP installations need direct access switched off and back on, then fresh pairing over HTTPS.
-- **Through the WebApps hub** works away from home. A sealed connection ends TLS on your computer.
+- **Through the hub** works away from home. A sealed connection ends TLS on your computer.
   In experimental `-wrap` mode, the browser encrypts content for your computer. Older configurations
   that end device TLS at the gateway let the gateway and hub read the traffic.
 
@@ -99,7 +104,7 @@ An app is a folder with `index.html`, its local assets and an `app.json` manifes
 {"id":"counter","name":"Counter","version":"1.0.0"}
 ```
 
-Use a lowercase ID with letters, digits and dashes. Reserve `shell` for WebApps.
+Use a lowercase ID with letters, digits and dashes. Reserve `shell` for ytre.
 Bundle the assets the page needs offline. Add `graph` for tools and `https` for exact network grants.
 A maker lock (`"editable": false`) allows only newer versions from the original source.
 Read the app token from the URL fragment and send `Authorization: Bearer <token>` only to the
@@ -111,7 +116,7 @@ app’s own origin. The [app API](internal/shell/apptools.go) describes the avai
 | Work with files | `/shell/folders/<app>/<folder>` |
 | Use a declared GET or POST address | `/shell/apps/<id>/https/<name>` |
 | Offer an existing control to Assistant | [registerActions](ui/actions.ts) on the local app page |
-| Delegate a task and follow it | `/shell/work` and `/shell/turns`. WebApps selects the runtime. |
+| Delegate a task and follow it | `/shell/work` and `/shell/turns`. ytre selects the runtime. |
 | Separate connector sessions | `/shell/apps/<id>/resources` and [named resources](ui/resources.ts) |
 | Share live state | [Rooms](ui/rooms.ts) via `/.webapps/rooms.js`. Sealed rooms require a link with the key in its fragment. |
 
@@ -127,9 +132,9 @@ Create a `counter` folder with the manifest above and an `index.html`. Run it wi
 ```sh
 npm ci --ignore-scripts && npm run build
 work=$(mktemp -d)
-go build -o "$work/webapps-shell" .
-"$work/webapps-shell" install -data "$work/data" ./counter
-"$work/webapps-shell" serve -data "$work/data" -addr 127.0.0.1:4721
+go build -o "$work/ytre" .
+"$work/ytre" install -data "$work/data" ./counter
+"$work/ytre" serve -data "$work/data" -addr 127.0.0.1:4721
 ```
 
 Stop with Ctrl+C. The install command trusts its input and needs a stopped profile.
@@ -153,4 +158,4 @@ public list and download directory. Verify file hashes and publish `remote/insta
 To offer apps to add, put each package in the download directory as `<id>.webapp`, then list it with its
 SHA-256 in `remote/webapps.json`. Its `package` is `/<id>.webapp`.
 
-[Report a vulnerability privately](https://github.com/matapao/webapps-shell/security/advisories/new) · [MIT license](LICENSE)
+[Report a vulnerability privately](https://github.com/matapao/ytre/security/advisories/new) · [MIT license](LICENSE)

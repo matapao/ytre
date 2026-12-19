@@ -1,10 +1,10 @@
 #!/bin/sh
-# Run from the WebApps root, passing any reviewed sw-*.js files to keep.
+# Run from the repository root, passing any reviewed sw-*.js files to keep.
 # Deploy only the printed directory. Its sibling sw-*.js is for the next build.
 set -eu
 umask 077
 here=$(CDPATH="" cd "$(dirname "$0")" && pwd -P)
-work=$(mktemp -d "${TMPDIR:-/tmp}/webapps-pages.XXXXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/ytre-pages.XXXXXXXX")
 context="$work/context"
 
 # Use a locally installed Go toolchain, without workspace replacements,
@@ -15,9 +15,9 @@ build_go() {
 }
 inputs=$(build_go list -mod=readonly -buildvcs=false -deps \
   -f '{{if not .Standard}}{{.ImportPath}}:{{join .EmbedFiles " "}}{{end}}' ./cmd/pagehost)
-if [ "$inputs" != 'github.com/matapao/webapps-shell/internal/channel:client.js
-github.com/matapao/webapps-shell/internal/pagehost:index.html worker.js
-github.com/matapao/webapps-shell/cmd/pagehost:' ]; then
+if [ "$inputs" != 'github.com/matapao/ytre/internal/channel:client.js
+github.com/matapao/ytre/internal/pagehost:index.html worker.js
+github.com/matapao/ytre/cmd/pagehost:' ]; then
   echo 'Review changed page host dependencies and embedded files.' >&2
   exit 1
 fi

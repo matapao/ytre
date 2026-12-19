@@ -14,7 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/graph"
 )
 
 // No runtime discovery or sign-in checks on the test computer.
@@ -136,7 +136,7 @@ func TestWorkQuestion(t *testing.T) {
 	args := waitFile(t, filepath.Join(out, "args"))
 	dir := strings.TrimSpace(waitFile(t, filepath.Join(out, "cwd")))
 	if !strings.Contains(args, "--tools\n\n") || !strings.Contains(args, "--no-session-persistence") ||
-		!strings.HasPrefix(filepath.Base(dir), "webapps-shell-ask-") || e.exists("folders", "demo", "notes") {
+		!strings.HasPrefix(filepath.Base(dir), "ytre-ask-") || e.exists("folders", "demo", "notes") {
 		t.Error("answer inherited the task directory or native tools")
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {

@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
-	"github.com/matapao/webapps-shell/internal/hubconfig"
-	"github.com/matapao/webapps-shell/internal/shell"
+	"github.com/matapao/ytre/internal/hubconfig"
+	"github.com/matapao/ytre/internal/shell"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"

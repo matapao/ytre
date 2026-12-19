@@ -28,9 +28,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/agentruntimes"
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/agentruntimes"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // agentServer is an MCP server the person's own agent reaches.

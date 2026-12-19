@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/channel"
-	"github.com/matapao/webapps-shell/internal/jsonutil"
-	"github.com/matapao/webapps-shell/internal/pagehost"
+	"github.com/matapao/ytre/internal/channel"
+	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/pagehost"
 )
 
 type wrappedRelay struct {

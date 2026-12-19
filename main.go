@@ -25,8 +25,8 @@ import (
 	"syscall"
 
 	"github.com/matapao/indre/transport"
-	"github.com/matapao/webapps-shell/internal/agentruntimes"
-	"github.com/matapao/webapps-shell/internal/shell"
+	"github.com/matapao/ytre/internal/agentruntimes"
+	"github.com/matapao/ytre/internal/shell"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
 )

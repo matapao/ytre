@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/matapao/webapps-shell/internal/pagehost"
+	"github.com/matapao/ytre/internal/pagehost"
 )
 
 // A wrapped profile has no gateway-ended device names, public apps or

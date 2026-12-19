@@ -34,7 +34,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // DefaultCatalogue is the catalogue Add an app shows first, unless another or none is given (serve -catalogue).

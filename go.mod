@@ -1,4 +1,4 @@
-module github.com/matapao/webapps-shell
+module github.com/matapao/ytre
 
 go 1.27.5
 

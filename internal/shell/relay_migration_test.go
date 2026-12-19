@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
-	"github.com/matapao/webapps-shell/internal/rooms"
+	"github.com/matapao/ytre/internal/rooms"
 )
 
 // Every request here goes to the same listener. Old fixed names pass through,

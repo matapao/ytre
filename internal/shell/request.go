@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // Read exactly one bounded object before acquiring any write locks. A failed

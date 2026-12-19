@@ -34,9 +34,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/resources"
-	"github.com/matapao/webapps-shell/internal/textutil"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/resources"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 const (

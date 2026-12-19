@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/textutil"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // cmdReads is what cmd.exe reads in an argument: on Windows a runtime npm

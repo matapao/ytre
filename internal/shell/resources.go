@@ -5,9 +5,9 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/jsonutil"
-	"github.com/matapao/webapps-shell/internal/resources"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/resources"
 )
 
 // Only the app's own page may allocate a channel. Neither an owner field

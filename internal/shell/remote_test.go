@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/graph"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
 )

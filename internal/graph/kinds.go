@@ -36,8 +36,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/agentruntimes"
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/agentruntimes"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 type clientKind interface {

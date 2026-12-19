@@ -181,7 +181,7 @@ func (s *shell) preparePackage(app AppInfo) (io.ReadSeeker, string, func(), erro
 			return bytes.NewReader(entry.data), entry.sum, func() {}, nil
 		}
 	}
-	tmp, err := os.CreateTemp("", "webapps-export-*")
+	tmp, err := os.CreateTemp("", "ytre-export-*")
 	if err != nil {
 		return nil, "", nil, err
 	}

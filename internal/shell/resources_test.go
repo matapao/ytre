@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/webapps-shell/internal/resources"
+	"github.com/matapao/ytre/internal/resources"
 )
 
 func (e *shellEnv) resource(app, method, suffix, body string, status int) string {

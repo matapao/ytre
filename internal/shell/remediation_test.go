@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/graph"
 )
 
 func TestLaunchAndMCPCredentials(t *testing.T) {

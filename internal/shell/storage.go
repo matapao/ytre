@@ -32,7 +32,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 const (

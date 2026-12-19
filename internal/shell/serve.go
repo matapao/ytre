@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/matapao/webapps-shell/internal/gates"
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/gates"
+	"github.com/matapao/ytre/internal/graph"
 )
 
 // Options are how the shell serves.

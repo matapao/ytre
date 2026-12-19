@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/graph"
 )
 
 // installAnother installs a second app, "other", beside the shell's demo.

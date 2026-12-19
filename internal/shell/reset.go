@@ -17,8 +17,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/matapao/webapps-shell/internal/graph"
-	"github.com/matapao/webapps-shell/internal/jsonutil"
+	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // Delete is an owner operation. Permission to edit on another device never

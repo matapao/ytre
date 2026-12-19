@@ -1299,7 +1299,7 @@ function fullscreenButton(): HTMLButtonElement | null {
 }
 
 /** Where WebApps' own code is, open to read: the public home links to it. */
-const CODE = "https://github.com/matapao/webapps-shell";
+const CODE = "https://github.com/matapao/ytre";
 
 /** A phone that steers a public home's screen: it came by the screen's code (?steer). */
 const steering = (): boolean => new URLSearchParams(location.search).has("steer");

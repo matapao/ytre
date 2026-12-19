@@ -1,10 +1,10 @@
-Licenses of the parts of WebApps made by others
+Licenses of the parts of ytre made by others
 
-WebApps itself is under the MIT License (/shell/license.html). Its program is built with Go and includes
+ytre itself is under the MIT License (/shell/license.html). Its program is built with Go and includes
 the modules below, each under its own license, as their authors publish them, with their NOTICE files.
 Each is provided without warranty, as its license says. Every module is named on a line of its own:
 "Module: <path> <version>". The source of each is public at that version: https://pkg.go.dev/<path>@<version>,
-and Go's at https://go.dev/dl/. WebApps' own source is at https://github.com/matapao/webapps-shell.
+and Go's at https://go.dev/dl/. ytre's own source is at https://github.com/matapao/ytre.
 
 ================================================================================
 Go: its standard library and runtime

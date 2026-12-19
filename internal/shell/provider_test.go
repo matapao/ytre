@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/matapao/webapps-shell/internal/graph"
+	"github.com/matapao/ytre/internal/graph"
 )
 
 // Count every invocation, even a sign-in probe. Neither stand-in reads
