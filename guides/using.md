@@ -53,7 +53,8 @@ apps. A graph describes the tools an app can use and the services behind them.
 
 | Path | What to review |
 | --- | --- |
-| Connector or graph tool | The outbox holds the request for approval unless a rule covers it. The inbox checks the reply and holds it when review is needed. |
+| Connector you share with an app | The outbox holds each request for approval unless a rule covers it. The inbox checks the reply and holds it when review is needed. |
+| Connector of the app’s own | The app can send without asking. The same rules and checks of replies apply. |
 | Page network access | Review the method and host before saving or installing. Calls to an approved URL bypass the outbox. |
 | External chat over MCP | Choose which apps the chat can edit. Permission to create apps is separate. The editing tools expose code and history. Changed code runs with the app’s existing access. |
 

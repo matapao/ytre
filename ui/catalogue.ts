@@ -75,8 +75,8 @@ export function declaredServices(reaches: readonly string[]): HTMLElement {
     h("h3", { text: w("addReaches") }),
     reaches.length
       ? h("ul", { class: "add-reaches" }, reaches.map((r) => h("li", { text: r })))
-      : h("p", { class: "muted small", text: w("addReachesNone") }),
-    h("p", { class: "muted small", text: w("addAsks") }));
+      : null,
+    h("p", { class: "muted small", text: w(reaches.length ? "addOwn" : "addReachesNone") + " " + w("addAsks") }));
 }
 
 /** Opens Add an app. */
