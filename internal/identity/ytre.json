@@ -1,0 +1,19 @@
+{
+  "name": "ytre",
+  "program": "ytre",
+  "window": "ytrew",
+  "stem": "ytre",
+  "bundle": "dev.ytre.shell",
+  "setup": "ytre",
+  "folder": "ytre",
+  "data": "ytre",
+  "scheme": "ytre",
+  "files": "ytre.App",
+  "rank": "Alternate",
+  "certificate": "ytre",
+  "address": "127.0.0.1:8098",
+  "direct": "48100",
+  "cookie": "ytre-device",
+  "site": "",
+  "pages": ""
+}

@@ -333,7 +333,7 @@ const en = {
   nameLabel: "What you call it on this computer",
   nameHelp: "Its icon in your apps, the Start menu or your applications menu takes this name, and so does this tab.",
   browserTitle: "Pair a browser",
-  browserHow: "In another WebApps window, choose Settings → Pair a browser. Enter this code within five minutes. To open a regular tab, run webapps-shell open -browser.",
+  browserHow: "In another WebApps window, choose Settings → Pair a browser. Enter this code within five minutes. To open a regular tab, run {program} open -browser.",
   browserAccess: "Only enter a code shown in your own browser on this computer. It grants full access to WebApps for 90 days.",
   browserCode: "8-digit code",
   browserAllow: "Pair browser",
@@ -948,7 +948,7 @@ const nb: Words = {
   nameLabel: "Hva du kaller den på denne datamaskinen",
   nameHelp: "Ikonet blant appene dine, i Start-menyen eller i programmenyen får dette navnet, og det gjør også denne fanen.",
   browserTitle: "Koble til en nettleser",
-  browserHow: "I et annet WebApps-vindu velger du Innstillinger → Koble til en nettleser. Skriv inn koden innen fem minutter. Kjør webapps-shell open -browser for å åpne en vanlig fane.",
+  browserHow: "I et annet WebApps-vindu velger du Innstillinger → Koble til en nettleser. Skriv inn koden innen fem minutter. Kjør {program} open -browser for å åpne en vanlig fane.",
   browserAccess: "Bruk bare en kode fra din egen nettleser på denne datamaskinen. Koden gir full tilgang til WebApps i 90 dager.",
   browserCode: "8-sifret kode",
   browserAllow: "Koble til",
@@ -1561,7 +1561,7 @@ const nn: Words = {
   nameLabel: "Kva du kallar han på denne datamaskina",
   nameHelp: "Ikonet blant appane dine, i Start-menyen eller i programmenyen får dette namnet, og det gjer òg denne fana.",
   browserTitle: "Kople til ein nettlesar",
-  browserHow: "I eit anna WebApps-vindauge vel du Innstillingar → Kople til ein nettlesar. Skriv inn koden innan fem minutt. Køyr webapps-shell open -browser for å opne ei vanleg fane.",
+  browserHow: "I eit anna WebApps-vindauge vel du Innstillingar → Kople til ein nettlesar. Skriv inn koden innan fem minutt. Køyr {program} open -browser for å opne ei vanleg fane.",
   browserAccess: "Bruk berre ein kode frå din eigen nettlesar på denne datamaskina. Koden gir full tilgang til WebApps i 90 dagar.",
   browserCode: "Kode med 8 siffer",
   browserAllow: "Kople til",
@@ -1859,7 +1859,13 @@ const chosen = pick();
 /** The page's language code. */
 export const lang = chosen.lang;
 
-/** A word of the page's, with {name} filled in. */
+const given = (name: string): string => // outside a page, as in Node's tests, there is none
+  globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? "";
+
+/** The program's name on the command line. The shell that serves the page says it. */
+export const program = given("program");
+
+/** A word of the page's, with {name} filled in, and the program where {program} is. */
 export function w(key: keyof Words, name = ""): string {
-  return chosen.words[key].replaceAll("{name}", () => name);
+  return chosen.words[key].replaceAll("{program}", program).replaceAll("{name}", () => name);
 }

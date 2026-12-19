@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // A name is what a file's name may be on each system, on one line.
@@ -64,7 +66,7 @@ func TestRenameShortcut(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(filepath.Join(programs, "WebApps.lnk"))
+	write(filepath.Join(programs, identity.This.Name+".lnk"))
 	if err := renameShortcut(programs, dir, "Kontoret"); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +92,7 @@ func TestRenameShortcut(t *testing.T) {
 		}
 	}
 	only("Kontoret.lnk")
-	write(filepath.Join(programs, "WebApps.lnk")) // a setup that updated it
+	write(filepath.Join(programs, identity.This.Name+".lnk")) // a setup that updated it
 	if err := renameShortcut(programs, dir, "Kontoret"); err != nil {
 		t.Fatal(err)
 	}
@@ -122,21 +124,21 @@ func TestRenameShortcut(t *testing.T) {
 
 // The menu entry's Name is the name, when the entry runs this program.
 func TestRenameMenuEntry(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "webapps-shell.desktop")
-	entry := "[Desktop Entry]\nType=Application\nName=WebApps\nComment=WebApps, in your browser\nExec=\"/home/p/.local/opt/webapps-shell/webapps-shell\" open\n"
+	file := filepath.Join(t.TempDir(), identity.This.Program+".desktop")
+	entry := "[Desktop Entry]\nType=Application\nName=Office\nComment=Office, in your browser\nExec=\"/home/p/.local/opt/office/office\" open\n"
 	if err := os.WriteFile(file, []byte(entry), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := renameMenuEntry(file, "/elsewhere/webapps-shell", "Kontoret"); err != nil {
+	if err := renameMenuEntry(file, "/elsewhere/office", "Kontoret"); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(file); string(b) != entry { //nolint:gosec // the test's own folder
 		t.Fatal("another program's entry renamed")
 	}
-	if err := renameMenuEntry(file, "/home/p/.local/opt/webapps-shell/webapps-shell", "Kontoret"); err != nil {
+	if err := renameMenuEntry(file, "/home/p/.local/opt/office/office", "Kontoret"); err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Replace(entry, "Name=WebApps", "Name=Kontoret", 1)
+	want := strings.Replace(entry, "Name=Office", "Name=Kontoret", 1)
 	if b, _ := os.ReadFile(file); string(b) != want { //nolint:gosec // the test's own folder
 		t.Fatalf("entry: %s", b)
 	}
@@ -146,7 +148,7 @@ func TestRenameMenuEntry(t *testing.T) {
 func TestShellName(t *testing.T) {
 	e := newShell(t)
 	e.s.namer.exe, e.s.namer.app = "", "" // the test's program is installed nowhere
-	if res, b := e.do("GET", "/shell/name", "", nil); res.StatusCode != 200 || b != `{"name":"WebApps","named":false}`+"\n" {
+	if res, b := e.do("GET", "/shell/name", "", nil); res.StatusCode != 200 || b != `{"name":"`+identity.This.Name+`","named":false}`+"\n" {
 		t.Fatalf("name: %d %q", res.StatusCode, b)
 	}
 	if res, b := e.do("PUT", "/shell/name", `{"name":"a/b"}`, nil); res.StatusCode != 422 || !strings.Contains(b, "can't have") {
@@ -189,22 +191,22 @@ func TestFolderNames(t *testing.T) {
 
 func TestMenuEntryOwnership(t *testing.T) {
 	dir := t.TempDir()
-	exe := "/opt/apps 100%/$x/y\\z/\"quote/webapps-shell"
-	line := `Exec="/opt/apps 100%%/\\$x/y\\\\z/\\"quote/webapps-shell" open %u`
-	const header = "[Desktop Entry]\nName=WebApps\nName[nb]=WebApps\n"
-	const actions = "\n[Desktop Action Open]\nName=WebApps\nExec=another\n"
+	exe := "/opt/apps 100%/$x/y\\z/\"quote/office-apps"
+	line := `Exec="/opt/apps 100%%/\\$x/y\\\\z/\\"quote/office-apps" open %u`
+	const header = "[Desktop Entry]\nName=Office\nName[nb]=Office\n"
+	const actions = "\n[Desktop Action Open]\nName=Office\nExec=another\n"
 	for _, test := range []struct {
 		entry string
 		owned bool
 	}{
 		{header + line + actions, true},
-		{header + strings.Replace(line, "shell", "shell-other", 1), false},
+		{header + strings.Replace(line, "office-apps", "office-apps-other", 1), false},
 		{header + "Exec=other " + line, false},
 		{header + line + "\nExec=other", false},
 		{header + line + "\n[Desktop Entry]\nName=another", false},
 		{header + "Exec=other\n[Desktop Action Open]\n" + line, false},
 	} {
-		file := filepath.Join(dir, "webapps-shell.desktop")
+		file := filepath.Join(dir, identity.This.Program+".desktop")
 		if err := os.WriteFile(file, []byte(test.entry), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -213,7 +215,7 @@ func TestMenuEntryOwnership(t *testing.T) {
 		}
 		want := test.entry
 		if test.owned {
-			want = strings.Replace(want, "Name=WebApps", "Name=New", 1)
+			want = strings.Replace(want, "Name=Office", "Name=New", 1)
 		}
 		if b, err := os.ReadFile(file); err != nil || string(b) != want { //nolint:gosec // desktop entry in this test’s temporary directory
 			t.Fatalf("desktop changed unexpectedly: %q %v", b, err)

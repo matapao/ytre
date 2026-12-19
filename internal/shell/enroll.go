@@ -29,6 +29,7 @@ import (
 
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/ytre/internal/hubconfig"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
@@ -130,7 +131,7 @@ func (ec *EnrollConf) remoteConf() RemoteConf {
 		Control: ec.Control, Wrap: ec.Wrap, GatewayPin: ec.GatewayPin, HostSigner: ec.HostSigner}
 }
 
-var errNoEnroll = errors.New("this shell has no hub to join: webapps-shell remote join")
+var errNoEnroll = errors.New("this shell has no hub to join: " + identity.This.Program + " remote join")
 
 // hubTLS is the hub's own CA alone, when there is one.
 func hubTLS(ca []byte) (nats.Option, error) {

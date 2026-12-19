@@ -22,6 +22,7 @@ import (
 
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // Options are how the shell serves.
@@ -149,7 +150,7 @@ func Serve(ctx context.Context, o Options) error {
 		slog.Info("MCP (Streamable HTTP)", "url", "http://"+o.Addr+"/mcp")
 		slog.Info("approvals API", "url", "http://"+o.Addr+"/boxes", "askedInClient", o.AskIn)
 		slog.Info("data", "folder", o.Data)
-		slog.Info("Use webapps-shell open to open this profile")
+		slog.Info("Use " + identity.This.Program + " open to open this profile")
 		if packaged() && !o.Stdio {
 			go s.restWhenUnused(ctx)
 		}

@@ -1,4 +1,4 @@
--- The droplet sends launches, .webapp files and webapps: links to the local WebApps program.
+-- The droplet sends launches, .webapp files and its links to the program in it.
 on run
 	helper("@OPEN@")
 end run
@@ -14,7 +14,7 @@ on open location address
 end open location
 
 on helper(args)
-	set program to POSIX path of (path to me) & "Contents/Helpers/webapps-shell"
+	set program to POSIX path of (path to me) & "Contents/Helpers/@PROGRAM@"
 	try
 		do shell script quoted form of program & " " & args & " > /dev/null"
 	on error message

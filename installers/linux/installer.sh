@@ -1,6 +1,6 @@
 #!/bin/sh
-# @NAME@ for Linux: a self-extracting installer for one user (no root), of WebApps, or of WebApps with an app.
-# build.sh appends a gzipped tar (webapps-shell, icon.png and, for an app, apps/<its id>) after the __PAYLOAD__ line.
+# @NAME@ for Linux: a self-extracting installer for one user (no root), of @NAME@, or of @NAME@ with an app.
+# build.sh appends a gzipped tar (@PROGRAM@, icon.png and, for an app, apps/<its id>) after the __PAYLOAD__ line.
 #
 #   sh @FILE@-@FILE_VERSION@-linux-<arch>.run             install, step by step
 #   sh @FILE@-@FILE_VERSION@-linux-<arch>.run --yes       install with the defaults, asking nothing
@@ -11,17 +11,19 @@ set -eu
 VERSION="@VERSION@"
 ARCH="@ARCH@"
 NAME="@NAME@"
+PROGRAM="@PROGRAM@"
+SCHEME="@SCHEME@"
 OPEN="@OPEN@"
 CARRIES="@CARRIES@" # the app an app's own installer carries, or nothing
-# Whichever installer it is, WebApps is installed in one place, so an installer updates the WebApps already there.
-DIR="$HOME/.local/opt/webapps-shell"
+# Whichever installer it is, $NAME is installed in one place, so an installer updates the one already there.
+DIR="$HOME/.local/opt/$PROGRAM"
 BIN_DIR="$HOME/.local/bin"
-LINK="$BIN_DIR/webapps-shell"
+LINK="$BIN_DIR/$PROGRAM"
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-DESKTOP="$APPS_DIR/webapps-shell.desktop"
+DESKTOP="$APPS_DIR/$PROGRAM.desktop"
 MIME_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/mime"
-MIME="$MIME_DIR/packages/webapps-shell.xml"
-DATA="${XDG_CONFIG_HOME:-$HOME/.config}/webapps-shell"
+MIME="$MIME_DIR/packages/$PROGRAM.xml"
+DATA="${XDG_CONFIG_HOME:-$HOME/.config}/@DATA@"
 
 YES=0
 MODE=do_install
@@ -74,7 +76,7 @@ desktop_quote() {
 # The managed command must appear once in the main section, never just in a desktop action.
 own_desktop() {
 	[ -f "$DESKTOP" ] && [ ! -L "$DESKTOP" ] || return 1
-	EXPECTED="Exec=$(desktop_quote "$DIR/webapps-shell") $OPEN %u" awk '
+	EXPECTED="Exec=$(desktop_quote "$DIR/$PROGRAM") $OPEN %u" awk '
 		{ sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
 		/^\[/ { main = ($0 == "[Desktop Entry]"); sections += main }
 		main && /^Exec[[:space:]]*=/ { commands++; if ($0 == ENVIRON["EXPECTED"]) matches++ }
@@ -83,11 +85,11 @@ own_desktop() {
 }
 
 mime_entry() {
-	cat <<'EOF_MIME'
+	cat <<EOF_MIME
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-webapp">
-    <comment>WebApps app</comment>
+    <comment>$NAME app</comment>
     <glob pattern="*.webapp"/>
   </mime-type>
 </mime-info>
@@ -103,12 +105,12 @@ fail() { echo "$*" >&2; exit 1; }
 
 check_menu() {
 	if [ -e "$LINK" ] || [ -L "$LINK" ]; then
-		[ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$DIR/webapps-shell" ] || fail "Another program already uses $LINK."
+		[ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$DIR/$PROGRAM" ] || fail "Another program already uses $LINK."
 	fi
 	if [ -L "$DESKTOP" ] || [ -L "$MIME" ] ||
 		{ [ -e "$DESKTOP" ] && ! own_desktop; } ||
 		{ [ -e "$MIME" ] && ! own_mime; }; then
-		fail "A menu entry for WebApps already exists. Update that installation instead."
+		fail "A menu entry for $NAME already exists. Update that installation instead."
 	fi
 }
 
@@ -125,13 +127,13 @@ check_root() {
 		# validates its path before touching any files.
 		if [ -e "$DIR/.webapps-install" ]; then
 			[ -f "$DIR/.webapps-install" ] && [ "$(cat "$DIR/.webapps-install")" = "$DIR" ] ||
-				fail "Choose an empty folder or an existing WebApps installation."
+				fail "Choose an empty folder or an existing $NAME installation."
 		elif [ -n "$(find "$DIR" -mindepth 1 -maxdepth 1 ! -name .webapps-update -print -quit)" ] ||
 			{ [ -e "$DIR/.webapps-update" ] && [ ! -f "$DIR/.webapps-update/fresh" ]; }; then
-			fail "Choose an empty folder or an existing WebApps installation."
+			fail "Choose an empty folder or an existing $NAME installation."
 		fi
 	fi
-	for f in "$DIR/.webapps-update" "$DIR/webapps-shell" "$DIR/icon.png" "$DIR/uninstall.sh" "$DIR/.webapps-install" "$DIR/carried-files" "$DIR/apps" "$DESKTOP" "$MIME"; do
+	for f in "$DIR/.webapps-update" "$DIR/$PROGRAM" "$DIR/icon.png" "$DIR/uninstall.sh" "$DIR/.webapps-install" "$DIR/carried-files" "$DIR/apps" "$DESKTOP" "$MIME"; do
 		[ ! -L "$f" ] || fail "Refusing to follow $f."
 	done
 }
@@ -144,9 +146,9 @@ check_carried() (
 		return 0
 	fi
 	if [ ! -f "$DIR/carried-files" ]; then
-		# A plain WebApps installation owns nothing in a later apps folder.
+		# An installation without an app owns nothing in a later apps folder.
 		[ "$MODE" = do_uninstall ] && return 0
-		fail "The existing apps folder has no WebApps receipt."
+		fail "The existing apps folder has no $NAME receipt."
 	fi
 	[ -z "$(find "$DIR/apps" -type l -print -quit)" ] || fail "The apps folder contains a link."
 	(
@@ -220,7 +222,7 @@ recover_update() {
 		[ -f "$tx/path" ] && [ ! -L "$tx/path" ] && [ "$(cat "$tx/path")" = "$DIR" ] ||
 		fail "Unrecognized upgrade folder at $tx."
 	if [ -f "$tx/publishing" ]; then
-		for item in webapps-shell icon.png uninstall.sh apps carried-files; do
+		for item in "$PROGRAM" icon.png uninstall.sh apps carried-files; do
 			if [ -e "$DIR/$item" ]; then
 				[ ! -e "$tx/new/$item" ] || fail "Move the unexpected $DIR/$item before recovering."
 				mv -T "$DIR/$item" "$tx/new/$item"
@@ -230,7 +232,7 @@ recover_update() {
 			menu_paths | cmp -s - "$tx/menu-paths" || fail "Use the original home and desktop folders to recover the installation."
 			restore_file desktop "$DESKTOP"
 			restore_file mime "$MIME"
-			if [ -f "$tx/add-link" ] && [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$DIR/webapps-shell" ]; then
+			if [ -f "$tx/add-link" ] && [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$DIR/$PROGRAM" ]; then
 				rm "$LINK"
 			fi
 		fi
@@ -240,7 +242,7 @@ recover_update() {
 		fi
 		rm "$tx/publishing"
 	fi
-	for item in apps carried-files icon.png uninstall.sh webapps-shell; do
+	for item in apps carried-files icon.png uninstall.sh "$PROGRAM"; do
 		if [ -e "$tx/old/$item" ]; then
 			[ ! -e "$DIR/$item" ] && [ ! -L "$tx/old/$item" ] || fail "Cannot restore $DIR/$item."
 			mv -T "$tx/old/$item" "$DIR/$item"
@@ -284,9 +286,9 @@ do_uninstall() {
 	if own_desktop; then rm -f "$DESKTOP"; fi
 	if own_mime; then rm -f "$MIME"; fi
 	if command -v update-mime-database >/dev/null; then update-mime-database "$MIME_DIR" >/dev/null 2>&1 || true; fi
-	if [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$DIR/webapps-shell" ]; then rm -f "$LINK"; fi
+	if [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$DIR/$PROGRAM" ]; then rm -f "$LINK"; fi
 	rm -f "$DIR/.webapps-install"
-	rm -f "$DIR/webapps-shell" "$DIR/icon.png" "$DIR/uninstall.sh"
+	rm -f "$DIR/$PROGRAM" "$DIR/icon.png" "$DIR/uninstall.sh"
 	rmdir "$DIR" 2>/dev/null || echo "Kept $DIR: it holds files the installer didn't put there."
 	step "Done"
 	echo "$NAME is removed. To remove your data too: rm -r \"$DATA\""
@@ -313,12 +315,12 @@ do_install() {
 	check_root
 	[ -e "$DIR/.webapps-update" ] || check_menu
 	echo "It will add:"
-	echo "  $DIR/                 the program (webapps-shell), its icon and what it carries"
-	echo "  $LINK   a link to it, to run it as \"webapps-shell\""
+	echo "  $DIR/                 the program ($PROGRAM), its icon and what it carries"
+	echo "  $LINK   a link to it, to run it as \"$PROGRAM\""
 	echo "  $DESKTOP"
-	echo "                        the menu entry, which runs \"webapps-shell $OPEN\""
+	echo "                        the menu entry, which runs \"$PROGRAM $OPEN\""
 	echo "  $MIME"
-	echo "                        .webapp files, which open with it, as webapps: links do"
+	echo "                        .webapp files, which open with it, as $SCHEME: links do"
 
 	step "3. Confirm"
 	confirm "Install $NAME?" || { echo "Nothing installed."; exit 1; }
@@ -330,7 +332,7 @@ do_install() {
 	# The prompt or recovery of an older update may have changed these files.
 	check_menu
 	check_carried "$DIR"
-	for file in webapps-shell icon.png uninstall.sh; do
+	for file in "$PROGRAM" icon.png uninstall.sh; do
 		[ ! -e "$DIR/$file" ] || [ -f "$DIR/$file" ] || fail "Unexpected $DIR/$file."
 	done
 	# Stage on the destination filesystem. Before moving any installed
@@ -346,7 +348,7 @@ do_install() {
 	check_carried "$tx/new"
 	[ -f "$tx/new/icon.png" ] || fail "Missing icon."
 	sed '/^__PAYLOAD__$/q' "$0" >"$tx/new/uninstall.sh"
-	chmod 755 "$tx/new/webapps-shell" "$tx/new/uninstall.sh"
+	chmod 755 "$tx/new/$PROGRAM" "$tx/new/uninstall.sh"
 
 	if [ -f "$tx/fresh" ]; then cp "$tx/path" "$tx/new/.webapps-install"; fi
 	menu_paths >"$tx/menu-paths"
@@ -363,16 +365,16 @@ Type=Application
 Version=1.0
 Name=${menu_name:-$NAME}
 Comment=Open your web apps on this computer
-Exec=$(desktop_quote "$DIR/webapps-shell") $OPEN %u
+Exec=$(desktop_quote "$DIR/$PROGRAM") $OPEN %u
 Icon=$DIR/icon.png
 Terminal=false
 Categories=Utility;
-MimeType=application/x-webapp;x-scheme-handler/webapps;
+MimeType=application/x-webapp;x-scheme-handler/$SCHEME;
 EOF_DESKTOP
 	mime_entry >"$tx/new/mime"
 	chmod 644 "$tx/new/desktop" "$tx/new/mime"
 	trap 'recover_update' EXIT
-	for item in webapps-shell icon.png uninstall.sh apps carried-files; do
+	for item in "$PROGRAM" icon.png uninstall.sh apps carried-files; do
 		if [ -e "$DIR/$item" ]; then mv -T "$DIR/$item" "$tx/old/$item"; fi
 	done
 	touch "$tx/publishing"
@@ -382,22 +384,26 @@ EOF_DESKTOP
 	done
 	publish_file "$tx/new/desktop" "$DESKTOP"
 	publish_file "$tx/new/mime" "$MIME"
-	if [ -f "$tx/add-link" ]; then ln -sT "$DIR/webapps-shell" "$LINK"; fi
-	mv -T "$tx/new/webapps-shell" "$DIR/webapps-shell"
+	if [ -f "$tx/add-link" ]; then ln -sT "$DIR/$PROGRAM" "$LINK"; fi
+	mv -T "$tx/new/$PROGRAM" "$DIR/$PROGRAM"
 	finish_update
 	trap - EXIT HUP INT TERM
-	echo "  program  $DIR/webapps-shell"
+	echo "  program  $DIR/$PROGRAM"
 	echo "  link     $LINK"
 	echo "  menu     $DESKTOP"
 	if command -v update-mime-database >/dev/null; then update-mime-database "$MIME_DIR" >/dev/null 2>&1 || true; fi
 	if command -v xdg-mime >/dev/null; then
-		xdg-mime default webapps-shell.desktop application/x-webapp x-scheme-handler/webapps 2>/dev/null || true
+		xdg-mime default "$PROGRAM.desktop" "x-scheme-handler/$SCHEME" 2>/dev/null || true
+		# Another distribution of ytre may open these files already.
+		case "$(xdg-mime query default application/x-webapp 2>/dev/null || true)" in
+		"" | "$PROGRAM.desktop") xdg-mime default "$PROGRAM.desktop" application/x-webapp 2>/dev/null || true ;;
+		esac
 	fi
 	if command -v update-desktop-database >/dev/null; then update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true; fi
-	echo "  opens    .webapp files and webapps: links"
+	echo "  opens    .webapp files and $SCHEME: links"
 
 	step "5. Done"
-	echo "$NAME is installed. Open it from your applications menu, or run: webapps-shell open"
+	echo "$NAME is installed. Open it from your applications menu, or run: $PROGRAM open"
 	[ -z "$CARRIES" ] || echo "$CARRIES is in it: open $NAME, then $CARRIES."
 	case ":$PATH:" in
 	*":$BIN_DIR:"*) ;;

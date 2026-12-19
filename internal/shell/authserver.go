@@ -50,6 +50,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
@@ -1039,7 +1040,7 @@ func (s *shell) connectRoutes(mux *http.ServeMux, joined func(http.HandlerFunc) 
 	mux.HandleFunc("POST /shell/remote/assistants/connect", joined(func(w http.ResponseWriter, r *http.Request) {
 		rm := s.remote
 		if conf, _ := rm.confNow(); conf.Zone == "" && conf.Wrap == "" {
-			writeJSON(w, 409, map[string]any{"error": "no zone for random names: webapps-shell remote join -zone DOMAIN"})
+			writeJSON(w, 409, map[string]any{"error": "no zone for random names: " + identity.This.Program + " remote join -zone DOMAIN"})
 			return
 		}
 		var body struct {

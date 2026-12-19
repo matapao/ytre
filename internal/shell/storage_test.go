@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // storageOf is the demo app's storage, as the person sees it.
@@ -67,7 +69,7 @@ func TestStorageInAFolder(t *testing.T) {
 	}
 	files := func() int {
 		n := 0
-		_ = filepath.WalkDir(filepath.Join(there, "WebApps", "demo", "files"), func(_ string, d os.DirEntry, _ error) error {
+		_ = filepath.WalkDir(filepath.Join(there, identity.This.Name, "demo", "files"), func(_ string, d os.DirEntry, _ error) error {
 			if d != nil && !d.IsDir() {
 				n++
 			}
@@ -141,7 +143,7 @@ func TestStorageInAFolder(t *testing.T) {
 
 	// What isn't in the folder yet (a cloud still syncing it) brings nothing back.
 	missing := `{"app":"demo","files":{"index.html":"` + strings.Repeat("0", 64) + `"}}`
-	if err := os.WriteFile(filepath.Join(there, "WebApps", "demo", "kept", "20200101T000000Z-elsewhere.json"), []byte(missing), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(there, identity.This.Name, "demo", "kept", "20200101T000000Z-elsewhere.json"), []byte(missing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if res, b := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"20200101T000000Z-elsewhere.json"}`, nil); res.StatusCode != 409 {
@@ -190,7 +192,7 @@ func TestStorageTidies(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := time.Now().Add(-2 * removeAfter)
-	if err := os.Chtimes(filepath.Join(there, "WebApps", "demo", "files", gone[:2], gone), old, old); err != nil {
+	if err := os.Chtimes(filepath.Join(there, identity.This.Name, "demo", "files", gone[:2], gone), old, old); err != nil {
 		t.Fatal(err)
 	}
 	for i := range keepNewest {

@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
-# Builds the installers of WebApps, the shell, into dist/, or, with APP, an app's own installers. Each installs
-# WebApps, or updates the WebApps already there, the one app the person opens; an app's own installer carries the
-# app too, which WebApps adds to the apps it has as it starts, and opens it once installed where it can (Windows):
-#   WebApps.dmg                                            (macOS, drag WebApps.app to Applications)
+# Builds the installers of a distribution of ytre into dist/, or, with APP, an app's own installers. Each installs
+# the distribution, or updates the one already there, the one app the person opens; an app's own installer carries the
+# app too, which the distribution adds to the apps it has as it starts, and opens it once installed where it can (Windows):
+#   <name>.dmg                                              (macOS, drag <name>.app to Applications)
 #   <file>-<version>-macos-universal.pkg                    (macOS with APP, pkgbuild + productbuild)
 #   <file>-<version>-windows-{x64,arm64}-setup.exe          (Inno Setup, run under wine in Docker)
 #   <file>-<version>-linux-{amd64,arm64}.run                (self-extracting shell script)
-# <file> and <version> are webapps-shell and VERSION, or the app's id and version. Runs on macOS with Go, python3, the Xcode command line tools (lipo,
-# hdiutil, pkgbuild, productbuild, iconutil, sips, codesign and osacompile) and Docker; windows and linux also run on Linux with Go, python3 and Docker,
-# with the icons made on macOS (the icons target).
+# <file> and <version> are the distribution's download stem and VERSION, or the app's id and version. Runs on macOS with
+# Go, python3, the Xcode command line tools (lipo, hdiutil, pkgbuild, productbuild, iconutil, sips, codesign and
+# osacompile) and Docker; windows and linux also run on Linux with Go, python3 and Docker, with the icons made on macOS
+# (the icons target).
 #
 #   installers/build.sh                    all three
 #   installers/build.sh macos linux        only those
+#   installers/build.sh program            the program alone, for GOOS and GOARCH or this computer: a server's
 #   installers/build.sh icons              icon-256.png and icon.ico into ICONS, from its icon.svg (macOS)
 # Environment:
+#   DISTRIBUTION    the folder of the distribution to build, such as distributions/webapps.sh: its identity.json has
+#              every name that is installed, and its icon/ the icons. Without one, the names are ytre's own
 #   ENROLL_FILE     optional absolute external path to public installer enrollment settings
-#   APP        an app's folder, as `webapps-shell install` takes it: the installers carry it in apps/ beside the
+#   APP        an app's folder, as the program's install command takes it: the installers carry it in apps/ beside the
 #              program and are named after it, at its version
-#   VERSION    WebApps' own (0.1.0); BUNDLE_ID (sh.webapps.shell)
-#   ICONS      a folder with icon.svg (macOS) or icon-256.png and icon.ico (without sips): installers/icon
+#   VERSION    the distribution's own (0.1.0)
+#   ICONS      a folder with icon.svg (macOS) or icon-256.png and icon.ico (without sips), in place of its icon/
 #   INNO_IMAGE (the Inno Setup image, pinned), SRC (the Go source to build, default: this repository), DIST (dist/)
 # For a signed, notarized macOS download:
 #   MAC_SIGN            a "Developer ID Application: …" identity in the keychain (name or SHA-1) for the app and image
@@ -36,16 +40,18 @@ APP="${APP:-}"
 TARGETS=("$@")
 [ ${#TARGETS[@]} -gt 0 ] || TARGETS=(macos windows linux)
 
-# What is installed is WebApps, whichever installer it is: its name, its bundle, its folder and its menu entries are
-# the same, so an installer updates the WebApps already there. Its icon opens WebApps (OPEN); an app's installer
+# What is installed is the distribution, whichever installer it is: its name, its bundle, its folder and its menu entries
+# are the same, so an installer updates the one already there. Its icon opens it (OPEN); an app's installer
 # opens the app in it once installed (FIRST). CARRIES says in the installers' words what it carries.
-NAME=WebApps OPEN=open VERSION="${VERSION:-0.1.0}"
-FILE=webapps-shell FILE_VERSION="$VERSION" FIRST=open CARRIES="" APP_NAME=WebApps
-BUNDLE_ID="${BUNDLE_ID:-sh.webapps.shell}"
-ICONS="${ICONS:-$HERE/icon}"
+DISTRIBUTION="${DISTRIBUTION:-}"
+if [ -n "$DISTRIBUTION" ]; then DISTRIBUTION="$(cd "$DISTRIBUTION" && pwd)"; fi
+identity() { python3 -I "$HERE/identity.py" "$@" "$DISTRIBUTION"; }
+NAME="$(identity get name)" PROGRAM="$(identity get program)" WINDOW="$(identity get window)" BUNDLE="$(identity get bundle)"
+OPEN=open VERSION="${VERSION:-0.1.0}"
+FILE="$(identity get stem)" FILE_VERSION="$VERSION" FIRST=open CARRIES="" APP_NAME="$NAME"
+ICONS="${ICONS:-${DISTRIBUTION:-$HERE}/icon}"
 SVG="$ICONS/icon.svg"
 [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,62}$ && "$VERSION" != *. ]] || { echo "Invalid version" >&2; exit 2; }
-[[ "$BUNDLE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9.-]+$ ]] || { echo "Invalid bundle id" >&2; exit 2; }
 MAC_SIGN="${MAC_SIGN:-}" MAC_INSTALLER_SIGN="${MAC_INSTALLER_SIGN:-}" MAC_NOTARY="${MAC_NOTARY:-}"
 if [[ -z "$MAC_SIGN" && ( -n "$MAC_INSTALLER_SIGN" || -n "$MAC_NOTARY" ) ]]; then
 	echo "MAC_INSTALLER_SIGN and MAC_NOTARY require MAC_SIGN" >&2
@@ -55,17 +61,18 @@ if [[ -n "$APP" && -n "$MAC_NOTARY" && -z "$MAC_INSTALLER_SIGN" ]]; then
 	echo "Notarizing a package with APP also requires MAC_INSTALLER_SIGN" >&2
 	exit 2
 fi
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/webapps-shell-installers.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/ytre-installers.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-OVERLAY=()
+REPLACED=()
 if [ -n "${ENROLL_FILE:-}" ]; then
 	# Validate and snapshot once for all architectures before staging or signing anything.
 	app="$APP"
 	if [[ -n "$app" && "$app" != /* ]]; then app="$PWD/$app"; fi
 	(cd "$SRC" && go run ./installers/enroll.go "$WORK" "$ROOT" "$app")
 	unset ENROLL_FILE
-	OVERLAY=("-overlay=$WORK/overlay.json")
+	REPLACED=("internal/shell/enroll.empty=$WORK/enroll.json")
 fi
+python3 -I "$HERE/identity.py" overlay "$WORK/overlay.json" "$DISTRIBUTION" ${REPLACED[@]+"${REPLACED[@]}"}
 if [ -n "$APP" ]; then
 	# Only the checked id and version enter filenames or executable templates. The display name stays in app.json.
 	python3 "$HERE/stage.py" "$APP" "$WORK" >"$WORK/metadata"
@@ -80,22 +87,16 @@ mkdir -p "$DIST"
 
 say() { printf '\n== %s\n' "$*"; }
 
-# fill TEMPLATE OUT KEY=VALUE...: the template with each @KEY@ replaced by its value, as it is.
+# fill TEMPLATE OUT KEY=VALUE...: the template with each @KEY@ replaced by its value, and by the identity's, as it is.
 fill() {
-	python3 - "$@" <<'EOF'
-import sys
-src, out, *pairs = sys.argv[1:]
-text = open(src, encoding="utf-8").read()
-for pair in pairs:
-    key, value = pair.split("=", 1)
-    text = text.replace("@" + key + "@", value)
-open(out, "w", encoding="utf-8").write(text)
-EOF
+	local src="$1" out="$2"
+	shift 2
+	python3 -I "$HERE/identity.py" fill "$src" "$out" "$DISTRIBUTION" "$@"
 }
 
-# gobuild GOOS GOARCH OUT [LDFLAG]
+# gobuild GOOS GOARCH OUT [LDFLAG]: the program, with the distribution's names and icons compiled into it
 gobuild() {
-	(cd "$SRC" && CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build ${OVERLAY[@]+"${OVERLAY[@]}"} -trimpath -ldflags "-s -w ${4:-}" -o "$3" .)
+	(cd "$SRC" && CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build -overlay "$WORK/overlay.json" -trimpath -ldflags "-s -w ${4:-}" -o "$3" .)
 }
 
 # ship DIR: the app, in DIR/apps/<its id>, where the program installs it from when it opens.
@@ -145,7 +146,7 @@ mac_image() {
 	hdiutil create -volname "$NAME" -fs HFS+ -format UDZO -srcfolder "$root" "$image" >/dev/null
 	hdiutil verify "$image" >/dev/null
 	if [ -n "$MAC_SIGN" ]; then
-		codesign --sign "$MAC_SIGN" --timestamp --identifier "$BUNDLE_ID.dmg" "$image"
+		codesign --sign "$MAC_SIGN" --timestamp --identifier "$BUNDLE.dmg" "$image"
 		codesign --verify --strict "$image"
 	fi
 }
@@ -156,12 +157,12 @@ mac_package() {
 	local subs=("$@" "FILE=$FILE")
 	say "macOS: package"
 	pkgbuild --analyze --root "$root" "$WORK/component.plist" >/dev/null
-	# An update goes where WebApps is, by its bundle id, whatever the person named it (its folder's name).
+	# An update goes where it is, by its bundle id, whatever the person named it (its folder's name).
 	plutil -replace 0.BundleIsRelocatable -bool true "$WORK/component.plist"
-	# The installer puts its WebApps in place, with what it carries, even over a newer one.
+	# The installer puts its own in place, with what it carries, even over a newer one.
 	plutil -replace 0.BundleIsVersionChecked -bool false "$WORK/component.plist"
 	mkdir -p "$WORK/mac-pkgs" "$WORK/mac-res"
-	pkgbuild --root "$root" --component-plist "$WORK/component.plist" --identifier "$BUNDLE_ID" \
+	pkgbuild --root "$root" --component-plist "$WORK/component.plist" --identifier "$BUNDLE" \
 		--version "$VERSION" --install-location /Applications "$WORK/mac-pkgs/$FILE.pkg" >/dev/null
 	fill "$HERE/macos/distribution.xml" "$WORK/distribution.xml" "${subs[@]}"
 	for page in welcome conclusion; do fill "$HERE/macos/resources/$page.html" "$WORK/mac-res/$page.html" "${subs[@]}"; done
@@ -194,15 +195,15 @@ build_macos() {
 	say "macOS: $NAME.app (macOS $min or later)"
 	local root="$WORK/mac-root" app="$WORK/mac-root/$NAME.app"
 	mkdir -p "$root"
-	# The droplet hands .webapp files and webapps: links to the launcher.
+	# The droplet hands .webapp files and its links to the launcher.
 	fill "$HERE/macos/launcher.applescript" "$WORK/launcher.applescript" "OPEN=$OPEN"
 	osacompile -o "$app" "$WORK/launcher.applescript"
 	rm -rf "$app/Contents/_CodeSignature" "$app/Contents/Resources/droplet.icns" "$app/Contents/Resources/Assets.car"
 	mkdir -p "$app/Contents/Helpers"
-	lipo -create -output "$app/Contents/Helpers/webapps-shell" "$WORK/darwin-arm64" "$WORK/darwin-amd64"
+	lipo -create -output "$app/Contents/Helpers/$PROGRAM" "$WORK/darwin-arm64" "$WORK/darwin-amd64"
 	# What it carries is in its Resources, where a signed bundle keeps files that aren't code.
 	ship "$app/Contents/Resources"
-	local subs=("NAME=$NAME" "BUNDLE_ID=$BUNDLE_ID" "VERSION=$VERSION" "MIN_MACOS=$min")
+	local subs=("VERSION=$VERSION" "MIN_MACOS=$min")
 	fill "$HERE/macos/Info.plist" "$app/Contents/Info.plist" "${subs[@]}"
 	plutil -lint "$app/Contents/Info.plist" >/dev/null
 	local set="$WORK/AppIcon.iconset" s
@@ -214,7 +215,7 @@ build_macos() {
 	iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$set"
 	xattr -cr "$root"
 	# Signed anew for itself, as its Info.plist and files are now: the program first, then the app (never --deep).
-	codesign "${sign[@]}" "$app/Contents/Helpers/webapps-shell"
+	codesign "${sign[@]}" "$app/Contents/Helpers/$PROGRAM"
 	codesign "${sign[@]}" "$app"
 	codesign --verify --strict --deep "$app"
 
@@ -267,19 +268,21 @@ build_windows() {
 	else
 		cp "$ICONS/icon.ico" "$stage/"
 	fi
-	cp "$HERE/windows/webapps-shell.iss" "$stage/"
+	cp "$HERE/windows/setup.iss" "$stage/"
 	for arch in x64 arm64; do
 		goarch=$([ "$arch" = x64 ] && echo amd64 || echo arm64)
-		say "Windows $arch: WebApps.exe, webapps-shell.exe and the setup of $NAME"
+		say "Windows $arch: $WINDOW.exe, $PROGRAM.exe and the setup of $NAME"
 		mkdir -p "$stage/$arch"
-		gobuild windows "$goarch" "$stage/$arch/webapps-shell.exe"
+		gobuild windows "$goarch" "$stage/$arch/$PROGRAM.exe"
 		# The same program without a console window, for the Start menu, links and files.
-		gobuild windows "$goarch" "$stage/$arch/WebApps.exe" -H=windowsgui
+		gobuild windows "$goarch" "$stage/$arch/$WINDOW.exe" -H=windowsgui
 		cp "$stage/icon.ico" "$stage/$arch/"
 		ship "$stage/$arch"
 		docker run --rm --platform linux/amd64 -v "$stage:/work" -w /work "$INNO_IMAGE" \
 			/Qp "/DArch=$arch" "/DVersion=$VERSION" "/DFileVersion=$FILE_VERSION" "/DStage=$arch" "/DStem=$FILE" \
-			"/DFirstArgs=$FIRST" "/DFirstTitle=$APP_NAME" webapps-shell.iss
+			"/DFirstArgs=$FIRST" "/DFirstTitle=$APP_NAME" "/DTitle=$NAME" "/DProgram=$PROGRAM" "/DWindow=$WINDOW" \
+			"/DSetup=$(identity get setup)" "/DFolder=$(identity get folder)" "/DScheme=$(identity get scheme)" \
+			"/DFiles=$(identity get files)" setup.iss
 	done
 	for file in "$stage"/out/*.exe; do
 		cp "$file" "$DIST/"
@@ -295,15 +298,23 @@ build_linux() {
 		say "Linux $arch: the self-extracting installer of $NAME"
 		local payload="$WORK/linux-$arch" run="$DIST/$FILE-$FILE_VERSION-linux-$arch.run"
 		mkdir -p "$payload"
-		gobuild linux "$arch" "$payload/webapps-shell"
+		gobuild linux "$arch" "$payload/$PROGRAM"
 		cp "$WORK/icon-256.png" "$payload/icon.png"
 		ship "$payload"
-		fill "$HERE/linux/installer.sh" "$run" "VERSION=$VERSION" "ARCH=$arch" "NAME=$NAME" "FILE=$FILE" \
+		fill "$HERE/linux/installer.sh" "$run" "VERSION=$VERSION" "ARCH=$arch" "FILE=$FILE" \
 			"FILE_VERSION=$FILE_VERSION" "OPEN=$OPEN" "CARRIES=$CARRIES"
 		(cd "$payload" && COPYFILE_DISABLE=1 tar -czf - --no-xattrs "${ROOT_OWNED[@]}" ./*) >>"$run"
 		chmod 755 "$run"
 		echo "$run"
 	done
+}
+
+build_program() {
+	local os arch
+	os="${GOOS:-$(go env GOOS)}" arch="${GOARCH:-$(go env GOARCH)}"
+	say "The program for $os/$arch"
+	gobuild "$os" "$arch" "$DIST/$PROGRAM-$os-$arch"
+	echo "$DIST/$PROGRAM-$os-$arch"
 }
 
 # The Windows and Linux icons, kept in ICONS for a build without sips.
@@ -316,8 +327,8 @@ build_icons() {
 
 for t in "${TARGETS[@]}"; do
 	case "$t" in
-	macos | windows | linux | icons) "build_$t" ;;
-	*) echo "Unknown target: $t (macos, windows, linux, icons)" >&2; exit 2 ;;
+	macos | windows | linux | program | icons) "build_$t" ;;
+	*) echo "Unknown target: $t (macos, windows, linux, program, icons)" >&2; exit 2 ;;
 	esac
 done
 say "Built"

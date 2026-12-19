@@ -51,7 +51,7 @@ interface AddOptions {
   open: (id: string) => void;
 }
 
-/** Where the dialog starts: an address given (a webapps: link opened with WebApps), an offer made, or a file. */
+/** Where the dialog starts: an address given (a link of the program's own scheme), an offer made, or a file. */
 export interface AddStart {
   add?: string;
   offer?: string;

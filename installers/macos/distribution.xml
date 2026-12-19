@@ -12,12 +12,12 @@
     </allowed-os-versions>
     <choices-outline>
         <line choice="default">
-            <line choice="@BUNDLE_ID@"/>
+            <line choice="@BUNDLE@"/>
         </line>
     </choices-outline>
     <choice id="default"/>
-    <choice id="@BUNDLE_ID@" visible="false">
-        <pkg-ref id="@BUNDLE_ID@"/>
+    <choice id="@BUNDLE@" visible="false">
+        <pkg-ref id="@BUNDLE@"/>
     </choice>
-    <pkg-ref id="@BUNDLE_ID@" version="@VERSION@" onConclusion="none">@FILE@.pkg</pkg-ref>
+    <pkg-ref id="@BUNDLE@" version="@VERSION@" onConclusion="none">@FILE@.pkg</pkg-ref>
 </installer-gui-script>

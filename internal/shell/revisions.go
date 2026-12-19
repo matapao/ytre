@@ -32,6 +32,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/textutil"
 )
 
@@ -119,7 +120,7 @@ func commitLocked(data, id, message string) (string, error) {
 			}
 		}
 	}
-	sig := &object.Signature{Name: "WebApps", Email: "webapps@localhost", When: time.Now()}
+	sig := &object.Signature{Name: identity.This.Name, Email: identity.This.Scheme + "@localhost", When: time.Now()}
 	h, err := wt.Commit(message, &git.CommitOptions{Author: sig})
 	if errors.Is(err, git.ErrEmptyCommit) {
 		return "", nil

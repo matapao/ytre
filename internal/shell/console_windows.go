@@ -13,8 +13,8 @@ var (
 )
 
 // LeaveConsole closes a terminal that Windows opened for this program alone.
-// Shortcuts from versions before WebApps.exe, such as one kept on the taskbar,
-// open the command-line program. A terminal someone typed in stays.
+// Shortcuts from versions without a program for the desktop, such as one kept
+// on the taskbar, open the command-line program. A terminal someone typed in stays.
 func LeaveConsole() {
 	if consolePrograms.Find() != nil || consoleWindow.Find() != nil || freeConsole.Find() != nil {
 		return

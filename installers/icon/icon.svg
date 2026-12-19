@@ -1,12 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="32"><stop offset="0" stop-color="#2c2f37"/><stop offset="1" stop-color="#101216"/></linearGradient>
-  </defs>
-  <g transform="translate(100 100) scale(25.75)">
-    <rect width="32" height="32" rx="7.2" fill="url(#tile)"/>
-    <rect x="3.5" y="4.25" width="16.5" height="9.5" rx="2.6" fill="#c7d2ff"/>
-    <rect x="6.5" y="15.25" width="16.5" height="9.5" rx="2.6" fill="#b4e8cf"/>
-    <rect x="17" y="6.25" width="12.5" height="22.5" rx="3.4" fill="url(#tile)"/>
-    <rect x="18.5" y="7.75" width="9.5" height="19.5" rx="1.9" fill="#ffcdb8"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- ytre, the outer layer: a ring around what is inside. Drawn with the margin macOS icons have. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#24303f"/>
+  <circle cx="512" cy="512" r="236" fill="none" stroke="#f4f6f8" stroke-width="84"/>
+  <circle cx="512" cy="512" r="72" fill="#8fa3b8"/>
 </svg>

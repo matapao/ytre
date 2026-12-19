@@ -1,14 +1,16 @@
-// Command webapps-shell serves web apps for the person at this computer, with
+// Command ytre serves web apps for the person at this computer, with
 // a chat with their own agent (Claude Code or Codex), and holds every call
 // that leaves the computer until the person lets it through.
 //
-//	webapps-shell open [file | address] start it if it isn't running, and open it (on an app to install)
-//	webapps-shell install ./some-app    install a folder with its app.json, a package (.webapp) or an address
-//	webapps-shell serve                 serve in the foreground
-//	webapps-shell runtimes              which agents are installed and signed in
-//	webapps-shell remote join ...       reach apps from remote devices, through a hub
-//	webapps-shell gateway               pass remote devices' TLS to their hosts (run on a public server)
-//	webapps-shell enroll-service        give each new shell its credentials at the hub (run beside it)
+//	ytre open [file | address] start it if it isn't running, and open it (on an app to install)
+//	ytre install ./some-app    install a folder with its app.json, a package (.webapp) or an address
+//	ytre serve                 serve in the foreground
+//	ytre runtimes              which agents are installed and signed in
+//	ytre remote join ...       reach apps from remote devices, through a hub
+//	ytre gateway               pass remote devices' TLS to their hosts (run on a public server)
+//	ytre enroll-service        give each new shell its credentials at the hub (run beside it)
+//
+// A distribution gives the program its own name (internal/identity).
 package main
 
 import (
@@ -26,10 +28,17 @@ import (
 
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/ytre/internal/agentruntimes"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/shell"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
 )
+
+// usage says how a command is used, with the program's name for each %s.
+func usage(lines string) error {
+	program := identity.This.Program
+	return errors.New("usage: " + strings.ReplaceAll(lines, "%s", program))
+}
 
 // fatal says why the command can't go on, and ends it.
 func fatal(msg string, args ...any) {
@@ -47,12 +56,12 @@ func main() {
 	switch cmd {
 	case "runtimes":
 		if len(args) > 1 {
-			fatal("usage: webapps-shell runtimes [URL]")
+			fatal(usage("%s runtimes [URL]").Error())
 		}
 		if err := agentruntimes.UseLoginPath(context.Background()); err != nil {
 			slog.Warn("the login shell's PATH isn't read", "err", err)
 		}
-		url := "http://127.0.0.1:8099/mcp"
+		url := "http://" + identity.This.Address + "/mcp"
 		if len(args) > 0 {
 			url = args[0]
 		}
@@ -61,15 +70,15 @@ func main() {
 	case "open":
 		shell.LeaveConsole()
 		fs := flag.NewFlagSet("open", flag.ExitOnError)
-		addr := fs.String("addr", "127.0.0.1:8099", "the shell's address")
+		addr := fs.String("addr", identity.This.Address, "the shell's address")
 		data := fs.String("data", shell.DefaultData(), "the shell's data folder")
 		app := fs.String("app", "", "the id of an installed app to open, in place of the shell's first page")
 		browser := fs.Bool("browser", false, "use the default browser instead of a dedicated window")
 		_ = fs.Parse(reorder(args))
 		if fs.NArg() > 1 {
-			fatal("usage: webapps-shell open [-browser] [flags] [file or link]")
+			fatal(usage("%s open [-browser] [flags] [file or link]").Error())
 		}
-		// A package file or an address opened with WebApps (a .webapp, a webapps: link): offered to install.
+		// A package file or an address opened with it (a .webapp, a link of its scheme): offered to install.
 		open := shell.Open
 		if *browser {
 			open = shell.OpenBrowser
@@ -86,7 +95,7 @@ func main() {
 		graph := fs.String("graph", "", "the graph file used with serve, if any")
 		_ = fs.Parse(reorder(args))
 		if fs.NArg() != 1 {
-			fatal("usage: webapps-shell install [-data D] [-graph FILE] [-id APP] <app folder | package file | address>")
+			fatal(usage("%s install [-data D] [-graph FILE] [-id APP] <app folder | package file | address>").Error())
 		}
 		app, err := (shell.Options{Data: *data, Graph: *graph}).InstallFrom(context.Background(), fs.Arg(0), *id)
 		if err != nil {
@@ -96,7 +105,7 @@ func main() {
 		return
 	case "remote":
 		if len(args) == 0 || args[0] != "join" {
-			fatal("usage: webapps-shell remote join -hub URL -creds FILE [-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE]")
+			fatal(usage("%s remote join -hub URL -creds FILE [-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE]").Error())
 		}
 		if err := remoteJoin(args[1:]); err != nil {
 			fatal(cmd+" failed", "err", err)
@@ -122,7 +131,7 @@ func main() {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	var o shell.Options
 	fs.StringVar(&o.Graph, "graph", "", "graph JSON file; without one the graph starts empty, and apps and their connections add to it")
-	fs.StringVar(&o.Addr, "addr", "127.0.0.1:8099", "HTTP address: the shell at /, Streamable HTTP MCP at /mcp, the approvals API at /boxes and /rules")
+	fs.StringVar(&o.Addr, "addr", identity.This.Address, "HTTP address: the shell at /, Streamable HTTP MCP at /mcp, the approvals API at /boxes and /rules")
 	fs.StringVar(&o.Data, "data", shell.DefaultData(), "the shell's data folder: its token, apps, their state, folders and connections, rules and log")
 	fs.BoolVar(&o.Stdio, "stdio", false, "serve MCP over stdio, for clients that start the server themselves")
 	fs.IntVar(&o.MaxChars, "max-chars", 20000, "longest text in one result; graph_result pages through the rest")
@@ -130,11 +139,11 @@ func main() {
 	fs.StringVar(&o.AskIn, "ask-in-client", "none", "also ask clients that declare elicitation, in their own UI: none (approvers only), outbox, or both. Only for clients that show the question to a person: some answer on their own in unattended modes")
 	fs.StringVar(&o.Rules, "rules", "", "file that keeps rules added by approvers across restarts (default: rules.json in the data folder)")
 	fs.StringVar(&o.Log, "log", "", "file the decision log is appended to, JSON lines (default: log.jsonl in the data folder)")
-	fs.StringVar(&o.Catalogue, "catalogue", shell.DefaultCatalogue, "the catalogue of apps to add that the shell shows first (webapps.json)")
+	fs.StringVar(&o.Catalogue, "catalogue", shell.DefaultCatalogue(), "the catalogue of apps to add that the shell shows first (webapps.json)")
 	fs.StringVar(&o.Enroll, "enroll", "", "a file saying where the shell enrolls at a hub as its hub switch is turned on: {hub, zone, creds, ca}")
 	_ = fs.Parse(args)
 	if fs.NArg() > 0 {
-		fatal("usage: webapps-shell serve [flags]")
+		fatal(usage("%s serve [flags]").Error())
 	}
 	// Interrupted, told to stop or its terminal closed, the shell stops its
 	// turns' runtimes first.
@@ -209,23 +218,23 @@ func gateway(args []string) error {
 	key := fs.String("key", "", "its private key (PEM)")
 	_ = fs.Parse(reorder(args))
 	conf.Zone, conf.ConnZone = strings.ToLower(conf.Zone), strings.ToLower(conf.ConnZone)
-	usage := fmt.Errorf("usage: webapps-shell gateway -hub URL -creds FILE [-route NAME=HOST] [-edge NAME=HOST] [-pair NAME] [-zone DOMAIN] [-connector-zone DOMAIN] [-cert FILE -key FILE] [-ca FILE] [-listen :443]\n" +
-		"       webapps-shell gateway -control -hub URL -creds FILE -connector-zone DOMAIN -cert FILE -key FILE [-client-cert FILE -client-key FILE] [-ca FILE] [-listen :443]")
+	wrong := usage("%s gateway -hub URL -creds FILE [-route NAME=HOST] [-edge NAME=HOST] [-pair NAME] [-zone DOMAIN] [-connector-zone DOMAIN] [-cert FILE -key FILE] [-ca FILE] [-listen :443]\n" +
+		"       %s gateway -control -hub URL -creds FILE -connector-zone DOMAIN -cert FILE -key FILE [-client-cert FILE -client-key FILE] [-ca FILE] [-listen :443]")
 	terminatesTLS := conf.Zone != "" || len(conf.Edge) > 0 || conf.Pair != "" || conf.ConnZone != ""
 	if fs.NArg() != 0 || *hub == "" || *creds == "" || terminatesTLS != (*cert != "") || terminatesTLS != (*key != "") {
-		return usage
+		return wrong
 	}
 	if conf.Control {
 		if conf.ConnZone == "" ||
 			len(conf.Routes) > 0 || len(conf.Edge) > 0 || conf.Zone != "" || conf.Pair != "" {
-			return usage
+			return wrong
 		}
 	} else if len(conf.Routes) == 0 && len(conf.Edge) == 0 && conf.Zone == "" && conf.Pair == "" {
-		return usage
+		return wrong
 	}
 	if *clientCert != "" || *clientKey != "" {
 		if !conf.Control || *clientCert == "" || *clientKey == "" {
-			return usage
+			return wrong
 		}
 		client, err := tls.LoadX509KeyPair(*clientCert, *clientKey)
 		if err != nil {
@@ -277,7 +286,7 @@ func enrollService(args []string) error {
 	ca := fs.String("ca", "", "the hub's own CA (PEM)")
 	_ = fs.Parse(reorder(args))
 	if fs.NArg() != 0 || *hub == "" || *creds == "" || *signer == "" {
-		return fmt.Errorf("usage: webapps-shell enroll-service -hub URL -creds FILE -signer FILE [-account KEY] [-operator-jwt FILE -account-jwt FILE] [-ca FILE]")
+		return usage("%s enroll-service -hub URL -creds FILE -signer FILE [-account KEY] [-operator-jwt FILE -account-jwt FILE] [-ca FILE]")
 	}
 	seed, err := os.ReadFile(*signer)
 	if err != nil {
@@ -332,8 +341,8 @@ func remoteJoin(args []string) error {
 	}
 	conf.Home, conf.Zone, conf.ConnZone = strings.ToLower(conf.Home), strings.ToLower(conf.Zone), strings.ToLower(conf.ConnZone)
 	if fs.NArg() != 0 || conf.Hub == "" || *creds == "" || len(conf.Public) == 0 && conf.Home == "" && conf.Zone == "" && conf.Wrap == "" {
-		return fmt.Errorf("usage: webapps-shell remote join -hub URL -creds FILE [-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-data D]\n" +
-			"       webapps-shell remote join -hub URL -creds FILE -control -connector-zone DOMAIN -wrap PAGES -gateway-pin HEX -host-signer KEY [-ca FILE] [-data D]")
+		return usage("%s remote join -hub URL -creds FILE [-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-data D]\n" +
+			"       %s remote join -hub URL -creds FILE -control -connector-zone DOMAIN -wrap PAGES -gateway-pin HEX -host-signer KEY [-ca FILE] [-data D]")
 	}
 	got, err := shell.RemoteJoin(*data, conf, *creds, *ca)
 	if err != nil {

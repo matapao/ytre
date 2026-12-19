@@ -1,11 +1,14 @@
 package shell
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 func TestRemotePublicDownloads(t *testing.T) {
@@ -20,13 +23,14 @@ func TestRemotePublicDownloads(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const mac = "/WebApps.dmg"
-	const image = `{"system":"macos","arch":"universal","url":"https://` + homeName + mac + `","version":"0.1.5","signing":"notarized"}`
-	const list = `[` + image + `,
-		{"system":"linux","arch":"amd64","url":"https://` + homeName + `/WebApps-linux-amd64.run","version":"0.1.3","signing":"unsigned"},
-		{"system":"linux","arch":"arm64","url":"https://` + homeName + `/WebApps-linux-arm64.run","version":"0.1.3","signing":"unsigned"},
-		{"system":"windows","arch":"x64","url":"https://` + homeName + `/WebApps-windows-x64-setup.exe","version":"0.1.3","signing":"unsigned"},
-		{"system":"windows","arch":"arm64","url":"https://` + homeName + `/WebApps-windows-arm64-setup.exe","version":"0.1.3","signing":"unsigned"}]`
+	name := "/" + identity.This.Name
+	mac := name + ".dmg"
+	image := `{"system":"macos","arch":"universal","url":"https://` + homeName + mac + `","version":"0.1.5","signing":"notarized"}`
+	list := `[` + image + `,
+		{"system":"linux","arch":"amd64","url":"https://` + homeName + name + `-linux-amd64.run","version":"0.1.3","signing":"unsigned"},
+		{"system":"linux","arch":"arm64","url":"https://` + homeName + name + `-linux-arm64.run","version":"0.1.3","signing":"unsigned"},
+		{"system":"windows","arch":"x64","url":"https://` + homeName + name + `-windows-x64-setup.exe","version":"0.1.3","signing":"unsigned"},
+		{"system":"windows","arch":"arm64","url":"https://` + homeName + name + `-windows-arm64-setup.exe","version":"0.1.3","signing":"unsigned"}]`
 	write("installers.json", list)
 	if status, body, _ := r.fetch("GET", homeName, "/shell/public"); status != 200 ||
 		strings.Count(body, `"signing":"notarized"`) != 1 || strings.Count(body, `"signing":"unsigned"`) != 4 ||
@@ -38,10 +42,10 @@ func TestRemotePublicDownloads(t *testing.T) {
 	}
 	for _, item := range []struct{ path, media string }{
 		{mac, "application/x-apple-diskimage"},
-		{"/WebApps-linux-amd64.run", "application/octet-stream"},
-		{"/WebApps-linux-arm64.run", "application/octet-stream"},
-		{"/WebApps-windows-x64-setup.exe", "application/octet-stream"},
-		{"/WebApps-windows-arm64-setup.exe", "application/octet-stream"},
+		{name + "-linux-amd64.run", "application/octet-stream"},
+		{name + "-linux-arm64.run", "application/octet-stream"},
+		{name + "-windows-x64-setup.exe", "application/octet-stream"},
+		{name + "-windows-arm64-setup.exe", "application/octet-stream"},
 	} {
 		write("downloads"+item.path, "installer "+item.path)
 		status, body, h := r.fetch("GET", homeName, item.path)
@@ -59,11 +63,11 @@ func TestRemotePublicDownloads(t *testing.T) {
 		}
 	}
 	if st, b, h := r.at(homeName, "GET", mac, "", map[string]string{"Range": "bytes=2-5"}); st != 206 ||
-		b != "stal" || h.Get("Content-Range") != "bytes 2-5/22" {
+		b != "stal" || h.Get("Content-Range") != fmt.Sprintf("bytes 2-5/%d", len("installer "+mac)) {
 		t.Errorf("resume: %d %v", st, h)
 	}
-	if st, _, h := r.at(homeName, "GET", mac, "", map[string]string{"Range": "bytes=22-"}); st != 416 ||
-		h.Get("Content-Range") != "bytes */22" {
+	if st, _, h := r.at(homeName, "GET", mac, "", map[string]string{"Range": fmt.Sprintf("bytes=%d-", len("installer "+mac))}); st != 416 ||
+		h.Get("Content-Range") != fmt.Sprintf("bytes */%d", len("installer "+mac)) {
 		t.Errorf("past end: %d %v", st, h)
 	}
 	if st, _, _ := r.fetch("POST", homeName, mac); st != 405 {
@@ -72,8 +76,8 @@ func TestRemotePublicDownloads(t *testing.T) {
 	if st, _, _ := r.at(homeName, "GET", mac, "", map[string]string{"Host": pubName}); st != 421 {
 		t.Errorf("wrong host: %d", st)
 	}
-	for _, path := range []string{"/downloads/", "/downloads/WebApps.dmg", "/installers.json", "/remote.json",
-		"/WebApps.dmg/", "/%57ebApps.dmg", "/other/../WebApps.dmg", mac + "?as=another", mac + "?"} {
+	for _, path := range []string{"/downloads/", "/downloads" + mac, "/installers.json", "/remote.json",
+		mac + "/", fmt.Sprintf("/%%%X", mac[1]) + mac[2:], "/other/.." + mac, mac + "?as=another", mac + "?"} {
 		if st, _, _ := r.fetch("GET", homeName, path); st != 404 {
 			t.Errorf("unexpected download at %s: %d", path, st)
 		}
@@ -93,21 +97,21 @@ func TestRemotePublicDownloads(t *testing.T) {
 		}
 	}
 	write("installers.json", strings.Replace(list, `"arch":"x64"`, `"arch":"arm64"`, 1))
-	if st, _, _ := r.fetch("GET", homeName, "/WebApps-windows-x64-setup.exe"); st != 404 {
+	if st, _, _ := r.fetch("GET", homeName, name+"-windows-x64-setup.exe"); st != 404 {
 		t.Fatalf("Windows download with the wrong architecture: %d", st)
 	}
 	// Retired files must remain unavailable even before an operator replaces an old manifest.
-	const retired = "/WebApps-Desktop.dmg"
+	retired := name + "-Desktop.dmg"
 	write("downloads"+retired, "old build")
 	write("installers.json", `[`+image+`,
 		{"system":"macos","arch":"universal","url":"https://`+homeName+retired+`","bytes":123},
-		{"system":"windows","arch":"x64","url":"https://example.com/release/WebApps%2DDesktop-windows-x64-setup.exe?old"},
+		{"system":"windows","arch":"x64","url":"https://example.com/release`+name+`%2DDesktop-windows-x64-setup.exe?old"},
 		{"system":"windows"}]`)
 	if status, body, _ := r.fetch("GET", homeName, "/shell/public"); status != 200 ||
 		!strings.Contains(body, `"installers":[`+image+`,{"system":"windows"}]`) {
 		t.Fatalf("expected the current Mac build and Windows placeholder: %d %s", status, body)
 	}
-	for _, path := range []string{retired, "/WebApps-windows-x64-setup.exe", "/WebApps-windows-arm64-setup.exe"} {
+	for _, path := range []string{retired, name + "-windows-x64-setup.exe", name + "-windows-arm64-setup.exe"} {
 		for _, method := range []string{"GET", "HEAD"} {
 			if st, _, _ := r.fetch(method, homeName, path); st != 404 {
 				t.Errorf("unexpected %s download %s: %d", method, path, st)
@@ -123,15 +127,16 @@ func TestRemotePublicDownloads(t *testing.T) {
 }
 
 func TestPublicInstallerLinks(t *testing.T) {
+	mac := "/" + identity.This.Name + ".dmg"
 	dir := appFolder(t, map[string]string{
-		"installers.json": `[{"system":"macos","arch":"universal","url":"https://` + homeName + `/WebApps.dmg"}]`,
-		"WebApps.dmg":     "private",
+		"installers.json": `[{"system":"macos","arch":"universal","url":"https://` + homeName + mac + `"}]`,
+		mac[1:]:           "private",
 	})
 	rm := &remote{dir: dir}
 	rejected := func() {
 		t.Helper()
 		w := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(t.Context(), "GET", "/WebApps.dmg", nil)
+		req := httptest.NewRequestWithContext(t.Context(), "GET", mac, nil)
 		req.Host = homeName
 		rm.public(w, req, nil, homeName, "", true)
 		if w.Code != 404 || strings.Contains(w.Body.String(), "private") || w.Header().Get("Content-Disposition") != "" {
@@ -149,8 +154,8 @@ func TestPublicInstallerLinks(t *testing.T) {
 	if err := os.Mkdir(downloads, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(downloads, "WebApps.dmg")
-	if err := os.Symlink("../WebApps.dmg", file); err != nil {
+	file := filepath.Join(downloads, mac[1:])
+	if err := os.Symlink(".."+mac, file); err != nil {
 		t.Fatal(err)
 	}
 	rejected()

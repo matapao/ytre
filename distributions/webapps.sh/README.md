@@ -1,0 +1,50 @@
+# webapps.sh
+
+webapps.sh is ytre’s first distribution. People visit [webapps.sh](https://webapps.sh/), download WebApps there and see
+that name on their computer. It is ytre as it is, with the names, icons and domains in this folder.
+
+## Install WebApps
+
+| System | Installation |
+| --- | --- |
+| macOS | Open [WebApps.dmg](https://webapps.sh/WebApps.dmg), drag WebApps into Applications and eject the disk image. One download covers Apple silicon and Intel. |
+| Linux | Choose your processor and run `sh WebApps-linux-amd64.run` or `sh WebApps-linux-arm64.run`. |
+| Windows | Use a private invitation. Choose x64 or ARM64 and run the downloaded installer. |
+
+The Mac app is signed and notarized. The Linux and Windows installers are unsigned.
+[ytre’s README](../../README.md) says how to use it. On the command line the program is `webapps-shell`.
+
+## The names it sets
+
+[identity.json](identity.json) has them all. Every copy people have was installed by these names, and an update finds it
+by them, so they never change.
+
+| What | Name |
+| --- | --- |
+| The app, its window, the disk image and the menu entry | `WebApps` |
+| The program, and how the installers’ file names start | `webapps-shell` |
+| On Windows, the program the menu entry, links and files open | `WebApps.exe` |
+| macOS bundle | `sh.webapps.shell`, and `sh.webapps.shell.dmg` for the disk image |
+| Windows installer | AppId `webapps-shell`, in `{autopf}\WebApps`, with `WebApps.App` for `.webapp` files |
+| Linux | `~/.local/opt/webapps-shell` and `~/.local/share/applications/webapps-shell.desktop` |
+| Data folder | `webapps-shell`, where each system keeps an app’s data |
+| Links that open it | `webapps:` |
+| Address on the computer | `127.0.0.1:8099`, and ports from `47100` for devices on the same network |
+| Cookie that signs a device in | `webapps-device` |
+| Certificate for direct access | `webapps shell` and the computer’s address |
+| Domains | `webapps.sh` for downloads and apps to add, `p.webapps.sh` for people’s pages through the hub |
+
+[icon](icon) has the installers’ icons, [page](page) those of the interface, and [fly.toml](fly.toml) runs the page host for `p.webapps.sh`.
+The `.webapp` format, the paths under `/.webapps/` and the names apps and agents use belong to ytre, whichever the distribution.
+
+## Build it
+
+From the repository root:
+
+```sh
+DISTRIBUTION=distributions/webapps.sh installers/build.sh windows linux
+DISTRIBUTION=distributions/webapps.sh GOOS=linux GOARCH=amd64 installers/build.sh program
+```
+
+The first makes the installers and the second a server’s program. The Mac disk image needs a Mac:
+[build.sh](../../installers/build.sh) says what it takes to sign it.

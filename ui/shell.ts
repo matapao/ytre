@@ -5,7 +5,7 @@
 // history, tabs, windows and bookmarks do the rest. Installed windows have
 // their own navigation handle because the browser toolbar is absent.
 
-import { w, lang } from "./words.js";
+import { lang, program, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
@@ -82,7 +82,7 @@ function showParts(): void {
     const make = document.getElementById(id);
     if (make) make.hidden = !canMake();
   }
-  $("apps-how").replaceChildren(...(canEdit() && !parts.creator ? [w("addFirst")] : withCode(w("appsHow"), "webapps-shell install <folder>")));
+  $("apps-how").replaceChildren(...(canEdit() && !parts.creator ? [w("addFirst")] : withCode(w("appsHow"), program + " install <folder>")));
 }
 
 function takeParts(next: Parts): void {
@@ -119,8 +119,8 @@ function showNoToken(): void {
     return;
   }
   $("no-token-title").textContent = w("noTokenTitle");
-  $("no-token-why").replaceChildren(...withCode(w("noTokenWhy"), "webapps-shell"));
-  $("no-token-how").replaceChildren(...withCode(w("noTokenHow"), "webapps-shell open -browser"));
+  $("no-token-why").replaceChildren(...withCode(w("noTokenWhy"), program));
+  $("no-token-how").replaceChildren(...withCode(w("noTokenHow"), program + " open -browser"));
   $("no-token").hidden = false;
   window.addEventListener("hashchange", () => {
     const params = new URLSearchParams(location.hash.slice(1));
@@ -689,7 +689,7 @@ function showAdd(start: AddStart = {}): void {
   openAdd({ appsChanged: loadApps, open: (id) => go({ kind: "panes", layout: "cols", panes: [id], sizes: [100] }) }, start);
 }
 
-/** What webapps-shell open was given (a .webapp file, a webapps: link), taken from the address: shown in Add an app. */
+/** What the program's open command was given (a .webapp file, a link of its scheme), taken from the address: shown in Add an app. */
 function takeAddStart(): AddStart | null {
   const params = new URLSearchParams(location.hash.slice(1));
   const add = params.get("add");

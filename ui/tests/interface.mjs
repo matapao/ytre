@@ -14,7 +14,11 @@ const browser = [process.env.CHROME_BIN, "/usr/bin/google-chrome", "/usr/bin/chr
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((path) => path && existsSync(path));
 
 const page = new URL("../../internal/shell/page/", import.meta.url);
-const html = await readFile(new URL("index.html", page), "utf8");
+const identity = JSON.parse(await readFile(new URL("../../internal/identity/ytre.json", import.meta.url), "utf8"));
+/** A file of the page as the shell serves it, with the names of the build filled in (internal/shell/page.go). */
+const served = async (file) => (await readFile(new URL(file, page), "utf8"))
+  .replaceAll("@NAME@", identity.name).replaceAll("@PROGRAM@", identity.program);
+const html = await served("index.html");
 
 test("the installed shell can draw behind the status bar", async () => {
   const manifest = JSON.parse(await readFile(new URL("manifest.json", page), "utf8"));

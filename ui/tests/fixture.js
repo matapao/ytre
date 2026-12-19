@@ -13,7 +13,7 @@ if (role === "legacy") {
   delete JSON.rawJSON;
 }
 Object.defineProperty(navigator, "languages", { value: [locale] });
-const { w, lang } = await import("/shell/js/words.js");
+const { w, lang, program } = await import("/shell/js/words.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
@@ -207,7 +207,7 @@ async function hubSwitch() {
   const ready = { direct: false, joined: false, canJoin: true, sealedRelay: true };
   push({ direct: false, joined: false });
   await until(() => on.disabled && status.textContent === w("remoteNotJoined"), "missing unconfigured hub hint");
-  check(!status.textContent.includes("webapps-shell"), "settings required a command");
+  check(!status.textContent.includes(program), "settings required a command");
   push(ready);
   await until(() => !on.disabled && status.textContent === w("remoteCanJoin"), "hub switch unavailable");
   check(!query("#remote-master").hidden && query("#remote-on-label").textContent === w("remoteSwitchSealed"),

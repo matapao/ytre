@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // zipOf is a package of files, by name.
@@ -119,11 +121,11 @@ func TestCatalogueInstall(t *testing.T) {
 	if st != 200 || got.Catalogue == nil || len(got.Catalogue.Apps) != 2 || got.Catalogue.From != s.URL+wellKnown {
 		t.Fatalf("a page of the site: %d %+v", st, got)
 	}
-	st, got = e.offer(t, `{"from":"webapps://install?from=`+s.URL+wellKnown+`&id=notes"}`, asJSON)
+	st, got = e.offer(t, `{"from":"`+identity.This.Scheme+`://install?from=`+s.URL+wellKnown+`&id=notes"}`, asJSON)
 	if st != 200 || got.Offer == nil || got.Offer.App.ID != "notes" || got.Offer.Installed != nil ||
 		!strings.HasPrefix(got.Offer.Icon, "data:image/svg+xml;base64,") || len(got.Offer.Reaches) != 1 ||
 		got.Offer.Site != strings.TrimPrefix(s.URL, "http://") {
-		t.Fatalf("a webapps: link: %d %+v", st, got)
+		t.Fatalf("the program's own link: %d %+v", st, got)
 	}
 	if _, ok := e.s.installed("notes"); ok {
 		t.Fatal("installed before the person's word")

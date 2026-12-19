@@ -22,6 +22,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // directEnv is a shell joined to no hub, its apps' direct listeners on
@@ -229,7 +231,7 @@ func TestDirectDevice(t *testing.T) {
 	}
 	var cookie *http.Cookie
 	for _, k := range paired.Cookies() {
-		if k.Name == "__Host-webapps-device" {
+		if k.Name == deviceCookie {
 			cookie = k
 		}
 	}
@@ -272,7 +274,7 @@ func TestDirectDevice(t *testing.T) {
 	}
 	var appCookie *http.Cookie
 	for _, k := range entered.Cookies() {
-		if k.Name == "__Host-webapps-device-demo" {
+		if k.Name == deviceCookie+"-demo" {
 			appCookie = k
 		}
 	}
@@ -468,7 +470,7 @@ func TestDirectUpgrade(t *testing.T) {
 	code := rm.newCode(scope{All: true})
 	form := url.Values{"code": {code.code}, "name": {"Phone"}}.Encode()
 	res, err := d.get("POST", addr, pairPath, form, map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": addr})
-	if err != nil || res.StatusCode != 303 || len(res.cookies) != 1 || res.cookies[0].Name != "webapps-device" || res.cookies[0].Secure {
+	if err != nil || res.StatusCode != 303 || len(res.cookies) != 1 || res.cookies[0].Name != identity.This.Cookie || res.cookies[0].Secure {
 		t.Fatal("existing HTTP pairing unavailable")
 	}
 	rm.mu.Lock()

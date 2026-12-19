@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
-// packageData is the data folder of the packaged WebApps, in the home folder.
+// packageData is the data folder of the packaged program, in the home folder.
 // Windows keeps what a package writes under AppData from the browser and the
 // agents it starts, and removes it with the package.
-const packageData = ".webapps-shell"
+func packageData() string { return "." + identity.This.Data }
 
 var errMoveBusy = errors.New("WebApps from the earlier installer is still open or working. Close its window, let any work finish, then open WebApps again. Your apps and data then move to this version")
 
@@ -28,7 +30,7 @@ func adoptData(ctx context.Context, addr, data string) error {
 	if err != nil {
 		return err
 	}
-	return moveData(ctx, addr, filepath.Join(local, "webapps-shell"), data)
+	return moveData(ctx, addr, filepath.Join(local, identity.This.Data), data)
 }
 
 // moveData renames the data folder old to data, whole or not at all, unless

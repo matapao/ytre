@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 )
 
 func TestInvalidReplacementPreservesApp(t *testing.T) {
@@ -708,7 +709,7 @@ func TestToolResolutionPreservesDistinctNames(t *testing.T) {
 func TestBackupDoesNotFollowLinksBackToProfile(t *testing.T) {
 	e := newShell(t)
 	parent := filepath.Dir(e.data)
-	backups := filepath.Join(parent, "WebApps")
+	backups := filepath.Join(parent, identity.This.Name)
 	if err := os.Mkdir(backups, 0700); err != nil {
 		t.Fatal(err)
 	}

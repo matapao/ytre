@@ -7,6 +7,8 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 var (
@@ -25,12 +27,11 @@ func packaged() bool {
 	return status == uintptr(syscall.ERROR_INSUFFICIENT_BUFFER)
 }
 
-// ShowError tells the person why WebApps didn't open, when there is no
-// terminal to say it in: WebApps.exe, which the Start menu, links and files
-// open, has none.
+// ShowError tells the person why it didn't open, when there is no terminal to
+// say it in: the program that the Start menu, links and files open has none.
 func ShowError(err error) {
 	exe, _ := os.Executable()
-	if err == nil || !leftConsole && !strings.EqualFold(filepath.Base(exe), "WebApps.exe") || messageBox.Find() != nil {
+	if err == nil || !leftConsole && !strings.EqualFold(filepath.Base(exe), identity.This.Window+".exe") || messageBox.Find() != nil {
 		return
 	}
 	text := err.Error()

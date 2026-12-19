@@ -3,8 +3,11 @@
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 from io import StringIO
+import json
 import os
 from pathlib import Path
+import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -13,8 +16,158 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
 
+import identity
 import smoke
 from stage import stage
+
+ROOT = Path(__file__).resolve().parent.parent
+WEBAPPS = ROOT / "distributions/webapps.sh"
+
+# How a computer finds an installed WebApps. An update looks for these, so they never change.
+WEBAPPS_NAMES = {
+    "macos download": "WebApps.dmg",
+    "macos app": "WebApps.app",
+    "macos program": "webapps-shell",
+    "macos name": "WebApps",
+    "macos bundle": "sh.webapps.shell",
+    "macos image": "sh.webapps.shell.dmg",
+    "macos scheme": "webapps",
+    "windows download": "webapps-shell-1.2.3-windows-x64-setup.exe",
+    "windows programs": {"webapps-shell.exe", "WebApps.exe"},
+    "windows id": "webapps-shell",
+    "windows name": "WebApps",
+    "windows folder": r"{autopf}\WebApps",
+    "windows shortcut": r"{autoprograms}\WebApps.lnk",
+    "windows files": r"Software\Classes\WebApps.App",
+    "windows scheme": r"Software\Classes\webapps",
+    "linux download": "webapps-shell-1.2.3-linux-amd64.run",
+    "linux name": "WebApps",
+    "linux folder": "/home/p/.local/opt/webapps-shell",
+    "linux command": "/home/p/.local/bin/webapps-shell",
+    "linux menu": "/home/p/.local/share/applications/webapps-shell.desktop",
+    "linux types": "/home/p/.local/share/mime/packages/webapps-shell.xml",
+    "linux data": "/home/p/.config/webapps-shell",
+    "linux scheme": "webapps",
+    "macos data": "~/Library/Application Support/webapps-shell",
+}
+
+
+def linux_installer(**values):
+    """The Linux installer as build.sh fills it in for webapps.sh, without its payload."""
+    template = (ROOT / "installers/linux/installer.sh").read_text(encoding="utf-8")
+    return identity.fill(template, identity.read(WEBAPPS), OPEN="open", CARRIES="", VERSION="1", **values)
+
+
+def names(distribution):
+    """Builds every installer of a distribution with stand-ins for the tools, and reads the names in them."""
+    with TemporaryDirectory() as tmp:
+        home = Path(tmp).resolve()
+        tools, dist, kept = home / "bin", home / "out", home / "kept"
+        tools.mkdir()
+        kept.mkdir()
+        (tools / "python3").symlink_to(sys.executable)
+        for name in "awk bash cat chmod cp dirname grep gzip ln ls mkdir mktemp mv readlink rm sort tail tar touch".split():
+            (tools / name).symlink_to(shutil.which(name))
+        mock = tools / "mock"
+        mock.write_text(r"""#!/bin/sh
+set -eu
+name=${0##*/}
+echo "$name $*" >> "$HOME/log"
+case "$name" in
+    go) while [ $# -gt 0 ]; do if [ "$1" = -o ]; then echo program > "$2"; fi; shift; done ;;
+    otool) echo "minos 13.0" ;;
+    osacompile) mkdir -p "$2/Contents/Resources"; cp "$3" "$HOME/kept/launcher" ;;
+    lipo) : > "$3" ;;
+    hdiutil) if [ "$1" = create ]; then for image do :; done; cp -R "$9" "$HOME/kept/image"; : > "$image"; fi ;;
+    docker)
+        for arg do case "$arg" in *:/work) stage=${arg%:/work} ;; /DArch=*) arch=${arg#*=} ;; /DStem=*) stem=${arg#*=} ;; /DFileVersion=*) version=${arg#*=} ;; /D*) printf '%s\n' "${arg#/D}" ;; esac; done > "$HOME/kept/defines"
+        ls "$stage/$arch" > "$HOME/kept/stage"
+        cp "$stage/setup.iss" "$HOME/kept/"
+        : > "$stage/out/$stem-$version-windows-$arch-setup.exe" ;;
+esac
+""")
+        mock.chmod(0o700)
+        for name in "go otool osacompile iconutil plutil xattr lipo codesign hdiutil docker sips".split():
+            (tools / name).symlink_to(mock)
+        env = dict(PATH=str(tools), HOME=str(home), SRC=str(home), TMPDIR=str(home), DIST=str(dist), VERSION="1.2.3",
+                   MAC_SIGN="", DISTRIBUTION=str(distribution))
+        # Icons come from the folder, as on a computer without sips, but for the Mac.
+        result = subprocess.run(["bash", ROOT / "installers/build.sh", "macos"], env=env, capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stderr
+        (tools / "sips").unlink()
+        result = subprocess.run(["bash", ROOT / "installers/build.sh", "windows", "linux"], env=env, capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stderr
+
+        app, = (p for p in (kept / "image").iterdir() if p.name.endswith(".app"))
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        program, = (app / "Contents/Helpers").iterdir()
+        assert f"Contents/Helpers/{program.name}" in (kept / "launcher").read_text()
+        assert [t["UTTypeIdentifier"] for t in info["UTExportedTypeDeclarations"]] == ["sh.webapps.app"]
+
+        defines = dict(line.split("=", 1) for line in (kept / "defines").read_text().splitlines())
+        setup = re.sub(r"\{#(\w+)\}", lambda m: defines.get(m[1], m[0]), (kept / "setup.iss").read_text(encoding="utf-8"))
+        one = lambda pattern, text: re.search(pattern, text, re.M)[1]
+        download, = (p.name for p in dist.iterdir() if "windows-x64" in p.name)
+
+        run, = (p for p in dist.iterdir() if "linux-amd64" in p.name)
+        head = run.read_bytes().split(b"\n__PAYLOAD__\n")[0].decode()
+        shown = head[head.index("NAME="):head.index("YES=0")]
+        shown += 'printf "%s\n" "$NAME" "$DIR" "$LINK" "$DESKTOP" "$MIME" "$DATA" "$SCHEME"'
+        linux = subprocess.run(["/bin/sh", "-euc", shown], env={"HOME": "/home/p"}, capture_output=True, text=True, check=True).stdout.splitlines()
+        conclusion = identity.fill((ROOT / "installers/macos/resources/conclusion.html").read_text(), identity.read(distribution))
+        image, = (p.name for p in dist.iterdir() if p.suffix == ".dmg")
+        return {
+            "macos download": image,
+            "macos app": app.name,
+            "macos program": program.name,
+            "macos name": info["CFBundleName"],
+            "macos bundle": info["CFBundleIdentifier"],
+            "macos image": info["CFBundleIdentifier"] + ".dmg",
+            "macos scheme": info["CFBundleURLTypes"][0]["CFBundleURLSchemes"][0],
+            "macos data": one(r"(~/Library/Application Support/[^.]+)\.", conclusion),
+            "windows download": download,
+            "windows programs": {n for n in (kept / "stage").read_text().split() if n.endswith(".exe")},
+            "windows id": one(r"^AppId=(.*)$", setup),
+            "windows name": one(r"^AppName=(.*)$", setup),
+            "windows folder": one(r"^DefaultDirName=(.*)$", setup),
+            "windows shortcut": one(r"ExpandConstant\('(\{autoprograms\}[^']+\.lnk)'\)", setup),
+            "windows files": one(r"PackageKey = '(.*)';", setup),
+            "windows scheme": one(r"LinkKey = '(.*)';", setup),
+            "linux download": run.name,
+            **dict(zip(("linux name", "linux folder", "linux command", "linux menu", "linux types", "linux data", "linux scheme"), linux)),
+        }
+
+
+@unittest.skipIf(os.name == "nt", "POSIX build script")
+class IdentityTests(unittest.TestCase):
+    def test_webapps_sh_installs_by_the_names_it_always_had(self):
+        self.assertEqual(names(WEBAPPS), WEBAPPS_NAMES)
+
+    def test_a_plain_build_shares_none_of_them(self):
+        plain = names("")
+        self.assertEqual(set(plain), set(WEBAPPS_NAMES))
+        for what, name in plain.items():
+            with self.subTest(what):
+                if isinstance(name, set):
+                    self.assertFalse({n.casefold() for n in name} & {n.casefold() for n in WEBAPPS_NAMES[what]})
+                    self.assertEqual(len({n.casefold() for n in name}), 2)
+                else:
+                    self.assertNotEqual(name.casefold(), WEBAPPS_NAMES[what].casefold())
+        self.assertEqual(plain["macos bundle"], "dev.ytre.shell")
+        ours, webapps = identity.read(), identity.read(WEBAPPS)
+        self.assertEqual([k for k in ours if ours[k].casefold() == webapps[k].casefold()], [])
+        for icon in [*(WEBAPPS / "icon").iterdir(), *(WEBAPPS / "page").iterdir()]:
+            own = ROOT / ("installers/icon" if icon.parent.name == "icon" else "internal/shell/page") / icon.name
+            self.assertNotEqual(icon.read_bytes(), own.read_bytes(), icon.name)
+
+    def test_the_program_is_built_with_a_distributions_names_and_icons(self):
+        replace = json.loads(identity.overlay(WEBAPPS, "internal/shell/enroll.empty=/checked/enroll.json"))["Replace"]
+        self.assertEqual(replace.pop("internal/shell/enroll.empty"), "/checked/enroll.json")
+        self.assertEqual(replace.pop("internal/identity/ytre.json"), str(WEBAPPS / "identity.json"))
+        self.assertEqual({Path(f).name for f in replace}, {p.name for p in (WEBAPPS / "page").iterdir()})
+        for file, icon in replace.items():
+            self.assertTrue((ROOT / file).is_file() and Path(icon).is_file(), file)
+        self.assertEqual(json.loads(identity.overlay()), {"Replace": {}})
 
 
 class InstallerTests(unittest.TestCase):
@@ -103,23 +256,23 @@ class InstallerTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "menu entry"):
                     smoke.check("fixture", root, root, "demo", Mock(**{"poll.return_value": None}), "127.0.0.1:4721")
 
-    # webapps-shell.exe is a command-line program: opened by the desktop, it shows a terminal.
+    # The other is a command-line program: opened by the desktop, it shows a terminal.
     def test_windows_uses_one_launcher(self):
-        script = Path(__file__).with_name("windows") / "webapps-shell.iss"
+        script = Path(__file__).with_name("windows") / "setup.iss"
         setup = script.read_text(encoding="utf-8").split("[Code]", 1)[0].splitlines()
-        self.assertIn("AppId=webapps-shell", setup)
+        self.assertIn("AppId={#Setup}", setup)
         self.assertIn("UninstallLogMode=overwrite", setup)
         shortcut, = (line for line in setup if line.startswith("Name:"))
         finish, = (line for line in setup if line.startswith("Filename:"))
         for entry in (shortcut, finish):
-            self.assertIn(r'Filename: "{app}\WebApps.exe"', entry)
+            self.assertIn(r'Filename: "{app}\{#Window}.exe"', entry)
         self.assertIn('Parameters: "open"', shortcut)
         self.assertIn("AfterInstall: PinShortcut", shortcut)
         self.assertIn('Parameters: "{#FirstArgs}"', finish)
         handlers = [line for line in setup if r"\shell\open\command" in line]
         self.assertEqual(len(handlers), 2)
         for entry in handlers:
-            self.assertIn(r'ValueData: """{app}\WebApps.exe"" open ""%1"""', entry)
+            self.assertIn(r'ValueData: """{app}\{#Window}.exe"" open ""%1"""', entry)
             self.assertIn("Check: Register", entry)
         self.assertFalse(any(r"\desktop" in line for line in setup if line.startswith("Source:")))
 
@@ -172,7 +325,7 @@ esac
             for name in ("go otool osacompile sips iconutil plutil xattr lipo codesign security hdiutil "
                          "pkgbuild productbuild xcrun spctl").split():
                 (tools / name).symlink_to(mock)
-            env = dict(PATH=str(tools), HOME=tmp, SRC=tmp, TMPDIR=tmp, DIST=str(dist))
+            env = dict(PATH=str(tools), HOME=tmp, SRC=tmp, TMPDIR=tmp, DIST=str(dist), DISTRIBUTION=str(WEBAPPS))
 
             def build(expect=0, **options):
                 (home / "log").write_text("")
@@ -218,7 +371,8 @@ esac
             mime.write_text(custom)
             for name in ("flock", "update-mime-database"):
                 (home / name).symlink_to("/usr/bin/true")
-            script = Path(__file__).with_name("linux") / "installer.sh"
+            script = home / "installer.sh"
+            script.write_text(linux_installer())
             result = subprocess.run(["sh", script, "--yes", "--uninstall"], env=env, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse(root.exists())
@@ -235,9 +389,8 @@ esac
             mime = home / ".local/share/mime/packages/webapps-shell.xml"
             link = home / ".local/bin/webapps-shell"
             script = home / "setup.run"
-            template = Path(__file__).with_name("linux") / "installer.sh"
             arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
-            script.write_text(template.read_text().replace("@ARCH@", arch))
+            script.write_text(linux_installer(ARCH=arch))
             with script.open("ab") as output, tarfile.open(mode="w:gz", fileobj=output) as archive:
                 for name in ("webapps-shell", "icon.png"):
                     archive.addfile(tarfile.TarInfo(name))
@@ -266,7 +419,7 @@ exec /bin/mv "$@"
             move.rename(home / "disabled")
             install(0)
             (home / "disabled").rename(move)
-            desktop.write_text(desktop.read_text().replace("Name=@NAME@", "Name=Office"))
+            desktop.write_text(desktop.read_text().replace("Name=WebApps", "Name=Office"))
             original = mime.read_text()
             custom = original + "<!-- keep my changes -->\n"
             mime.write_text(custom)

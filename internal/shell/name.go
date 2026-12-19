@@ -1,13 +1,13 @@
 package shell
 
-// The shell's name, as the person calls it on their computer: WebApps until
-// they name it otherwise in its settings. The name is kept in the data folder
-// and given to what the person finds the shell by, where its installer put
+// The shell's name, as the person calls it on their computer: the
+// distribution's until they name it in its settings. The name is kept in the
+// data folder and given to what the person finds the shell by, where its installer put
 // it: the macOS app (its folder's name, which Finder, Spotlight and Launchpad
 // show), the Windows Start menu entry and the Linux menu entry. Whatever it is
 // called, an installer finds the shell by what never changes: its bundle id,
 // its AppId, its folder and its menu entry's file. As an installer puts back
-// its own entry, WebApps, each start gives it the name again.
+// its own entry, by its own name, each start gives it the person's again.
 
 import (
 	"crypto/sha256"
@@ -22,15 +22,17 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // fileName is what a file's name may be on every system the shell runs on.
 var fileName = regexp.MustCompile(`^[^/\\:*?"<>|\p{Cc}]+$`)
 
 // DefaultName is the shell's name until the person names it.
-const DefaultName = "WebApps"
+var DefaultName = identity.This.Name
 
-// nameFile is the file in the program's folder, beside webapps-shell.exe, that
+// nameFile is the file in the program's folder, beside the program, that
 // tells the Windows uninstaller the Start menu entry's name.
 const nameFile = "start-menu-name"
 
@@ -97,7 +99,7 @@ func (n *namer) Name() string {
 	return DefaultName
 }
 
-// Named says whether the person has named it, even WebApps.
+// Named says whether the person has named it, even as it was.
 func (n *namer) Named() bool {
 	return exists(filepath.Join(n.data, "name"))
 }
@@ -154,7 +156,7 @@ func (n *namer) give(name string) error {
 			}
 			apps = filepath.Join(home, ".local", "share")
 		}
-		return renameMenuEntry(filepath.Join(apps, "applications", "webapps-shell.desktop"), n.exe, name)
+		return renameMenuEntry(filepath.Join(apps, "applications", identity.This.Program+".desktop"), n.exe, name)
 	}
 }
 
@@ -178,7 +180,7 @@ func renameApp(app, name string) (string, error) {
 	return to, nil
 }
 
-// renameShortcut names the Start menu entry the installer made (WebApps.lnk)
+// renameShortcut names the Start menu entry the installer made (DefaultName.lnk)
 // or the one named before, in the person's own Start menu, and tells the
 // uninstaller its name, in the program's folder (dir).
 func renameShortcut(programs, dir, name string) error {

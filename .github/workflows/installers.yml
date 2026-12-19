@@ -1,5 +1,5 @@
 name: Installers
-# The Windows and Linux installers of WebApps, and those of a demo app that carry it, built, then installed and run on
+# The Windows and Linux installers of webapps.sh's distribution, WebApps, and those of a demo app that carry it, built, then installed and run on
 # each system they are for: WebApps' own, then the app's over it, which updates that WebApps and adds the app to it. A v* tag makes a draft
 # release of them with build provenance; the macOS package is built on a Mac (installers/build.sh macos) and added to
 # the draft before it is published.
@@ -14,6 +14,9 @@ permissions:
 concurrency:
   group: installers-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  DISTRIBUTION: distributions/webapps.sh
 
 jobs:
   build:
@@ -118,7 +121,7 @@ jobs:
         run: installers/smoke.sh "$dir/webapps-shell.exe"
       - name: Opened as a person opens it, it shows no terminal
         shell: powershell
-        run: installers/windows/open.ps1 $env:dir
+        run: installers/windows/open.ps1 -Distribution $env:DISTRIBUTION -Dir $env:dir
       - name: An update of a version that opened the command-line program
         shell: pwsh
         env:
@@ -138,7 +141,7 @@ jobs:
           ./installers/windows/silent.ps1 $setup.FullName
       - name: The update shows no terminal either
         shell: powershell
-        run: installers/windows/open.ps1 $env:dir
+        run: installers/windows/open.ps1 -Distribution $env:DISTRIBUTION -Dir $env:dir
       - name: An app's own setup, installed silently over it
         shell: pwsh
         env:

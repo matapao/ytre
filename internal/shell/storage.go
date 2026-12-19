@@ -32,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
@@ -817,7 +818,7 @@ func (st *storage) destination(dir, id string) (*folderPlace, error) {
 		return nil, errors.New("choose an existing backup folder outside the WebApps data folder")
 	}
 	// The profile itself can also be inside a cloud folder.
-	dst := filepath.Join(dir, "WebApps")
+	dst := filepath.Join(dir, identity.This.Name)
 	if _, err := os.Lstat(dst); err == nil {
 		if nested, err := inside(dst, st.s.data); err != nil || nested {
 			return nil, errors.New("backup and data folders overlap")
@@ -831,12 +832,12 @@ func (st *storage) destination(dir, id string) (*folderPlace, error) {
 		return nil, err
 	}
 	defer func() { _ = parent.close() }()
-	webapps, err := parent.subfolder("WebApps")
+	ours, err := parent.subfolder(identity.This.Name)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = webapps.close() }()
-	return webapps.subfolder(id)
+	defer func() { _ = ours.close() }()
+	return ours.subfolder(id)
 }
 
 // A link to another app's backup must not let pruning reach that app.

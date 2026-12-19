@@ -16,9 +16,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
-const directFirstPort = 47100 // the home's and apps' ports are from here up, each kept once given
+// directFirstPort is where the home's and apps' ports start, each kept once given. An identity's is always a number.
+var directFirstPort, _ = strconv.Atoi(identity.This.Direct)
 
 // sharedSpace is 100.64.0.0/10: a VPN's own addresses (Tailscale's, for one),
 // or a carrier's network.

@@ -1,20 +1,22 @@
-# Packs WebApps as an MSIX with the Windows SDK: Program is webapps-shell.exe, for the command line, and Windowed
-# the same program built with -H=windowsgui, which the Start menu, links and files open without a console window.
-# With -Sign, it signs with a certificate made for
-# this run and trusted on this computer alone: for tests. The Store signs what it distributes.
+# Packs a distribution as an MSIX with the Windows SDK: Distribution is its folder, Program the program for the
+# command line, and Windowed the same one built with -H=windowsgui, which the Start menu, links and files open
+# without a console window. With -Sign, it signs with a certificate made for this run and trusted on this computer
+# alone: for tests. The Store signs what it distributes.
 param(
+    [Parameter(Mandatory)][string]$Distribution,
     [Parameter(Mandatory)][string]$Program,
     [Parameter(Mandatory)][string]$Windowed,
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][ValidateSet('x64', 'arm64')][string]$Arch,
     [string]$Version = '0.0.1.0',
-    [string]$Name = 'WebAppsTest',
-    [string]$Publisher = 'CN=WebApps MSIX test',
-    [string]$PublisherName = 'WebApps MSIX test',
+    [string]$Package = 'MSIXTest',
+    [string]$Publisher = 'CN=MSIX test',
+    [string]$PublisherName = 'MSIX test',
     [string]$Arguments = '',
     [switch]$Sign
 )
 $ErrorActionPreference = 'Stop'
+$identity = Get-Content -Raw "$Distribution\identity.json" | ConvertFrom-Json
 
 function Tool($name) {
     $bin = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
@@ -29,10 +31,10 @@ function Tool($name) {
 $stage = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
 New-Item -ItemType Directory -Path "$stage\Assets" | Out-Null
 try {
-    Copy-Item $Program "$stage\webapps-shell.exe"
-    Copy-Item $Windowed "$stage\WebApps.exe"
+    Copy-Item $Program "$stage\$($identity.program).exe"
+    Copy-Item $Windowed "$stage\$($identity.window).exe"
     Add-Type -AssemblyName System.Drawing
-    $icon = [Drawing.Image]::FromFile((Resolve-Path "$PSScriptRoot\..\icon\icon-256.png"))
+    $icon = [Drawing.Image]::FromFile((Resolve-Path "$Distribution\icon\icon-256.png"))
     foreach ($logo in @{ StoreLogo = 50; Square150x150Logo = 150; Square44x44Logo = 44 }.GetEnumerator()) {
         $image = New-Object Drawing.Bitmap $logo.Value, $logo.Value
         $canvas = [Drawing.Graphics]::FromImage($image)
@@ -44,7 +46,7 @@ try {
     $icon.Dispose()
     if ($Arguments) { $Arguments = " $Arguments" }
     $manifest = [IO.File]::ReadAllText("$PSScriptRoot\AppxManifest.xml")
-    $values = @{ NAME = $Name; PUBLISHER = $Publisher; PUBLISHER_NAME = $PublisherName; VERSION = $Version; ARCH = $Arch; ARGS = $Arguments }
+    $values = @{ PACKAGE = $Package; NAME = $identity.name; PROGRAM = $identity.program; WINDOW = $identity.window; SCHEME = $identity.scheme; PUBLISHER = $Publisher; PUBLISHER_NAME = $PublisherName; VERSION = $Version; ARCH = $Arch; ARGS = $Arguments }
     foreach ($v in $values.GetEnumerator()) {
         $manifest = $manifest.Replace("@$($v.Key)@", [Security.SecurityElement]::Escape($v.Value))
     }

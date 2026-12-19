@@ -1,9 +1,9 @@
-# Watches this desktop for terminal windows, also minimised ones. Dot-source it, and call Start-Watch: it opens
-# terminals to test the watch, and fails if the watch misses one that stays a second. One that ends at once can be
-# gone before Windows has drawn it: it says how many of those it saw. Get-Terminals then gives those seen since the
-# last time, and Get-OtherTerminals those the computer itself opened: started by Windows' own programs, with nothing
-# of WebApps or the test between. Windows logs every program's start for this, as what opened one may have ended:
-# run it as an administrator, on a computer made for the test alone.
+# Watches this desktop for terminal windows, also minimised ones. Dot-source it, and call Start-Watch with the
+# identity of the distribution to watch: it opens terminals to test the watch, and fails if the watch misses one
+# that stays a second. One that ends at once can be gone before Windows has drawn it: it says how many of those it
+# saw. Get-Terminals then gives those seen since the last time, and Get-OtherTerminals those the computer itself
+# opened: started by Windows' own programs, with nothing of ours or the test between. Windows logs every program's
+# start for this, as what opened one may have ended: run it as an administrator, on a computer made for the test alone.
 Add-Type -IgnoreWarnings @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class Terminals {
@@ -66,7 +66,7 @@ public static class Terminals {
 '@
 
 $hosts = 'conhost.exe', 'openconsole.exe', 'windowsterminal.exe'
-$ours = 'webapps.exe', 'webapps-shell.exe', 'claude.exe', 'codex.exe', 'node.exe', 'msedge.exe', 'chrome.exe', 'powershell.exe', 'pwsh.exe'
+$ours = 'claude.exe', 'codex.exe', 'node.exe', 'msedge.exe', 'chrome.exe', 'powershell.exe', 'pwsh.exe' # and the distribution's
 $theirs = New-Object Collections.Generic.List[string]
 # The program and those that started it, the nearest first, from the log, and from where the log begins, what still runs.
 function Get-Line($id, $at) {
@@ -106,7 +106,8 @@ function Open-Test($style, $arguments) {
     Start-Sleep -Milliseconds 500
     Get-Terminals
 }
-function Start-Watch {
+function Start-Watch($identity) {
+    $script:ours += foreach ($program in $identity.window, $identity.program) { "$program.exe".ToLowerInvariant() }
     $script:began = Get-Date
     & auditpol.exe /set /subcategory:'{0CCE922B-69AE-11D9-BED3-505054503030}' /success:enable | Out-Null # starts of programs
     if ($LASTEXITCODE) { throw "Windows does not log what starts: $LASTEXITCODE" }

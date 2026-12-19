@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 // publicApp is an app on the public home: its icon and where it opens.
@@ -51,7 +53,7 @@ func (rm *remote) publicApps() []publicApp {
 	return out
 }
 
-// publicInstaller is one of WebApps' own installers the public home offers:
+// publicInstaller is one of the distribution's installers the public home offers:
 // for a system and a kind of processor, and where it is downloaded. Without a
 // URL, the system is shown as coming soon.
 type publicInstaller struct {
@@ -91,7 +93,7 @@ func (rm *remote) publicInstallers() []publicInstaller {
 			return []publicInstaller{}
 		}
 		// An old manifest can still point to a retired build, including on a release host.
-		if strings.HasPrefix(strings.ToLower(path.Base(u.Path)), "webapps-desktop") {
+		if strings.HasPrefix(strings.ToLower(path.Base(u.Path)), strings.ToLower(identity.This.Name)+"-desktop") {
 			continue
 		}
 		out = append(out, in)
@@ -99,23 +101,24 @@ func (rm *remote) publicInstallers() []publicInstaller {
 	return out
 }
 
-// Only WebApps' own installers, and only while the operator lists them for
-// this home. Match the original request target, never a cleaned path. Both
-// the filename on disk and the download name come from this fixed list.
+// Only the distribution's own installers, and only while the operator lists
+// them for this home. Match the original request target, never a cleaned path.
+// Both the filename on disk and the download name come from this fixed list.
 func (rm *remote) listedInstaller(r *http.Request, name string) (file, media string) {
-	for _, d := range [...]struct{ file, system, arch, media string }{
-		{"WebApps.dmg", "macos", "universal", "application/x-apple-diskimage"},
-		{"WebApps-linux-amd64.run", "linux", "amd64", "application/octet-stream"},
-		{"WebApps-linux-arm64.run", "linux", "arm64", "application/octet-stream"},
-		{"WebApps-windows-x64-setup.exe", "windows", "x64", "application/octet-stream"},
-		{"WebApps-windows-arm64-setup.exe", "windows", "arm64", "application/octet-stream"},
+	for _, d := range [...]struct{ suffix, system, arch, media string }{
+		{".dmg", "macos", "universal", "application/x-apple-diskimage"},
+		{"-linux-amd64.run", "linux", "amd64", "application/octet-stream"},
+		{"-linux-arm64.run", "linux", "arm64", "application/octet-stream"},
+		{"-windows-x64-setup.exe", "windows", "x64", "application/octet-stream"},
+		{"-windows-arm64-setup.exe", "windows", "arm64", "application/octet-stream"},
 	} {
-		if r.Host != name || r.RequestURI != "/"+d.file {
+		download := identity.This.Name + d.suffix
+		if r.Host != name || r.RequestURI != "/"+download {
 			continue
 		}
 		for _, entry := range rm.publicInstallers() {
-			if entry.System == d.system && entry.Arch == d.arch && entry.URL == "https://"+name+"/"+d.file {
-				return d.file, d.media
+			if entry.System == d.system && entry.Arch == d.arch && entry.URL == "https://"+name+"/"+download {
+				return download, d.media
 			}
 		}
 	}

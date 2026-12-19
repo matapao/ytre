@@ -44,26 +44,26 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 const (
-	codeLife     = 5 * time.Minute
-	codeLetters  = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // none that read as another; 32, so a byte picks one evenly
-	codeLen      = 8                                  // 40 bits, for 5 minutes, once: no guessing reaches one
-	deviceCookie = "__Host-webapps-device"
-	deviceLife   = 30 * 24 * time.Hour
-	pendingLife  = 10 * time.Minute // a device not approved by then goes, and pairs again
-	hubCA        = "hub-ca.pem"     // the hub's own CA, when join was given one
-	pairPath     = "/.webapps/pair"
-	waitPath     = "/.webapps/wait"   // a waiting device hears here the moment it is decided
-	openPath     = "/.webapps/open/"  // + an app: its home gives a device a pass to it
-	iconPath     = "/.webapps/icon/"  // + an app: its icon, on its home
-	enterPath    = "/.webapps/enter"  // the app's own address takes the pass
-	launchPath   = "/.webapps/launch" // verify the app cookie before issuing a page token
-	passLife     = time.Minute
-	deviceHome   = ":home"          // a device's home, where apps are: no app is named so
-	keepAlive    = 25 * time.Second // a stream's comment, so no proxy on the way takes it for idle
+	codeLife    = 5 * time.Minute
+	codeLetters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // none that read as another; 32, so a byte picks one evenly
+	codeLen     = 8                                  // 40 bits, for 5 minutes, once: no guessing reaches one
+	deviceLife  = 30 * 24 * time.Hour
+	pendingLife = 10 * time.Minute // a device not approved by then goes, and pairs again
+	hubCA       = "hub-ca.pem"     // the hub's own CA, when join was given one
+	pairPath    = "/.webapps/pair"
+	waitPath    = "/.webapps/wait"   // a waiting device hears here the moment it is decided
+	openPath    = "/.webapps/open/"  // + an app: its home gives a device a pass to it
+	iconPath    = "/.webapps/icon/"  // + an app: its icon, on its home
+	enterPath   = "/.webapps/enter"  // the app's own address takes the pass
+	launchPath  = "/.webapps/launch" // verify the app cookie before issuing a page token
+	passLife    = time.Minute
+	deviceHome  = ":home"          // a device's home, where apps are: no app is named so
+	keepAlive   = 25 * time.Second // a stream's comment, so no proxy on the way takes it for idle
 )
 
 // RemoteConf is how this shell is reached remotely, as `remote join` wrote it.
@@ -871,11 +871,14 @@ func (wy way) directOrigin(host string, port int) string {
 	return scheme + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
+// deviceCookie signs a device in over HTTPS.
+var deviceCookie = "__Host-" + identity.This.Cookie
+
 // Cookies are shared across ports, so direct apps need distinct names.
 func (wy way) cookie(key string) string {
 	name := deviceCookie
 	if !wy.secure() {
-		name = "webapps-device"
+		name = identity.This.Cookie
 	}
 	if wy.direct && key != deviceHome {
 		name += "-" + key
@@ -1687,7 +1690,7 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 	joined := func(h http.HandlerFunc) http.HandlerFunc {
 		return devices(func(w http.ResponseWriter, r *http.Request) {
 			if _, joined := s.remote.confNow(); !joined {
-				writeJSON(w, 409, map[string]any{"error": "not joined to a hub: webapps-shell remote join"})
+				writeJSON(w, 409, map[string]any{"error": "not joined to a hub: " + identity.This.Program + " remote join"})
 				return
 			}
 			h(w, r)

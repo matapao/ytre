@@ -28,6 +28,8 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
+
+	"github.com/matapao/ytre/internal/identity"
 )
 
 type ownRoot struct {
@@ -98,7 +100,7 @@ func (o *ownRoot) restore(dir *os.Root, now time.Time) (bool, error) {
 	}
 	domain := c.PermittedDNSDomains[0]
 	host, _, ok := strings.Cut(domain, ".")
-	if !ok || c.Subject.CommonName != "webapps shell "+host {
+	if !ok || c.Subject.CommonName != identity.This.Certificate+" "+host {
 		return false, errors.New("invalid root name constraint")
 	}
 	if len(o.addresses) > 0 {
@@ -153,7 +155,7 @@ func (o *ownRoot) load(dir string) (*ownRoot, error) {
 		return nil, err
 	}
 	t := &x509.Certificate{
-		SerialNumber: randSerial(), Subject: pkix.Name{CommonName: "webapps shell " + host, Organization: []string{"Your webapps shell"}},
+		SerialNumber: randSerial(), Subject: pkix.Name{CommonName: identity.This.Certificate + " " + host, Organization: []string{"Your " + identity.This.Certificate}},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(10, 0, 0),
 		IsCA: true, BasicConstraintsValid: true, MaxPathLen: 1,
 		KeyUsage:    x509.KeyUsageCertSign | x509.KeyUsageCRLSign,

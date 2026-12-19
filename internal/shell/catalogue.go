@@ -34,11 +34,18 @@ import (
 	"sync"
 	"time"
 
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // DefaultCatalogue is the catalogue Add an app shows first, unless another or none is given (serve -catalogue).
-const DefaultCatalogue = "https://webapps.sh" + wellKnown
+// A distribution without a site has none.
+func DefaultCatalogue() string {
+	if identity.This.Site == "" {
+		return ""
+	}
+	return "https://" + identity.This.Site + wellKnown
+}
 
 const (
 	maxAppEntries = 10000
@@ -158,7 +165,7 @@ func (o *offers) get(id string) *offer {
 // address (and the app it names), and https:// before a bare name.
 func address(from, id string) (string, string, error) {
 	from = strings.TrimSpace(from)
-	if strings.HasPrefix(strings.ToLower(from), "webapps:") {
+	if strings.HasPrefix(strings.ToLower(from), identity.This.Scheme+":") {
 		u, err := url.Parse(from)
 		if err != nil {
 			return "", "", errors.New("that link isn't one WebApps reads")
@@ -270,7 +277,7 @@ func fetchUpTo(ctx context.Context, addr string, limit int64) ([]byte, string, e
 	if err != nil || !reachable(req.URL) {
 		return nil, "", errors.New("unsafe catalogue address")
 	}
-	req.Header.Set("User-Agent", "WebApps")
+	req.Header.Set("User-Agent", identity.This.Name)
 	req.Header.Set("Accept", "application/json, application/zip;q=0.9, */*;q=0.8")
 	res, err := fetcher.Do(req) //nolint:gosec // validated public or explicitly local address, with restricted redirects and dialing
 	if err != nil {

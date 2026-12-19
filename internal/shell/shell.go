@@ -35,6 +35,7 @@ import (
 	"github.com/matapao/ytre/internal/agentruntimes"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/matapao/ytre/internal/resources"
 	"github.com/matapao/ytre/internal/rooms"
@@ -156,11 +157,11 @@ func DefaultData() string {
 	if err != nil {
 		dir = os.TempDir()
 	}
-	dir = filepath.Join(dir, "webapps-shell")
+	dir = filepath.Join(dir, identity.This.Data)
 	if runtime.GOOS == "windows" {
-		// The installer's WebApps goes on with what the packaged one took over (adopt.go).
+		// The installer's program goes on with what the packaged one took over (adopt.go).
 		if home, err := os.UserHomeDir(); err == nil {
-			own := filepath.Join(home, packageData)
+			own := filepath.Join(home, packageData())
 			if packaged() || !exists(filepath.Join(dir, "apps")) && exists(filepath.Join(own, "apps")) {
 				return own
 			}
@@ -701,21 +702,16 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	s.connectorRoutes(mux)
 	page, _ := fs.Sub(pageFiles, "page")
 	files := http.FileServer(http.FS(page))
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-		files.ServeHTTP(w, r)
-	})
+	mux.Handle("GET /{$}", servePage("/", files))
 	// The shell's page shares /shell/ with its API, which an app's origin is
 	// served: the page itself is the shell's origin's alone.
+	shellPage := servePage("/shell/", files)
 	mux.HandleFunc("GET /shell/", func(w http.ResponseWriter, r *http.Request) {
 		if app, _ := s.origin(r); app != "" {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-		http.StripPrefix("/shell", files).ServeHTTP(w, r)
+		shellPage.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /apps/{id}/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")

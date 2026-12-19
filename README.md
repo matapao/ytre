@@ -6,29 +6,20 @@ ytre keeps each app’s files, data and history on the computer. Claude Code and
 ytre is the outer layer: the interface, and the rules for what an app may do. The inner one,
 [Indre](https://github.com/matapao/indre), carries the connections.
 A distribution is ytre with a name, look and addresses of its own. The first is
-[webapps.sh](https://webapps.sh/), which people download as WebApps.
+[webapps.sh](distributions/webapps.sh/README.md), which people download as WebApps.
 
-## Install and open WebApps
+## Install and open
 
-Download WebApps from [webapps.sh](https://webapps.sh/).
-
-| System | Installation |
-| --- | --- |
-| macOS | Open [WebApps.dmg](https://webapps.sh/WebApps.dmg), drag WebApps into Applications and eject the disk image. One download covers Apple silicon and Intel. |
-| Linux | Choose your processor and run `sh WebApps-linux-amd64.run` or `sh WebApps-linux-arm64.run`. |
-| Windows | Use a private invitation. Choose x64 or ARM64 and run the downloaded installer. |
-
-The Mac app is signed and notarized. The Linux and Windows installers are unsigned.
-
-Open **WebApps** and give the computer a name. WebApps opens in its own window when possible.
-Otherwise, it opens at a local address in your default browser.
+Install a distribution, such as [WebApps from webapps.sh](distributions/webapps.sh/README.md), or
+[run ytre from source](#run-from-source). Each opens in its own window when possible. Otherwise, it opens
+at a local address in your default browser. The first time, give the computer a name.
 
 The window uses a separate profile in an installed Chrome, Edge, Chromium, Brave or Vivaldi.
-To open a regular tab, run `webapps-shell open -browser`. Closing the window leaves the service running.
+To open a regular tab, run the program with `open -browser`. Closing the window leaves the service running.
 
 A browser verified as running under your computer account gets owner access. Use separate accounts
 on a shared computer. If a browser shows a code, open **Settings → Pair a browser** in an existing
-WebApps window and enter the code within five minutes. Only enter a code from your own browser.
+window and enter the code within five minutes. Only enter a code from your own browser.
 
 To update, finish active tasks and replace the Mac app or rerun the installer. Keep the data
 folder. Browser storage stays with the profile that created it.
@@ -140,6 +131,21 @@ go build -o "$work/ytre" .
 Stop with Ctrl+C. The install command trusts its input and needs a stopped profile.
 See [AGENTS.md](AGENTS.md) for checks, repository layout and installer builds.
 
+## Make a distribution
+
+A distribution is a folder with data, and never changes ytre’s code. Its `identity.json` has every name a copy is
+installed and found by: the app, the program, the bundle and installer IDs, the folders, the link scheme, the local
+address and the domains. [internal/identity](internal/identity/identity.go) says what each one is. Its `icon`
+folder has the installers’ icons, `page` those of the interface, and its `README.md` says what it is.
+
+```sh
+DISTRIBUTION=distributions/webapps.sh installers/build.sh
+```
+
+The build compiles the names and icons into the program, which never reads them from the network or a folder.
+Without `DISTRIBUTION`, the names are ytre’s own and nothing that needs a domain is on. Two distributions
+install side by side. Once people have installed one, keep its names: an update finds a copy by them.
+
 ## Operate a hub
 
 [Indre](https://github.com/matapao/indre) carries streams through NATS. The [deployment tools](deploy/)
@@ -150,7 +156,8 @@ Limit each shell to its own NATS subjects. Verify CAA restrictions before enabli
 `-wrap` uses one pinned gateway for encrypted device traffic and standard MCP over HTTPS. It needs
 a gateway client certificate and a dedicated scoped signer. Keep legacy enrollment separate.
 The browser checks worker digests and trusts the [page host](cmd/pagehost/) for the initial page.
-Run `deploy/pages/build.sh` with the reviewed `sw-*.js` files from supported releases. Deploy only
+Run `deploy/pages/build.sh` with `DISTRIBUTION`, the distribution’s folder, and the reviewed `sw-*.js`
+files from supported releases. Deploy only
 the printed directory, before distributing new shells. Keep the new worker file beside that directory.
 
 Only the public enrollment configuration belongs in an installer. Keep private downloads out of the

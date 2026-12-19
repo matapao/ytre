@@ -8,6 +8,7 @@ import (
 
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 )
 
 type installation struct {
@@ -65,7 +66,7 @@ func (p installation) continuous(m appMeta) bool {
 
 func baseGraph(file string) ([]byte, error) {
 	if file == "" {
-		return []byte(`{"name":"webapps-shell"}`), nil
+		return []byte(`{"name":"` + identity.This.Program + `"}`), nil
 	}
 	return os.ReadFile(file) //nolint:gosec // the graph file explicitly selected on the command line
 }

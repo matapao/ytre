@@ -7,7 +7,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>@NAME@</string>
 	<key>CFBundleIdentifier</key>
-	<string>@BUNDLE_ID@</string>
+	<string>@BUNDLE@</string>
 	<key>CFBundleVersion</key>
 	<string>@VERSION@</string>
 	<key>CFBundleShortVersionString</key>
@@ -28,11 +28,11 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>WebApps app</string>
+			<string>@NAME@ app</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
-			<string>Owner</string>
+			<string>@RANK@</string>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>sh.webapps.app</string>
@@ -45,7 +45,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>sh.webapps.app</string>
 			<key>UTTypeDescription</key>
-			<string>WebApps app</string>
+			<string>@NAME@ app</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
@@ -63,10 +63,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>WebApps link</string>
+			<string>@NAME@ link</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>webapps</string>
+				<string>@SCHEME@</string>
 			</array>
 		</dict>
 	</array>

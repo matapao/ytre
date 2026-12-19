@@ -1,0 +1,19 @@
+{
+  "name": "WebApps",
+  "program": "webapps-shell",
+  "window": "WebApps",
+  "stem": "webapps-shell",
+  "bundle": "sh.webapps.shell",
+  "setup": "webapps-shell",
+  "folder": "WebApps",
+  "data": "webapps-shell",
+  "scheme": "webapps",
+  "files": "WebApps.App",
+  "rank": "Owner",
+  "certificate": "webapps shell",
+  "address": "127.0.0.1:8099",
+  "direct": "47100",
+  "cookie": "webapps-device",
+  "site": "webapps.sh",
+  "pages": "p.webapps.sh"
+}

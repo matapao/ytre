@@ -11,6 +11,13 @@ import tempfile
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
+from identity import read
+
+# DISTRIBUTION is the folder of the one the program was built for, if any.
+IDENTITY = read(os.getenv("DISTRIBUTION", ""))
+# Where an installed one answers: never a test's port.
+RESERVED = {int(i["address"].rpartition(":")[2]) for i in (IDENTITY, read())}
+
 
 def ready(child):
     # Only this child's post-bind log can authorize using the profile's token.
@@ -85,7 +92,7 @@ printf '%s\n' "$1" > "$0.url"
         env = dict(os.environ, PATH=str(work) + ":" + os.environ["PATH"], DISPLAY="", WAYLAND_DISPLAY="",
                    BROWSER="preferred", ANTHROPIC_API_KEY="not-for-browser")
         for args, suffix in (([], ""), (["-browser", "-app", app], "&app=" + app),
-                             (["webapps:example"], "&add=webapps%3Aexample")):
+                             ([IDENTITY["scheme"] + ":example"], "&add=" + IDENTITY["scheme"] + "%3Aexample")):
             subprocess.run([program, "open", "-data", data, "-addr", addr, *args],
                            check=True, timeout=30, env=env)
             page = (work / "xdg-open.url").read_text()
@@ -103,7 +110,7 @@ printf '%s\n' "$1" > "$0.url"
 
 
 def smoke(program, work, addr="127.0.0.1:0"):
-    if not re.fullmatch(r"127\.0\.0\.1:[0-9]+", addr) or int(addr.split(":")[1]) == 8099:
+    if not re.fullmatch(r"127\.0\.0\.1:[0-9]+", addr) or int(addr.split(":")[1]) in RESERVED:
         raise SystemExit("Use a private test port on 127.0.0.1.")
     os.environ.pop("WEBAPPS_SHELL_APPROVER_TOKEN", None)
     data = Path(os.getenv("DATA") or work / "data")
@@ -128,7 +135,7 @@ def smoke(program, work, addr="127.0.0.1:0"):
             child.kill()
             child.wait(timeout=5)
             raise SystemExit("The smoke-test shell did not shut down in time.")
-    print(f"webapps-shell works, with {app}: {program}")
+    print(f"{IDENTITY['name']} works, with {app}: {program}")
 
 
 if __name__ == "__main__":

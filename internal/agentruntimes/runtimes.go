@@ -120,7 +120,7 @@ func (r Runtime) Output(ctx context.Context, p string, args ...string) (string, 
 
 // ------------------------------------------------------------ report ---
 
-// Report is `webapps-shell runtimes`: what is installed, whether it is
+// Report is the program's `runtimes` command: what is installed, whether it is
 // signed in, and how to use it either way round.
 func Report(mcpURL string) {
 	ctx := context.Background()

@@ -1,11 +1,10 @@
 //go:build ignore
 
-// Only installers/build.sh runs this helper. Neither the original file nor
-// its path goes into the overlay, the source tree or the build arguments.
+// Only installers/build.sh runs this helper, and builds the copy it checked into the program. Neither the original
+// file nor its path goes into the source tree or the build arguments.
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,9 +54,5 @@ func prepare() bool {
 	if err != nil {
 		return false
 	}
-	work := os.Args[1]
-	data := filepath.Join(work, "enroll.json")
-	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{"internal/shell/enroll.empty": data}})
-	return err == nil && os.WriteFile(data, config, 0o600) == nil &&
-		os.WriteFile(filepath.Join(work, "overlay.json"), overlay, 0o600) == nil
+	return os.WriteFile(filepath.Join(os.Args[1], "enroll.json"), config, 0o600) == nil
 }

@@ -1,6 +1,7 @@
 # Working on ytre
 
 ytre is the project and its code. webapps.sh is its first distribution: what people visit, download and see as WebApps.
+A distribution is data in `distributions/`, and the code names none. Plain `go build` and the tests have ytre’s own names.
 Keep apps usable without an agent. Preserve local work and keep the shell independent of specific apps.
 Use parallel agents for independent tasks. Agree on file ownership before editing.
 
@@ -44,6 +45,7 @@ go build -o "$work/ytre" .
 | Rooms and local resource sockets | `internal/rooms`, `ui/rooms.ts`, `ui/wires.ts` |
 | Devices, pairing and remote access | `internal/shell/{direct,remote,seat,relay,enroll}.go`, pinned Indre transport |
 | Encrypted browser channel | `cmd/pagehost`, `internal/pagehost`, `internal/channel`, `internal/shell/{channel,wrap}.go` |
+| Names of a distribution, in the program and its installers | `distributions/`, `internal/identity`, `installers/identity.py` |
 | Windows package, data move and idle end | `installers/msix`, `internal/shell/{packaged_windows,adopt,rest}.go` |
 | External chats, enrollment and operations | `internal/shell/assistants.go`, `internal/hubconfig`, `deploy/` |
 
@@ -80,12 +82,16 @@ go build -o "$work/ytre" .
   Use the NATS server only in tests.
   The page bundles only legacy room cryptography and the pinned `uqr` encoder.
   After dependency changes run `python3 -I installers/notices.py`. Name and justify each lint suppression.
-- For installer changes run `installers/build.sh windows linux` and `installers/smoke.sh`.
+- Never change a value in a distribution’s `identity.json` once people have installed it. An update finds a copy by them.
+  Published names stay too: `.webapp`, `sh.webapps.app`, `/.webapps/`, `webapps.*` messages and events, and the MCP
+  server `webapps`, whichever the distribution.
+- For installer changes run `installers/build.sh windows linux` and `installers/smoke.sh`, plain and with
+  `DISTRIBUTION=distributions/webapps.sh`, which a release needs. A server’s program is `installers/build.sh program`.
   Build the Mac disk image on a Mac with `MAC_SIGN` and `MAC_NOTARY` for release.
   An app bundle built with `APP` produces a package and also needs `MAC_INSTALLER_SIGN`.
   Preserve file and link handling. Installers leave a running shell alone until the next launch.
 - For changes to the Windows package in `installers/msix`, run the Windows package workflow. The package keeps its
-  data in `~/.webapps-shell`, outside AppData, and takes over the installer's folder once. It ends when unused,
+  data in a folder in the home folder, outside AppData, and takes over the installer's folder once. It ends when unused,
   as Windows updates no package that runs.
-- Keep documentation in README.md and AGENTS.md only. Keep local notes, handoffs and lab files outside Git.
+- Keep documentation in README.md, AGENTS.md and each distribution’s README.md only. Keep local notes, handoffs and lab files outside Git.
 - Leave pushes, tags, releases and GitHub settings to the owner unless explicitly authorized.

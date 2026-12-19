@@ -1,6 +1,7 @@
 # Installs the test package for this user and records how WebApps behaves inside it. It runs on a computer made for
 # the test alone, on test ports and with a stand-in for Claude Code. Every step is recorded, also after one fails.
 param(
+    [Parameter(Mandatory)][string]$Distribution,
     [Parameter(Mandatory)][string]$First,
     [Parameter(Mandatory)][string]$Second,
     [Parameter(Mandatory)][string]$Probe,
@@ -12,6 +13,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$identity = Get-Content -Raw "$Distribution\identity.json" | ConvertFrom-Json
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $results = New-Object Collections.ArrayList
 
@@ -86,8 +88,8 @@ function Run($file, $arguments, $seconds = 60) {
     return [pscustomobject]@{ code = $p.ExitCode; text = $text }
 }
 function Named($name) { @(Get-CimInstance Win32_Process -Filter "Name='$name'") }
-# WebApps.exe from the package's icon, webapps-shell.exe from the installer or the command line.
-function Shells { @(Named 'WebApps.exe') + @(Named 'webapps-shell.exe') }
+# The program for the desktop from the package's icon, the one for the command line from the old installer or a terminal.
+function Shells { @(Named "$($identity.window).exe") + @(Named "$($identity.program).exe") }
 function Stop-Shell($port) {
     foreach ($p in (Shells)) {
         if ($p.CommandLine -like "*127.0.0.1:$port*") { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -150,13 +152,13 @@ function Check-Shell($label, $port, $real, $asked) {
     Note "$label, files on the disk" $null "asked for $asked, found $real"
 }
 
-$local = "$env:LOCALAPPDATA\webapps-shell"
-$own = "$env:USERPROFILE\.webapps-shell"
-$alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\webapps-shell.exe"
+$local = "$env:LOCALAPPDATA\$($identity.data)"
+$own = "$env:USERPROFILE\.$($identity.data)"
+$alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\$($identity.program).exe"
 $os = Get-CimInstance Win32_OperatingSystem
 Note 'Windows' $null "$($os.Caption) $($os.Version), $env:PROCESSOR_ARCHITECTURE, session $([Diagnostics.Process]::GetCurrentProcess().SessionId)"
 
-Step 'the watch for terminals' { Note 'the watch for terminals sees one' $true "$(Start-Watch)" }
+Step 'the watch for terminals' { Note 'the watch for terminals sees one' $true "$(Start-Watch $identity)" }
 
 # Where the official installer puts Claude Code.
 New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.local\bin" | Out-Null
@@ -165,23 +167,23 @@ Note 'another claude on PATH' $null "$((Get-Command claude -ErrorAction Silently
 
 Step 'install' {
     Add-AppxPackage -Path $First
-    $script:pkg = Get-AppxPackage -Name WebAppsTest
-    $script:cache = "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Local\webapps-shell"
+    $script:pkg = Get-AppxPackage -Name MSIXTest
+    $script:cache = "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Local\$($identity.data)"
     Note 'install' ([bool]$pkg) "$($pkg.PackageFullName), status $($pkg.Status)"
 }
 
 # A: someone who has WebApps 0.1.9 from its own installer, with an app and an open window, gets the packaged one.
-$installed = "$env:LOCALAPPDATA\Programs\WebApps\webapps-shell.exe"
-function Open-Store { Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!WebApps" }
+$installed = "$env:LOCALAPPDATA\Programs\$($identity.folder)\$($identity.program).exe"
+function Open-Store { Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!$($identity.window)" }
 # As a person does, with the keyboard: Windows lets a window come to the front after a person's input alone.
 function Open-WithKeys {
     [Windows.Forms.SendKeys]::SendWait('^{ESC}'); Start-Sleep 3
-    [Windows.Forms.SendKeys]::SendWait('WebApps'); Start-Sleep 5
+    [Windows.Forms.SendKeys]::SendWait($identity.name); Start-Sleep 5
     Shot 'start-menu'
     [Windows.Forms.SendKeys]::SendWait('{ENTER}')
     [bool](Wait-For 30 { Listening 4721 })
 }
-function Message { Get-Process WebApps, webapps-shell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'WebApps' } | Select-Object -First 1 }
+function Message { Get-Process $identity.window, $identity.program -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq $identity.name } | Select-Object -First 1 }
 function Windows-Of($port) { @(Named 'msedge.exe' | Where-Object { $_.CommandLine -like '*--app=*' -and $_.CommandLine -like "*127.0.0.1:$port*" }) }
 # As a person closes it, with its close button.
 function Close-Window($port) {
@@ -230,7 +232,7 @@ Step 'A, the old program afterwards' {
     $r = Run $installed 'open -addr 127.0.0.1:4721'
     [void](Wait-For 30 { Listening 4721 })
     $service = Shells | Where-Object { $_.CommandLine -like '*serve*' } | Select-Object -First 1
-    Note "A, the installer's next version goes on with the moved data" ($service.CommandLine -like '*.webapps-shell*' -and -not (Test-Path "$local\token")) "$($service.CommandLine)"
+    Note "A, the installer's next version goes on with the moved data" ($service.CommandLine -like "*.$($identity.data)*" -and -not (Test-Path "$local\token")) "$($service.CommandLine)"
     No-Terminal "A, the installer's next version"
 
     # A shortcut to 0.1.9 that someone keeps on the taskbar opens the command-line program, minimised. Windows makes
@@ -304,14 +306,14 @@ Stop-Browsers
 
 # B: as a person opens it, from the Start menu, with the data outside AppData.
 Step 'B, data outside AppData' {
-    Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!WebApps"
+    Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!$($identity.window)"
     if (-not (Wait-For 40 { (Listening 4721) -and (Test-Path "$own\token") })) { throw "not started: port $(Listening 4721), data $(Test-Path "$own\token")" }
     Note 'B, data outside AppData, opens from the Start menu' $true ''
     Check-Shell 'B, data outside AppData' 4721 $own $own
 }
 Step 'B, a webapps: link' {
     Stop-Browsers
-    Start-Process 'webapps:https://apps.example.invalid/probe.webapp'
+    Start-Process "$($identity.scheme):https://apps.example.invalid/probe.webapp"
     $page = Wait-For 25 { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*127.0.0.1:4721/*add=*' } | Select-Object -First 1 }
     Start-Sleep 5; Shot 'B-link'
     Note 'B, a webapps: link opens WebApps on the offer' ([bool]$page) "$($page.Name)"
@@ -337,7 +339,7 @@ Step 'update' {
     $before = [IO.File]::ReadAllText("$own\token")
     $said = 'accepted'
     try { Add-AppxPackage -Path $Second -DeferRegistrationWhenPackagesAreInUse } catch { $said = ($_.Exception.Message -split "`n")[0] }
-    Note 'update, with the window open' ($said -eq 'accepted' -and (Listening 4721)) "Windows: $said, still runs: $(Listening 4721), version $((Get-AppxPackage -Name WebAppsTest).Version)"
+    Note 'update, with the window open' ($said -eq 'accepted' -and (Listening 4721)) "Windows: $said, still runs: $(Listening 4721), version $((Get-AppxPackage -Name MSIXTest).Version)"
     Start-Sleep 60
     Note 'WebApps stays while its window is open' (Listening 4721) ''
     $closed = Close-Window 4721
@@ -349,8 +351,8 @@ Step 'update' {
     Note 'WebApps closes by itself once the window has been closed' ($closed -and $ended -and -not $early) "window closed: $closed, ended: $([bool]$ended) after $took seconds"
     Open-Store
     [void](Wait-For 40 { Listening 4721 })
-    $now = Wait-For 10 { $v = (Get-AppxPackage -Name WebAppsTest).Version; if ($v -eq '0.0.2.0') { $v } }
-    Note 'the next opening has the update' ([bool]$now) "version $((Get-AppxPackage -Name WebAppsTest).Version)"
+    $now = Wait-For 10 { $v = (Get-AppxPackage -Name MSIXTest).Version; if ($v -eq '0.0.2.0') { $v } }
+    Note 'the next opening has the update' ([bool]$now) "version $((Get-AppxPackage -Name MSIXTest).Version)"
     $up = Wait-For 40 { Listening 4721 }
     $proc = Shells | Where-Object { $_.CommandLine -like '*serve*' } | Select-Object -First 1
     $apps = ''
@@ -423,8 +425,8 @@ Stop-Shell 4721
 Stop-Browsers
 
 Step 'uninstall' {
-    Get-AppxPackage -Name WebAppsTest | Remove-AppxPackage
-    Note 'uninstall' (-not (Get-AppxPackage -Name WebAppsTest)) ''
+    Get-AppxPackage -Name MSIXTest | Remove-AppxPackage
+    Note 'uninstall' (-not (Get-AppxPackage -Name MSIXTest)) ''
     Note 'uninstall keeps the data outside AppData' (Test-Path "$own\token") $own
     Note 'uninstall and the data in AppData' $null "in the package's folder: $(Test-Path "$cache\token"), in AppData itself: $(Test-Path "$local\token")"
 }
@@ -432,8 +434,8 @@ Step 'uninstall' {
 # The same from the installer's two programs: the Start menu's, then the one for the command line.
 Step "the installer's version, agents at work" {
     Copy-Item $Program $installed -Force
-    Copy-Item $Windowed "$(Split-Path $installed)\WebApps.exe" -Force
-    Start-Process "$(Split-Path $installed)\WebApps.exe" 'open -addr 127.0.0.1:4721'
+    Copy-Item $Windowed "$(Split-Path $installed)\$($identity.window).exe" -Force
+    Start-Process "$(Split-Path $installed)\$($identity.window).exe" 'open -addr 127.0.0.1:4721'
     Agents-Work 'installed version' @($claudeCode, $codex)
     Stop-Shell 4721
     Stop-Browsers

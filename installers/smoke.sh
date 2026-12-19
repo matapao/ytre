@@ -4,4 +4,4 @@
 set -euo pipefail
 python=python3
 if ! command -v python3 >/dev/null; then python=python; fi
-exec "$python" "$(dirname "$0")/smoke.py" "$@"
+exec "$python" -B "$(dirname "$0")/smoke.py" "$@"
