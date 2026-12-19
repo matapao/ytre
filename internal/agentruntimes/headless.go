@@ -67,10 +67,15 @@ type Headless struct {
 	DataOnly bool
 	// PermissionTool: the MCP tool that answers Claude Code's permission questions, or "".
 	PermissionTool string
-	OnStart        func(Started)        // told what it reports of itself as it starts, if it does
-	OnSession      func(id string)      // told its session, as it starts
-	OnActivity     func(text string)    // told what it does, a line at a time
-	OnProgress     func(map[string]any) // owner only, replaces OnActivity
+	// Allowed: of the shell's tools, those Claude Code uses in the person's own harness without asking them: the shell
+	// itself asks where it must. Codex is told to ask about none of them.
+	Allowed []string
+	// Folder: one more the runtime may read without asking, or "".
+	Folder     string
+	OnStart    func(Started)        // told what it reports of itself as it starts, if it does
+	OnSession  func(id string)      // told its session, as it starts
+	OnActivity func(text string)    // told what it does, a line at a time
+	OnProgress func(map[string]any) // owner only, replaces OnActivity
 }
 
 // Result is how a headless run ended.
@@ -135,6 +140,12 @@ func (h Headless) args(files string) ([]string, error) {
 		}
 		if !h.Own {
 			args = append(args, "--permission-mode", "default", "--strict-mcp-config", "--allowedTools", "mcp__webapps")
+		}
+		if h.Own && len(h.Allowed) > 0 {
+			args = append(args, "--allowedTools", "mcp__webapps__"+strings.Join(h.Allowed, ",mcp__webapps__"))
+		}
+		if h.Own && h.Folder != "" {
+			args = append(args, "--add-dir", h.Folder)
 		}
 		if h.DataOnly {
 			args = append(args, "--tools", "", "--disable-slash-commands", "--no-session-persistence")

@@ -621,6 +621,8 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		}
 		prompt = b.String()
 	}
+	var allowed []string // the shell's tools that go without Claude Code asking the person
+	answers := ""        // the folder of the sources' long answers
 	srv := ts.server(t, origin, exposed, "")
 	reviewCtx, stopReviews := context.WithCancel(ctx)
 	defer stopReviews()
@@ -636,6 +638,19 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		}
 		ts.s.addAppTools(srv, edits)
 		ts.addQuestionTool(srv, t)
+		// Not among the app's own files, which the turn may change and keep.
+		folder, err := os.MkdirTemp("", "ytre-sources-")
+		if err != nil {
+			ended(false, "", "Could not open the working folder.")
+			return
+		}
+		defer func() { _ = os.RemoveAll(folder) }()
+		if spec.Make == "" {
+			allowed = append(allowed, "show_webview") // only shows what the person asked for
+		}
+		if ts.addSourceTool(srv, t, origin, folder) {
+			allowed, answers = append(allowed, readSource), folder
+		}
 	}
 	key, stop := ts.serve(ctx, srv)
 	url := "http://" + ts.s.addr + "/mcp/turn/" + key
@@ -647,6 +662,9 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		} else {
 			rule += " You are editing the open app with id " + spec.Make + identity.Say(". Use this id directly. {product} saves queued changes when the turn succeeds.")
 		}
+		if answers != "" {
+			rule += sourceRule
+		}
 		instructions = append(slices.Clone(instructions), rule)
 	} else if spec.ownerChat {
 		instructions = []string{"Use only the supplied app actions for app tasks. Never use the terminal, filesystem or external services. " +
@@ -655,6 +673,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	run := agentruntimes.Headless{Runtime: spec.Runtime, Dir: dir, Prompt: prompt, Instructions: instructions,
 		Session: spec.Session, Model: spec.Model, MCPURL: url,
 		Own: own, AppFiles: spec.Make != "", DataOnly: spec.ownerChat || spec.choice != nil, PermissionTool: permissionTool,
+		Allowed: allowed, Folder: answers,
 		OnStart: func(st agentruntimes.Started) {
 			t.mu.Lock()
 			t.runtime = strings.TrimSpace(runtimeName(spec.Runtime) + " " + textutil.Clip(textutil.FirstLine(st.Version), 40))
@@ -681,6 +700,9 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		stopReviews()
 	}
 	stop() // cancel and drain nested work before committing a maker's changes
+	if answers != "" {
+		_ = os.RemoveAll(answers) // before the page hears that the turn ended
+	}
 	if ctx.Err() != nil {
 		ts.s.srv.CancelTurn(t.ID)
 	}

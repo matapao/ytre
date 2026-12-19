@@ -53,8 +53,9 @@ export function actionFields(action: Action, proposal?: Arguments) {
   return { el, read: () => Object.fromEntries(inputs.map((field, i) => [action.fields[i]!, field.value])) };
 }
 
-/** ask says whether an agent runtime is on. With none, the panel shows only what waits for the person and what works. */
-export function setupWork(appFor: (id: string) => App | undefined, stopped: () => boolean, ask: () => boolean, open: () => void, close: () => void) {
+/** ask says whether an agent runtime is on. With none, the panel shows only what waits for the person and what works.
+ * moved is called as it shows something else. */
+export function setupWork(appFor: (id: string) => App | undefined, stopped: () => boolean, ask: () => boolean, open: () => void, close: () => void, moved: () => void) {
   const drawer = $("chat-drawer", HTMLDialogElement);
   const home = $("pane-chat");
   const stage = $("stage");
@@ -289,6 +290,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
       t.chat?.shown();
     }
     if (showFeed) void refresh();
+    moved();
   }
 
   function release(t: Target) {
@@ -386,7 +388,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
         signal, onEvent: ({ event, data }) => {
           if (signal.aborted || !isRecord(data)) return;
           if (event === "done") update({ endedAt: "now", failed: !data.ok, cancelled: !!data.cancelled });
-          const line = event === "done" ? text(data.text) || text(data.error) : event === "activity" ? text(data.text) : "";
+          const line = event === "done" ? text(data.text) || text(data.error) : event === "activity" ? (data.held ? w("approvalNeeded") : text(data.text)) : "";
           if (line) output.append(h("p", { dir: "auto", text: reviewable(line) ? line : w("privateResult") }));
         },
       }).catch(() => { if (!signal.aborted) output.append(h("p", { text: w("actionUnavailable") })); });

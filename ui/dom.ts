@@ -148,3 +148,12 @@ export function grantButtons(apps: readonly AppIdentity[], granted: readonly str
     });
   }));
 }
+
+/** Puts els into container in order, moving only what is out of place. */
+export function reconcile(container: Element, els: readonly Element[]): void {
+  const want = new Set<Element>(els);
+  for (const child of [...container.children]) if (!want.has(child)) child.remove();
+  els.forEach((el, i) => {
+    if (container.children[i] !== el) container.insertBefore(el, container.children[i] || null);
+  });
+}

@@ -32,9 +32,12 @@ folder. Browser storage stays with the profile that created it.
   **Show the new version** when it suits you. **Live preview** loads every change at once.
 - **New** makes one of two kinds. A **Web app** has its own code and can save data. A **View** is a light page
   with text, figures, tables and charts. It has no code and no network access.
-- For a **View**, say what it should show and name the sources to use. **Assistant** gets the content with your agent
-  runtime’s own web access and permissions, and lists its sources in the View. You can also write one yourself,
-  with text alone. Check the numbers against the sources before you rely on them.
+- For a **View**, say what it should show and pick the sources to use. **Assistant** gets the content and lists its
+  sources in the View. You can also write one yourself, with text alone. Check the numbers against the sources
+  before you rely on them.
+- A **source** is an open web address with data, without a key or sign-in. Add one under **New** or
+  **Settings → Connectors**, where you can also rename it, turn it off or remove it. [What it may do](#decide-what-an-app-may-reach)
+  is below. For a **Web app**, the sources you pick go into your first message to Creator.
 - A View lasts until the tab closes or reloads. **Save View** keeps it on this computer, as a picture under **Views**.
   Open it alone or side by side with apps. A layout with a View can’t be saved. **Convert to web app** makes an app
   with the content in `view.json` and the code that draws it.
@@ -64,6 +67,8 @@ turn on.
 
 | Path | What to review |
 | --- | --- |
+| Source you added | Assistant and Creator read the address and those under it without asking, as many times as they need. Each read is logged. A question sent to it waits for approval, which you can give for good. |
+| Any other address, for Assistant and Creator | Your agent runtime’s own web access and permissions apply. |
 | Connector you share with an app | The outbox holds each request for approval unless a rule covers it. The inbox checks the reply and holds it when review is needed. |
 | Connector of the app’s own | The app can send without asking. The same rules and checks of replies apply. |
 | Page network access | Review the method and host before saving or installing. Calls to an approved URL bypass the outbox. |

@@ -119,6 +119,8 @@ func (p *reporter) start(id, name string, in, d fields) {
 	case "Read", "Write", "Edit", "MultiEdit":
 		detail(d, "path", str(in, "file_path"))
 		numbers(d, in, "offset", "limit")
+	case "mcp__webapps__read_source":
+		detail(d, "path", str(in, "address"))
 	case "mcp__webapps__read_app", "mcp__webapps__deploy_app":
 		for _, k := range []string{"app", "name", "path", "note"} {
 			detail(d, k, str(in, k))
@@ -179,7 +181,7 @@ func (p *reporter) finish(id string, content any, d fields) string {
 		// The owner sees their response in the question card, with its
 		// own ordered receipt. Never duplicate the answer in telemetry.
 		return toolName(name)
-	case "mcp__webapps__read_app", "mcp__webapps__deploy_app", "mcp__webapps__install_app":
+	case "mcp__webapps__read_app", "mcp__webapps__deploy_app", "mcp__webapps__install_app", "mcp__webapps__read_source":
 		if size <= maxToolText {
 			detail(d, "output", text+parts.String())
 			return toolName(name)

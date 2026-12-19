@@ -2,7 +2,8 @@
 // Every decision still names one server-issued ID and its reviewed digest.
 import { product, w } from "./words.js";
 import { api, apiResponse, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview } from "./api.js";
-import { byId as $, h, icon, timeEl, refreshTimes, timestamp } from "./dom.js";
+import { holdInConversations } from "./chat.js";
+import { byId as $, h, icon, reconcile, timeEl, refreshTimes, timestamp } from "./dom.js";
 import { icons } from "./icons.js";
 const POLL_MS = 2000;
 const ALWAYS = {
@@ -22,6 +23,8 @@ function actionOf(req, box) {
         return w("cardDiscover");
     if (req.action === "Send for processing")
         return w("cardProcess");
+    if (req.action === "Ask")
+        return w("cardAsk");
     switch (req.effect) {
         case "read": return w("cardRead");
         case "write": return w("cardWrite");
@@ -124,13 +127,15 @@ export function setupBoxes({ visible, onPending, title, isStopped }) {
             const el = had?.sig === sig ? had.el : card(it);
             el.inert = working.has(it.id);
             cache.set(it.id, { sig, el });
-            return el;
+            return { turn: it.turn, el };
         });
-        reconcile($("held-cards"), els);
+        // A conversation on screen shows what its own turn waits for. The rest is under Activity.
+        const rest = holdInConversations(els);
+        reconcile($("held-cards"), rest);
         for (const id of cache.keys())
             if (!seen.has(id))
                 cache.delete(id);
-        $("held").hidden = pending.length === 0 && $("held-error").hidden;
+        $("held").hidden = rest.length === 0 && $("held-error").hidden;
         refreshTimes($("held"));
     }
     function signature(it) {
@@ -146,21 +151,24 @@ export function setupBoxes({ visible, onPending, title, isStopped }) {
         const service = req.service || req.client || it.node;
         const direction = (box === "outbox" ? [source, service] : [service, source]).join(" → ");
         const head = h("header", { class: "card-head" }, h("div", { class: "card-what" }, h("span", { class: "action action-" + effectClass(req), text: actionOf(req, box) }), h("span", { class: "dot", "aria-hidden": "true", text: "·" }), h("span", { class: "service", text: req.service || req.client || "" })), timeEl(it.created));
-        const summary = req.discover ? w("cardDiscoverHint", req.service) : req.summary || req.title || req.node || it.node;
+        const summary = req.discover ? w("cardDiscoverHint", req.service)
+            : req.action === "Ask" ? w("cardAskHint", req.service) : req.summary || req.title || req.node || it.node;
         const flagList = flags.length
             ? h("ul", { class: "flags" + (box === "inbox" ? " prominent" : "") }, flags.map((f) => h("li", { class: "flag " + (f.level === "warn" ? "warn" : "info") }, icon(f.level === "warn" ? icons.warn : icons.info, "flag-icon"), h("span", { text: flagWords(f, req.service) }), f.match && f.code !== "secret" ? h("q", { class: "match", text: f.match }) : null)))
             : null;
         const fields = Array.isArray(req.fields) && req.fields.length
-            ? h("dl", { class: "fields" }, req.fields.map((f) => [h("dt", { text: f.label, title: f.hint || null }), h("dd", { text: f.value })]))
+            ? h("dl", { class: "fields" }, req.fields.map((f) => [h("dt", { text: req.action === "Ask" ? w(f.name === "body" ? "cardQuestion" : "cardPath") : f.label, title: f.hint || null }), h("dd", { text: f.value })]))
             : null;
         let content = null;
         if (box === "inbox" && it.content)
             content = contentBlock(it.content);
+        // The person's own conversations aren't an app's: Assistant's, or Creator's on an app.
+        const own = it.app === "shell" && it.folder ? w(it.folder.startsWith("make:") ? "creator" : "chat") : "";
         const where = [it.app, it.folder].filter(Boolean).join(" / ");
         const chain = Array.isArray(req.chain) && req.chain.length > 1 ? req.chain.join(" → ") : "";
         const meta = [
-            where ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
-            req.askedBy ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), req.askedBy) : null,
+            own ? h("span", { text: own }) : where ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
+            req.askedBy && !own ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), req.askedBy) : null,
             it.node ? h("span", {}, h("span", { class: "k", text: w("cardTool") + " " }), h("code", { text: it.node })) : null,
             chain ? h("span", { title: w("cardChainHint") }, h("span", { class: "k", text: w("cardChain") + " " }), chain) : null,
         ].filter(Boolean);
@@ -184,9 +192,10 @@ export function setupBoxes({ visible, onPending, title, isStopped }) {
         const decide = (path, body) => async () => {
             if (working.has(it.id) || !row.isConnected)
                 return;
-            const next = Math.max(0, pending.findIndex((x) => x.id === it.id));
             working.add(it.id);
             const article = row.closest("article");
+            const place = article?.parentElement ?? $("held-cards");
+            const next = Math.max(0, [...place.children].findIndex((x) => x === article));
             if (article)
                 article.inert = true;
             errLine.hidden = true;
@@ -211,7 +220,7 @@ export function setupBoxes({ visible, onPending, title, isStopped }) {
                     article.inert = false;
             }
             update();
-            refocus(next);
+            refocus(place, next);
             void poll();
         };
         const approve = h("button", { class: "button primary", type: "button", onclick: decide("approve", {}) }, w(box === "outbox" ? "remoteApprove" : "cardDeliver"));
@@ -252,7 +261,10 @@ export function setupBoxes({ visible, onPending, title, isStopped }) {
     }
     function alwaysMenu(it, decide) {
         const warned = (it.flags || []).some((f) => f.level === "warn");
-        const list = h("div", { class: "menu-list", role: "menu", "aria-label": w("cardAlways") }, ALWAYS[it.box].filter(([scope]) => scope !== "tool-reads" || it.request?.effect === "read").map(([scope, label, hint]) => h("button", {
+        const asks = it.box === "outbox" && it.request?.action === "Ask";
+        const choices = ALWAYS[it.box].filter(([scope]) => scope !== "tool-reads" || it.request?.effect === "read")
+            .map((choice) => asks && choice[0] === "tool" ? ["tool", "cardAllAsks", "cardAllAsksHint"] : choice);
+        const list = h("div", { class: "menu-list", role: "menu", "aria-label": w("cardAlways") }, choices.map(([scope, label, hint]) => h("button", {
             class: "menu-item",
             type: "button",
             role: "menuitem",
@@ -293,19 +305,19 @@ export function setupBoxes({ visible, onPending, title, isStopped }) {
         });
         return details;
     }
-    function refocus(index) {
+    /** After a decision: the next card where it was, or else the conversation's own field. */
+    function refocus(place, index) {
         if (!visible())
             return;
         const active = document.activeElement;
         if (active && active !== document.body && document.contains(active))
             return;
-        const cards = $("held-cards").children;
-        const target = cards[Math.min(index, cards.length - 1)];
+        const target = place.children[Math.min(index, place.children.length - 1)];
         const btn = target?.querySelector("button[data-primary]");
         if (btn)
             btn.focus();
         else
-            $("chat-input").focus();
+            (place.closest(".conv")?.querySelector(".composer textarea") ?? $("chat-input")).focus();
     }
     return {
         poll,
@@ -326,15 +338,4 @@ function effectClass(req) {
     if (req.effect === "write")
         return "write";
     return "read";
-}
-/** Puts els into container in order, moving only what is out of place. */
-function reconcile(container, els) {
-    const want = new Set(els);
-    for (const child of [...container.children])
-        if (!want.has(child))
-            child.remove();
-    els.forEach((el, i) => {
-        if (container.children[i] !== el)
-            container.insertBefore(el, container.children[i] || null);
-    });
 }

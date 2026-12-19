@@ -68,7 +68,7 @@ func (s *shell) validActions(actions []funcSpec) bool {
 	if len(actions) == 0 {
 		return true
 	}
-	reserved := map[string]bool{permissionFunc.Name: true, askUserTool: true, reviewNetwork: true, "deploy_app": true, "read_app": true}
+	reserved := map[string]bool{permissionFunc.Name: true, askUserTool: true, reviewNetwork: true, readSource: true, "deploy_app": true, "read_app": true}
 	for _, tool := range s.appTools(nil) {
 		reserved[tool.tool.Name] = true
 	}

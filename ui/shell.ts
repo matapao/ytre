@@ -5,7 +5,7 @@
 // history, tabs, windows and bookmarks do the rest. Installed windows have
 // their own navigation handle because the browser toolbar is absent.
 
-import { lang, privacy, product, program, terms, w } from "./words.js";
+import { lang, privacy, product, program, site, terms, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
@@ -26,6 +26,7 @@ import { makeMaker, makerKey, type Maker } from "./maker.js";
 import { setupTour, type Tour } from "./tour.js";
 import { assistantFunctions, type SavedView } from "./assistant.js";
 import { openStorage } from "./storage.js";
+import { sourceLines, sourcePicker, type SourcePicker } from "./sources.js";
 import { openAdd, sharePackage, type AddStart } from "./catalogue.js";
 import { showConnectors } from "./connectors.js";
 import { setupOverview } from "./overview.js";
@@ -81,7 +82,7 @@ function showParts(): void {
   if (!pending) ask.setAttribute("aria-label", panelTitle());
   const make = document.getElementById("to-make");
   if (make) make.hidden = !canMake() && !canAsk();
-  $("apps-how").replaceChildren(...(canEdit() && !parts.creator ? [w("addFirst")] : withCode(w("appsHow"), program + " install <folder>")));
+  $("apps-how").textContent = w(!canEdit() ? "appsHere" : parts.creator ? "makeFirst" : "addFirst");
 }
 
 function takeParts(next: Parts): void {
@@ -806,6 +807,9 @@ function openMake(): void {
   dialog.querySelector<HTMLElement>("form:not([hidden]) :is(input, textarea)")?.focus();
 }
 
+/** The sources to pick for a new web app, while its form shows. */
+let appSources: SourcePicker | undefined;
+
 function chooseKind(kind: "app" | "view"): void {
   const dialog = $("make-dialog", HTMLDialogElement), form = $("view-make", HTMLFormElement);
   $("make-kind-" + kind, HTMLInputElement).checked = true;
@@ -813,6 +817,9 @@ function chooseKind(kind: "app" | "view"): void {
   $("make-form").hidden = kind !== "app";
   form.hidden = kind !== "view";
   form.replaceChildren();
+  // Only a runtime reads them. One form's fields are there at a time.
+  appSources = kind === "app" && canAsk() ? sourcePicker("app-source") : undefined;
+  $("make-sources").replaceChildren(...(appSources ? [appSources.el] : []));
   if (kind === "app") $("make-name").focus();
   else newView(form, { close: () => dialog.close(), show: (doc) => void previewDocument(doc, true), ask: canAsk() ? askAssistant : undefined });
 }
@@ -825,12 +832,18 @@ async function makeApp(): Promise<void> {
   const from = location.hash;
   start.disabled = true;
   try {
+    const sources = appSources ? await appSources.picked() : [];
+    if (!sources || stopped || !dialog.open) return;
     const got = await api("/shell/apps/new", { method: "POST", body: { name } });
     const id = isRecord(got) ? text(got.id) : "";
     await loadApps();
     if (stopped || !dialog.open) return;
     dialog.close();
     if (!id || from !== location.hash || !appOf(id)) return;
+    if (sources.length) {
+      makerFor(id);
+      makers.get(id)?.draft(sourceLines(sources));
+    }
     if (view.kind === "panes") changePane(CREATOR, makeKey(id));
     else go({ kind: "panes", layout: "cols", panes: [makeKey(id)], sizes: [100] });
   } catch (err) {
@@ -1017,7 +1030,8 @@ async function start(): Promise<void> {
     ["overview-latest-title", "overviewLatest"], ["overview-all", "overviewAll"], ["activity-title", "activity"], ["activity-empty", "activityNone"], ["connectors-title", "connTitle"],
   ] as const) $(id).textContent = w(key);
   $("apps-none").textContent = w("appsNone");
-  const pages = textLinks("muted", "_blank");
+  const pages = [...(site ? [h("a", { class: "muted", id: "site-line", href: "https://" + site, target: "_blank", rel: "noopener noreferrer" }, w("siteLine", site))] : []),
+    ...textLinks("muted", "_blank")];
   $("settings-foot").append(...pages);
   $("settings-foot").hidden = pages.length === 0;
   showParts();
@@ -1095,7 +1109,7 @@ async function start(): Promise<void> {
     }) });
   const chatVisible = (): boolean => !stopped && assistant.open && document.visibilityState === "visible";
   // Only the owner may see a combined queue across apps.
-  const boxes = seat ? null : setupBoxes({ visible: chatVisible, onPending: setPendingTotal, title: panelTitle, isStopped: () => stopped });
+  const boxes = seat ? null : setupBoxes({ visible: () => !stopped && document.visibilityState === "visible", onPending: setPendingTotal, title: panelTitle, isStopped: () => stopped });
   const computer = seat
     ? {}
     : {
@@ -1124,7 +1138,7 @@ async function start(): Promise<void> {
     showChat(true);
     boxes?.viewChanged();
     chat?.shown();
-  }, closeChat);
+  }, closeChat, () => boxes?.viewChanged());
   const pollActivity = setupActivity(() => !stopped && view.kind === "settings" && (view.page === "overview" || view.page === "activity"));
   viewListeners.push(() => {
     void pollActivity();

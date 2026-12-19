@@ -231,6 +231,12 @@ func (s *Server) Waiting() map[string]int {
 // Held is a snapshot of the held call of that id.
 func (s *Server) Held(id string) (Held, bool) { return s.boxes.Held(id) }
 
+// Undecided says whether an item still waits for the person, as one a rule let through doesn't.
+func (s *Server) Undecided(item string) bool {
+	it, ok := s.boxes.Get(item)
+	return ok && it.Status == "pending"
+}
+
 // Settled records the person's word on whether a call cut off as it went
 // arrived. Nothing is sent.
 func (s *Server) Settled(id string, arrived bool) (BoxItem, bool) {

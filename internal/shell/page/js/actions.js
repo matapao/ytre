@@ -1,5 +1,5 @@
 // Keep page actions distinct from tool names reserved by the shell (work.go).
-const reserved = new Set(["permission", "ask_user", "review_network", "graph_result", "read_app", "deploy_app",
+const reserved = new Set(["permission", "ask_user", "review_network", "graph_result", "read_source", "read_app", "deploy_app",
     "app_api", "list_apps", "install_app", "list_connectors", "add_connector"]);
 const valid = (s) => typeof s === "string" && /^[a-z][a-z0-9_]{0,47}$/.test(s) &&
     s !== "constructor" && s !== "prototype";

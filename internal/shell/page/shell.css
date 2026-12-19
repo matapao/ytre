@@ -5115,7 +5115,6 @@ body.license-page {
 .view-compose textarea { width: 100%; min-height: 84px; padding: 10px 12px; resize: vertical; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
 .view-compose > .button { justify-self: start; align-self: start; }
 .view-compose .dialog-actions { flex-wrap: wrap; }
-.view-source { display: flex; gap: 6px; }
 .view-rows fieldset { display: grid; gap: 8px; margin: 0; border: 0; border-radius: 16px; padding: 12px; min-width: 0; background: var(--accent-soft); }
 .view-rows fieldset .icon-button { justify-self: end; }
 .view-compose input { min-width: 0; width: 100%; }
@@ -5124,3 +5123,28 @@ body.license-page {
   .view-strip > span { flex-basis: 100%; }
   .view-strip .button { font-size: 13px; padding: 6px 8px; }
 }
+
+/* What a conversation's turn waits on, over its status and composer. */
+.conv-held { flex: 0 1 auto; max-height: 62%; padding: 10px 14px; overflow-y: auto; }
+.conv-held .card { flex: none; }
+/* In its flow: what scrolls would cut off a menu laid over it. */
+.conv-held .menu[open] { flex-basis: 100%; }
+.conv-held .menu-list { position: static; width: auto; margin-top: 6px; box-shadow: none; }
+.conv-held[hidden] { display: none; }
+
+/* The sources to pick from in New, and one to add (sources.ts). */
+.source-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.source-picker legend { padding: 0; margin-bottom: 8px; }
+.source-list { display: grid; gap: 2px; max-height: 168px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.make-dialog .source-list label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px; border-radius: var(--radius); cursor: pointer; }
+.make-dialog .source-list label:hover { background: var(--accent-soft); }
+.make-dialog .source-list input { flex: none; width: 18px; min-height: 18px; margin: 0; accent-color: var(--accent); }
+.source-list span { min-width: 0; }
+.source-list label > span { display: grid; }
+.source-list .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-add { display: flex; gap: 8px; }
+.source-add input { flex: 1; min-width: 0; }
+.source-add .button { min-height: 44px; }
+.source-picker > label { display: grid; gap: 6px; }
+.source-picker :is(p, .error-line) { margin: 0; }
+.conn-at { overflow-wrap: anywhere; }

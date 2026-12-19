@@ -139,6 +139,33 @@ func TestHTTPArgumentsInTheAddress(t *testing.T) {
 	}
 }
 
+// A call within an address reaches it and what is under it, and nothing beside or above it.
+func TestHTTPWithinAnAddress(t *testing.T) {
+	h := &httpConn{base: "https://example.test"}
+	read := json.RawMessage(`{"method":"GET","within":"/api/cars","start":"/api/cars?year=1"}`)
+	for path, want := range map[string]string{
+		"":                      "https://example.test/api/cars?year=1",
+		"/api/cars":             "https://example.test/api/cars",
+		"/api/cars/2?page=../x": "https://example.test/api/cars/2?page=../x",
+	} {
+		p, err := h.Plan(read, map[string]any{"path": path})
+		if err != nil || p.Payload["url"] != want || p.question || !p.ReadOnly {
+			t.Errorf("%q: %v %v", path, p.Payload["url"], err)
+		}
+	}
+	for _, path := range []any{"/api", "/api/carsales", "/api/cars/../keys", "/api/cars/%2e%2e/keys", `/api/cars/..\keys`, "//other.test/api/cars",
+		"@other.test/api/cars", "https://other.test/api/cars", "/api/cars" + strings.Repeat("/a", maxSourcePath), 4} {
+		if p, err := h.Plan(read, map[string]any{"path": path}); err == nil {
+			t.Errorf("%v went to %v", path, p.Payload["url"])
+		}
+	}
+	ask := json.RawMessage(`{"method":"POST","within":"/api/cars","start":"/api/cars","body":"value","bodyRequired":true}`)
+	p, err := h.Plan(ask, map[string]any{"body": map[string]any{"query": "{a}"}})
+	if err != nil || !p.question || p.ReadOnly {
+		t.Fatalf("a question planned as a read: %+v %v", p, err)
+	}
+}
+
 func TestHTTPPlanningAndCredentials(t *testing.T) {
 	const marker = "fixture-value"
 	withUser := url.URL{Scheme: "https", Host: "test.invalid", User: url.UserPassword("name", marker)}

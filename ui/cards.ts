@@ -3,7 +3,8 @@
 
 import { product, w } from "./words.js";
 import { api, apiResponse, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview } from "./api.js";
-import { byId as $, h, icon, timeEl, refreshTimes, timestamp } from "./dom.js";
+import { holdInConversations } from "./chat.js";
+import { byId as $, h, icon, reconcile, timeEl, refreshTimes, timestamp } from "./dom.js";
 import { icons } from "./icons.js";
 
 /** Which box a call waits in: before it is sent, or before its answer is delivered. */
@@ -30,6 +31,7 @@ interface Received {
 
 /** One of a request's arguments, for people (graph.Field). */
 interface Field {
+  name?: string;
   label: string;
   value: string;
   hint?: string;
@@ -94,6 +96,7 @@ const ALWAYS: Record<Box, ReadonlyArray<readonly [scope: Scope, label: Word, hin
 function actionOf(req: Partial<CallRequest>, box: Box): string {
   if (req.discover) return w("cardDiscover");
   if (req.action === "Send for processing") return w("cardProcess");
+  if (req.action === "Ask") return w("cardAsk");
   switch (req.effect) {
     case "read": return w("cardRead");
     case "write": return w("cardWrite");
@@ -119,7 +122,7 @@ function flagWords(f: Flag, service = ""): string {
 }
 
 interface BoxesOptions {
-  /** Whether the chat is on screen. */
+  /** Whether the page is on screen. */
   visible: () => boolean;
   /** How many calls wait across the installation. */
   onPending: (n: number) => void;
@@ -210,11 +213,13 @@ export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOption
       const el = had?.sig === sig ? had.el : card(it);
       el.inert = working.has(it.id);
       cache.set(it.id, { sig, el });
-      return el;
+      return { turn: it.turn, el };
     });
-    reconcile($("held-cards"), els);
+    // A conversation on screen shows what its own turn waits for. The rest is under Activity.
+    const rest = holdInConversations(els);
+    reconcile($("held-cards"), rest);
     for (const id of cache.keys()) if (!seen.has(id)) cache.delete(id);
-    $("held").hidden = pending.length === 0 && $("held-error").hidden;
+    $("held").hidden = rest.length === 0 && $("held-error").hidden;
     refreshTimes($("held"));
   }
 
@@ -246,7 +251,8 @@ export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOption
       timeEl(it.created),
     );
 
-    const summary = req.discover ? w("cardDiscoverHint", req.service) : req.summary || req.title || req.node || it.node;
+    const summary = req.discover ? w("cardDiscoverHint", req.service)
+      : req.action === "Ask" ? w("cardAskHint", req.service) : req.summary || req.title || req.node || it.node;
     const flagList = flags.length
       ? h(
           "ul",
@@ -261,18 +267,20 @@ export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOption
       ? h(
           "dl",
           { class: "fields" },
-          req.fields.map((f) => [h("dt", { text: f.label, title: f.hint || null }), h("dd", { text: f.value })]),
+          req.fields.map((f) => [h("dt", { text: req.action === "Ask" ? w(f.name === "body" ? "cardQuestion" : "cardPath") : f.label, title: f.hint || null }), h("dd", { text: f.value })]),
         )
       : null;
 
     let content: HTMLElement | null = null;
     if (box === "inbox" && it.content) content = contentBlock(it.content);
 
+    // The person's own conversations aren't an app's: Assistant's, or Creator's on an app.
+    const own = it.app === "shell" && it.folder ? w(it.folder.startsWith("make:") ? "creator" : "chat") : "";
     const where = [it.app, it.folder].filter(Boolean).join(" / ");
     const chain = Array.isArray(req.chain) && req.chain.length > 1 ? req.chain.join(" → ") : "";
     const meta = [
-      where ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
-      req.askedBy ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), req.askedBy) : null,
+      own ? h("span", { text: own }) : where ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
+      req.askedBy && !own ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), req.askedBy) : null,
       it.node ? h("span", {}, h("span", { class: "k", text: w("cardTool") + " " }), h("code", { text: it.node })) : null,
       chain ? h("span", { title: w("cardChainHint") }, h("span", { class: "k", text: w("cardChain") + " " }), chain) : null,
     ].filter(Boolean);
@@ -335,9 +343,10 @@ export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOption
     const row = h("div", { class: "card-actions" });
     const decide: Decide = (path, body) => async () => {
       if (working.has(it.id) || !row.isConnected) return;
-      const next = Math.max(0, pending.findIndex((x) => x.id === it.id));
       working.add(it.id);
       const article = row.closest("article");
+      const place = article?.parentElement ?? $("held-cards");
+      const next = Math.max(0, [...place.children].findIndex((x) => x === article));
       if (article) article.inert = true;
       errLine.hidden = true;
       try {
@@ -358,7 +367,7 @@ export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOption
         if (article) article.inert = false;
       }
       update();
-      refocus(next);
+      refocus(place, next);
       void poll();
     };
 
@@ -401,10 +410,13 @@ export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOption
 
   function alwaysMenu(it: BoxItem, decide: Decide): HTMLDetailsElement {
     const warned = (it.flags || []).some((f) => f.level === "warn");
+    const asks = it.box === "outbox" && it.request?.action === "Ask";
+    const choices = ALWAYS[it.box].filter(([scope]) => scope !== "tool-reads" || it.request?.effect === "read")
+      .map((choice) => asks && choice[0] === "tool" ? (["tool", "cardAllAsks", "cardAllAsksHint"] as const) : choice);
     const list = h(
       "div",
       { class: "menu-list", role: "menu", "aria-label": w("cardAlways") },
-      ALWAYS[it.box].filter(([scope]) => scope !== "tool-reads" || it.request?.effect === "read").map(([scope, label, hint]) =>
+      choices.map(([scope, label, hint]) =>
         h(
           "button",
           {
@@ -451,15 +463,15 @@ export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOption
     return details;
   }
 
-  function refocus(index: number): void {
+  /** After a decision: the next card where it was, or else the conversation's own field. */
+  function refocus(place: Element, index: number): void {
     if (!visible()) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.contains(active)) return;
-    const cards = $("held-cards").children;
-    const target = cards[Math.min(index, cards.length - 1)];
+    const target = place.children[Math.min(index, place.children.length - 1)];
     const btn = target?.querySelector<HTMLElement>("button[data-primary]");
     if (btn) btn.focus();
-    else $("chat-input").focus();
+    else (place.closest(".conv")?.querySelector<HTMLElement>(".composer textarea") ?? $("chat-input")).focus();
   }
 
   return {
@@ -479,13 +491,4 @@ function effectClass(req: Partial<CallRequest>): string {
   if (req.effect === "destructive write") return "destructive";
   if (req.effect === "write") return "write";
   return "read";
-}
-
-/** Puts els into container in order, moving only what is out of place. */
-function reconcile(container: Element, els: readonly Element[]): void {
-  const want = new Set<Element>(els);
-  for (const child of [...container.children]) if (!want.has(child)) child.remove();
-  els.forEach((el, i) => {
-    if (container.children[i] !== el) container.insertBefore(el, container.children[i] || null);
-  });
 }

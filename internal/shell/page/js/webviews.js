@@ -4,6 +4,7 @@ import { reviewable } from "./actions.js";
 import { api, errorStatus, isRecord, listIn } from "./api.js";
 import { h, icon } from "./dom.js";
 import { icons } from "./icons.js";
+import { sourceLines, sourcePicker } from "./sources.js";
 import { drawView, viewStyle } from "./view.js";
 import { lang, product, w } from "./words.js";
 export const endpoint = "/shell/webviews";
@@ -168,18 +169,23 @@ export function newView(form, { close, show, ask }) {
     };
     const askFor = (send) => {
         const what = h("textarea", { required: true, rows: 3, maxlength: 2000 });
-        const { rows, more } = several(w("viewAddSource"), 16, () => h("div", { class: "view-source" }, h("input", { maxlength: 300, inputmode: "url", autocapitalize: "off", spellcheck: "false", placeholder: "https://", "aria-labelledby": "view-sources" })));
-        form.replaceChildren(h("label", {}, w("viewAsk"), what), h("div", { id: "view-sources", text: w("viewSources") }), rows, more, h("p", { class: "muted small", text: w("viewAskHelp") }), error, actions(h("button", { type: "button", class: "button", text: w("viewWrite"), onclick: () => { error.textContent = ""; write(); } }), h("button", { type: "submit", class: "button primary", text: w("viewAskSend") })));
-        form.onsubmit = e => {
+        const sources = sourcePicker("view-source");
+        const submit = h("button", { type: "submit", class: "button primary", text: w("viewAskSend") });
+        form.replaceChildren(h("label", {}, w("viewAsk"), what), sources.el, h("p", { class: "muted small", text: w("viewAskHelp") }), error, actions(h("button", { type: "button", class: "button", text: w("viewWrite"), onclick: () => { error.textContent = ""; write(); } }), submit));
+        form.onsubmit = async (e) => {
             e.preventDefault();
-            const sources = Array.from(rows.querySelectorAll("input"), input => input.value.trim()).filter(Boolean);
-            // A key pasted with an address never reaches the chat.
-            if (![what.value, ...sources].every(text => reviewable(text) && !/\/\/[^\s/@?#]+@/.test(text))) {
+            // A key pasted with the request never reaches the chat.
+            if (!reviewable(what.value) || /\/\/[^\s/@?#]+@/.test(what.value)) {
                 error.textContent = w("viewNoKeys");
                 return;
             }
+            submit.disabled = true;
+            const picked = await sources.picked();
+            submit.disabled = false;
+            if (!picked || !what.isConnected)
+                return;
             close();
-            send([w("viewAskText", what.value.trim()), ...(sources.length ? [w("viewAskFrom"), ...sources.map(s => "- " + s)] : [])].join("\n"));
+            send([w("viewAskText", what.value.trim()), sourceLines(picked)].filter(Boolean).join("\n"));
         };
         what.focus();
     };

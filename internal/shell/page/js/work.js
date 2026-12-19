@@ -23,8 +23,9 @@ export function actionFields(action, proposal) {
     const el = h("div", {}, inputs.map((input, i) => h("label", {}, action.fields[i].replaceAll("_", " "), input)));
     return { el, read: () => Object.fromEntries(inputs.map((field, i) => [action.fields[i], field.value])) };
 }
-/** ask says whether an agent runtime is on. With none, the panel shows only what waits for the person and what works. */
-export function setupWork(appFor, stopped, ask, open, close) {
+/** ask says whether an agent runtime is on. With none, the panel shows only what waits for the person and what works.
+ * moved is called as it shows something else. */
+export function setupWork(appFor, stopped, ask, open, close, moved) {
     const drawer = $("chat-drawer", HTMLDialogElement);
     const home = $("pane-chat");
     const stage = $("stage");
@@ -284,6 +285,7 @@ export function setupWork(appFor, stopped, ask, open, close) {
         }
         if (showFeed)
             void refresh();
+        moved();
     }
     function release(t) {
         if (targets.get(t.app.id) !== t)
@@ -404,7 +406,7 @@ export function setupWork(appFor, stopped, ask, open, close) {
                         return;
                     if (event === "done")
                         update({ endedAt: "now", failed: !data.ok, cancelled: !!data.cancelled });
-                    const line = event === "done" ? text(data.text) || text(data.error) : event === "activity" ? text(data.text) : "";
+                    const line = event === "done" ? text(data.text) || text(data.error) : event === "activity" ? (data.held ? w("approvalNeeded") : text(data.text)) : "";
                     if (line)
                         output.append(h("p", { dir: "auto", text: reviewable(line) ? line : w("privateResult") }));
                 },

@@ -247,7 +247,7 @@ function conversation() {
     state: { running: { turn: "", runtime: "test" }, asks: [], sessions: {} },
     answering: new Set(), o: { isStopped: () => false },
     save() { return true; }, renderMessages() {}, add() {}, setBusy(on) { this.busy = on; },
-    status() {}, updateComposer() {},
+    status() {}, updateComposer() {}, hold() { return []; },
   });
 }
 

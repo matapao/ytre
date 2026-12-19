@@ -1,9 +1,11 @@
 // Connectors in Settings (connectors.go): the person's own and each app's, each with the apps that may use it on their
 // behalf; what each app uses and reaches; adding one by its address; and what their own Claude Code and Codex reach,
-// added with a click where ytre can call it. Keys go to the shell and are never shown back.
+// added with a click where ytre can call it. Keys go to the shell and are never shown back. The person's sources are
+// the simplest of their connectors, an address with no key (sources.ts), and have a list of their own.
 import { w } from "./words.js";
 import { api, errorMessage, installationsOf, isRecord, listIn, text } from "./api.js";
 import { h, grantButtons, hostOf } from "./dom.js";
+import { addSource, sourceFields } from "./sources.js";
 const YOURS = "_you";
 const FROM = {
     "": "connFromHere",
@@ -14,11 +16,13 @@ const FROM = {
 const WHY = { command: "connWhyCommand", sse: "connWhySse", address: "connWhyAddress" };
 const nameOf = (c) => c.title || c.id;
 const path = (c, action) => "/shell/connectors/" + encodeURIComponent(c.app) + "/" + encodeURIComponent(c.id) + "/" + action;
-/** The connectors that are on, and the apps whose pages reach websites without asking, by name. */
+/** The connectors and the sources that are on, and the apps whose pages reach websites without asking, by name. */
 export async function connectorSummary() {
     const got = await api("/shell/connectors");
+    const on = listIn(got, "connectors").filter((c) => c.enabled);
     return {
-        on: listIn(got, "connectors").filter((c) => c.enabled).map(nameOf),
+        on: on.filter((c) => !c.source).map(nameOf),
+        sources: on.filter((c) => c.source).map(nameOf),
         reach: listIn(got, "apps").filter((a) => a.reaches.length).map((a) => a.name),
     };
 }
@@ -64,7 +68,7 @@ export async function showConnectors(root, message = "") {
                 return;
             const current = row ? [...root.querySelectorAll(".conn-row")].find(el => el.dataset.row === row) : null;
             const chip = grant && current ? [...current.querySelectorAll(".conn-chip")].find(el => el.dataset.grant === grant) : null;
-            const fallback = active.closest(".conn-add") ? "#conn-name" : active.closest(".conn-found") ? "#conn-agents" : "h3";
+            const fallback = active.closest(".source-new") ? "#source-address" : active.closest(".conn-add") ? "#conn-name" : active.closest(".conn-found") ? "#conn-agents" : "h3";
             const target = root.querySelector(".error-line:not([hidden])") ?? chip
                 ?? current?.querySelector(refresh ? "input[role=switch]" : ".conn-actions a")
                 ?? root.querySelector(fallback);
@@ -94,6 +98,27 @@ export async function showConnectors(root, message = "") {
     function post(c, action, fields = {}) {
         return api(path(c, action), { method: "POST", body: { ...fields, revision: c.revision } });
     }
+    /** A source's name, to change. */
+    function renaming(c) {
+        const field = h("input", { type: "text", class: "conn-key", maxlength: 60, autocomplete: "off", value: nameOf(c),
+            "aria-label": w("connName") + " · " + nameOf(c), hidden: true });
+        const save = () => {
+            if (field.value.trim())
+                change(() => post(c, "rename", { title: field.value }));
+        };
+        field.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && !e.isComposing)
+                save();
+        });
+        const keep = h("button", { type: "button", class: "button", text: w("save"), hidden: true, onclick: save });
+        const open = h("button", { type: "button", class: "button", text: w("sourceRename"), "aria-label": w("sourceRename") + " · " + nameOf(c), onclick: () => {
+                open.hidden = true;
+                field.hidden = keep.hidden = false;
+                field.focus();
+                field.select();
+            } });
+        return [open, field, keep];
+    }
     /** One connector: what it is, where it came from, on or off, its key or sign-in, and the apps that may use it. */
     function row(c) {
         const mine = c.app === YOURS;
@@ -107,7 +132,8 @@ export async function showConnectors(root, message = "") {
             on.checked = c.enabled;
             change(() => post(c, action));
         });
-        const chips = grants(c);
+        // No app may use a source before there is one to choose.
+        const use = c.source && !apps.length ? null : h("div", { class: "conn-use", role: "group", "aria-label": nameOf(c) + " · " + w("connMayUse") }, h("span", { class: "muted small", text: w("connMayUse") }), grants(c));
         const actions = h("div", { class: "conn-actions" });
         if (c.enabled && c.discoveryFailed && !c.discovering) {
             actions.append(h("button", { type: "button", class: "button", text: w("retry"),
@@ -129,7 +155,9 @@ export async function showConnectors(root, message = "") {
                 } });
             actions.append(signIn);
         }
-        if (mine && !c.grant) {
+        if (c.source)
+            actions.append(...renaming(c));
+        if (mine && !c.grant && !c.source) {
             const key = h("input", { type: "password", class: "conn-key", autocomplete: "off", placeholder: w("connKey"),
                 "aria-label": w("connKey") + " · " + nameOf(c), hidden: true });
             const save = h("button", { type: "button", class: "button", text: w("connSaveKey"), hidden: true,
@@ -144,19 +172,28 @@ export async function showConnectors(root, message = "") {
         }
         if (mine) {
             actions.append(h("button", { type: "button", class: "button", text: w("connRemove"), "aria-label": w("connRemove") + " " + nameOf(c), onclick: () => {
-                    if (confirm(w("connRemoveAsk", nameOf(c))))
+                    if (confirm(w(c.source ? "sourceRemoveAsk" : "connRemoveAsk", nameOf(c))))
                         change(() => post(c, "remove"));
                 } }));
         }
-        return h("li", { class: "conn-row", dataset: { row: JSON.stringify([c.app, c.id]) } }, h("label", { class: "switch-row" }, on, h("span", {}, h("strong", { text: nameOf(c) }), h("span", { class: "muted small", text: [hostOf(c.url || c.base_url), source, state].filter(Boolean).join(" · ") }))), h("div", { class: "conn-use", role: "group", "aria-label": nameOf(c) + " · " + w("connMayUse") }, h("span", { class: "muted small", text: w("connMayUse") }), chips), actions.childElementCount ? actions : null);
+        return h("li", { class: "conn-row", dataset: { row: JSON.stringify([c.app, c.id]) } }, h("label", { class: "switch-row" }, on, h("span", {}, h("strong", { text: nameOf(c) }), c.source ? h("span", { class: "muted small conn-at", dir: "ltr", text: c.source })
+            : h("span", { class: "muted small", text: [hostOf(c.url || c.base_url), source, state].filter(Boolean).join(" · ") }))), use, actions.childElementCount ? actions : null);
     }
-    const yours = conns.filter((c) => c.app === YOURS);
+    const sources = conns.filter((c) => c.source);
+    const yours = conns.filter((c) => c.app === YOURS && !c.source);
     const theirs = conns.filter((c) => c.app !== YOURS);
     const titleOf = (key) => {
         const [owner, ...rest] = key.split(".");
         const c = conns.find((x) => x.app === owner && x.id === rest.join("."));
         return c ? nameOf(c) : key;
     };
+    const fields = sourceFields("source");
+    const addOpen = h("form", { class: "conn-add source-new" }, h("label", { for: fields.address.id, text: w("sourceAddress") }), fields.address, h("label", { for: fields.name.id, text: w("sourceName") }), fields.name, h("span", {}, h("button", { type: "submit", class: "button primary", text: w("sourceAdd") })));
+    addOpen.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (fields.address.value.trim())
+            change(() => addSource(fields.name.value, fields.address.value));
+    });
     // Adding one by its address, with its key.
     const name = h("input", { type: "text", id: "conn-name", autocomplete: "off" });
     const address = h("input", { type: "url", id: "conn-address", autocomplete: "off", spellcheck: "false", placeholder: "https://…" });
@@ -194,5 +231,5 @@ export async function showConnectors(root, message = "") {
             .filter((x) => x !== null);
         return lines.length ? [h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, lines))] : [];
     });
-    root.replaceChildren(h("div", { class: "conn-body" }, h("p", { class: "muted", text: w("connIntro") }), error, h("h3", { text: w("connYours") }), yours.length ? h("ul", { class: "conn-list" }, yours.map(row)) : h("p", { class: "muted small", text: w("connYoursNone") }), theirs.length ? h("h3", { text: w("connAppsOwn") }) : null, theirs.length ? h("ul", { class: "conn-list" }, theirs.map(row)) : null, h("h3", { text: w("connAdd") }), add, h("p", { class: "muted small", text: w("connWebApi") }), h("h3", { id: "conn-agents", text: w("connAgents") }), agents, h("p", { class: "muted small", text: w("connClaudeAi") }), byApp.length ? h("h3", { text: w("connByApp") }) : null, byApp.length ? h("ul", { class: "conn-list" }, byApp) : null));
+    root.replaceChildren(h("div", { class: "conn-body" }, h("p", { class: "muted", text: w("connIntro") }), error, h("h3", { text: w("sources") }), h("p", { class: "muted small", text: w("sourceHelp") + " " + w("sourceAsks") }), sources.length ? h("ul", { class: "conn-list" }, sources.map(row)) : h("p", { class: "muted small", text: w("sourcesNone") }), addOpen, h("h3", { text: w("connYours") }), yours.length ? h("ul", { class: "conn-list" }, yours.map(row)) : h("p", { class: "muted small", text: w("connYoursNone") }), theirs.length ? h("h3", { text: w("connAppsOwn") }) : null, theirs.length ? h("ul", { class: "conn-list" }, theirs.map(row)) : null, h("h3", { text: w("connAdd") }), add, h("p", { class: "muted small", text: w("connWebApi") }), h("h3", { id: "conn-agents", text: w("connAgents") }), agents, h("p", { class: "muted small", text: w("connClaudeAi") }), byApp.length ? h("h3", { text: w("connByApp") }) : null, byApp.length ? h("ul", { class: "conn-list" }, byApp) : null));
 }

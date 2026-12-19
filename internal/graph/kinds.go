@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -33,12 +34,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/agentruntimes"
 	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 type clientKind interface {
@@ -66,6 +69,7 @@ type planned struct {
 	Line     string // one line for people: "GET https://…", "MCP tools/call lookup at …"
 	ReadOnly bool
 	rename   map[string]string // service field names also determine which arguments are private
+	question bool              // sent to an address that answers questions, or may change something: it can't be told which
 }
 
 // Discovered is a tool a discovery found, under its source's name for it.
@@ -138,6 +142,40 @@ type httpCall struct {
 	RequiredIfBody []string `json:"requiredIfBody,omitempty"`
 	// Rename: the API's own name for an argument, where it differs.
 	Rename map[string]string `json:"rename,omitempty"`
+	// Within: the call may go to this path of the service and any under it, with any query: to the one its argument
+	// "path" gives, or to Start (a source, of which only the address is known).
+	Within string `json:"within,omitempty"`
+	Start  string `json:"start,omitempty"`
+}
+
+// maxSourcePath is the longest path and query a call within an address may give.
+const maxSourcePath = 8 << 10
+
+// place is where a call within an address goes, as the arguments say.
+func (c httpCall) place(args map[string]any) (string, error) {
+	v, given := args["path"]
+	if path, ok := v.(string); given && !ok || len(path) > maxSourcePath {
+		return "", errors.New("the path must be text, of up to 8 KiB")
+	} else if path != "" {
+		return path, nil
+	}
+	return c.Start, nil
+}
+
+// Within says whether an address has the path dir or one under it. A path that climbs has neither, however the
+// service would read it.
+func Within(dir, address string) bool {
+	u, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	for part := range strings.FieldsFuncSeq(u.Path, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if part == "." || part == ".." {
+			return false
+		}
+	}
+	dir = strings.TrimRight(dir, "/")
+	return strings.TrimRight(u.Path, "/") == dir || strings.HasPrefix(u.Path, dir+"/")
 }
 
 func (c httpCall) readOnly() bool {
@@ -225,6 +263,13 @@ func (h *httpConn) Plan(call json.RawMessage, args map[string]any) (planned, err
 	if len(bad) > 0 {
 		return planned{}, fmt.Errorf("invalid path argument(s): %s", strings.Join(bad, ", "))
 	}
+	if c.Within != "" {
+		var err error
+		if path, err = c.place(args); err != nil {
+			return planned{}, err
+		}
+		delete(rest, "path")
+	}
 	named := func(k string) string {
 		if n := c.Rename[k]; n != "" {
 			return n
@@ -264,6 +309,9 @@ func (h *httpConn) Plan(call json.RawMessage, args map[string]any) (planned, err
 	if err != nil {
 		return planned{}, err
 	}
+	if c.Within != "" && !Within(c.Within, u) {
+		return planned{}, errors.New("the address is outside the one this tool may reach")
+	}
 	if len(q) > 0 {
 		sep := "?"
 		if strings.Contains(u, "?") {
@@ -297,7 +345,7 @@ func (h *httpConn) Plan(call json.RawMessage, args map[string]any) (planned, err
 		}
 		p["body"] = string(raw)
 	}
-	return planned{Payload: p, Line: c.Method + " " + u, ReadOnly: c.readOnly(), rename: c.Rename}, nil
+	return planned{Payload: p, Line: c.Method + " " + u, ReadOnly: c.readOnly(), rename: c.Rename, question: c.Within != "" && !c.readOnly()}, nil
 }
 
 // An http discovery reads an OpenAPI 3 JSON document: {"openapi": "/openapi.json"}.
@@ -365,8 +413,17 @@ func (h *httpConn) Send(ctx context.Context, p map[string]any) (*Outcome, error)
 	if len(raw) > maxServiceResponse {
 		return nil, fmt.Errorf("service response exceeds 16 MiB")
 	}
+	if h.c.Open {
+		if raw, err = readable(raw, resp.Header.Get("Content-Type")); err != nil {
+			return nil, err
+		}
+	}
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		why := ""
+		if h.c.Open {
+			why = refusal(raw, resp.Header.Get("Location"))
+		}
+		return nil, fmt.Errorf("HTTP %d%s", resp.StatusCode, why)
 	}
 	// Keep the bounded wire text. Pretty printing a deeply nested document
 	// could expand a small response far beyond the response limit.
@@ -375,6 +432,32 @@ func (h *httpConn) Send(ctx context.Context, p map[string]any) (*Outcome, error)
 		parsed = nil
 	}
 	return &Outcome{Text: string(raw), Data: parsed, TextIsData: parsed != nil}, nil
+}
+
+// readable is an answer as text. An older service may send a page or a table in Latin-1.
+func readable(raw []byte, contentType string) ([]byte, error) {
+	if utf8.Valid(raw) {
+		return raw, nil
+	}
+	if kind, _, _ := mime.ParseMediaType(contentType); !strings.HasPrefix(kind, "text/") {
+		return nil, errors.New("the answer isn't text")
+	}
+	text := make([]rune, len(raw))
+	for i, b := range raw {
+		text[i] = rune(b)
+	}
+	return []byte(string(text)), nil
+}
+
+// refusal is how a service that holds no key of ours says why it refused a call, or where it has moved.
+func refusal(raw []byte, moved string) string {
+	if moved != "" {
+		return ", moved to " + textutil.Clip(textutil.FirstLine(moved), 300)
+	}
+	if why := strings.Join(strings.Fields(string(raw[:min(len(raw), 4<<10)])), " "); why != "" {
+		return ": " + textutil.Clip(strings.ToValidUTF8(why, ""), 300)
+	}
+	return ""
 }
 
 func (h *httpConn) Tools(_ json.RawMessage, out *Outcome) ([]Discovered, error) {

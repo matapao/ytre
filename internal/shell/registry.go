@@ -74,6 +74,9 @@ type connection struct {
 	// From: where one of the person's own came from: "" added in Settings,
 	// assistant, claude-code or codex.
 	From string `json:"from,omitempty"`
+	// Source: the whole address of one of the person's own that is only read
+	// (sources.go), with no key. BaseURL is then its host alone.
+	Source string `json:"source,omitempty"`
 }
 
 // A grant lasts until this app loses access. Keep it through unrelated edits
@@ -361,6 +364,10 @@ func (r *registry) place(c *connection) error {
 			headers[k] = f
 		}
 	}
+	if c.Source != "" {
+		// Any kind of text will do. Some open services refuse a call that doesn't name its caller here.
+		headers["Accept"], headers["X-Client"] = "application/json, text/csv;q=0.9, text/*;q=0.8, */*;q=0.1", identity.This.Name
+	}
 	if c.Kind == "http" && !slices.ContainsFunc(slices.Collect(maps.Keys(headers)), func(k string) bool { return strings.EqualFold(k, "User-Agent") }) {
 		headers["User-Agent"] = agent()
 	}
@@ -380,7 +387,7 @@ func (r *registry) place(c *connection) error {
 	if err := json.Unmarshal(raw, &cl); err != nil {
 		return err
 	}
-	cl.Name, cl.Literal, cl.Revision = c.client(), true, c.Generation
+	cl.Name, cl.Literal, cl.Open, cl.Revision = c.client(), true, c.Source != "", c.Generation
 	owner := c.App
 	cl.CanSend = func() bool { return r.active(owner) }
 	sharing := new(atomic.Pointer[grants])
@@ -469,14 +476,15 @@ type connView struct {
 	SignInError     string          `json:"signInError,omitempty"`
 	Meta            json.RawMessage `json:"meta,omitempty"`
 	From            string          `json:"from,omitempty"`
-	Apps            []string        `json:"apps,omitempty"` // the person's view: the other apps that may use it
+	Source          string          `json:"source,omitempty"` // a source's whole address
+	Apps            []string        `json:"apps,omitempty"`   // the person's view: the other apps that may use it
 }
 
 // view is a connection as its owner sees it: the app, or the person for their
 // own, who gave its address. Anyone else sees it shortened (seenByOthers).
 func (r *registry) view(c *connection, tools map[string][]*graph.Node) connView {
 	v := connView{App: c.App, ID: c.ID, Kind: c.Kind, Title: c.Title, URL: c.URL, BaseURL: c.BaseURL, Headers: []string{},
-		Enabled: c.Enabled, Revision: c.Revision, Tools: []connTool{}, Filled: []string{}, Meta: c.Meta, From: c.From}
+		Enabled: c.Enabled, Revision: c.Revision, Tools: []connTool{}, Filled: []string{}, Meta: c.Meta, From: c.From, Source: c.Source}
 	// The person supplied a manual address. One copied from an agent runtime, including its
 	// immediate create or change response, may contain private path values.
 	if c.App == yours && c.From != "" && c.From != "assistant" {
@@ -713,6 +721,9 @@ func (r *registry) putLocked(c *connection) (connView, error) {
 			return connView{}, errors.New("missing connection tool")
 		}
 	}
+	if c.App != yours {
+		c.Source = "" // the person's alone to add
+	}
 	c.Token, c.Apps, c.Generation = nil, nil, randID()
 	if old := r.conns[c.client()]; old != nil {
 		c.Revision, c.Names = old.Revision+1, old.Names
@@ -756,6 +767,9 @@ func (r *registry) change(app, id, action string, values map[string]string, meta
 	}
 	if expected != nil && (*expected <= 0 || old.Revision != *expected) {
 		return connView{}, errChanged
+	}
+	if old.Source != "" && (action == "inputs" || action == "headers") {
+		return connView{}, errSourceKey
 	}
 	c := *old
 	c.Inputs, c.Headers = maps.Clone(old.Inputs), maps.Clone(old.Headers)

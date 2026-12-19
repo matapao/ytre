@@ -28,6 +28,8 @@ export function progressLabel(p, agent) {
         case "deploy_app": return w("stepSave");
         case "list_apps": return w("stepList");
         case "web_search": return w("stepSearch");
+        case "read_source": return w("stepSource");
+        case "show_webview": return w("stepView");
         case "private_command": return w("stepBlocked");
         case "retry":
         case "api_retry": return w("stepRetry");
@@ -97,7 +99,7 @@ export function progressRow(p, agent, start) {
     const output = text(d.output);
     if (output) {
         const pre = h("pre", { text: output });
-        row.append(p.name === "deploy_app" || p.name === "read_app" || output.length > 300 || output.split("\n", 5).length > 4
+        row.append(p.name === "deploy_app" || p.name === "read_app" || p.name === "read_source" || output.length > 300 || output.split("\n", 5).length > 4
             ? h("details", { class: "event-detail" }, h("summary", { text: w("stepOutput") }), pre) : pre);
     }
     const files = [...rows(d.changes), ...rows(d.files)];

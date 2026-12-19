@@ -30,6 +30,7 @@ func (e *shellEnv) editTurn(spec string) (*mcp.ClientSession, func(string) map[s
 	t := e.t
 	t.Helper()
 	out := standIn(t)
+	e.told = out
 	ch := e.startTurn(spec)
 	waitFile(t, filepath.Join(out, "ready"))
 	var cfg struct {

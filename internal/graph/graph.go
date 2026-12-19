@@ -63,6 +63,8 @@ type Client struct {
 	// Literal: its values are used as given, never with ${ENV} filled in
 	// from the shell's own environment (a client an app registered).
 	Literal bool `json:"-"`
+	// Open: it holds no key, so what it answers when it refuses a call can be told (a source the person added).
+	Open bool `json:"-"`
 	// The failure callback is bound to the credential this request used.
 	auth func(context.Context) (map[string]string, func(), error)
 

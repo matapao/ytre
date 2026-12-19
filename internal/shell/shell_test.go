@@ -30,6 +30,7 @@ type shellEnv struct {
 	token string
 	data  string
 	h     http.Handler // the shell's own handler, as Serve makes it
+	told  string       // what the last turn's stand-in was given (editTurn)
 }
 
 // newShell serves a shell on a data folder of its own, with one app
@@ -647,7 +648,8 @@ func TestShellConnectionDiscoveredOnce(t *testing.T) {
 // The shell's chat is the person's own Claude Code, as they set it up: none
 // of their servers or settings kept out, none of the graph's tools, the
 // shell's own (an app installed from a folder, live on the home), and its
-// permission questions asked of the person in the chat.
+// permission questions asked of the person in the chat, for all but showing
+// them a View.
 func TestShellChatIsTheirOwnAgent(t *testing.T) {
 	out := standIn(t)
 	e := newShell(t)
@@ -677,10 +679,13 @@ func TestShellChatIsTheirOwnAgent(t *testing.T) {
 	if got := waitFile(t, filepath.Join(out, "instructions")); got != appRule+viewRule {
 		t.Fatalf("instructions: %q", got)
 	}
-	for _, not := range []string{"--strict-mcp-config", "--allowedTools", "--permission-mode"} {
+	for _, not := range []string{"--strict-mcp-config", "--permission-mode", "--add-dir"} {
 		if strings.Contains(args, not) {
 			t.Fatalf("args have %q:\n%s", not, args)
 		}
+	}
+	if _, rest, _ := strings.Cut(args, "--allowedTools\n"); !strings.HasPrefix(rest, "mcp__webapps__show_webview\n--") || strings.Contains(rest, "--allowedTools") {
+		t.Fatalf("more allowed than showing a View:\n%s", args)
 	}
 
 	var cfg struct {

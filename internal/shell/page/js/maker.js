@@ -432,5 +432,6 @@ export function makeMaker(id, o) {
             else
                 void loadVersions();
         },
+        draft: (text) => conversation?.draft(text),
     };
 }

@@ -83,7 +83,7 @@ func (ts *turns) validateTurnTools(spec *turnSpec) error {
 	names := map[string]bool{"graph_result": true}
 	if spec.App == "shell" {
 		names["read_app"], names["deploy_app"], names[askUserTool] = true, true, true
-		names[reviewNetwork] = true
+		names[reviewNetwork], names[readSource] = true, true
 		for _, t := range ts.s.appTools(nil) {
 			names[t.tool.Name] = true
 		}
@@ -325,8 +325,10 @@ func (ts *turns) server(t *turn, origin *graph.Origin, exposed map[string]bool, 
 // its result, or where it stands.
 func (ts *turns) awaitHeld(ctx context.Context, t *turn, id string, wait time.Duration) *mcp.CallToolResult {
 	deadline := time.Now().Add(wait)
-	lastStage := ""
-	tick := time.NewTicker(500 * time.Millisecond)
+	told := "" // the item the turn's conversation knows it waits on
+	// Most calls are done at once. One that waits for the person takes its time.
+	pause := 10 * time.Millisecond
+	tick := time.NewTimer(pause)
 	defer tick.Stop()
 	for {
 		h, ok := ts.s.srv.Held(id)
@@ -343,13 +345,15 @@ func (ts *turns) awaitHeld(ctx context.Context, t *turn, id string, wait time.Du
 			res.StructuredContent = map[string]any{"held": map[string]any{"id": h.Waiting, "call": id, "stage": h.Stage}}
 			return res
 		}
-		if h.Stage != lastStage {
-			t.emit("activity", map[string]any{"text": "Waiting for you: " + h.Stage})
-			lastStage = h.Stage
+		if h.Waiting != told && ts.s.srv.Undecided(h.Waiting) {
+			t.emit("activity", map[string]any{"text": "Waiting for you: " + h.Stage, "held": h.Waiting})
+			told = h.Waiting
 		}
 		select {
 		case <-ctx.Done():
 		case <-tick.C:
+			pause = min(2*pause, 500*time.Millisecond)
+			tick.Reset(pause)
 		}
 	}
 }

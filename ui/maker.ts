@@ -60,6 +60,8 @@ export interface Maker {
   shown: () => void;
   /** Its app's files changed under it: the app and its versions are loaded anew. */
   changed: () => void;
+  /** Puts text in its conversation's composer, for the person to write the rest and send. */
+  draft: (text: string) => void;
 }
 
 const WIDTHS = [
@@ -507,5 +509,6 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
       else if (tab === "files") files?.();
       else void loadVersions();
     },
+    draft: (text) => conversation?.draft(text),
   };
 }

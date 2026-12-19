@@ -28,7 +28,7 @@ export function setupOverview(pending) {
             }
         }
         if (connectors !== undefined) {
-            access.push(row(w("connTitle"), connectors ? names(connectors.on) : w("overviewUnknown"), "#settings=connectors"), row(w("overviewReach"), connectors ? names(connectors.reach) : w("overviewUnknown"), "#settings=connectors"));
+            access.push(row(w("connTitle"), connectors ? names(connectors.on) : w("overviewUnknown"), "#settings=connectors"), ...(connectors?.sources.length ? [row(w("sources"), names(connectors.sources), "#settings=connectors")] : []), row(w("overviewReach"), connectors ? names(connectors.reach) : w("overviewUnknown"), "#settings=connectors"));
         }
         const focused = document.activeElement?.closest("#overview-waiting, #overview-access") ? document.activeElement?.textContent : undefined;
         $("overview-waiting").replaceChildren(...waiting);

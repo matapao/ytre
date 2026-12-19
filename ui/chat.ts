@@ -5,7 +5,7 @@
 
 import { w } from "./words.js";
 import { api, errorMessage, errorStatus, isRecord, listIn, parseReview, profileKey, stream, text, type StreamEvent } from "./api.js";
-import { byId as $, h, icon, timeEl, refreshTimes, withCode } from "./dom.js";
+import { byId as $, h, icon, timeEl, refreshTimes, withCode, reconcile } from "./dom.js";
 import type { App } from "./home.js";
 import { icons } from "./icons.js";
 import { appendDecision, describeActions, networkCard, permissionTitle, previousDecision, reviewInput } from "./permissions.js";
@@ -103,6 +103,8 @@ interface ConvEls {
   newButton: HTMLButtonElement;
   note: HTMLElement;
   messages: HTMLElement;
+  /** What its turn waits for the person to approve (cards.ts). */
+  held: HTMLElement;
   status: HTMLElement;
   statusText: HTMLElement;
   form: HTMLFormElement;
@@ -161,6 +163,13 @@ async function loadRuntimes(): Promise<void> {
   }
   runtimesAt = Date.now();
   for (const c of conversations) c.runtimesChanged();
+}
+
+/** Shows each card in the conversation whose turn waits on it, when that one is on screen. Returns the others. */
+export function holdInConversations(cards: readonly { turn?: string | undefined; el: HTMLElement }[]): HTMLElement[] {
+  const shown = new Set<HTMLElement>();
+  for (const c of conversations) for (const el of c.hold(cards)) shown.add(el);
+  return cards.filter((card) => !shown.has(card.el)).map((card) => card.el);
 }
 
 /** The person turned an agent runtime on or off: every conversation offers those that are on now. */
@@ -228,6 +237,8 @@ export class Conversation {
   private painted = 0;
   private readonly timeline = new Timeline();
   private savedMessages = 0;
+  /** What the status line says when nothing waits. */
+  private doing = "";
 
   constructor(els: ConvEls, o: ConvOptions) {
     this.els = els;
@@ -326,6 +337,7 @@ export class Conversation {
     if (Date.now() - runtimesAt > 15000) void loadRuntimes();
     refreshTimes(this.els.messages);
     this.latest.hidden = this.nearEnd();
+    this.autosize(); // a draft put there before it showed
     this.updateComposer();
   }
 
@@ -696,18 +708,32 @@ export class Conversation {
     this.save();
   }
 
+  /** Takes the cards its turn waits on, while it is on screen. */
+  hold(cards: readonly { turn?: string | undefined; el: HTMLElement }[]): HTMLElement[] {
+    const { held, messages } = this.els;
+    const turn = this.state.running?.turn;
+    const mine = turn && messages.offsetParent ? cards.filter((card) => card.turn === turn).map((card) => card.el) : [];
+    const before = held.childElementCount;
+    reconcile(held, mine);
+    held.hidden = !mine.length;
+    if (mine.length !== before) this.status(this.doing);
+    return mine;
+  }
+
   private status(msg: string, priority = false): void {
     const { asks, running } = this.state;
-    const waiting = asks.length > 0 && !this.disconnected && !running?.stopping;
+    this.doing = msg;
+    const held = this.els.held.childElementCount;
+    const waiting = asks.length + held > 0 && !this.disconnected && !running?.stopping;
     if (running?.stopping && !this.disconnected) msg = w("stopping");
     if (waiting && !priority) {
-      msg = asks.length === 1 ? w(asks[0]?.question ? "answerNeeded" : "approvalNeeded") : w("waiting", String(asks.length));
+      msg = asks.length + held === 1 ? w(asks[0]?.question ? "answerNeeded" : "approvalNeeded") : w("waiting", String(asks.length + held));
     }
     if (msg && running?.activeAgents && !priority && !running.stopping && !this.disconnected) {
       msg += " · " + childCount(running.activeAgents);
     }
     if (!waiting && document.activeElement === this.requestButton) this.els.input.focus();
-    this.requestButton.hidden = !waiting;
+    this.requestButton.hidden = !waiting || !asks.length; // a card it holds shows right above
     this.els.status.classList.toggle("waiting", waiting);
     if (this.els.messages.id === "messages") {
       const open = document.getElementById("to-chat");
@@ -841,7 +867,7 @@ export class Conversation {
           return;
         }
         case "activity":
-          if (text(d.text)) this.add("note", text(d.text), { runtime: running.runtime });
+          if (text(d.text)) this.add("note", d.held ? w("approvalNeeded") : text(d.text), { runtime: running.runtime });
           return;
         case "tool":
           if (text(d.name)) this.add("note", w("used", text(d.name)), { runtime: running.runtime });
@@ -958,6 +984,7 @@ export class Conversation {
     }
     if (d.session) this.state.sessions[runtime] = d.session;
     this.state.running = null;
+    this.hold([]);
     const pending = this.state.asks;
     this.answering.clear();
     this.state.asks = []; // the run is over: nothing waits on them
@@ -1032,6 +1059,14 @@ export class Conversation {
     if (!draft) void this.send();
   }
 
+  /** Puts text in the composer under a line for the person's own words. They send it. */
+  draft(text: string): void {
+    const { input } = this.els;
+    input.value = "\n\n" + text;
+    input.setSelectionRange(0, 0);
+    this.updateComposer();
+  }
+
   private autosize(): void {
     const input = this.els.input;
     input.style.height = "auto";
@@ -1047,6 +1082,7 @@ export function conversationDom(key?: string) {
     newButton: h("button", { class: "icon-button", type: "button" }),
     note: h("p", { class: "runtime-note", hidden: true }),
     messages: h("div", { class: "messages", role: "log", "aria-live": "polite", "aria-relevant": "additions" }),
+    held: h("div", { class: "cards conv-held", role: "group", "aria-label": w("approvalNeeded"), hidden: true }),
     status: h("div", { class: "status-line", hidden: true }),
     statusText: h("span", { role: "status", "aria-atomic": "true" }),
     form: h("form", { class: "composer" }),
@@ -1057,7 +1093,7 @@ export function conversationDom(key?: string) {
   els.status.append(h("span", { class: "pulse", "aria-hidden": "true" }), els.statusText);
   els.form.append(h("label", { class: "visually-hidden", for: inputId, text: w("message") }), els.input, els.send, els.stop);
   const header = h("div", { class: "conv-head" }, els.picker, els.newButton);
-  const root = h("div", { class: "conv" }, header, els.note, els.messages, els.status, els.form);
+  const root = h("div", { class: "conv" }, header, els.note, els.messages, els.held, els.status, els.form);
   return { root, header, els };
 }
 

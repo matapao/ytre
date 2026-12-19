@@ -13,7 +13,7 @@ It starts each vendor's own program, installed and signed in by the person. The 
 | **An app's turn** | the user's settings, the `default` permission mode, only the shell's MCP server, its tools allowed | no user configuration, a read-only sandbox, no approval questions, web search from its cache, ChatGPT's apps off, the shell's tools approved |
 | **A choice or an action** | as an app's turn, without built-in tools, slash commands or a saved session | as an app's turn, without the shell, browser, web search and other built-in tools, and without a saved session |
 
-In the first two, Claude Code's permission questions go to the person through the shell. In an app's turn nobody answers them, so Claude Code refuses what would need an answer. What the user's own rules for Claude Code allow is still allowed. The arguments are in `args` in [headless.go](headless.go).
+In the first two, Claude Code's permission questions go to the person through the shell. It isn't asked about showing a View or reading the person's sources, which the shell checks itself, or about the folder where a long answer from a source is kept for the turn. In an app's turn nobody answers them, so Claude Code refuses what would need an answer. What the user's own rules for Claude Code allow is still allowed. The arguments are in `args` in [headless.go](headless.go).
 
 **Promises**
 

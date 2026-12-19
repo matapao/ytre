@@ -69,6 +69,12 @@ func TestOwnHarness(t *testing.T) {
 	if !slices.Equal(args, want) {
 		t.Fatalf("claude making an app: %q", args)
 	}
+	h.Allowed, h.Folder = []string{"show_webview", "read_source"}, "/answers"
+	args, _ = h.args(files)
+	want = slices.Insert(want, 8, "--allowedTools", "mcp__webapps__show_webview,mcp__webapps__read_source", "--add-dir", "/answers")
+	if !slices.Equal(args, want) {
+		t.Fatalf("claude with tools the shell asks about itself: %q", args)
+	}
 	h.AppFiles = false
 	h.Runtime, h.PermissionTool = "codex", ""
 	want = []string{"exec", "--json", "--skip-git-repo-check",

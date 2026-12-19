@@ -3,7 +3,8 @@
 The shell's page, and the files an app's page may load from it. TypeScript here is compiled to [internal/shell/page/js](../internal/shell/page/js), which is committed and served from the program. Nothing there is edited by hand.
 
 - [shell.ts](shell.ts) puts the page together, and [layout.ts](layout.ts) reads and writes what it shows as its address.
-- [cards.ts](cards.ts) shows what waits for the person, with the request as it will be sent.
+- [cards.ts](cards.ts) shows what waits for the person, with the request as it will be sent: in the conversation whose turn waits for it, or else under **Activity**.
+- [sources.ts](sources.ts) has the person's sources to pick from and add, for New and Settings.
 - [view.ts](view.ts) draws a View from its content, and [webviews.ts](webviews.ts) checks, makes, saves and shares it. An app made from a View gets a copy of `view.ts`, which has its own few words.
 - [words.ts](words.ts) has every word of the interface in English and Bokmål. Any Norwegian browser gets Bokmål. Pages the server writes itself, such as pairing, have theirs beside their code, in the same languages.
 - [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.

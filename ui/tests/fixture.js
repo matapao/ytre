@@ -20,7 +20,7 @@ const { showConnectors } = await import("/shell/js/connectors.js");
 const { openAdd } = await import("/shell/js/catalogue.js");
 const { makerKey } = await import("/shell/js/maker.js");
 const { openStorage } = await import("/shell/js/storage.js");
-const { Conversation, conversationDom } = await import("/shell/js/chat.js");
+const { Conversation, conversationDom, holdInConversations } = await import("/shell/js/chat.js");
 const { actionFields } = await import("/shell/js/work.js");
 const query = (selector) => document.querySelector(selector);
 function check(ok, why) {
@@ -85,6 +85,7 @@ const events = new ReadableStream({ start(c) {
 let offer;
 let setting;
 let discovery = {};
+let sources = [];
 let cards = [];
 let deciding;
 let savingDevice;
@@ -186,8 +187,18 @@ window.fetch = async (path, { method, body, headers } = {}) => {
         directRoot: directCert && "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" });
     }
     case "/shell/remote/assistants": return json({ id: "fallback", url: "https://example.invalid/legacy" });
-    case "/shell/connectors": return json({ apps: apps.map((a) => ({ ...a, own: [], uses: [], services: [], reaches: [] })), connectors: [
-      { app: "_you", id: "demo", enabled: true, kind: "mcp", revision: 4, tools: [], headers: [], grant: "code", ...discovery },
+    case "/shell/connectors/_you/cars/rename":
+      sources = [{ ...sources[0], title: JSON.parse(body).title, revision: 2 }];
+      return json(sources[0]);
+    case "/shell/connectors":
+      if (method === "POST") {
+        const { title, source } = JSON.parse(body);
+        if (source.includes("key")) return json({ error: "no keys" }, 400);
+        sources = [{ app: "_you", id: "cars", title: title || "example.invalid", source, enabled: true, kind: "http", revision: 1, tools: [], headers: [] }];
+        return json(sources[0]);
+      }
+      return json({ apps: apps.map((a) => ({ ...a, own: [], uses: [], services: [], reaches: [] })), connectors: [
+      { app: "_you", id: "demo", enabled: true, kind: "mcp", revision: 4, tools: [], headers: [], grant: "code", ...discovery }, ...sources,
     ] });
     case "/shell/connectors/_you/demo/rediscover":
       discovery = { discovering: true };
@@ -774,6 +785,7 @@ async function composer() {
   resumed.dispose();
   await permissionHistory(create, key);
   for (const runtime of ["codex", "claude-code"]) await dialogue(runtime);
+  heldInConversation();
   await providerPicker();
 }
 
@@ -1120,8 +1132,7 @@ async function welcome() {
   query("#welcome-keep").click();
   await until(() => query("#welcome").hidden, "name not saved");
   check(!query("#welcome-error").closest("[hidden]") && query("#welcome-error").textContent.includes("icon failed"), "rename error hidden");
-  const code = query("#apps-how code");
-  check(code.nextSibling?.textContent.trim() && !query("#apps-how").textContent.includes("{code}"), "installation hint in wrong order");
+  check(query("#apps-how").textContent === w("makeFirst"), "the empty home doesn't say how to begin");
   query("#to-edit").click();
   query("#to-make").click();
   check(query("#make-dialog").open, "New web app did not open");
@@ -1156,10 +1167,37 @@ async function viewsFromNew() {
   query("#make-kind-view").click();
   check(!shows("#make-form") && shows("#view-make textarea") && query("#make-about").textContent === w("viewAbout"), "no View to ask for");
   const press = (word) => [...document.querySelectorAll("#view-make button")].find((b) => b.textContent === w(word)).click();
-  query("#view-make textarea").value = "Traffic";
-  query("#view-make .view-source input").value = "https://example.invalid/?token=test-value";
+  query("#view-make textarea").value = "Traffic https://me:word@example.invalid";
   press("viewAskSend");
-  check(query("#make-dialog").open && query("#view-make .error-line").textContent === w("viewNoKeys"), "a key went to the chat");
+  check(query("#make-dialog").open && query("#view-make > .error-line").textContent === w("viewNoKeys"), "a key went to the chat");
+  query("#view-make textarea").value = "Traffic";
+  const type = (field, value) => {
+    query("#view-source-" + field).value = value;
+    query("#view-source-" + field).dispatchEvent(new Event("input"));
+  };
+  check(!shows("#view-source-name"), "a name asked for before there is an address");
+  type("address", "https://example.invalid/?key=test-value");
+  press("viewAskSend");
+  await until(() => query(".source-picker .error-line").textContent === w("sourceBad"), "a refused source is hidden");
+  check(query("#make-dialog").open && !sources.length, "a refused source went to the chat");
+  type("address", "https://example.invalid/cars");
+  type("name", "Cars <img>");
+  query("#view-source-name").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await until(() => query(".source-list input:checked"), "a source wasn't added");
+  check(sources[0].title === "Cars <img>" && !query(".source-list img") && !query("#view-source-address").value && !query(".source-picker .error-line").textContent,
+    "wrong source, or left in its field");
+  press("viewAskSend");
+  await until(() => !query("#make-dialog").open, "a View wasn't asked for");
+  const sent = [w("viewAskText", "Traffic"), w("sourceUse"), "- Cars <img>: https://example.invalid/cars"].join("\n");
+  check(query("#chat-input").value.endsWith(sent), "the request lost its sources: " + query("#chat-input").value);
+  query("#chat-input").value = "";
+  location.hash = "";
+  await until(() => !query("#chat-drawer").open, "Assistant stayed open");
+  query("#to-make").click();
+  await until(() => query("#make-sources .source-list li"), "a saved source isn't offered to a web app");
+  check(!query("#make-sources input:checked"), "a saved source chosen by itself");
+  query("#make-kind-view").click();
+  check(!query("#make-sources").childElementCount, "two lists of sources");
   press("viewWrite");
   const fields = document.querySelectorAll("#view-make input");
   for (const [i, value] of ["Packing", markup, "Socks"].entries()) fields[i].value = value;
@@ -1175,6 +1213,51 @@ async function viewsFromNew() {
   await until(() => query("#stage .view-strip"), "the tile did not open its View");
   query("#stage .view-strip .icon-button").click();
   await until(() => !query("#home").hidden && query("#views").hidden, "a closed temporary View stayed");
+}
+
+async function sourcesInSettings() {
+  const root = query("#connectors");
+  await showConnectors(root);
+  check(!root.querySelector(".conn-at") && root.textContent.includes(w("sourcesNone")), "a source before any was added");
+  query("#source-address").value = "https://example.invalid/?key=test-value";
+  query(".source-new").requestSubmit();
+  await until(() => root.querySelector(".error-line").textContent.includes(w("sourceBad")), "a refused source is hidden");
+  query("#source-address").value = "https://example.invalid/cars?year=1";
+  query(".source-new").requestSubmit();
+  await until(() => root.querySelector(".conn-at")?.textContent === "https://example.invalid/cars?year=1", "a source without its address");
+  const row = () => root.querySelector(".conn-at").closest(".conn-row");
+  const button = (word) => [...row().querySelectorAll("button")].find((b) => b.textContent === w(word));
+  check(!button("connSetKey") && button("connRemove"), "a source asks for a key");
+  button("sourceRename").click();
+  const field = row().querySelector("input.conn-key");
+  check(field.value === "example.invalid", "no name to change");
+  field.value = "Cars";
+  button("save").click();
+  await until(() => row().querySelector("strong").textContent === "Cars", "not renamed");
+  const renamed = body("/shell/connectors/_you/cars/rename");
+  check(renamed.title === "Cars" && renamed.revision === 1, "unversioned name");
+  sources = [];
+}
+
+// A conversation shows what its own turn waits for, and the rest is left to Activity.
+function heldInConversation() {
+  const key = "held-test";
+  sessionStorage.setItem(key, JSON.stringify({ running: { turn: key, runtime: "codex", lastId: "0" }, messages: [] }));
+  const { root, els } = conversationDom(key);
+  document.body.append(root);
+  const chat = new Conversation(els, { key, body: {}, isStopped: () => false, empty: () => document.createElement("p") });
+  const cards = [key, "another", undefined].map((turn) => ({ turn, el: document.createElement("article") }));
+  const rest = holdInConversations(cards);
+  check(rest.length === 2 && rest[0] === cards[1].el && cards[0].el.parentElement === els.held && els.held.checkVisibility(), "shown in the wrong place");
+  check(els.statusText.textContent === w("approvalNeeded"), "waiting, and not said");
+  root.hidden = true;
+  check(holdInConversations(cards).length === 3 && !els.held.childElementCount, "held where nobody sees it");
+  root.hidden = false;
+  holdInConversations(cards);
+  chat.finish({ ok: true, text: "Done" });
+  check(els.held.hidden && !els.held.childElementCount, "a card outlived its turn");
+  root.remove();
+  chat.dispose();
 }
 
 async function settings() {
@@ -1232,6 +1315,7 @@ async function settingsPages() {
   push(state);
   await open("settings=connectors", "connectors");
   await until(() => query("#connectors .conn-add"), "no connectors");
+  check(query("#site-line").href === "https://example.com/" && query("#site-line").textContent === w("siteLine", "example.com"), "no way to the website");
   check(!query("#connectors .conn-app") && !query("#connectors").textContent.includes(w("connByApp")), "listed apps that use nothing");
   await open("settings", "overview");
   await until(() => !shows("#overview-waiting-block"), "an answered request stayed");
@@ -1895,6 +1979,7 @@ async function exercise() {
     await directPairing();
     await chatSignIn();
     await connector();
+    await sourcesInSettings();
     await catalogue();
     await approvals();
     await storage();

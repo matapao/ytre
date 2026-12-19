@@ -50,7 +50,7 @@ type Request struct {
 
 	// For people: what this is, in plain words. Not part of the digest.
 	Service string   `json:"service"`
-	Action  string   `json:"action"` // Look up | Change | Delete or overwrite | Send for processing | Discover tools
+	Action  string   `json:"action"` // Look up | Change | Delete or overwrite | Send for processing | Ask | Discover tools
 	Summary string   `json:"summary,omitempty"`
 	Fields  []Field  `json:"fields,omitempty"`
 	AskedBy string   `json:"askedBy,omitempty"`
@@ -215,6 +215,8 @@ func (g *Graph) Plan(n *Node, args map[string]any) (*Request, error) {
 		r.Action, r.Summary = "Discover tools", "Ask "+r.Service+" what it offers and make those tools available."
 	case b.Template != "":
 		r.Action = "Send for processing"
+	case p.question && r.Effect == "write":
+		r.Action = "Ask"
 	default:
 		r.Action = map[string]string{"read": "Look up", "write": "Change", "destructive write": "Delete or overwrite"}[r.Effect]
 	}
@@ -444,6 +446,7 @@ func joinText(r *mcp.CallToolResult) string {
 
 // Field is one argument as an approver reads it.
 type Field struct {
+	Name  string `json:"name"`
 	Label string `json:"label"`
 	Value string `json:"value"`
 	Hint  string `json:"hint,omitempty"`
@@ -503,7 +506,7 @@ func fieldsOf(n *Node, args map[string]any) []Field {
 	keys, _ := n.orderedArgs(args)
 	var out []Field
 	for _, k := range keys {
-		f := Field{Label: humanize(k)}
+		f := Field{Name: k, Label: humanize(k)}
 		if p, ok := props[k].(map[string]any); ok {
 			if t, ok := p["title"].(string); ok && t != "" {
 				f.Label = t

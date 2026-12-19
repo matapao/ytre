@@ -2,7 +2,7 @@
 // now. Each line leads to the page where it is changed. Creator and the agent runtimes have their switches here
 // (parts.ts), and the latest activity follows (activity.ts).
 
-import { connectorSummary } from "./connectors.js";
+import { connectorSummary, type ConnectorSummary } from "./connectors.js";
 import { byId as $, h } from "./dom.js";
 import { onRemote, type RemoteSummary } from "./remote.js";
 import { w } from "./words.js";
@@ -10,7 +10,7 @@ import { w } from "./words.js";
 /** Keeps it up to date with the devices. What it returns shows it as it is now, and reads the connectors again. */
 export function setupOverview(pending: () => number): () => Promise<void> {
   let remote: RemoteSummary | undefined;
-  let connectors: { on: string[]; reach: string[] } | null | undefined;
+  let connectors: ConnectorSummary | null | undefined;
   let request = 0;
 
   const row = (title: string, state: string, href: string): HTMLElement =>
@@ -34,6 +34,7 @@ export function setupOverview(pending: () => number): () => Promise<void> {
     }
     if (connectors !== undefined) {
       access.push(row(w("connTitle"), connectors ? names(connectors.on) : w("overviewUnknown"), "#settings=connectors"),
+        ...(connectors?.sources.length ? [row(w("sources"), names(connectors.sources), "#settings=connectors")] : []),
         row(w("overviewReach"), connectors ? names(connectors.reach) : w("overviewUnknown"), "#settings=connectors"));
     }
     const focused = document.activeElement?.closest("#overview-waiting, #overview-access") ? document.activeElement?.textContent : undefined;

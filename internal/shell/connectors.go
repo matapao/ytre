@@ -312,10 +312,12 @@ func (s *shell) appUses(conns []connView) []appUse {
 //   - GET /shell/connectors: {connectors, apps}.
 //   - GET /shell/connectors/found: {found}, what the person's agent runtimes reach.
 //   - POST /shell/connectors: {title, url, key?}, an MCP server of their own;
-//     or {from, name, where?}, one their agent runtime reaches.
+//     {title, source}, an address to read; or {from, name, where?}, one their
+//     agent runtime reaches.
 //   - POST /shell/connectors/{owner}/{id}/apps {apps, installations, expected, revision}: the other apps that may use it.
 //   - POST /shell/connectors/{owner}/{id}/{action} {revision}: enable, disable, rediscover,
-//     signin, signout, key {key}; remove, for one of the person's own.
+//     signin, signout, key {key}; remove, for one of the person's own; rename
+//     {title}, for one of their sources.
 func (s *shell) connectorRoutes(mux *http.ServeMux) {
 	r := s.registry
 	mux.HandleFunc("GET /shell/connectors", s.guard(personOnly(func(w http.ResponseWriter, req *http.Request) {
@@ -345,13 +347,18 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 			From  string `json:"from"`
 			Name  string `json:"name"`
 			Where string `json:"where"`
+
+			Source string `json:"source"`
 		}
 		if !readObject(w, req, 1<<20, &body) {
 			return
 		}
 		var v connView
 		var err error
-		if body.From != "" {
+		switch {
+		case body.Source != "":
+			v, err = s.addSource(body.Title, body.Source)
+		case body.From != "":
 			list := s.findInAgents(req.Context())
 			i := slices.IndexFunc(list, func(f agentServer) bool {
 				return f.From == body.From && f.Name == body.Name && f.Where == body.Where
@@ -366,12 +373,16 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 				return
 			}
 			v, err = s.addConnector(f.Name, f.URL, "", nil, f.headers, f.From, true)
-		} else {
+		default:
 			var headers map[string]string
 			if k := strings.TrimSpace(body.Key); k != "" {
 				headers = map[string]string{"Authorization": "Bearer " + k}
 			}
 			v, err = s.addConnector(body.Title, body.URL, "", nil, headers, "", true)
+		}
+		if errors.Is(err, errSourcesFull) {
+			writeJSON(w, 409, map[string]any{"error": err.Error()})
+			return
 		}
 		if err != nil {
 			writeJSON(w, 400, map[string]any{"error": err.Error()})
@@ -412,6 +423,7 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 		owner, id, action := req.PathValue("owner"), req.PathValue("id"), req.PathValue("action")
 		var body struct {
 			Key      *string `json:"key"`
+			Title    string  `json:"title"`
 			Revision int     `json:"revision"`
 		}
 		if req.ContentLength != 0 && !readObject(w, req, 1<<20, &body) {
@@ -434,6 +446,14 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 			if k := strings.TrimSpace(*body.Key); k != "" {
 				values["Authorization"] = "Bearer " + k
 			}
+		case "rename":
+			if owner != yours {
+				writeJSON(w, 400, map[string]any{"error": "only a source of the person's own has a name to change"})
+				return
+			}
+			v, err := r.renameSource(id, body.Title, body.Revision)
+			connectionReply(w, v, err)
+			return
 		case "signin":
 			u, err := r.signIn(req.Context(), owner, id, &body.Revision)
 			connectionReply(w, map[string]string{"url": u}, err)
@@ -467,7 +487,11 @@ func (s *shell) connectorTools() []appTool {
 					if c.Enabled {
 						state = "on"
 					}
-					fmt.Fprintf(&b, "%s (%s, %s, %s): %s%s, %d tools", cmp.Or(c.Title, c.ID), c.Kind, whose, state, c.URL, c.BaseURL, len(c.Tools))
+					kind, at := c.Kind, c.URL+c.BaseURL
+					if c.Source != "" {
+						kind, at = "source", c.Source
+					}
+					fmt.Fprintf(&b, "%s (%s, %s, %s): %s, %d tools", cmp.Or(c.Title, c.ID), kind, whose, state, at, len(c.Tools))
 					if len(c.Apps) > 0 {
 						fmt.Fprintf(&b, "; also used by %s", strings.Join(c.Apps, ", "))
 					}
