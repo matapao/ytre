@@ -1388,6 +1388,16 @@ async function blankStarter() {
   delete apps[1].starter;
   window.dispatchEvent(new Event("focus"));
   await until(() => !query(".preview-empty") && !query(".maker-frame").hidden, "draft hid a saved page");
+  // Back at the starter the page before it is gone, not hidden, and what comes after is loaded once.
+  const loaded = query(".maker-frame");
+  apps[1].starter = true;
+  window.dispatchEvent(new Event("focus"));
+  await until(() => query(".maker .preview-empty"), "starter's preview missing");
+  check(query(".maker-frame").hidden && query(".maker-frame") !== loaded && !query(".maker-frame").src, "the page before the starter stayed in its frame");
+  delete apps[1].starter;
+  window.dispatchEvent(new Event("focus"));
+  await until(() => !query(".maker .preview-empty") && query(".maker-frame").src, "the page after the starter isn't shown");
+  check(Number(new URL(query(".maker-frame").src).searchParams.get("v")) === Number(new URL(loaded.src).searchParams.get("v")) + 1, "the page was loaded more than once");
   query(".maker .close-pane").click();
   await until(() => document.activeElement === query("#to-creator"), "Creator did not return focus");
 }

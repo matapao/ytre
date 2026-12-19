@@ -84,19 +84,38 @@ export function makeMaker(id, o) {
     let selected = ""; // the version whose changes show; "" the newest
     let versions = [];
     // ------------------------------------------------------------ the app ---
-    const frame = h("iframe", { class: "maker-frame" });
+    let frame = h("iframe", { class: "maker-frame" });
     const frameBox = h("div", { class: "maker-frame-box" }, frame);
-    const reload = () => reloadFrame(frame, app().url);
+    let loads = 0;
+    const reload = () => {
+        if (frame.hidden)
+            return;
+        loads++;
+        reloadFrame(frame, app().url);
+    };
     const syncPreview = () => {
         if (frame.hidden === !!app().starter)
             return;
-        frame.hidden = !!app().starter;
-        if (frame.hidden)
+        if (app().starter) {
+            // An empty frame in its place: Chrome doesn't draw a page loaded as a frame that had one is shown again.
+            const empty = h("iframe", { class: "maker-frame", title: frame.title, hidden: true });
+            frame.replaceWith(empty);
+            frame = empty;
             frameBox.append(starterPreview(app().name, undefined, o.ask()));
+        }
         else {
+            frame.hidden = false;
             frameBox.querySelector(".preview-empty")?.remove();
             reload();
         }
+    };
+    /** The app has changed: read what it is now, and load it once. */
+    const renew = async () => {
+        const before = loads;
+        await o.appsChanged();
+        syncPreview();
+        if (loads === before)
+            reload();
     };
     const widths = h("div", { class: "segmented", role: "radiogroup", "aria-label": w("previewWidth") });
     for (const wd of WIDTHS) {
@@ -196,10 +215,7 @@ export function makeMaker(id, o) {
     const blocked = () => app().maker ? w("makerLockedNote", app().name) : locked() ? w("lockedNote", app().name) : "";
     const files = o.agent ? sourceEditor(panels.get("files"), id, installation, blocked, async () => {
         selected = "";
-        await o.appsChanged();
-        syncPreview();
-        if (!frame.hidden)
-            reload();
+        await renew();
     }) : null;
     // The conversation: the person's agent runtime, working in the app's own folder.
     let conversation = null;
@@ -213,13 +229,13 @@ export function makeMaker(id, o) {
             empty: () => emptyConversation(w("makeEmpty", app().name), w("makeEmptyMore")),
             onDone: (end) => {
                 // Whatever the turn did, the app as it is now.
-                if (!frame.hidden)
+                if (!end.revision) {
                     reload();
-                if (!end.revision)
                     return;
+                }
                 conversation?.add("note", w("keptVersion"));
                 selected = "";
-                void o.appsChanged();
+                void renew();
                 if (tab === "history")
                     void loadVersions();
                 if (tab === "changes")
@@ -275,9 +291,8 @@ export function makeMaker(id, o) {
         try {
             await api(`/shell/apps/${encodeURIComponent(id)}/restore`, { method: "POST", installation, body: { hash: v.hash } });
             selected = "";
-            reload();
+            await renew();
             await loadVersions();
-            void o.appsChanged();
         }
         catch (err) {
             button.disabled = false;
@@ -382,8 +397,7 @@ export function makeMaker(id, o) {
     renderHead();
     showTab(tab);
     syncPreview();
-    if (!frame.hidden)
-        reload();
+    reload();
     syncAgent();
     let shownLocked = locked();
     return {
