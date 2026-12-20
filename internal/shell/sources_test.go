@@ -207,15 +207,15 @@ func TestSourcesKept(t *testing.T) {
 func TestReadSource(t *testing.T) {
 	d := newOpenData(t)
 	e := newShell(t)
-	kept := filepath.Join(t.TempDir(), "log.jsonl")
-	if err := e.s.srv.KeepLog(kept); err != nil {
-		t.Fatal(err)
-	}
 	e.addSource("Traffic", d.URL+"/api?year=2025")
 	for name, spec := range map[string]string{"Assistant": ownerChat, "Creator": demoMaker} {
 		t.Run(name, func(t *testing.T) {
 			e.t = t
 			cs, finish := e.editTurn(spec)
+			kept := filepath.Join(t.TempDir(), "log.jsonl")
+			if err := e.s.srv.KeepLog(kept); err != nil {
+				t.Fatal(err)
+			}
 			read := func(path string) (string, bool) {
 				return call(t, cs, readSource, map[string]any{"address": d.URL + path})
 			}
@@ -262,11 +262,11 @@ func TestReadSource(t *testing.T) {
 			if _, err := os.Stat(filepath.Dir(file)); !os.IsNotExist(err) {
 				t.Fatalf("the answers outlived the turn: %v", err)
 			}
+			log, err := os.ReadFile(kept) //nolint:gosec // G304: a file this test made in its own temporary folder
+			if err != nil || !strings.Contains(string(log), "your source Traffic") || !strings.Contains(string(log), `"node":"traffic_read"`) {
+				t.Fatalf("log: %v %.400s", err, log)
+			}
 		})
-	}
-	log, err := os.ReadFile(kept) //nolint:gosec // G304: a file this test made in its own temporary folder
-	if err != nil || !strings.Contains(string(log), "your source Traffic") || !strings.Contains(string(log), `"node":"traffic_read"`) {
-		t.Fatalf("log: %v %.400s", err, log)
 	}
 }
 
