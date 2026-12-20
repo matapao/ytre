@@ -9,7 +9,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 - [setup-page.ts](setup-page.ts) sets up a computer that runs nothing else, from a phone on its hotspot, and [network.ts](network.ts) does it on the computer's own screen and in the settings. [seal.ts](seal.ts) seals what the page sends with [ciphers.ts](ciphers.ts), because a page at a plain address is denied the browser's own cryptography.
 - [qr.ts](qr.ts) draws every QR code on the page, so a link's key stays there.
 - [words.ts](words.ts) has every word of the interface in English and Bokmål. Any Norwegian browser gets Bokmål. Pages the server writes itself, such as pairing, have theirs beside their code, in the same languages.
-- [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) with [stream.ts](stream.ts), [qr.ts](qr.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
+- [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) with [qr.ts](qr.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
 
 **Promises.** Text from an app, a service or a model is set as text, never as HTML. A decision names one item and the digest the person saw. An app's page hands over only the actions its maker registered. An app whose code changed loads again by itself only where the person hasn't used it since it loaded, or chose **Live preview**.
 

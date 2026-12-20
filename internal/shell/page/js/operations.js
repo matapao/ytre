@@ -39,7 +39,7 @@ var __asyncValues = (this && this.__asyncValues) || function (o) {
 var _a;
 var _b, _c;
 var _Link_instances, _Link_token, _Link_WS, _Link_ws, _Link_session, _Link_sent, _Link_got, _Link_acked, _Link_out, _Link_outSize, _Link_open, _Link_ackTimer, _Link_retry, _Link_tries, _Link_write, _Link_connect, _Link_heard, _Link_ack, _Link_drop, _Link_lost, _Credit_wake, _Incoming_chunks, _Incoming_ended, _Incoming_wake, _Incoming_read, _Incoming_told;
-import { PageStream, wrappedPage } from "./stream.js";
+import { PageStream, wrappedPage } from "./rooms.js";
 const wrapped = wrappedPage();
 const PATH = "/.webapps/operations";
 const PROTOCOL = "webapps.operations.v1";

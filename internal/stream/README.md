@@ -1,6 +1,6 @@
 # stream
 
-Carries a page's messages as one streamed response and ordered POSTs, for a page whose worker encrypts its fetches and so can't open a WebSocket. A `Conn` reads and writes as a WebSocket does, so what serves pages, such as rooms, has one code path for both. [stream.ts](../../ui/stream.ts) is the page's side, loaded from `/.webapps/stream.js`.
+Carries a page's messages as one streamed response and ordered POSTs, for a page whose worker encrypts its fetches and so can't open a WebSocket. A `Conn` reads and writes as a WebSocket does, so what serves pages, such as rooms, has one code path for both. The page's side is in [rooms.ts](../../ui/rooms.ts), which the operations' client imports it from, so `/.webapps/rooms.js` loads alone.
 
 The response starts with a random capability. Every POST carries it and the next batch number, then up to 128 frames. A frame is a kind byte, a big-endian size and that many bytes, in both directions.
 

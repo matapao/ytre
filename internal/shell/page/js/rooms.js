@@ -26,8 +26,7 @@ var __rest = (this && this.__rest) || function (s, e) {
         }
     return t;
 };
-var _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_clearRoom;
-import { PageStream, controlled, wrappedPage } from "./stream.js";
+var _PageStream_instances, _PageStream_abort, _PageStream_key, _PageStream_next, _PageStream_writes, _PageStream_sending, _PageStream_path, _PageStream_error, _PageStream_request, _PageStream_read, _PageStream_queue, _PageStream_send, _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_clearRoom;
 const PROTOCOL = "webapps.rooms.v1";
 const PATH = "/.webapps/rooms";
 /** Bytes waiting to go, past which a droppable message isn't sent. */
@@ -35,6 +34,160 @@ const BEHIND = 16 << 10;
 // Hold at most one connection's burst while waiting for encryption (indre/group).
 const MAX_WRITES = 2048;
 const MAX_QUEUED = 16 << 20;
+// A WebSocket bypasses the browser's encrypted channel. A page served by
+// the worker uses fetch in both directions and cannot fall back on reconnect.
+export function controlled() {
+    var _a, _b;
+    if (typeof navigator === "undefined" || typeof location === "undefined")
+        return false;
+    const worker = (_b = (_a = navigator.serviceWorker) === null || _a === void 0 ? void 0 : _a.controller) === null || _b === void 0 ? void 0 : _b.scriptURL;
+    return !!worker && worker.startsWith(location.origin + "/") && /^\/sw-[\w-]{43}\.js$/.test(worker.slice(location.origin.length));
+}
+/** Whether this page's fetches go through its device's encrypted channel,
+ * where it can't open a WebSocket. */
+export function wrappedPage() {
+    return controlled() || (typeof location !== "undefined" && location.protocol === "https:" &&
+        /^a[a-z2-7]{26}\./.test(location.hostname));
+}
+const FRAME_LIMIT = 5 << 20;
+// The streaming GET starts with a random capability. Every POST carries it
+// and the next batch number. Both directions frame messages with a kind
+// byte and a four-byte big-endian size, independent of network chunking.
+export class PageStream {
+    /** A stream to path on this page's origin. Its errors are made with error. */
+    constructor(path, error) {
+        _PageStream_instances.add(this);
+        this.readyState = WebSocket.CONNECTING;
+        this.bufferedAmount = 0;
+        _PageStream_abort.set(this, new AbortController());
+        _PageStream_key.set(this, new Uint8Array(16));
+        _PageStream_next.set(this, 0);
+        _PageStream_writes.set(this, []);
+        _PageStream_sending.set(this, false);
+        _PageStream_path.set(this, void 0);
+        _PageStream_error.set(this, void 0);
+        __classPrivateFieldSet(this, _PageStream_path, path, "f");
+        __classPrivateFieldSet(this, _PageStream_error, error, "f");
+        void __classPrivateFieldGet(this, _PageStream_instances, "m", _PageStream_read).call(this).catch(() => this.close(1006));
+    }
+    send(data) {
+        if (typeof data === "string")
+            __classPrivateFieldGet(this, _PageStream_instances, "m", _PageStream_queue).call(this, 1, encode(data));
+        else
+            __classPrivateFieldGet(this, _PageStream_instances, "m", _PageStream_queue).call(this, 2, data);
+    }
+    close(code, reason = "") {
+        var _a;
+        if (__classPrivateFieldGet(this, _PageStream_abort, "f").signal.aborted)
+            return;
+        this.readyState = WebSocket.CLOSED;
+        __classPrivateFieldGet(this, _PageStream_abort, "f").abort();
+        __classPrivateFieldGet(this, _PageStream_writes, "f").length = 0;
+        this.bufferedAmount = 0;
+        (_a = this.onclose) === null || _a === void 0 ? void 0 : _a.call(this, new CloseEvent("close", { code, reason }));
+    }
+}
+_PageStream_abort = new WeakMap(), _PageStream_key = new WeakMap(), _PageStream_next = new WeakMap(), _PageStream_writes = new WeakMap(), _PageStream_sending = new WeakMap(), _PageStream_path = new WeakMap(), _PageStream_error = new WeakMap(), _PageStream_instances = new WeakSet(), _PageStream_request = function _PageStream_request(init) {
+    if (!controlled())
+        throw __classPrivateFieldGet(this, _PageStream_error, "f").call(this, "disconnected", "The secure connection ended.");
+    return fetch(__classPrivateFieldGet(this, _PageStream_path, "f"), Object.assign(Object.assign({}, init), { signal: __classPrivateFieldGet(this, _PageStream_abort, "f").signal, mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-store" }));
+}, _PageStream_read = async function _PageStream_read() {
+    var _a, _b;
+    const res = await __classPrivateFieldGet(this, _PageStream_instances, "m", _PageStream_request).call(this, { headers: { Accept: "application/octet-stream" } });
+    if (res.status !== 200 || !res.body || res.headers.get("Content-Type") !== "application/octet-stream")
+        return this.close(1006);
+    const reader = res.body.getReader();
+    let chunk = new Uint8Array();
+    const take = async (n) => {
+        const out = new Uint8Array(n);
+        for (let i = 0; i < n;) {
+            if (!chunk.length) {
+                const part = await reader.read();
+                if (part.done)
+                    throw new Error("stream ended");
+                chunk = part.value;
+            }
+            const count = Math.min(n - i, chunk.length);
+            out.set(chunk.subarray(0, count), i);
+            chunk = chunk.subarray(count);
+            i += count;
+        }
+        return out;
+    };
+    try {
+        while (!__classPrivateFieldGet(this, _PageStream_abort, "f").signal.aborted) {
+            const head = await take(5);
+            const kind = head[0], length = new DataView(head.buffer).getUint32(1);
+            if (length > FRAME_LIMIT)
+                return this.close(1009);
+            const body = await take(length);
+            if (__classPrivateFieldGet(this, _PageStream_abort, "f").signal.aborted)
+                return;
+            if (this.readyState === WebSocket.CONNECTING) {
+                if (kind !== 0 || length !== __classPrivateFieldGet(this, _PageStream_key, "f").length)
+                    return this.close(1002);
+                __classPrivateFieldSet(this, _PageStream_key, body, "f");
+                this.readyState = WebSocket.OPEN;
+                (_a = this.onopen) === null || _a === void 0 ? void 0 : _a.call(this);
+            }
+            else if (kind === 1 || kind === 2) {
+                (_b = this.onmessage) === null || _b === void 0 ? void 0 : _b.call(this, new MessageEvent("message", { data: kind === 1 ? decode(body) : body.buffer }));
+            }
+            else if (kind === 3 && length >= 2) {
+                return this.close(new DataView(body.buffer).getUint16(0), decode(body.subarray(2)));
+            }
+            else if (kind === 4 && !length) {
+                __classPrivateFieldGet(this, _PageStream_instances, "m", _PageStream_queue).call(this, kind, body);
+            }
+            else {
+                return this.close(1002);
+            }
+        }
+    }
+    finally {
+        await reader.cancel();
+    }
+}, _PageStream_queue = function _PageStream_queue(kind, body) {
+    const size = body.length + 5;
+    if (body.length > FRAME_LIMIT || __classPrivateFieldGet(this, _PageStream_writes, "f").length >= MAX_WRITES || this.bufferedAmount + size > MAX_QUEUED)
+        throw __classPrivateFieldGet(this, _PageStream_error, "f").call(this, "unavailable", "Too many messages are waiting.");
+    const frame = new Uint8Array(size);
+    frame[0] = kind;
+    new DataView(frame.buffer).setUint32(1, body.length);
+    frame.set(body, 5);
+    __classPrivateFieldGet(this, _PageStream_writes, "f").push(frame);
+    this.bufferedAmount += size;
+    if (!__classPrivateFieldGet(this, _PageStream_sending, "f")) {
+        __classPrivateFieldSet(this, _PageStream_sending, true, "f");
+        void Promise.resolve().then(() => __classPrivateFieldGet(this, _PageStream_instances, "m", _PageStream_send).call(this)).catch(() => this.close(1006));
+    }
+}, _PageStream_send = async function _PageStream_send() {
+    var _a, _b;
+    while (__classPrivateFieldGet(this, _PageStream_writes, "f").length) {
+        let size = 0, count = 0;
+        for (const frame of __classPrivateFieldGet(this, _PageStream_writes, "f")) {
+            if (count === 128 || size + frame.length > 8 << 20)
+                break;
+            size += frame.length;
+            count++;
+        }
+        const body = new Uint8Array(20 + size);
+        body.set(__classPrivateFieldGet(this, _PageStream_key, "f"));
+        new DataView(body.buffer).setUint32(16, (__classPrivateFieldSet(this, _PageStream_next, (_b = __classPrivateFieldGet(this, _PageStream_next, "f"), _a = _b++, _b), "f"), _a));
+        let pos = 20;
+        for (const frame of __classPrivateFieldGet(this, _PageStream_writes, "f").splice(0, count)) {
+            body.set(frame, pos);
+            pos += frame.length;
+        }
+        const r = await __classPrivateFieldGet(this, _PageStream_instances, "m", _PageStream_request).call(this, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body });
+        if (r.status !== 204)
+            return this.close(1006);
+        if (__classPrivateFieldGet(this, _PageStream_abort, "f").signal.aborted)
+            return;
+        this.bufferedAmount -= size;
+    }
+    __classPrivateFieldSet(this, _PageStream_sending, false, "f");
+};
 // Validate before narrowing to a byte. Zero broadcasts and 255 selects the leader.
 function address({ to = "all", channel = 0 }) {
     if (to !== "all" && to !== "leader" && (!Number.isInteger(to) || to < 1 || to > 253))

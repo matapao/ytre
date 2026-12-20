@@ -722,7 +722,6 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+actionsModule, pageModule("actions.js"))
 	mux.HandleFunc("GET "+roomsModule, pageModule("rooms.js"))
 	mux.HandleFunc("GET "+qrModule, pageModule("qr.js"))
-	mux.HandleFunc("GET "+streamModule, pageModule("stream.js"))
 	mux.HandleFunc("GET "+operationsPath, s.operationsSocket)
 	mux.HandleFunc("POST "+operationsPath, s.operationsSocket)
 	mux.HandleFunc("GET "+operationsModule, pageModule("operations.js"))

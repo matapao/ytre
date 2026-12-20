@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const page = new URL("https://a" + "b".repeat(26) + ".example/apps/demo/");
@@ -117,4 +118,10 @@ test("a local app ID that resembles a wrapped name keeps its room links", async 
   globalThis.location = page;
   const offline = await import("../../internal/shell/page/js/rooms.js?offline");
   await assert.rejects(offline.pageLink(page.href + "#room=one"), { code: "invalid" });
+});
+
+test("the rooms' client imports no other file, so a host that passes on only /.webapps/rooms.js serves all of it", () => {
+  const client = readFileSync(new URL("../../internal/shell/page/js/rooms.js", import.meta.url), "utf8");
+  // Only qr() loads another file, when it is called.
+  assert.doesNotMatch(client, /^\s*(import|export)\s[^;]*?\bfrom\s*["']|^\s*import\s*["']/m);
 });

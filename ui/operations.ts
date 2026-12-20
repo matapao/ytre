@@ -6,7 +6,7 @@
 // operation's input schema before a handler runs, and a result against its
 // output schema before it is returned, with the rules ytre checks schemas by.
 
-import { PageStream, wrappedPage } from "./stream.js";
+import { PageStream, wrappedPage } from "./rooms.js";
 
 const wrapped = wrappedPage();
 const PATH = "/.webapps/operations";
