@@ -14,9 +14,8 @@ package operations
 //
 // A page says which of its app's operations it holds (serve, the whole
 // list). A call to one is offered to the page that said so last; a page
-// that doesn't take it within 5 seconds is passed over. Calls a page makes
-// go through indre's local broker with its grant (x/local, x/call), and so
-// do the app's state events it follows.
+// that doesn't take it within 5 seconds is passed over. A page may call its
+// own app's operations, and follow its own app's state.
 
 import (
 	"bytes"
@@ -37,8 +36,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/matapao/indre/x/call"
-	"github.com/matapao/indre/x/local"
 
 	"github.com/matapao/ytre/internal/jsonutil"
 )
@@ -97,13 +94,11 @@ func (id Identity) current() bool { return id.Current == nil || id.Current() }
 
 // Pages serves the pages' connections to their app's operations.
 type Pages struct {
-	broker *local.Broker
 	state  func(app string) []byte
 	mu     sync.Mutex
 	apps   map[string]*appOps
 	byID   map[string]*session
 	closed bool
-	port   *call.Port    // publishes state events
 	kept   atomic.Int64  // bytes every session keeps until acknowledged
 	serves atomic.Uint64 // counts serve messages, so the latest holder goes first
 
@@ -115,20 +110,14 @@ type appOps struct {
 	id       string
 	ops      map[string]*Operation
 	declared []byte // the tools, as the pages get them
-	port     *call.Port
-	held     map[string]func() // what stops answering each operation
 	sessions int
 }
 
-// New serves pages on b. state is the app's current state event, which a
-// page that follows gets first.
-func New(b *local.Broker, state func(app string) []byte) (*Pages, error) {
-	port, err := call.Open(b, call.Grant{From: "host", Publish: []string{"webapps.state.*"}})
-	if err != nil {
-		return nil, err
-	}
-	return &Pages{broker: b, state: state, apps: map[string]*appOps{}, byID: map[string]*session{}, port: port,
-		grace: 60 * time.Second, takeWait: 5 * time.Second}, nil
+// New serves pages. state is the app's current state event, which a page
+// that follows gets first.
+func New(state func(app string) []byte) *Pages {
+	return &Pages{state: state, apps: map[string]*appOps{}, byID: map[string]*session{},
+		grace: 60 * time.Second, takeWait: 5 * time.Second}
 }
 
 // Close ends every session.
@@ -141,13 +130,8 @@ func (p *Pages) Close() {
 		s.end()
 	}
 	p.mu.Lock()
-	apps := p.apps
 	p.apps = map[string]*appOps{}
 	p.mu.Unlock()
-	for _, a := range apps {
-		a.port.Close()
-	}
-	p.port.Close()
 }
 
 // Declare sets app's operations, as its app.json declares them now. Pages
@@ -175,7 +159,6 @@ func (p *Pages) Declare(app string, ops []Operation) error {
 		}
 	}
 	p.mu.Unlock()
-	p.reconcile(app)
 	for _, s := range open {
 		s.send(head{Op: "declared"}, b)
 	}
@@ -187,13 +170,9 @@ func (p *Pages) appLocked(app string) (*appOps, error) {
 		return a, nil
 	}
 	if p.closed {
-		return nil, call.ErrClosed
+		return nil, errors.New("closed")
 	}
-	port, err := call.Open(p.broker, call.Grant{From: "host", Subscribe: []string{"webapps.op." + app + ".*"}})
-	if err != nil {
-		return nil, err
-	}
-	a := &appOps{id: app, ops: map[string]*Operation{}, declared: []byte("[]"), port: port, held: map[string]func(){}}
+	a := &appOps{id: app, ops: map[string]*Operation{}, declared: []byte("[]")}
 	p.apps[app] = a
 	return a, nil
 }
@@ -202,7 +181,6 @@ func (p *Pages) appLocked(app string) (*appOps, error) {
 // replaced.
 func (p *Pages) Forget(app string) {
 	p.mu.Lock()
-	a := p.apps[app]
 	delete(p.apps, app)
 	var open []*session
 	for _, s := range p.byID {
@@ -214,14 +192,27 @@ func (p *Pages) Forget(app string) {
 	for _, s := range open {
 		s.end()
 	}
-	if a != nil {
-		a.port.Close()
-	}
 }
 
-// Changed publishes app's state event: the bytes of a CloudEvent.
+// Changed sends app's state event, the bytes of a CloudEvent, to the pages
+// that follow the app.
 func (p *Pages) Changed(app string, event []byte) {
-	_ = p.port.Publish(call.Message{Name: "webapps.state." + app, Body: event})
+	p.mu.Lock()
+	var following []*session
+	for _, s := range p.byID {
+		if s.who.App == app {
+			following = append(following, s)
+		}
+	}
+	p.mu.Unlock()
+	for _, s := range following {
+		s.mu.Lock()
+		on := s.following
+		s.mu.Unlock()
+		if on {
+			s.send(head{Op: "state"}, event)
+		}
+	}
 }
 
 // head is a message's JSON line.
@@ -265,35 +256,34 @@ type kept struct {
 
 // session is one page's, across its connections.
 type session struct {
-	p    *Pages
-	id   string
-	who  Identity
-	port *call.Port
+	p   *Pages
+	id  string
+	who Identity
 
-	mu       sync.Mutex
-	wake     chan struct{}
-	conn     Conn
-	gen      int // which connection is current
-	lost     *time.Timer
-	sent     uint64 // numbered messages made
-	got      uint64 // numbered messages received
-	acked    uint64 // what the page has acknowledged
-	ackedOut uint64 // the last acknowledgment sent
-	out      []kept // sent and not acknowledged
-	outSize  int
-	written  int // of out, on the current connection
-	control  [][]byte
-	ackTimer *time.Timer
-	serving  []string
-	servedAt uint64 // when the page last said what it serves
-	follow   func()
-	calls    map[string]*pageCall // calls the page made
-	offers   map[string]*offer    // calls offered to the page
-	streams  map[string]*inbound  // what the page streams, by call id and stream
-	credit   map[string]*outbound // what is streamed to it
-	nextID   uint64
-	done     chan struct{}
-	ended    bool
+	mu        sync.Mutex
+	wake      chan struct{}
+	conn      Conn
+	gen       int // which connection is current
+	lost      *time.Timer
+	sent      uint64 // numbered messages made
+	got       uint64 // numbered messages received
+	acked     uint64 // what the page has acknowledged
+	ackedOut  uint64 // the last acknowledgment sent
+	out       []kept // sent and not acknowledged
+	outSize   int
+	written   int // of out, on the current connection
+	control   [][]byte
+	ackTimer  *time.Timer
+	serving   []string
+	servedAt  uint64 // when the page last said what it serves
+	following bool
+	calls     map[string]*pageCall // calls the page made
+	offers    map[string]*offer    // calls offered to the page
+	streams   map[string]*inbound  // what the page streams, by call id and stream
+	credit    map[string]*outbound // what is streamed to it
+	nextID    uint64
+	done      chan struct{}
+	ended     bool
 }
 
 type pageCall struct{ cancel context.CancelFunc }
@@ -372,13 +362,7 @@ func (p *Pages) session(id string, who Identity) (*session, error) {
 	if len(p.byID) >= maxSessions || a.sessions >= appSessions {
 		return nil, errors.New("too many connections")
 	}
-	port, err := call.Open(p.broker, call.Grant{From: who.From,
-		Publish:   []string{"webapps.op." + who.App + ".*"},
-		Subscribe: []string{"webapps.state." + who.App}})
-	if err != nil {
-		return nil, err
-	}
-	s := &session{p: p, id: newSecret(), who: who, port: port, wake: make(chan struct{}, 1), calls: map[string]*pageCall{},
+	s := &session{p: p, id: newSecret(), who: who, wake: make(chan struct{}, 1), calls: map[string]*pageCall{},
 		offers: map[string]*offer{}, streams: map[string]*inbound{}, credit: map[string]*outbound{}, done: make(chan struct{})}
 	p.byID[s.id] = s
 	a.sessions++
@@ -601,9 +585,6 @@ func (s *session) end() {
 	if s.lost != nil {
 		s.lost.Stop()
 	}
-	if s.follow != nil {
-		s.follow()
-	}
 	for _, c := range s.calls {
 		c.cancel()
 	}
@@ -627,8 +608,6 @@ func (s *session) end() {
 		a.sessions--
 	}
 	s.p.mu.Unlock()
-	s.p.reconcile(s.who.App)
-	s.port.Close()
 }
 
 // handle carries out one numbered message from the page.
@@ -642,8 +621,6 @@ func (s *session) handle(h head, body []byte) bool {
 		s.serving = slices.Clone(h.Names)
 		s.servedAt = s.p.serves.Add(1)
 		s.mu.Unlock()
-		// Once the page hears which it serves, calls to them reach it.
-		s.p.reconcile(s.who.App)
 		s.send(head{Op: "serving", Names: s.served()}, nil)
 	case "follow":
 		s.startFollowing()
@@ -700,74 +677,18 @@ func (s *session) handle(h head, body []byte) bool {
 
 func (s *session) startFollowing() {
 	s.mu.Lock()
-	if s.follow != nil || s.ended {
+	if s.following || s.ended {
 		s.mu.Unlock()
 		return
 	}
-	s.follow = func() {}
+	s.following = true
 	s.mu.Unlock()
-	stop, err := s.port.Follow("webapps.state."+s.who.App, func(m call.Message, err error) {
-		if errors.Is(err, call.ErrMissed) {
-			if st := s.p.state(s.who.App); st != nil {
-				s.send(head{Op: "state"}, st)
-			}
-			return
-		}
-		s.send(head{Op: "state"}, m.Body)
-	})
-	if err == nil {
-		s.mu.Lock()
-		s.follow = stop
-		s.mu.Unlock()
-	}
 	if st := s.p.state(s.who.App); st != nil {
 		s.send(head{Op: "state"}, st)
 	}
 }
 
-// reconcile makes app's port answer exactly the operations some open page
-// holds.
-func (p *Pages) reconcile(app string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	a := p.apps[app]
-	if a == nil {
-		return
-	}
-	held := map[string]bool{}
-	for _, other := range p.byID {
-		if other.who.App != a.id {
-			continue
-		}
-		other.mu.Lock()
-		for _, n := range other.serving {
-			if a.ops[n] != nil {
-				held[n] = true
-			}
-		}
-		other.mu.Unlock()
-	}
-	for n, stop := range a.held {
-		if !held[n] {
-			stop()
-			delete(a.held, n)
-		}
-	}
-	for n := range held {
-		if a.held[n] != nil {
-			continue
-		}
-		name := n
-		stop, err := a.port.Serve("webapps.op."+a.id+"."+name, a.id, func(ctx context.Context, r *call.Request) (call.Message, error) {
-			return p.offer(ctx, a.id, name, r)
-		})
-		if err == nil {
-			a.held[name] = stop
-		}
-	}
-}
-
-// served is what the session holds of what its app's port answers.
+// served is what the session holds of its app's operations.
 func (s *session) served() []string {
 	s.p.mu.Lock()
 	defer s.p.mu.Unlock()
@@ -777,7 +698,7 @@ func (s *session) served() []string {
 	if a == nil {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(s.serving), func(n string) bool { return a.held[n] == nil })
+	return slices.DeleteFunc(slices.Clone(s.serving), func(n string) bool { return a.ops[n] == nil })
 }
 
 // holders are the sessions that hold app's operation, the one that said so
@@ -791,6 +712,9 @@ func (p *Pages) holders(app, name string) []*session {
 		at   uint64
 	}
 	var list []held
+	if a := p.apps[app]; a == nil || a.ops[name] == nil {
+		return nil
+	}
 	for _, s := range p.byID {
 		if s.who.App != app {
 			continue
@@ -819,23 +743,38 @@ func (p *Pages) holders(app, name string) []*session {
 
 var errNotTaken = errors.New("not taken")
 
-// offer is a call to app's operation, from the broker, offered to each page
-// that holds it until one takes it.
-func (p *Pages) offer(ctx context.Context, app, name string, r *call.Request) (call.Message, error) {
-	for _, s := range p.holders(app, name) {
+// failure is how a call failed, in the page's codes.
+type failure struct{ code, text string }
+
+func (f *failure) Error() string { return f.code + ": " + f.text }
+
+// delivery is a call on its way to a page that holds the operation: the
+// caller's stamp, its MCP request, and its streams.
+type delivery struct {
+	from string
+	body []byte
+	in   io.Reader
+	out  io.Writer
+}
+
+// offer is a call to app's operation, offered to each page that holds it
+// until one takes it.
+func (p *Pages) offer(ctx context.Context, app, name string, r *delivery) ([]byte, error) {
+	holders := p.holders(app, name)
+	if len(holders) == 0 {
+		return nil, &failure{"nobody", "no page holds this operation now"}
+	}
+	for _, s := range holders {
 		answer, err := s.offer(ctx, app, name, r)
 		if errors.Is(err, errNotTaken) {
 			continue
 		}
-		if err != nil {
-			return call.Message{}, err
-		}
-		return call.Message{Body: answer}, nil
+		return answer, err
 	}
-	return call.Message{}, errors.New("unavailable: no page took the call")
+	return nil, &failure{"unavailable", "no page took the call"}
 }
 
-func (s *session) offer(ctx context.Context, app, name string, r *call.Request) ([]byte, error) {
+func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]byte, error) {
 	s.mu.Lock()
 	if s.ended || len(s.offers) >= maxPageOps {
 		s.mu.Unlock()
@@ -867,26 +806,26 @@ func (s *session) offer(ctx context.Context, app, name string, r *call.Request) 
 		s.send(head{Op: "cancel", ID: id}, nil)
 		return nil, ctx.Err()
 	}
-	h := head{Op: "run", ID: id, Name: app + "." + name, From: r.From}
+	h := head{Op: "run", ID: id, Name: app + "." + name, From: r.from}
 	if d, ok := ctx.Deadline(); ok {
 		h.Deadline = max(1, time.Until(d).Milliseconds())
 	}
 	var in *outbound
 	var out *inbound
 	s.mu.Lock()
-	if r.In != nil {
+	if r.in != nil {
 		h.Streams = append(h.Streams, "in")
 		in = s.outbound(id + ".in")
 	}
-	if r.Out != nil {
+	if r.out != nil {
 		h.Streams = append(h.Streams, "out")
 		out = s.inbound(id + ".out")
 	}
 	s.mu.Unlock()
-	s.send(h, r.Body)
+	s.send(h, r.body)
 	if in != nil {
 		go func() {
-			_, err := io.Copy(in, r.In)
+			_, err := io.Copy(in, r.in)
 			in.close(err)
 		}()
 	}
@@ -894,7 +833,7 @@ func (s *session) offer(ctx context.Context, app, name string, r *call.Request) 
 	if out != nil {
 		go func() {
 			defer close(copied)
-			_, _ = io.Copy(r.Out, out)
+			_, _ = io.Copy(r.out, out)
 		}()
 	} else {
 		close(copied)
@@ -909,7 +848,7 @@ func (s *session) offer(ctx context.Context, app, name string, r *call.Request) 
 		}
 		return b, nil
 	case <-s.done:
-		return nil, errors.New("lost: the page that held it went away")
+		return nil, &failure{"lost", "the page that held it went away; whether it was carried out is unknown"}
 	case <-ctx.Done():
 		s.send(head{Op: "cancel", ID: id}, nil)
 		return nil, ctx.Err()
@@ -946,12 +885,14 @@ func (s *session) pageCalls(h head, body []byte) bool {
 		return true
 	}
 	s.calls[h.ID] = &pageCall{cancel: cancel}
-	var streams call.Streams
+	r := &delivery{from: s.who.From, body: body}
+	var out *outbound
 	if wantIn {
-		streams.In = s.inbound(h.ID + ".in")
+		r.in = s.inbound(h.ID + ".in")
 	}
 	if wantOut {
-		streams.Out = s.outbound(h.ID + ".out")
+		out = s.outbound(h.ID + ".out")
+		r.out = out
 	}
 	s.mu.Unlock()
 	go func() {
@@ -963,48 +904,36 @@ func (s *session) pageCalls(h head, body []byte) bool {
 			delete(s.credit, h.ID+".out")
 			s.mu.Unlock()
 		}()
-		res, err := s.port.Call(ctx, call.Message{Name: "webapps.op." + h.Name, Body: body, Header: map[string]string{
-			"Mcp-Method": "tools/call", "Mcp-Name": h.Name, "MCP-Protocol-Version": h.Version,
-		}}, streams)
-		if o, ok := streams.Out.(*outbound); ok {
-			o.close(nil)
+		var res []byte
+		var err error
+		if app != s.who.App {
+			err = &failure{"refused", "this page may not call it"}
+		} else {
+			res, err = s.p.offer(ctx, app, op, r)
+		}
+		if out != nil {
+			out.close(nil)
 		}
 		if err != nil {
-			code, text := failure(err)
+			code, text := failed(err)
 			s.send(head{Op: "failed", ID: h.ID, Code: code, Text: text}, nil)
 			return
 		}
-		s.send(head{Op: "result", ID: h.ID}, res.Body)
+		s.send(head{Op: "result", ID: h.ID}, res)
 	}()
 	return true
 }
 
-// failure is a call's error as a code and words for the page.
-func failure(err error) (string, string) {
-	var f *call.Failure
+// failed is a call's error as a code and words for the page.
+func failed(err error) (string, string) {
+	var f *failure
 	switch {
-	case errors.Is(err, call.ErrNobody):
-		return "nobody", "no page holds this operation now"
-	case errors.Is(err, call.ErrRefused):
-		return "refused", "this page may not call it"
-	case errors.Is(err, call.ErrLost):
-		return "lost", "the answer stopped coming; whether it was carried out is unknown"
+	case errors.As(err, &f):
+		return f.code, f.text
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout", "no answer in time"
 	case errors.Is(err, context.Canceled):
 		return "cancelled", "cancelled"
-	case errors.Is(err, call.ErrBusy), errors.Is(err, call.ErrRate):
-		return "busy", "too many calls"
-	case errors.Is(err, call.ErrTooLarge):
-		return "invalid", "too large"
-	case errors.As(err, &f):
-		if code, text, ok := strings.Cut(f.Text, ": "); ok && (code == "unavailable" || code == "lost") {
-			return code, text
-		}
-		if f.Text == "busy" {
-			return "busy", "too many calls"
-		}
-		return "failed", f.Text
 	}
 	return "failed", err.Error()
 }

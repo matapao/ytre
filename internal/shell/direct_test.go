@@ -23,7 +23,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/operations"
 )
 
 // directEnv is a shell joined to no hub, its apps' direct listeners on
@@ -291,6 +294,26 @@ func TestDirectDevice(t *testing.T) {
 		checkAppPolicy(t, res.Header, base, "frame-ancestors 'self' "+home)
 	}
 	token := "Bearer " + strings.TrimPrefix(approved.Header.Get("Location"), "/apps/demo/#token=")
+
+	// Its page's operations, at the app's own port: no hub on the way.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	ws, opened2, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(base, "https")+operationsPath, &websocket.DialOptions{
+		HTTPClient: d.device, Subprotocols: []string{operations.Protocol}, HTTPHeader: http.Header{"Origin": {base}}})
+	if opened2 != nil && opened2.Body != nil {
+		_ = opened2.Body.Close()
+	}
+	if err != nil {
+		t.Fatalf("operations at demo's port: %v", err)
+	}
+	page := &opPage{t: t, ws: ws}
+	got := 0
+	page.write(opMsg{Op: "hello", Token: strings.TrimPrefix(token, "Bearer "), Got: &got})
+	page.expect("welcome")
+	page.expect("declared")
+	page.send(opMsg{Op: "follow"})
+	page.expect("state")
+	_ = ws.CloseNow()
 	if res, err := d.get("GET", base, "/apps/other/", "", map[string]string{"Authorization": token}); err != nil || res.StatusCode != 404 {
 		t.Fatalf("another app's page: %v %v", res, err)
 	}

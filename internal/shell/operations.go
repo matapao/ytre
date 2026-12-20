@@ -2,9 +2,8 @@ package shell
 
 // Operations: what an app's pages serve and call (internal/operations), on
 // one connection a page opens at /.webapps/operations on its app's origin,
-// here or on a device. Calls go through a broker inside the program (indre
-// x/call), each page's connection with its app's grant, and every change to
-// an app's document or folders is published to the pages that follow it.
+// here or on a device. A page calls its own app's operations, and every
+// change to an app's document or folders goes to the pages that follow it.
 
 import (
 	"context"
@@ -17,7 +16,6 @@ import (
 	"net/http"
 
 	"github.com/coder/websocket"
-	"github.com/matapao/indre/x/local"
 
 	"github.com/matapao/ytre/internal/operations"
 	pagestream "github.com/matapao/ytre/internal/stream"
@@ -36,24 +34,11 @@ func livePath(p string) bool { return p == roomsPath || p == wiresPath || p == o
 // the page's first message carries it in place of the app's own.
 type pageTokenKey struct{}
 
-// openOperations starts indre's local broker, with no roads, and what
-// serves the pages on it.
-func (s *shell) openOperations(ctx context.Context) error {
-	b, err := local.Start(local.Config{})
-	if err != nil {
-		return err
-	}
-	p, err := operations.New(b, s.stateNow)
-	if err != nil {
-		_ = b.Close()
-		return err
-	}
+// openOperations starts what serves the pages' operations.
+func (s *shell) openOperations(ctx context.Context) {
+	p := operations.New(s.stateNow)
 	s.ops, s.opStreams = p, &pagestream.Set{MaxFrame: operations.MaxMessage}
-	context.AfterFunc(ctx, func() {
-		p.Close()
-		_ = b.Close()
-	})
-	return nil
+	context.AfterFunc(ctx, p.Close)
 }
 
 // declareOperations makes app's operations those its app.json declares now.

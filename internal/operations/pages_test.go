@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/matapao/indre/x/local"
 )
 
 // A server of pages for the apps notes and other, with a page token for
@@ -25,17 +24,14 @@ type host struct {
 	state map[string][]byte
 }
 
-func newHost(t *testing.T, b *local.Broker, set ...func(*Pages)) *host {
+func newHost(t *testing.T, set ...func(*Pages)) *host {
 	t.Helper()
 	h := &host{state: map[string][]byte{}}
-	p, err := New(b, func(app string) []byte {
+	p := New(func(app string) []byte {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		return h.state[app]
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	h.pages = p
 	for _, f := range set {
 		f(p)
@@ -76,16 +72,6 @@ func declared(t *testing.T) []Operation {
 		t.Fatal(err)
 	}
 	return ops
-}
-
-func broker(t *testing.T) *local.Broker {
-	t.Helper()
-	b, err := local.Start(local.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = b.Close() })
-	return b
 }
 
 type msg struct {
@@ -240,7 +226,7 @@ func request(name, key string) []byte {
 const version = "2026-07-28"
 
 func TestCallPassesBytes(t *testing.T) {
-	h := newHost(t, broker(t))
+	h := newHost(t)
 	holder := h.open(t, "notes/a")
 	caller := h.open(t, "notes/b")
 	if got := holder.serve("add", "missing"); got != "add" {
@@ -270,7 +256,7 @@ func TestCallPassesBytes(t *testing.T) {
 }
 
 func TestNobodyRefusedAndInvalid(t *testing.T) {
-	h := newHost(t, broker(t))
+	h := newHost(t)
 	caller := h.open(t, "notes/b")
 	caller.send(head{Op: "call", ID: "p1", Name: "notes.add", Version: version}, request("notes.add", "k"))
 	if m := caller.expect("failed"); m.h.Code != "nobody" || m.h.ID != "p1" {
@@ -319,7 +305,7 @@ func TestNobodyRefusedAndInvalid(t *testing.T) {
 }
 
 func TestHolderAsleepAndGone(t *testing.T) {
-	h := newHost(t, broker(t), func(p *Pages) { p.takeWait, p.grace = 300*time.Millisecond, 50*time.Millisecond })
+	h := newHost(t, func(p *Pages) { p.takeWait, p.grace = 300*time.Millisecond, 50*time.Millisecond })
 	older := h.open(t, "notes/a")
 	newer := h.open(t, "notes/c")
 	caller := h.open(t, "notes/b")
@@ -365,7 +351,7 @@ func TestHolderAsleepAndGone(t *testing.T) {
 }
 
 func TestResume(t *testing.T) {
-	h := newHost(t, broker(t))
+	h := newHost(t)
 	holder := h.open(t, "notes/a")
 	caller := h.open(t, "notes/b")
 	holder.serve("add")
@@ -404,7 +390,7 @@ func TestResume(t *testing.T) {
 }
 
 func TestStreams(t *testing.T) {
-	h := newHost(t, broker(t))
+	h := newHost(t)
 	holder := h.open(t, "notes/a")
 	caller := h.open(t, "notes/b")
 	holder.serve("copy")
@@ -480,7 +466,7 @@ func TestStreams(t *testing.T) {
 }
 
 func TestState(t *testing.T) {
-	h := newHost(t, broker(t))
+	h := newHost(t)
 	h.mu.Lock()
 	h.state["notes"] = []byte(`{"type":"webapps.state.changed","data":{"etag":"1"}}`)
 	h.state["other"] = []byte(`{"type":"webapps.state.changed","data":{"etag":"x"}}`)
@@ -507,7 +493,7 @@ func TestState(t *testing.T) {
 }
 
 func TestDeclareAndForget(t *testing.T) {
-	h := newHost(t, broker(t))
+	h := newHost(t)
 	holder := h.open(t, "notes/a")
 	caller := h.open(t, "notes/b")
 	if got := holder.serve("add", "copy", "gone"); got != "add,copy" {
@@ -534,14 +520,13 @@ func TestDeclareAndForget(t *testing.T) {
 	}
 }
 
-// Two hosts on one broker, as two devices that may serve the same app:
-// each call runs once.
-func TestTwoHostsRunEachCallOnce(t *testing.T) {
-	b := broker(t)
-	one, two := newHost(t, b), newHost(t, b)
-	a := one.open(t, "notes/a")
-	c := two.open(t, "notes/c")
-	caller := one.open(t, "notes/b")
+// Two pages that serve the same operation, as two devices may: each call
+// runs once.
+func TestEachCallRunsOnce(t *testing.T) {
+	h := newHost(t)
+	a := h.open(t, "notes/a")
+	c := h.open(t, "notes/c")
+	caller := h.open(t, "notes/b")
 	a.serve("add")
 	c.serve("add")
 

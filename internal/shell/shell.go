@@ -210,9 +210,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 	srv.SetMCPAuth(s.mcpAuth)
 	s.rooms = rooms.New()
 	context.AfterFunc(ctx, s.rooms.Close)
-	if err := s.openOperations(ctx); err != nil {
-		slog.Warn("operations are off", "err", err) // the shell serves on without them
-	}
+	s.openOperations(ctx)
 	context.AfterFunc(ctx, s.resources.Close)
 	s.binding = make(chan struct{}, 64)
 	if err := s.wires.load(s); err != nil {
