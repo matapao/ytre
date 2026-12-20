@@ -10,3 +10,6 @@ cad6c48e32650fcabbae5e0365aef8dd379eedb7:internal/shell/seal_test.go:generic-pas
 3bc52ba2d055ff99440c77891ea4cfdba5a59800:internal/agentruntimes/progress_test.go:generic-credential-uri:205
 3bc52ba2d055ff99440c77891ea4cfdba5a59800:internal/shell/progress_test.go:generic-password:19
 3bc52ba2d055ff99440c77891ea4cfdba5a59800:internal/shell/work_test.go:generic-password:384
+# Synthetic user info in addresses the tests expect a source and a View to refuse.
+088133e83ad8a7bd692a3a39068853874b3301d0:internal/shell/sources_test.go:generic-credential-uri:113
+088133e83ad8a7bd692a3a39068853874b3301d0:ui/tests/fixture.js:generic-credential-uri:1170
