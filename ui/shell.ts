@@ -30,6 +30,7 @@ import { sourceLines, sourcePicker, type SourcePicker } from "./sources.js";
 import { openAdd, sharePackage, type AddStart } from "./catalogue.js";
 import { showConnectors } from "./connectors.js";
 import { setupOverview } from "./overview.js";
+import { firstSetup, hostSetup, setupNetwork } from "./network.js";
 
 const prefs = {
   /** The preference saved under key, or undefined when there is none. */
@@ -57,10 +58,12 @@ let stopped = false;
 let publicMode = false;
 /**
  * A device's seat, at its home (seat.go): the apps it reaches, alone, side by side or saved together; and with edit,
- * managing their versions and locks. Never the devices or the settings, which are the computer's. Null on
- * the computer itself.
+ * managing their versions and locks. The devices and the settings are the computer's, and a device's that manages it
+ * (managing.go). Null on the computer itself.
  */
-let seat: { label: string; edit: boolean; guestView: string } | null = null;
+let seat: { label: string; edit: boolean; manage: boolean; guestView: string } | null = null;
+/** Whether the settings, the requests and adding apps are here: on the computer, and on a device that manages it. */
+const owns = (): boolean => !publicMode && (seat === null || seat.manage);
 /** Whether this page may make and change apps, with the person's own agent runtime. */
 // The device home has no maker. Individual apps can run their own tasks there.
 const canEdit = (): boolean => !publicMode && seat === null;
@@ -164,7 +167,8 @@ function resized(v: View): void {
 function route(): void {
   if (stopped) return;
   let v = viewOf(location.hash);
-  if ((publicMode || seat) && v.kind === "settings") v = { kind: "home" };
+  if (!owns() && v.kind === "settings") v = { kind: "home" };
+  if (seat && v.kind === "settings" && v.page === "connectors") v = { kind: "settings", page: "overview" };
   if (v.kind === "panes") {
     const known = v.panes.filter((k) => {
       if (isWebView(k)) return canEdit() && documents.has(k);
@@ -185,7 +189,7 @@ function route(): void {
   }
   // A public home has no chat, nor a device that changes nothing. Without an agent runtime the panel opens while something
   // waits, and stays until it is closed.
-  const asks = canEdit() && (parts.agents || pending > 0 || !appsLoaded || $("chat-drawer", HTMLDialogElement).open);
+  const asks = owns() && (parts.agents || pending > 0 || !appsLoaded || $("chat-drawer", HTMLDialogElement).open);
   if (!asks && v.kind === "home" && v.chat) return go({ kind: "home" }, true);
   const previous = view.kind === "panes" ? view.panes : [];
   const cameHome = v.kind === "home" && view.kind !== "home";
@@ -245,6 +249,7 @@ function showSettings(page: (typeof SETTINGS)[number]): void {
   if (page === "overview") {
     void readParts?.();
     void readOverview?.();
+    void readNetwork?.();
   }
 }
 
@@ -340,6 +345,8 @@ let work: ReturnType<typeof setupWork> | undefined;
 let readParts: (() => Promise<void>) | undefined;
 /** Shows the settings' first page as it is now. */
 let readOverview: (() => Promise<void>) | undefined;
+/** Reads the network again, on a computer that runs ytre and nothing else. */
+let readNetwork: (() => Promise<void>) | undefined;
 
 function showChat(open: boolean): void {
   const drawer = $("chat-drawer", HTMLDialogElement);
@@ -518,7 +525,7 @@ function renderModeBar(): void {
   }
   const done = h("button", { type: "button", class: "button", text: mode === "edit" ? w("done") : w("cancel"), onclick: () => setMode("none") });
   if (mode === "edit") {
-    bar.replaceChildren(h("p", { text: w(canMake() ? "manageHint" : canEdit() ? "deleteHint" : "editHint") }), h("span", { class: "mode-actions" }, done));
+    bar.replaceChildren(h("p", { text: w(canMake() || seat?.manage ? "manageHint" : canEdit() ? "deleteHint" : "editHint") }), h("span", { class: "mode-actions" }, done));
     return;
   }
   const options = LAYOUTS.filter((l) => picked.length > 2 || l === "cols" || l === "rows");
@@ -595,7 +602,7 @@ function renderApps(): void {
         pick(app.id);
       });
     }
-    const remove = mode === "edit" && canEdit() && h("button", {
+    const remove = mode === "edit" && owns() && h("button", {
       id: "delete-tile-" + app.id, class: "delete-app", type: "button", title: w("deleteApp"),
       "aria-label": w("deleteNamedApp", appLabel(app)), onclick: () => confirmDeleteApp(app),
     }, icon(icons.trash));
@@ -650,7 +657,7 @@ function renderApps(): void {
   const both = viewGrid.children.length > 0;
   $("views").hidden = !both;
   $("apps-title").classList.toggle("visually-hidden", !both);
-  if (canEdit()) $("dock").hidden = mode === "split";
+  if (owns()) $("dock").hidden = mode === "split";
   $("apps-empty").hidden = apps.length > 0;
   // The owner can use Creator beside the first app.
   const split = $("to-split", HTMLButtonElement);
@@ -664,7 +671,7 @@ function renderApps(): void {
 
 /** Confirm the exact installation and build shown, even if Home refreshes while the dialog is open. */
 function confirmDeleteApp(app: App): void {
-  if (!canEdit() || stopped || mode !== "edit") return;
+  if (!owns() || stopped || mode !== "edit") return;
   const cancel = h("button", { type: "button", class: "button", text: w("cancel"), autofocus: true });
   const remove = h("button", { type: "submit", class: "button delete-confirm", text: w("deleteApp") });
   const error = h("p", { role: "alert" });
@@ -689,7 +696,7 @@ function confirmDeleteApp(app: App): void {
   };
   form.onsubmit = async e => {
     e.preventDefault();
-    if (!dialog.open || remove.disabled || stopped || !canEdit()) return;
+    if (!dialog.open || remove.disabled || stopped || !owns()) return;
     cancel.disabled = remove.disabled = true;
     try {
       const result = await api("/shell/apps/" + encodeURIComponent(app.id), {
@@ -1002,16 +1009,34 @@ async function start(): Promise<void> {
   answerPeers();
   renderTopLine();
   if (seat) {
-    for (const id of ["to-settings", "to-remote", "to-chat", "welcome"]) $(id).hidden = true;
+    $("welcome").hidden = true;
+    for (const id of ["to-settings", "to-remote", "to-chat"]) $(id).hidden = !owns();
     if (!seat.edit) $("to-edit").hidden = true;
-  } else {
+  }
+  if (owns()) {
     if (local) setupBrowsers();
-    readOverview = setupOverview(() => pending);
-    setupRemote();
+    const host = await hostSetup().catch(() => null);
+    if (host?.step === "setup") {
+      firstSetup(host);
+      return;
+    }
+    if (host) {
+      $("network-title").textContent = w("networkTitle");
+      $("network-block").hidden = false;
+      readNetwork = setupNetwork(host);
+    }
+    // Creator, the agent runtimes and the connectors are the computer's own screen's alone.
+    if (seat) for (const id of ["parts", "connectors"]) {
+      const block = $(id).closest("section");
+      block?.removeAttribute("data-page");
+      block?.toggleAttribute("hidden", true);
+    }
+    readOverview = setupOverview(() => pending, !seat);
+    setupRemote(!!seat);
     const dock = $("dock");
     dock.setAttribute("aria-label", w("apps"));
+    if (!seat) dock.append(h("button", { class: "dock-item", id: "to-make", type: "button", onclick: openMake }, icon(icons.newChat), w("make")));
     dock.append(
-      h("button", { class: "dock-item", id: "to-make", type: "button", onclick: openMake }, icon(icons.newChat), w("make")),
       h("button", { class: "dock-item", id: "to-add", type: "button", onclick: () => showAdd() }, icon(icons.download), w("addTitle")),
     );
   }
@@ -1020,7 +1045,7 @@ async function start(): Promise<void> {
   $("settings-title").textContent = w("settings");
   const pageWords = { overview: "overview", devices: "remoteTitle", connectors: "connTitle", activity: "activity", general: "general" } as const;
   $("settings-pages").setAttribute("aria-label", w("settings"));
-  $("settings-pages").append(...SETTINGS.map((page) => h("a", { href: "#" + hashOf({ kind: "settings", page }), text: w(pageWords[page]) })));
+  $("settings-pages").append(...SETTINGS.filter((page) => !seat || page !== "connectors").map((page) => h("a", { href: "#" + hashOf({ kind: "settings", page }), text: w(pageWords[page]) })));
   $("apps-title").textContent = w("apps");
   $("views-title").textContent = w("views");
   for (const [id, key] of [
@@ -1087,7 +1112,7 @@ async function start(): Promise<void> {
     renderApps();
     agentsChanged();
     if (view.kind !== "settings") route(); // left before the answer came: Creator shows it too
-  });
+  }, !!readNetwork);
   $("tour-again").addEventListener("click", showTour);
   $("settings-home").prepend(icon(icons.grid));
   $("welcome").addEventListener("submit", (e) => {
@@ -1109,7 +1134,7 @@ async function start(): Promise<void> {
     }) });
   const chatVisible = (): boolean => !stopped && assistant.open && document.visibilityState === "visible";
   // Only the owner may see a combined queue across apps.
-  const boxes = seat ? null : setupBoxes({ visible: () => !stopped && document.visibilityState === "visible", onPending: setPendingTotal, title: panelTitle, isStopped: () => stopped });
+  const boxes = !owns() ? null : setupBoxes({ visible: () => !stopped && document.visibilityState === "visible", onPending: setPendingTotal, title: panelTitle, isStopped: () => stopped });
   const computer = seat
     ? {}
     : {
@@ -1161,7 +1186,7 @@ async function start(): Promise<void> {
 
   const adding = seat ? null : takeAddStart();
   // A .webapp file dropped on the home is offered as one chosen in Add a web app.
-  if (!seat) {
+  if (owns()) {
     document.addEventListener("dragover", (e) => {
       if (view.kind === "home" && e.dataTransfer?.types.includes("Files")) e.preventDefault();
     });
@@ -1201,7 +1226,7 @@ async function deviceSeat(): Promise<typeof seat | undefined> {
     const got: unknown = await res.json();
     if (!isRecord(got) || got.seat !== "device" || !text(got.token)) return undefined;
     useToken(text(got.token));
-    return { label: text(got.label), edit: got.edit === true, guestView: text(got.guestView) };
+    return { label: text(got.label), edit: got.edit === true, manage: got.manage === true, guestView: text(got.guestView) };
   } catch {
     return undefined;
   }
@@ -1226,7 +1251,7 @@ interface Installer {
   version?: string;
 }
 
-const SYSTEMS: Record<string, string> = { macos: "macOS", linux: "Linux", windows: "Windows" };
+const SYSTEMS: Record<string, string> = { macos: "macOS", linux: "Linux", windows: "Windows", raspberrypi: "Raspberry Pi" };
 
 /** The system this browser runs on, as the installers name it, or ios or android on a phone or tablet. */
 function systemHere(): string {
@@ -1274,6 +1299,10 @@ function renderDock(installers: readonly Installer[]): void {
       const label = [icon(icons.download), h("span", { text: name })];
       const version = of[0]?.version;
       const title = w("getFor").replace("{os}", name) + (version ? " · " + version : "");
+      if (sys === "raspberrypi") {
+        dock.append(h("button", { class: cls, type: "button", title, onclick: () => openCardSheet(of[0]?.url ?? "") }, ...label));
+        continue;
+      }
       if (of.length === 1) {
         dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label));
         continue;
@@ -1334,6 +1363,15 @@ function openAddSheet(here: string, lead = w("addLead")): void {
   openSheet(w("addHome"), lead,
     h("ol", { class: "sheet-steps" }, steps.map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))),
     h("p", { class: "sheet-other", text: w("addOther") }));
+}
+
+/** How to put the download on a Raspberry Pi's memory card. */
+function openCardSheet(url: string): void {
+  openSheet(w("cardTitle"), w("cardLead"),
+    h("ol", { class: "sheet-steps" },
+      h("li", {}, h("a", { class: "button", id: "card-download", href: url, download: "", text: w("card1") })),
+      (["card2", "card3"] as const).map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))),
+    h("p", { class: "sheet-other", text: w("cardMark") }));
 }
 
 function openSheet(title: string, lead: string, ...body: HTMLElement[]): void {

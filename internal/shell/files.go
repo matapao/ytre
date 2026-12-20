@@ -213,6 +213,7 @@ func (s *shell) serveAppFile(w http.ResponseWriter, r *http.Request, id string) 
 	http.ServeContent(w, r, rel, time.Time{}, content)
 }
 
+// atomicUpload writes one of the shell's own files, as writeAtomic does.
 func atomicUpload(root *os.Root, p string, r io.Reader) error {
 	return uploadIf(root, p, r, nil)
 }
@@ -229,6 +230,9 @@ func uploadIf(root *os.Root, p string, r io.Reader, allowed func() bool) error {
 		return err
 	}
 	_, err = io.Copy(f, r)
+	if _, before := root.Lstat(p); err == nil && allowed == nil && errors.Is(before, fs.ErrNotExist) {
+		err = f.Sync()
+	}
 	err = errors.Join(err, f.Close())
 	if err == nil && allowed != nil && !allowed() {
 		err = errUploadRevoked

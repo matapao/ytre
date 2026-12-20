@@ -1,0 +1,4 @@
+# A Pi 3 starts in 32 bits when nothing is said.
+arm_64bit=1
+# No picture of its own while it starts
+disable_splash=1

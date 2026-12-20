@@ -1,0 +1,2 @@
+# A screen connected later.
+ACTION=="change", SUBSYSTEM=="drm", ENV{HOTPLUG}=="1", RUN+="/usr/bin/systemctl --no-block start ytre-screen-look.service"

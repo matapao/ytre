@@ -1,0 +1,27 @@
+# The image for a Raspberry Pi's memory card, for rpi-image-gen. build.sh fills in the names.
+device:
+  # Its kernel and firmware start every 64-bit model: the Pi 3, 4, 400, 5 and 500 and their compute modules.
+  layer: rpi4
+  storage_type: sd
+  hostname: @HOST@
+  user1: ytre
+
+image:
+  layer: ytre-card
+  name: raspberrypi
+  rootfs_type: erofs
+  compression: none
+  # The description for Raspberry Pi's own provisioning tools, which know only the tool's own layouts.
+  idp_enable: n
+
+deploy:
+  compression: none
+
+locale:
+  default: C.UTF-8
+  keyboard_keymap: us
+  keyboard_layout: English (US)
+  timezone: UTC
+
+layer:
+  base: ytre-host

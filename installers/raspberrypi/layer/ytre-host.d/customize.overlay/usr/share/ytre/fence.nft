@@ -1,0 +1,19 @@
+# Addresses, names and the setup page, for those on this computer's own Wi-Fi. Nothing is passed on to another network.
+table inet ytre_fence
+delete table inet ytre_fence
+table inet ytre_fence {
+	chain input {
+		type filter hook input priority filter - 5; policy accept;
+		iifname != "wl*" accept
+		udp dport { 53, 67 } accept
+		tcp dport { 53, 80 } accept
+		meta l4proto { icmp, ipv6-icmp } accept
+		meta l4proto tcp reject with tcp reset
+		drop
+	}
+	chain forward {
+		type filter hook forward priority filter - 5; policy accept;
+		iifname "wl*" drop
+		oifname "wl*" drop
+	}
+}

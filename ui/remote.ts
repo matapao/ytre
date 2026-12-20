@@ -22,6 +22,8 @@ interface Device {
   apps?: string[];
   /** It may manage versions, copies and locks, without access to an agent runtime. */
   edit?: boolean;
+  /** It stands in for this computer's own screen. */
+  manage?: boolean;
   /** A guest can only read one saved WebView. */
   guestView?: string;
   guestTitle?: string;
@@ -94,6 +96,8 @@ interface Code<T = Blob> {
 }
 
 let last: Remote = { joined: false };
+/** This page is on a device that manages the computer. Its own way there, and the saved Views, aren't its to change. */
+let away = false;
 
 /** What the settings' first page says of the devices and AI chats. */
 export interface RemoteSummary {
@@ -388,7 +392,7 @@ interface CodeStep {
 }
 let step: Step | null = null;
 
-type Access = Pick<Device, "all" | "apps" | "edit" | "guestView" | "guestTitle">;
+type Access = Pick<Device, "all" | "apps" | "edit" | "manage" | "guestView" | "guestTitle">;
 type Scope = { all: boolean; apps: string[]; edit: boolean } | { guestView: string; guestTitle: string };
 
 function guestWay(r: Remote): boolean {
@@ -435,8 +439,8 @@ function scopePicker(apps: AppIdentity[], editing: Device | null): { el: HTMLEle
   const el = h("div", { class: "scope-body" },
     h("fieldset", { class: "scope" },
       h("legend", { text: w("scopeQuestion") }),
-      !editing && h("label", { class: "scope-choice" }, guest, h("span", { text: w("scopeGuest") })),
-      !editing && options,
+      !editing && !away && h("label", { class: "scope-choice" }, guest, h("span", { text: w("scopeGuest") })),
+      !editing && !away && options,
       h("label", { class: "scope-choice" }, someBox, h("span", { text: w("scopeChosen") })),
       list,
       h("label", { class: "scope-choice" }, allBox, h("span", { text: w("scopeAll") }))),
@@ -676,7 +680,7 @@ function scopeSummary(d: Access, ways: Way[], code?: Code): string {
   if (d.guestView) return [...routes, w("scopeGuest"), guestName(d.guestView, d.guestTitle || w("guestUnavailable"))].join(" · ");
   const names = new Map((last.apps ?? []).map((a) => [a.id, appLabel(a)]));
   const apps = d.all ? w("scopeAll") : (d.apps ?? []).map((id) => names.get(id) ?? id).join(", ");
-  return [...routes, apps || w("deviceNoApps"), w(d.edit ? "deviceEdits" : "deviceNoEdit")].join(" · ");
+  return [...routes, apps || w("deviceNoApps"), w(d.manage ? "deviceManages" : d.edit ? "deviceEdits" : "deviceNoEdit")].join(" · ");
 }
 
 function deviceSummary(d: Device): string {
@@ -706,7 +710,7 @@ function deviceRow(d: Device): HTMLElement {
     ),
     d.approved
       ? h("span", { class: "remote-device-actions" },
-          !d.guestView && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }),
+          !d.guestView && !d.manage && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }),
           h("button", { type: "button", class: "button", text: w("remoteForget"), "aria-label": w("remoteForget") + " · " + deviceLabel(d),
             onclick: () => void act(path, "DELETE", { revision: d.revision }) }))
       : decide(d),
@@ -793,7 +797,7 @@ function renderMenu(r: Remote): void {
   const live = devices.filter((d) => d.approved && d.connected);
   const error = errors.stream || errors.change;
   const parts: (HTMLElement | null)[] = [
-    menuSwitch("direct", w("directSwitch"), directStatus(r), r.direct === true, switchDirect),
+    away ? null : menuSwitch("direct", w("directSwitch"), directStatus(r), r.direct === true, switchDirect),
     r.joined || r.reconnect
       ? menuSwitch("on", w(r.sealedRelay ? "remoteSwitchSealed" : "remoteSwitch"), relay.split(": ").pop() ?? "",
           switchingHub ?? r.on === true, switchHub, switchingHub !== undefined)
@@ -872,7 +876,7 @@ function render(r: Remote): void {
   renderStatus(r);
   renderMenu(r);
   for (const tell of listeners) tell(summaryOf(r));
-  $("remote-direct-row").hidden = r.direct === undefined;
+  $("remote-direct-row").hidden = away || r.direct === undefined;
   renderAssistants(r);
   $("remote-direct", HTMLInputElement).checked = r.direct === true;
   $("remote-direct-status").textContent = directStatus(r);
@@ -968,8 +972,9 @@ async function listen(): Promise<void> {
   if (listening === ctl) listening = null;
 }
 
-/** Its words, its switch, and hearing it while the page shows. */
-export function setupRemote(): void {
+/** Its words, its switch, and hearing it while the page shows. managing: the page is on a device that manages the computer. */
+export function setupRemote(managing: boolean): void {
+  away = managing;
   $("remote-title").textContent = w("remoteTitle");
   $("remote-direct-label").textContent = w("directSwitch");
   $("remote-devices-title").textContent = w("devicesTitle");

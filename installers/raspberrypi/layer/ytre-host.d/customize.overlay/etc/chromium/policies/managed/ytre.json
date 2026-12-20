@@ -1,0 +1,10 @@
+{
+  "BackgroundModeEnabled": false,
+  "BrowserSignin": 0,
+  "ComponentUpdatesEnabled": false,
+  "DefaultBrowserSettingEnabled": false,
+  "MetricsReportingEnabled": false,
+  "PasswordManagerEnabled": false,
+  "SyncDisabled": true,
+  "TranslateEnabled": false
+}

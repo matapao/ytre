@@ -1,4 +1,4 @@
-/* Built by ui/build-qr.mjs. Includes uqr.
+/* Built by ui/build-bundled.mjs. Includes uqr.
 
 MIT License
 

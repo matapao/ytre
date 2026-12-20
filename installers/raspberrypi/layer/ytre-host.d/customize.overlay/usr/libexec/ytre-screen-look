@@ -1,0 +1,9 @@
+#!/bin/sh
+# Starts the interface once a screen is connected. Without one, no browser runs. One that is turned off or unplugged
+# finds the interface as it was.
+for screen in /sys/class/drm/card*-*/status; do
+	[ -r "$screen" ] || continue
+	if [ "$(cat "$screen")" = connected ]; then
+		exec systemctl --no-block start ytre-screen.service
+	fi
+done

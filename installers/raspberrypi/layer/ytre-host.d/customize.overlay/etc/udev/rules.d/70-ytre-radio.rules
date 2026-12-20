@@ -1,0 +1,2 @@
+# The radio follows the country's rules from the start.
+ACTION=="add", SUBSYSTEM=="ieee80211", TAG+="systemd", ENV{SYSTEMD_WANTS}+="ytre-place.service"

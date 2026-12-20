@@ -142,6 +142,7 @@ func main() {
 	fs.StringVar(&o.Rules, "rules", "", "file that keeps rules added by approvers across restarts (default: rules.json in the data folder)")
 	fs.StringVar(&o.Log, "log", "", "file the decision log is appended to, JSON lines (default: log.jsonl in the data folder)")
 	fs.StringVar(&o.Catalogue, "catalogue", shell.DefaultCatalogue(), "the catalogue of apps to add that the shell shows first (webapps.json)")
+	fs.StringVar(&o.Setup, "setup", "", "on a computer that runs the shell and nothing else: the address of its setup page, such as :80. The shell then manages the computer's Wi-Fi through NetworkManager")
 	fs.StringVar(&o.Enroll, "enroll", "", "a file saying where the shell enrolls at a hub as its hub switch is turned on: {hub, zone, creds, ca}")
 	_ = fs.Parse(args)
 	if fs.NArg() > 0 {

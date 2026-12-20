@@ -1,0 +1,43 @@
+# METABEGIN
+# X-Env-Layer-Name: ytre-host
+# X-Env-Layer-Category: app
+# X-Env-Layer-Desc: A computer that runs the shell and nothing else. It shows the interface on a connected screen and
+#  serves the devices on its network.
+# X-Env-Layer-Version: 1.0.0
+# X-Env-Layer-Requires: debian-trixie-arm64-multi,
+#  rpi-debian-trixie,
+#  rpi-misc-skel,
+#  device-user-admin,
+#  network-manager,
+#  wireless-regulatory,
+#  systemd-timesyncd,
+#  ca-certificates
+# METAEND
+---
+mmdebstrap:
+  packages:
+    # the screen
+    - cage
+    - chromium
+    - seatd
+    - fonts-noto-core
+    - fonts-noto-color-emoji
+    # its own hotspot, and its name on the network
+    - dnsmasq-base
+    - nftables
+    - wpasupplicant
+    - iw
+    - polkitd
+    - avahi-daemon
+    # memory in place of the card
+    - systemd-zram-generator
+  customize-hooks:
+    - $BDEBSTRAP_HOOKS/enable-units "$1" seatd avahi-daemon ytre ytre-screen-look
+    # No one signs in to it, so no console asks.
+    - ln -sf /dev/null "$1/etc/systemd/system/getty@tty1.service"
+    - ln -sf /dev/null "$1/etc/systemd/system/getty.target"
+    - ln -sf /dev/null "$1/etc/systemd/system/serial-getty@.service"
+    # An update replaces the whole system, so nothing is looked up, rebuilt or brought up to date on the card.
+    - for t in apt-daily apt-daily-upgrade dpkg-db-backup man-db e2scrub_all; do ln -sf /dev/null "$1/etc/systemd/system/$t.timer"; done
+    - ln -sf /dev/null "$1/etc/systemd/system/rpi-eeprom-update.service"
+    - rm -rf "${1:?}/usr/share/man" "${1:?}/usr/share/info"

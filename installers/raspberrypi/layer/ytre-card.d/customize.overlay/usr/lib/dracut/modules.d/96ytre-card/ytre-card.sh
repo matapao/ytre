@@ -1,0 +1,62 @@
+#!/bin/sh
+# Lays over the read-only system what changes, before it starts. /home and the saved networks are on the data
+# partition. The rest of /etc and /var is in memory and begins as the system has it, so nothing is written for it.
+#
+# At the card's first start this gives the data partition the rest of the card and makes its file system. The mark of a
+# first start goes last, so a start that was cut off begins again.
+set -eu
+card=$(sed -n 's/.*root=PARTUUID=\([0-9a-f]*\)-0[23].*/\1/p' /proc/cmdline)
+udevadm settle --timeout=20 || :
+start=$(readlink -f "/dev/disk/by-partuuid/$card-01")
+data=$(readlink -f "/dev/disk/by-partuuid/$card-04")
+own=/run/ytre-card
+mkdir -p "$own/start" /run/ytre
+
+make_data() {
+	disk=$(readlink -f "/sys/class/block/${data##*/}/..")
+	sectors=$(cat "$disk/size")
+	from=$(cat "/sys/class/block/${data##*/}/start")
+	# One sixteenth of the card stays unused, for its controller to spread the writes over.
+	to=$(((sectors - sectors / 16) / 8192 * 8192))
+	echo "start=$from, size=$((to - from))" | sfdisk --quiet --no-reread --no-tell-kernel -N 4 "/dev/${disk##*/}"
+	partx --update --nr 4 "/dev/${disk##*/}"
+	udevadm settle --timeout=20 || :
+	# Laid out in the 4 MB that cards erase at a time, with room for half a million files.
+	mkfs.ext4 -q -F -L data -m 1 -i 65536 -E stride=1024,stripe_width=1024 "$data"
+}
+
+mount -t vfat -o ro "$start" "$own/start"
+over=
+for f in "$own/start"/start-over*; do [ ! -e "$f" ] || over=1; done
+if [ -e "$own/start/first-start" ]; then
+	make_data
+else
+	e2fsck -p "$data" || [ $? -lt 4 ] || e2fsck -y "$data" || :
+fi
+# What was changed is written once every ten seconds. With nodelalloc a file's content goes with its name, so a power
+# cut can't leave a name with nothing in it.
+open="mount -t ext4 -o noatime,lazytime,commit=10,nodelalloc $data /sysroot/data"
+# A data partition that can't be read is made anew only when the person asks to start over.
+$open || { [ "$over" ] && make_data && $open; }
+[ ! "$over" ] || : >/run/ytre/start-over
+if [ "$over" ] || [ -e "$own/start/first-start" ]; then
+	sync
+	mount -o remount,rw "$own/start"
+	rm -rf "$own/start/first-start" "$own/start"/start-over*
+fi
+umount "$own/start"
+
+system=/sysroot/data/system
+mkdir -p "$system"
+[ -e /sysroot/data/home ] || { cp -a /sysroot/home "$system/home" && mv "$system/home" /sysroot/data/home; }
+[ -e "$system/systemd" ] || { cp -a /sysroot/var/lib/systemd "$system/new" && mv "$system/new" "$system/systemd"; }
+[ -e "$system/networks" ] || mkdir -m 700 "$system/networks"
+[ -s "$system/machine-id" ] || tr -d - </proc/sys/kernel/random/uuid >"$system/machine-id"
+for over in etc var; do
+	mkdir -p "$own/$over/upper" "$own/$over/work"
+	mount -t overlay -o "lowerdir=/sysroot/$over,upperdir=$own/$over/upper,workdir=$own/$over/work" "$over" "/sysroot/$over"
+done
+cat "$system/machine-id" >/sysroot/etc/machine-id
+mount --bind /sysroot/data/home /sysroot/home
+mount --bind "$system/networks" /sysroot/etc/NetworkManager/system-connections
+mount --bind "$system/systemd" /sysroot/var/lib/systemd

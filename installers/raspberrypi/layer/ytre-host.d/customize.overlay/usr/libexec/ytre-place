@@ -1,0 +1,6 @@
+#!/bin/sh
+# The radio follows the rules of the country the person chose, and the screen their language.
+# Only the country is read here, because the file is the shell's and this runs as root.
+country=$(sed -n 's/^COUNTRY=\([A-Z][A-Z]\)$/\1/p' /home/ytre/.config/ytre-host.env)
+[ ! "$country" ] || iw reg set "$country"
+systemctl --no-block try-restart ytre-screen.service

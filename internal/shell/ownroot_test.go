@@ -185,6 +185,42 @@ func TestOwnRootStorage(t *testing.T) {
 	}
 }
 
+// A power cut while a root is made, or made anew, leaves the new one.
+func TestOwnRootCutOff(t *testing.T) {
+	made := t.TempDir()
+	o, err := loadOwnRoot(made, "h1testhost", "d.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := os.DirFS(made)
+	key, _ := fs.ReadFile(files, "root-key.pem")
+	cert, _ := fs.ReadFile(files, "root.pem")
+	for _, before := range []string{"", "old"} {
+		for cut := range 3 { // after the one file, the key or both
+			dir := t.TempDir()
+			if before != "" {
+				if _, err := loadOwnRoot(dir, "h1otherhost", "d.example"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, f := range []struct {
+				name string
+				b    []byte
+			}{{newPair, slices.Concat(key, cert)}, {"root-key.pem", key}, {"root.pem", cert}} {
+				if i <= cut {
+					if err := writeAtomic(filepath.Join(dir, f.name), f.b); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			got, err := loadOwnRoot(dir, "h1testhost", "d.example")
+			if err != nil || got.Fingerprint() != o.Fingerprint() || exists(filepath.Join(dir, newPair)) {
+				t.Errorf("%q, cut %d: %v", before, cut, err)
+			}
+		}
+	}
+}
+
 // A damaged or partial identity must never be accepted or silently replaced.
 func TestOwnRootDamaged(t *testing.T) {
 	for _, damage := range []string{"missing key", "missing certificate", "different key", "bad signature", "wrong usage", "noncritical", "multiple scopes", "bad PEM", "linked key", "open key"} {

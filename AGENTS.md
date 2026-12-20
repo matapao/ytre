@@ -50,7 +50,7 @@ go build -o "$work/ytre" .
 - Every word of the interface is in `ui/words.ts`, plain, in English and Bokmål.
 - Prefer the Go standard library. Stay within pinned indre, the MCP Go SDK, `x/oauth2`, go-git, `rsc.io/qr`, NATS with
   JWT and nkeys, `x/crypto/acme`, coder/websocket and the CloudEvents Go SDK. The NATS server is for tests only. The
-  page bundles only legacy room cryptography and the pinned `uqr` encoder. After a change of dependencies, run
+  page bundles only legacy room cryptography, the cryptography of the setup page and the pinned `uqr` encoder. After a change of dependencies, run
   `python3 -I installers/notices.py`.
 - Name and justify each lint suppression.
 - Never send secrets through pages, prompts, logs or approval cards.

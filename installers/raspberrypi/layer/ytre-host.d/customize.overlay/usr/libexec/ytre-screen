@@ -1,0 +1,32 @@
+#!/bin/bash
+# The interface, filling the screen. The profile is kept on the card, and the cache in memory.
+until (exec 3<>"/dev/tcp/${YTRE_ADDRESS%:*}/${YTRE_ADDRESS#*:}") 2>/dev/null; do sleep 0.3; done
+# Sound goes to the screen that takes it.
+sound=()
+for eld in /proc/asound/vc4hdmi*/eld*; do
+	if grep -q '^monitor_present[[:space:]]*1' "$eld" 2>/dev/null; then
+		card=${eld%/*}
+		sound=(--alsa-output-device="default:CARD=${card##*/}")
+	fi
+done
+/usr/bin/chromium --kiosk --app="http://$YTRE_ADDRESS/" --ozone-platform=wayland \
+	--user-data-dir="$HOME/.config/ytre-screen" --accept-lang="${SCREEN_LANGUAGE:-en}" \
+	--disk-cache-dir="$XDG_RUNTIME_DIR/cache" --disk-cache-size=50331648 \
+	--no-first-run --no-default-browser-check --noerrdialogs --hide-crash-restore-bubble \
+	--password-store=basic --disable-breakpad --disable-component-update \
+	--autoplay-policy=no-user-gesture-required --disable-pinch --overscroll-history-navigation=0 "${sound[@]}" &
+browser=$!
+# A browser that starts for the first time can lose its page, and shows an empty one from then on. The interface keeps
+# a connection open, so a browser that hasn't held one for ten seconds is started again (ytre-screen.service).
+reached=$(printf ' 0100007F:%04X 01 ' "${YTRE_ADDRESS#*:}")
+held=0
+for _ in {1..120}; do
+	if grep -q "$reached" /proc/net/tcp; then held=$((held + 1)); else held=0; fi
+	if [ "$held" -ge 10 ]; then
+		wait
+		exit
+	fi
+	kill -0 "$browser" || exit 1
+	sleep 1
+done
+exit 1

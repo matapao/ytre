@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a connected screen
+After=systemd-udev-settle.service ytre.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ytre-screen-look
+
+[Install]
+WantedBy=multi-user.target

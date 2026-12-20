@@ -24,6 +24,7 @@ import (
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/network"
 )
 
 // Options are how the shell serves.
@@ -39,6 +40,7 @@ type Options struct {
 	Log        string // the file the decision log is appended to (default: log.jsonl in Data)
 	Catalogue  string // the catalogue of apps shown first, or none
 	Enroll     string // where a shell never at a hub enrolls as its hub switch is turned on (enroll.go): an EnrollConf's file
+	Setup      string // the address of the setup page, on a computer that runs the shell and nothing else (setup.go)
 }
 
 // How many connections the shell holds at once: from browsers and clients on
@@ -139,6 +141,19 @@ func Serve(ctx context.Context, o Options) error {
 	s.Routes(mux)
 	s.remoteRoutes(mux)
 	s.viewRoutes(mux)
+	if o.Setup != "" {
+		u, err := newSetup(s, network.New())
+		if err != nil {
+			return err
+		}
+		u.setupRoutes(mux)
+		page, err := u.serveSetup(ctx, o.Setup)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = page.Close() }()
+		go u.run(ctx)
+	}
 	if s.remote != nil { // the hub, however slow, never holds the shell up
 		go func() {
 			if err := s.remote.start(ctx, s.hosts(mux)); err != nil && ctx.Err() == nil {

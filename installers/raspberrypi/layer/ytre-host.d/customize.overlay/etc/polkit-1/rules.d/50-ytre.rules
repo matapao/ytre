@@ -1,0 +1,8 @@
+// The shell sets the network of the computer it runs alone on, and starts the units that belong to the setup.
+polkit.addRule(function (action, subject) {
+	if (subject.user === "ytre" && (action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
+		action.id === "org.freedesktop.systemd1.manage-units" &&
+		/^(ytre-fence|ytre-place|ytre-clock@[0-9]+)\.service$/.test(action.lookup("unit")))) {
+		return polkit.Result.YES;
+	}
+});

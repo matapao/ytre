@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/matapao/ytre/internal/network"
 )
 
 func localName(name string) bool {
@@ -37,6 +39,9 @@ func (rm *remote) directAddresses() []netip.Addr {
 		}
 		return []netip.Addr{ip}
 	}
+	if rm.steady {
+		return []netip.Addr{netip.MustParseAddr(network.Address)}
+	}
 	ips := slices.DeleteFunc(ownAddresses(), func(ip netip.Addr) bool {
 		return !ip.IsPrivate() && !sharedSpace.Contains(ip)
 	})
@@ -53,7 +58,11 @@ func (rm *remote) loadDirectRoot() (*ownRoot, error) {
 	if !localName(label + ".local") {
 		label = computerName() // a DNS-safe label even for spaces, underscores or long hostnames
 	}
-	return loadWiFiRoot(filepath.Join(rm.dir, "direct-root"), label+".local", rm.directAddresses())
+	o, err := loadWiFiRoot(filepath.Join(rm.dir, "direct-root"), label+".local", rm.directAddresses())
+	if err == nil {
+		o.anywhere = rm.steady
+	}
+	return o, err
 }
 
 func loadWiFiRoot(dir, name string, ips []netip.Addr) (*ownRoot, error) {
@@ -121,13 +130,11 @@ func (o *ownRoot) directName(local net.Addr, sni string) string {
 		return ""
 	}
 	ip := a.AddrPort().Addr().Unmap()
-	if !slices.Contains(o.addresses, ip) {
-		return ""
-	}
-	if sni == "" {
+	here := slices.Contains(o.addresses, ip)
+	switch {
+	case sni == "" && here:
 		return ip.String()
-	}
-	if sameOrigin(sni, o.scope) {
+	case sameOrigin(sni, o.scope) && (here || o.anywhere):
 		return o.scope
 	}
 	return ""

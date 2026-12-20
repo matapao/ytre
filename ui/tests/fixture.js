@@ -107,6 +107,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     if (offlineApp) throw new TypeError("connection failed");
     return new Response(null, { status: 204 });
   }
+  if (path.startsWith("/shell/setup?")) return json({}, 404); // this computer's network is its system's
   switch (path) {
     case "/shell/browser": {
       const data = JSON.parse(body);

@@ -67,7 +67,7 @@ type publicInstaller struct {
 
 // The systems and processors an installer is for, as installers/build.sh names them.
 var (
-	installerSystems = map[string]bool{"macos": true, "windows": true, "linux": true}
+	installerSystems = map[string]bool{"macos": true, "windows": true, "linux": true, "raspberrypi": true}
 	installerArchs   = map[string]bool{"": true, "universal": true, "x64": true, "amd64": true, "arm64": true}
 )
 
@@ -112,6 +112,7 @@ func (rm *remote) listedInstaller(r *http.Request, name string) (file, media str
 		{"-linux-arm64.run", "linux", "arm64", "application/octet-stream"},
 		{"-windows-x64-setup.exe", "windows", "x64", "application/octet-stream"},
 		{"-windows-arm64-setup.exe", "windows", "arm64", "application/octet-stream"},
+		{"-raspberrypi.img.xz", "raspberrypi", "arm64", "application/x-xz"},
 	} {
 		download := identity.This.Name + d.suffix
 		if r.Host != name || r.RequestURI != "/"+download {

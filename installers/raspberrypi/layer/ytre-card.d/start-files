@@ -1,0 +1,9 @@
+#!/bin/bash
+# Each model's own start code looks for its files at the top. What belongs to the system goes in a/, so an update can put
+# its own beside it in b/, and start from there once to see that it works.
+set -eu
+cd "${IMAGEMOUNTPATH:?}"
+mkdir a
+mv -- kernel8.img initramfs8 cmdline.txt overlays bcm2*.dtb a/
+rm -rf -- kernel* initramfs* bcm2*.dtb
+sed -i '1i os_prefix=a/' config.txt

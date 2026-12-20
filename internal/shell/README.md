@@ -14,6 +14,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | What an app's page and an AI chat may use | [apptools.go](apptools.go), [assistants.go](assistants.go), [authserver.go](authserver.go), [signinpage.go](signinpage.go) |
 | Connectors, sign-in and grants | [connectors.go](connectors.go), [sources.go](sources.go), [registry.go](registry.go), [oauth.go](oauth.go), [resources.go](resources.go), [wires.go](wires.go) |
 | Other devices | [remote.go](remote.go), [direct.go](direct.go), [seat.go](seat.go), [relay.go](relay.go), [wrap.go](wrap.go), [enroll.go](enroll.go), [ownroot.go](ownroot.go) |
+| A computer that runs nothing else, such as a Raspberry Pi: its setup page, its place, clock and language, and the device that manages it | [setup.go](setup.go), [place.go](place.go), [managing.go](managing.go) |
 | Views, and layouts saved as tiles | [webviews.go](webviews.go), [views.go](views.go) |
 | Live rooms and public pages | [rooms.go](rooms.go), [public.go](public.go) |
 
@@ -33,17 +34,20 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - A shell enrolls at a hub with its public key alone.
 - A View is content alone, checked before it is shown and before it is saved. The page draws it without scripts, network access or links, and it never holds a key or an address with a query.
 - A device reaches the apps the person chose, after the person approved it with a code. A guest sees one View and no app.
+- A computer is managed from a device only when it runs the shell and nothing else. The first device that shows it has the computer's password may then add and delete apps, answer what waits, pair devices and AI chats, and change the settings. It starts no turn or program, and adds no connector. No code or link gives a device this.
+- What the setup page sends is sealed to a key the shell makes as it starts. The computer's password is mixed into the key and never sent, and five wrong ones in a minute are the most that are answered.
 - A device or page that stops reading loses its connection: after 30 seconds for what the shell says of other devices, and 10 minutes for a turn or any other reply through the hub. [rooms](../rooms/README.md) has its own limit.
 - Without a hub, everything here works on the computer and on its own network.
 - A new profile has apps and **Add a web app**, and nothing else is on.
 
-**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [agentruntimes](../agentruntimes/README.md) for turns, [rooms](../rooms/README.md), [resources](../resources/README.md), [channel](../channel/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
+**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [agentruntimes](../agentruntimes/README.md) for turns, [rooms](../rooms/README.md), [resources](../resources/README.md), [channel](../channel/README.md), [network](../network/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
 
 **Doesn't**
 
+- keep out someone who poses as a computer while it is set up. Its setup page has a plain address, because no device trusts the computer's certificate yet;
 - protect against programs that run as the person, or against the person's own browser extensions;
 - encrypt the data folder, so connector keys are in files only the account can read;
 - hold a call a page makes to an address it was granted. The address is approved as the app is installed, and the calls are not in the record;
 - keep a lasting record of turns.
 
-**Proved by** the tests in this folder. `origins_test.go`, `tenancy_test.go` and `guards_test.go` try the borders between apps, `install_test.go`, `reset_test.go` and `delete_test.go` replace and remove them, `remote_test.go`, `seat_test.go` and `wrap_test.go` are the devices, and `hub_permissions_test.go` runs against a NATS server.
+**Proved by** the tests in this folder. `origins_test.go`, `tenancy_test.go` and `guards_test.go` try the borders between apps, `install_test.go`, `reset_test.go` and `delete_test.go` replace and remove them, `remote_test.go`, `seat_test.go` and `wrap_test.go` are the devices, `setup_test.go` sets a computer up and manages it, and `hub_permissions_test.go` runs against a NATS server.

@@ -1,0 +1,12 @@
+[Unit]
+Description=Let those on the open hotspot reach the setup page alone
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /usr/share/ytre/fence.nft
+# Every name leads to the page. The hotspot reads this as it opens.
+ExecStart=/usr/bin/cp /usr/share/ytre/every-name.conf /etc/NetworkManager/dnsmasq-shared.d/ytre-setup.conf
+ExecStop=/usr/bin/rm -f /etc/NetworkManager/dnsmasq-shared.d/ytre-setup.conf
+ExecStop=/usr/sbin/nft delete table inet ytre_fence

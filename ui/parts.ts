@@ -26,8 +26,8 @@ export function partsIn(got: unknown): Parts {
   return { creator: p.creator === true, agents: Array.isArray(p.agents) && p.agents.length > 0 };
 }
 
-/** Their switches. What it returns reads them again, as the settings show. */
-export function setupParts(now: () => Parts, changed: (parts: Parts) => void): () => Promise<void> {
+/** Their switches. What it returns reads them again, as the settings show. fixed: no program can be added to this computer. */
+export function setupParts(now: () => Parts, changed: (parts: Parts) => void, fixed: boolean): () => Promise<void> {
   const error = $("parts-error");
   const rows = $("parts");
   let request = 0;
@@ -65,7 +65,7 @@ export function setupParts(now: () => Parts, changed: (parts: Parts) => void): (
     const focused = rows.contains(document.activeElement) ? document.activeElement?.id : "";
     rows.replaceChildren(
       row("part-creator", now().creator, true, w("creator"), [w("partCreator")], (creator) => ({ creator })),
-      ...agents.map((a) => row("part-" + a.runtime, a.on === true, a.on === true || (a.installed && a.signedIn), a.name,
+      ...agents.filter((a) => a.installed || !fixed).map((a) => row("part-" + a.runtime, a.on === true, a.on === true || (a.installed && a.signedIn), a.name,
         !a.installed ? [w("partMissing", a.name)] : !a.signedIn ? withCode(w("partSignIn", a.name), a.login) : [w("partAgent", a.name)],
         (on) => ({ agents: { [a.runtime]: on } }))),
     );

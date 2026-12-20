@@ -4636,7 +4636,8 @@ a.foot-line:hover {
 }
 
 /* The license's own page: plain reading, the license's text as it is. */
-body.license-page {
+body.license-page,
+body.setup-page {
   height: auto;
   overflow: auto;
 }
@@ -5148,3 +5149,41 @@ body.license-page {
 .source-picker > label { display: grid; gap: 6px; }
 .source-picker :is(p, .error-line) { margin: 0; }
 .conn-at { overflow-wrap: anywhere; }
+
+/* Setting up a computer that runs the shell and nothing else: its page for a phone (setup-page.ts), and its own screen (network.ts). */
+.setup {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: calc(28px + env(safe-area-inset-top)) var(--gutter) calc(40px + env(safe-area-inset-bottom));
+  line-height: 1.5;
+}
+.setup h1 { font-size: 28px; line-height: 1.2; letter-spacing: -0.03em; }
+.setup h2 { font-size: 18px; }
+.setup .error-line { margin: 0; }
+.setup a.button { text-decoration: none; }
+.setup-screen { position: fixed; z-index: 10; inset: 0; max-width: none; padding-inline: max(var(--gutter), calc(50vw - 360px)); overflow-y: auto; background: var(--wall); }
+.setup-scan { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; padding: 20px; border-radius: 18px; background: var(--surface); }
+.setup-scan > div { display: grid; flex: 1 1 240px; gap: 6px; }
+.setup-scan img { border-radius: 6px; background: #fff; image-rendering: pixelated; }
+.setup-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.setup-dialog[open] { display: grid; gap: 10px; padding: 26px; }
+.make-dialog form.setup-form { padding: 0; }
+.setup-form { display: grid; gap: 16px; }
+.setup-form fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.setup-form legend { padding: 0 6px; font-weight: 600; }
+.setup-field { display: grid; gap: 6px; }
+.setup-field[hidden] { display: none; }
+.setup-field :is(input, select) { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+.setup-networks { display: grid; }
+.setup-network { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 6px 4px; cursor: pointer; overflow-wrap: anywhere; }
+.setup-network + .setup-network { border-top: 1px solid var(--border); }
+.setup-network input { flex: none; width: 20px; min-height: 20px; margin: 0; accent-color: var(--accent); }
+.setup-network span { display: grid; min-width: 0; font-size: 14px; }
+.setup-network strong { font-size: 16px; font-weight: 500; }
+.setup-form .switch-row { padding: 0; border: 0; background: none; }
+.setup-steps { display: grid; gap: 14px; margin: 0; padding: 18px 18px 18px 38px; border-radius: var(--radius); background: var(--surface); }
+.setup-steps p { margin-top: 8px; }
+.setup-secret { font-family: var(--mono); overflow-wrap: anywhere; user-select: all; }

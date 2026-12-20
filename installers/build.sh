@@ -7,6 +7,7 @@
 #   <file>-<version>-windows-{x64,arm64}-setup.exe          (Inno Setup, run under wine in Docker)
 #   <file>-<version>-linux-{amd64,arm64}.run                (self-extracting shell script)
 #   <file>-<version>-windows-{x64,arm64}.msix               (msix: the Windows package, for the Microsoft Store)
+#   <file>-<version>-raspberrypi.img.xz                     (raspberrypi: what goes on a Raspberry Pi's memory card)
 # <file> and <version> are the distribution's download stem and VERSION, or the app's id and version. Runs on macOS with
 # Go, python3, the Xcode command line tools (lipo, hdiutil, pkgbuild, productbuild, iconutil, sips, codesign and
 # osacompile) and Docker; windows and linux also run on Linux with Go, python3 and Docker, with the icons made on macOS
@@ -16,6 +17,7 @@
 #   installers/build.sh macos linux        only those
 #   installers/build.sh program            the program alone, for GOOS and GOARCH or this computer: a server's
 #   installers/build.sh msix               the Windows packages, unsigned: the Microsoft Store signs what it distributes
+#   installers/build.sh raspberrypi        the card of a 64-bit Raspberry Pi (Docker on an arm64 computer)
 #   installers/build.sh icons              icon.ico and the PNG icons into ICONS, from its icon.svg (macOS)
 # Environment:
 #   DISTRIBUTION    the folder of the distribution to build, such as distributions/webapps.sh: its identity.json has
@@ -70,7 +72,7 @@ if [ -n "${ENROLL_FILE:-}" ]; then
 	# Validate and snapshot once for all architectures before staging or signing anything.
 	app="$APP"
 	if [[ -n "$app" && "$app" != /* ]]; then app="$PWD/$app"; fi
-	(cd "$SRC" && go run ./installers/enroll.go "$WORK" "$ROOT" "$app")
+	(cd "$SRC" && GOOS= GOARCH= go run ./installers/enroll.go "$WORK" "$ROOT" "$app")
 	unset ENROLL_FILE
 	REPLACED=("internal/shell/enroll.empty=$WORK/enroll.json")
 fi
@@ -324,6 +326,31 @@ build_linux() {
 	done
 }
 
+# The whole system of a Raspberry Pi that runs the program and nothing else, from raspberrypi/ with the names filled in.
+build_raspberrypi() {
+	[ -z "$APP" ] || { echo "The Raspberry Pi's card carries no app" >&2; exit 2; }
+	local src="$HERE/raspberrypi" stage="$WORK/raspberrypi" out="$WORK/raspberrypi-out" name="$FILE-$VERSION-raspberrypi" f
+	local host # its name on the network, <host>.local
+	host="$(tr 'A-Z' 'a-z' <<<"$NAME")"
+	say "Raspberry Pi: the card with $NAME"
+	mkdir -p "$stage" "$out"
+	cp -R "$src/config.yaml" "$src/layer" "$stage/"
+	find "$stage" -type f >"$WORK/raspberrypi-files"
+	while IFS= read -r f; do
+		fill "$f" "$WORK/filled" "HOST=$host"
+		cat "$WORK/filled" >"$f" # keeps its mode
+	done <"$WORK/raspberrypi-files"
+	local lib="$stage/layer/ytre-host.d/customize.overlay/usr/lib/ytre"
+	mkdir -p "$lib"
+	gobuild linux arm64 "$lib/$PROGRAM"
+	chmod 755 "$lib/$PROGRAM"
+	docker build -q --platform linux/arm64 -t ytre-raspberrypi "$src" >/dev/null
+	docker run --rm --privileged --platform linux/arm64 -v "$stage:/src:ro" -v "$out:/out" -v "$src/make.sh:/make.sh:ro" \
+		ytre-raspberrypi /make.sh "$name"
+	mv "$out"/* "$DIST/"
+	echo "$DIST/$name.img.xz"
+}
+
 build_program() {
 	local os arch
 	os="${GOOS:-$(go env GOOS)}" arch="${GOARCH:-$(go env GOARCH)}"
@@ -343,8 +370,8 @@ build_icons() {
 
 for t in "${TARGETS[@]}"; do
 	case "$t" in
-	macos | windows | linux | msix | program | icons) "build_$t" ;;
-	*) echo "Unknown target: $t (macos, windows, linux, msix, program, icons)" >&2; exit 2 ;;
+	macos | windows | linux | msix | raspberrypi | program | icons) "build_$t" ;;
+	*) echo "Unknown target: $t (macos, windows, linux, msix, raspberrypi, program, icons)" >&2; exit 2 ;;
 	esac
 done
 say "Built"

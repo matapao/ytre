@@ -1,0 +1,84 @@
+package shell
+
+// A device that manages the computer. One that runs the shell and nothing
+// else may have no screen, so the first device that shows it has the
+// computer's password (setup.go) stands in for it: it adds and removes apps,
+// answers what waits for the person, pairs devices and AI chats, and changes
+// the settings. It still starts no turn and no program, and it adds no
+// connector, because one can be a program.
+
+import (
+	"net/http"
+	"net/url"
+)
+
+// managing matches the person's routes that a device which manages the
+// computer is given, beside those of any device.
+var managing = func() *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, route := range []string{
+		"GET /shell/setup", "PUT /shell/setup", "PUT /shell/name",
+		"GET /shell/catalogue", "GET /shell/updates", "GET /shell/activity",
+		"POST /shell/offers", "GET /shell/offers/{id}", "POST /shell/offers/{id}", "DELETE /shell/offers/{id}",
+		"DELETE /shell/apps/{id}", "GET /shell/apps/{id}/package",
+		"GET /boxes", "GET /boxes/{id}", "POST /boxes/{id}/approve", "POST /boxes/{id}/reject", "POST /boxes/{id}/always",
+		"GET /rules", "DELETE /rules/{id}",
+		"GET /shell/remote", "GET /shell/remote/events", "PUT /shell/remote", "POST /shell/remote/code",
+		"PUT /shell/remote/devices/{d}", "DELETE /shell/remote/devices/{d}", "POST /shell/remote/devices/{d}/approve",
+		"POST /shell/remote/assistants", "DELETE /shell/remote/assistants/{a}",
+		"POST /shell/remote/assistants/{a}/approve", "POST /shell/remote/assistants/{a}/apps",
+		"POST /shell/remote/assistants/connect", "DELETE /shell/remote/assistants/connect",
+	} {
+		mux.HandleFunc(route, http.NotFound)
+	}
+	return mux
+}()
+
+// managed says whether method and the cleaned path p are one of managing's.
+func managed(method, p string) bool {
+	_, pattern := managing.Handler(&http.Request{Method: method, URL: &url.URL{Path: p}})
+	return pattern != "" && method != http.MethodHead
+}
+
+// managed says whether a device manages this computer.
+func (rm *remote) managed() bool {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	for _, d := range rm.devices {
+		if d.Manage && !gone(d) {
+			return true
+		}
+	}
+	return false
+}
+
+// forgetManagers forgets every device that manages this computer.
+func (rm *remote) forgetManagers() error {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	rm.closeLocked(func(d *Device) bool { return d.Manage })
+	for id, d := range rm.devices {
+		if d.Manage {
+			delete(rm.devices, id)
+			rm.cleanup = append(rm.cleanup, id)
+		}
+	}
+	err := rm.saveLocked()
+	if err != nil {
+		rm.revokedLocked()
+	}
+	return err
+}
+
+// turnDirect lets devices on this computer's network reach it, if they don't.
+func (rm *remote) turnDirect() error {
+	rm.switching.Lock()
+	defer rm.switching.Unlock()
+	rm.mu.Lock()
+	on := rm.direct
+	rm.mu.Unlock()
+	if on {
+		return nil
+	}
+	return rm.setDirect(true)
+}

@@ -1,0 +1,18 @@
+[Unit]
+Description=@NAME@ on the connected screen
+After=ytre.service seatd.service
+Wants=ytre.service
+StartLimitIntervalSec=0
+
+[Service]
+User=ytre
+EnvironmentFile=-/home/ytre/.config/ytre-host.env
+RuntimeDirectory=ytre-screen
+RuntimeDirectoryMode=0700
+Environment=YTRE_ADDRESS=@ADDRESS@ XDG_RUNTIME_DIR=/run/ytre-screen LIBSEAT_BACKEND=seatd
+TTYPath=/dev/tty1
+StandardInput=tty-fail
+StandardOutput=journal
+ExecStart=/usr/bin/cage -d -- /usr/libexec/ytre-screen
+Restart=always
+RestartSec=2

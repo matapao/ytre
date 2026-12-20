@@ -8,8 +8,8 @@ export function partsIn(got) {
     const p = isRecord(got) && isRecord(got.parts) ? got.parts : {};
     return { creator: p.creator === true, agents: Array.isArray(p.agents) && p.agents.length > 0 };
 }
-/** Their switches. What it returns reads them again, as the settings show. */
-export function setupParts(now, changed) {
+/** Their switches. What it returns reads them again, as the settings show. fixed: no program can be added to this computer. */
+export function setupParts(now, changed, fixed) {
     const error = $("parts-error");
     const rows = $("parts");
     let request = 0;
@@ -46,7 +46,7 @@ export function setupParts(now, changed) {
         if (mine !== request)
             return;
         const focused = rows.contains(document.activeElement) ? document.activeElement?.id : "";
-        rows.replaceChildren(row("part-creator", now().creator, true, w("creator"), [w("partCreator")], (creator) => ({ creator })), ...agents.map((a) => row("part-" + a.runtime, a.on === true, a.on === true || (a.installed && a.signedIn), a.name, !a.installed ? [w("partMissing", a.name)] : !a.signedIn ? withCode(w("partSignIn", a.name), a.login) : [w("partAgent", a.name)], (on) => ({ agents: { [a.runtime]: on } }))));
+        rows.replaceChildren(row("part-creator", now().creator, true, w("creator"), [w("partCreator")], (creator) => ({ creator })), ...agents.filter((a) => a.installed || !fixed).map((a) => row("part-" + a.runtime, a.on === true, a.on === true || (a.installed && a.signedIn), a.name, !a.installed ? [w("partMissing", a.name)] : !a.signedIn ? withCode(w("partSignIn", a.name), a.login) : [w("partAgent", a.name)], (on) => ({ agents: { [a.runtime]: on } }))));
         if (focused)
             document.getElementById(focused)?.focus({ preventScroll: true });
     }

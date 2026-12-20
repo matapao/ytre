@@ -81,7 +81,13 @@ func directHost(host string, port int) bool {
 // advertising it. Put local links ahead of shared VPN and carrier addresses.
 func (rm *remote) directLinks(port int, wifi *ownRoot) []string {
 	var private, shared []string
+	if wifi != nil && wifi.anywhere {
+		private = append(private, "https://"+net.JoinHostPort(wifi.scope, strconv.Itoa(port)))
+	}
 	for _, ip := range rm.directAddresses() {
+		if rm.steady && !slices.Contains(ownAddresses(), ip) {
+			continue // its own hotspot is off
+		}
 		scheme := "http://"
 		if wifi != nil {
 			if !slices.Contains(wifi.addresses, ip) {

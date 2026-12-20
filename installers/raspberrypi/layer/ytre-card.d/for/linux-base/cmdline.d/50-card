@@ -1,0 +1,1 @@
+-root=* -fsck.repair=* root=PARTUUID=79747265-02 rootfstype=erofs ro panic=5 rd.shell=0 rd.emergency=reboot rd.timeout=60

@@ -1,0 +1,8 @@
+[Unit]
+Description=Follow the country and the language the person chose
+RequiresMountsFor=/home/ytre
+ConditionPathExists=/home/ytre/.config/ytre-host.env
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ytre-place

@@ -35,6 +35,7 @@ import (
 type ownRoot struct {
 	scope     string       // <host>.<zone>, or the computer's one .local name
 	addresses []netip.Addr // nonempty only for a separate Wi-Fi root
+	anywhere  bool         // its name is answered to at whatever address the computer has
 	now       func() time.Time
 	root      *x509.Certificate
 	key       *ecdsa.PrivateKey
@@ -43,6 +44,11 @@ type ownRoot struct {
 	interKey  *ecdsa.PrivateKey
 	leaves    map[string]*tls.Certificate
 }
+
+// behind is how far the clock of a computer on its own hotspot may be behind
+// the devices that check its certificates. It has no one to ask for the time,
+// and the clock stands still while the computer is off.
+const behind = 365 * 24 * time.Hour
 
 func randSerial() *big.Int {
 	n, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 126))
@@ -120,6 +126,34 @@ func (o *ownRoot) restore(dir *os.Root, now time.Time) (bool, error) {
 	return true, nil
 }
 
+// newPair holds a new key and its certificate until each is in its own file.
+const newPair = "root-new.pem"
+
+// placePair puts a new key and its certificate in place. They are in one file
+// first, which is whole or not there, so one cut off between the two is
+// finished here as the root is next read.
+func placePair(dir *os.Root) error {
+	b, err := readRegular(dir, newPair, 32<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	key, rest := pem.Decode(b)
+	cert, _ := pem.Decode(rest)
+	if key == nil || cert == nil {
+		return errors.New("invalid identity PEM")
+	}
+	if err := atomicUpload(dir, "root-key.pem", bytes.NewReader(pem.EncodeToMemory(key))); err != nil {
+		return err
+	}
+	if err := atomicUpload(dir, "root.pem", bytes.NewReader(pem.EncodeToMemory(cert))); err != nil {
+		return err
+	}
+	return dir.Remove(newPair)
+}
+
 // loadOwnRoot reads the root kept in dir, or makes one: a new one too if the
 // one kept is for another host or zone.
 func loadOwnRoot(dir, host, zone string) (*ownRoot, error) {
@@ -143,6 +177,9 @@ func (o *ownRoot) load(dir string) (*ownRoot, error) {
 		return nil, err
 	}
 	defer func() { _ = files.Close() }()
+	if err := placePair(files); err != nil {
+		return nil, err
+	}
 	host, _, _ := strings.Cut(o.scope, ".")
 	now := o.now().UTC()
 	if kept, err := o.restore(files, now); err != nil {
@@ -174,10 +211,11 @@ func (o *ownRoot) load(dir string) (*ownRoot, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := atomicUpload(files, "root-key.pem", bytes.NewReader(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}))); err != nil {
+	pair := append(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+	if err := atomicUpload(files, newPair, bytes.NewReader(pair)); err != nil {
 		return nil, err
 	}
-	if err := atomicUpload(files, "root.pem", bytes.NewReader(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))); err != nil {
+	if err := placePair(files); err != nil {
 		return nil, err
 	}
 	o.root, o.key = c, key
@@ -230,6 +268,9 @@ func (o *ownRoot) cert(name string) (*tls.Certificate, error) {
 		if len(o.addresses) > 0 {
 			t.Subject.CommonName = o.scope
 		}
+		if o.anywhere {
+			t.NotAfter = now.Add(behind)
+		}
 		o.constrain(t)
 		if t.NotAfter.After(o.root.NotAfter) {
 			t.NotAfter = o.root.NotAfter
@@ -263,6 +304,9 @@ func (o *ownRoot) cert(name string) (*tls.Certificate, error) {
 		t.Subject.CommonName = ""
 		t.DNSNames = nil
 		t.IPAddresses = []net.IP{ip.AsSlice()}
+	}
+	if o.anywhere {
+		t.NotAfter = now.Add(behind)
 	}
 	if t.NotAfter.After(o.inter.NotAfter) {
 		t.NotAfter = o.inter.NotAfter

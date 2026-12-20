@@ -1,6 +1,6 @@
 # installers
 
-Builds what people download: a disk image for macOS, a setup program for Windows and a script for Linux. `installers/build.sh` says what each target needs.
+Builds what people download: a disk image for macOS, a setup program for Windows, a script for Linux and a memory card for a Raspberry Pi. `installers/build.sh` says what each target needs.
 
 A build takes its names and icons from a [distribution](../distributions/webapps.sh/README.md), through [identity.py](identity.py), and has ytre's own without one. With `APP`, the installer also brings that app.
 
@@ -9,6 +9,7 @@ A build takes its names and icons from a [distribution](../distributions/webapps
 | [build.sh](build.sh) | all targets, and `program` for a server |
 | [macos](macos), [windows](windows), [linux](linux), [icon](icon) | what each system's installer is made of |
 | [msix](msix) | the Windows package for the Microsoft Store, made by [pack.py](msix/pack.py) on any system, and its test |
+| [raspberrypi](raspberrypi) | the card, as layers for Raspberry Pi's own image tool, run in a container by [make.sh](raspberrypi/make.sh) |
 | [smoke.sh](smoke.sh) | installs, updates and removes one on this system |
 | [stage.py](stage.py) | one clean copy of an app for every target |
 | [notices.py](notices.py) | the licenses of the parts made by others |
@@ -24,6 +25,15 @@ A build takes its names and icons from a [distribution](../distributions/webapps
 
 **The Windows package** keeps its data in a folder in the home folder, outside AppData, and takes over the installer's folder once. It ends when unused, as Windows updates no package that runs. Its name and publisher are the ones the Store gave, and are in the distribution's identity.
 
+**The Raspberry Pi card** has Raspberry Pi OS Lite's packages, a browser for a connected screen and the program. One card starts the 64-bit models with Wi-Fi: 3, 4, 400, 5 and 500.
+
+- The system is one compressed file system that is only read. The rest of `/etc` and `/var`, the logs, the browser's cache and swap are in memory.
+- What changes is on a data partition: the home folder, the saved networks and what systemd keeps. It takes the rest of the card at the first start, but for a sixteenth that is left to the card's controller.
+- Changes are written together, at most ten seconds later. A power cut loses those, and the file system is put right at the next start.
+- No browser runs until a screen is connected.
+- The program runs as an account of its own, and may change the network, the clock and the radio's country. No one signs in to the system, and it has no SSH.
+- There is room for a second system beside the first. No update is fetched: a new card replaces the old.
+
 **Doesn't** sign by itself. The Mac download is signed and notarized with the owner's identity (`MAC_SIGN`, `MAC_NOTARY`), and the Store signs its package. The Linux and Windows downloads aren't signed.
 
-**Proved by** [tests.py](tests.py), `smoke.sh` on each system, and the workflows for the installers and the Windows package.
+**Proved by** [tests.py](tests.py), `smoke.sh` on each system, and the workflows for the installers and the Windows package. The card has no test here. `make.sh` checks that the system is on it.

@@ -7,8 +7,8 @@ package shell
 // One the person lets change apps (Device.Edit) also takes those apps
 // back to a version, locks them and copies them. A device never starts a turn:
 // no assistant, no maker, no agent runtime of this computer's at all. The devices, the
-// settings and the computer's name are this computer's alone. The page leaves out what a device can't do,
-// and the server refuses it all the same.
+// settings and the computer's name are this computer's alone, and a device's that manages it (managing.go).
+// The page leaves out what a device can't do, and the server refuses it all the same.
 
 import (
 	"context"
@@ -57,7 +57,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, wy way
 		return
 	case get && p == "/shell/seat":
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-		info := map[string]any{"seat": "device", "label": d.Label, "edit": d.Edit, "token": rm.homeToken(d)}
+		info := map[string]any{"seat": "device", "label": d.Label, "edit": d.Edit, "manage": d.Manage, "token": rm.homeToken(d)}
 		if guest {
 			info["guestView"], info["edit"] = d.GuestView, false
 		}
@@ -88,6 +88,8 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, wy way
 	}
 	may := func(view string) bool { return seesView(d, view) }
 	switch {
+	case d.Manage && managed(r.Method, p):
+		rm.asPerson(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, d)), true)
 	case r.Method == http.MethodGet && p == "/shell/name":
 		writeJSON(w, 200, map[string]any{"name": rm.s.namer.Name(), "named": true})
 	case r.Method == http.MethodGet && p == "/shell/apps":

@@ -6,6 +6,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 - [cards.ts](cards.ts) shows what waits for the person, with the request as it will be sent: in the conversation whose turn waits for it, or else under **Activity**.
 - [sources.ts](sources.ts) has the person's sources to pick from and add, for New and Settings.
 - [view.ts](view.ts) draws a View from its content, and [webviews.ts](webviews.ts) checks, makes, saves and shares it. An app made from a View gets a copy of `view.ts`, which has its own few words.
+- [setup-page.ts](setup-page.ts) sets up a computer that runs nothing else, from a phone on its hotspot, and [network.ts](network.ts) does it on the computer's own screen and in the settings. [seal.ts](seal.ts) seals what the page sends, in plain JavaScript, because a page at a plain address is denied the browser's own cryptography.
 - [words.ts](words.ts) has every word of the interface in English and Bokmål. Any Norwegian browser gets Bokmål. Pages the server writes itself, such as pairing, have theirs beside their code, in the same languages.
 - [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
 
@@ -15,7 +16,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 
 **Relies on** the shell for every check. The page shows and asks, and decides nothing about access.
 
-**Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, rooms, sealed rooms, wires and pairing.
+**Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, rooms, sealed rooms, wires, pairing and setting up a computer.
 
 ```sh
 npm ci --ignore-scripts && npm run check && npm run build && npm test

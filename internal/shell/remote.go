@@ -137,6 +137,9 @@ type Device struct {
 	Apps []string `json:"apps,omitempty"`
 	// Edit: it may manage versions, copies and locks, but never start a turn.
 	Edit bool `json:"edit,omitempty"`
+	// Manage: it stands in for this computer's own screen (managing.go), and
+	// reaches every app. Only a computer set up from its card gives it.
+	Manage bool `json:"manage,omitempty"`
 	// A guest sees only one immutable View. Its title is filled in for
 	// the owner's page only, never copied to the device state.
 	GuestView  string `json:"guestView,omitempty"`
@@ -214,6 +217,7 @@ type remote struct {
 	own         *ownRoot     // the shell's own root, for sealed names: nil without
 	directIP    string       // the address apps' direct listeners listen on: "" for all of this computer's
 	directFirst int          // the first port apps' direct listeners are given: 0 for directFirstPort
+	steady      bool         // directly it is reached by its name, wherever its address changes to (setup.go)
 
 	switching sync.Mutex // one change of the relay or the direct listeners at a time
 	ctx       context.Context
@@ -1516,7 +1520,8 @@ func (rm *remote) redeem(code, label string, wy way) (id, secret string, err err
 		credential = wy.proof
 	}
 	rm.devices[id] = &Device{ID: id, Revision: 1, Label: label, All: pc.All, Apps: slices.Clone(pc.Apps), Edit: pc.Edit, GuestView: pc.GuestView,
-		Keys: map[string]string{deviceHome: credential}, Added: time.Now(), Direct: wy.direct}
+		Keys: map[string]string{deviceHome: credential}, Added: time.Now(), Direct: wy.direct,
+		Manage: pc.manage, Approved: pc.manage} // it showed the password, and no one else could approve it
 	if err := rm.saveLocked(); err != nil {
 		delete(rm.devices, id)
 		return "", "", err
@@ -1608,6 +1613,7 @@ type scope struct {
 	Edit          bool              `json:"edit"`
 	Revision      uint64            `json:"revision,omitempty"`
 	Installations map[string]string `json:"installations,omitempty"`
+	manage        bool              // never asked for: the setup alone gives it
 }
 
 func (s *shell) readScope(w http.ResponseWriter, r *http.Request) (scope, bool) {
@@ -1665,6 +1671,168 @@ func readSwitch(w http.ResponseWriter, r *http.Request) (on bool, reconnect stri
 	return *body.On, body.Reconnect, true
 }
 
+// setRelay turns the relay on or off: off, the shell leaves the hub. A first
+// join, or a replacement confirmed by reconnect, enrolls before it connects.
+func (rm *remote) setRelay(ctx context.Context, on bool, reconnect string) (status int, err error) {
+	rm.switching.Lock()
+	defer rm.switching.Unlock()
+	rm.mu.Lock()
+	joinedNow := rm.joined
+	pending := rm.reconnect
+	rm.mu.Unlock()
+	if on && reconnect != pending || !on && reconnect != "" {
+		return 409, errors.New("hub settings changed, confirm the connection again")
+	}
+	if !joinedNow {
+		if !on {
+			return 204, nil
+		}
+		if err := rm.enroll(ctx, rm.s.enroll); err != nil {
+			status := 502
+			if errors.Is(err, errNoEnroll) {
+				status = 409
+			}
+			return status, errors.New("could not join the hub")
+		}
+	}
+	rm.mu.Lock()
+	before := rm.off
+	rm.off = !on
+	if before != rm.off {
+		rm.code = pairCode{} // the routes shown at pairing changed
+	}
+	err = rm.saveLocked()
+	if err != nil {
+		if on {
+			rm.off = before
+		} else {
+			rm.revokedLocked()
+		}
+	}
+	rm.mu.Unlock()
+	if err == nil && on {
+		if err = rm.connect(rm.ctx); err != nil && rm.ctx.Err() == nil { //nolint:contextcheck // the hub's connection lasts as the shell does, not as this request
+			// Not at the hub: the switch says so, to be tried again.
+			rm.mu.Lock()
+			rm.off = true
+			if rm.saveLocked() != nil {
+				rm.revokedLocked()
+			}
+			rm.mu.Unlock()
+		}
+	}
+	if !on {
+		rm.disconnect()
+	}
+	if err != nil {
+		return 500, err
+	}
+	return 204, nil
+}
+
+// pairLink is a link with a one-time code, for one way a device reaches this
+// computer.
+type pairLink struct {
+	Way  string `json:"way"` // direct or relay
+	Link string `json:"link"`
+	QR   string `json:"qr"`
+}
+
+// pairLinks is what a new device is connected with.
+type pairLinks struct {
+	Code  string     `json:"code"`
+	Until time.Time  `json:"until"`
+	Links []pairLink `json:"links"`
+	Scope scope      `json:"scope"`
+	Root  string     `json:"root,omitempty"` // the person compares it with the one the device shows
+	// Direct HTTPS has a root of its own. Only its certificate is sent.
+	DirectRoot string `json:"directRoot,omitempty"`
+	DirectCert []byte `json:"directCert,omitempty"`
+}
+
+// pairing makes a one-time code for a device that reaches what sc says, and a
+// link with it, and its QR, to the devices' home for each way a device reaches
+// this computer now: directly at each of its addresses, and through the relay.
+func (rm *remote) pairing(sc scope) (*pairLinks, int, error) {
+	port := rm.frontFor(deviceHome)
+	var relay string
+	rm.mu.Lock()
+	wifi, conf, own := rm.wifi, rm.conf, rm.own
+	direct := rm.direct && port != 0 && rm.ports[deviceHome] == port
+	if rm.joined && !rm.off && (!conf.Own || own != nil) {
+		rm.nameLocked(deviceHome)
+		if n := rm.names[deviceHome]; n != "" {
+			relay = "https://" + n
+		}
+	}
+	err := rm.saveLocked()
+	rm.mu.Unlock()
+	if err != nil {
+		return nil, 500, err
+	}
+	var bases []string
+	if direct && (sc.GuestView == "" || wifi != nil) {
+		bases = rm.directLinks(port, wifi)
+		if len(bases) == 0 && wifi != nil && relay == "" {
+			return nil, 409, errors.New("The network changed. Turn direct access off and on to use its new addresses.") //nolint:staticcheck // ST1005: shown to the person as it is
+		}
+	}
+	direct = len(bases) != 0
+	if relay != "" {
+		bases = append([]string{relay}, bases...)
+	}
+	if len(bases) == 0 {
+		return nil, 409, errors.New("devices reach this computer no way now: turn directly or the relay on")
+	}
+	sc.Revision = 0
+	pc := rm.newCode(sc)
+	if pc.code == "" {
+		return nil, http.StatusConflict, errors.New("the apps have changed")
+	}
+	rm.mu.Lock()
+	var wrappedLink string
+	if conf.Wrap != "" && relay != "" && rm.wrapped.key != nil && rm.conn != "" && pc.wrapped != "" {
+		wrappedLink = relay + rm.wrapped.fragment(rm.conn, url.Values{"c": {pc.wrapped}})
+	}
+	changed := conf.Wrap != "" && relay != "" && wrappedLink == "" || rm.code.code != pc.code || rm.wifi != wifi ||
+		direct && !rm.direct || relay != "" && (rm.off || rm.own != own)
+	if changed && rm.code.code == pc.code {
+		rm.code = pairCode{}
+		rm.changedLocked()
+	}
+	rm.mu.Unlock()
+	if changed {
+		return nil, 409, errors.New("Device access changed. Make a new code.") //nolint:staticcheck // ST1005: shown to the person as it is
+	}
+	out := &pairLinks{Code: pc.code, Until: pc.until, Links: []pairLink{}, Scope: pc.scope}
+	for _, base := range bases {
+		l := pairLink{Way: "direct", Link: base + pairPath + "?code=" + pc.code}
+		if base == relay {
+			l.Way = "relay"
+			if conf.Wrap != "" {
+				l.Link = wrappedLink
+			}
+			// Sealed: the device trusts this shell's own root first. The
+			// gateway's page has the root and the link in its fragment.
+			if conf.Own && conf.Pair != "" && own != nil {
+				out.Root = own.Fingerprint()
+				l.Link = "https://" + conf.Pair + "/#r=" + base64.RawURLEncoding.EncodeToString(own.DER()) +
+					"&n=" + url.QueryEscape(l.Link)
+			}
+		}
+		img, err := qrImage(l.Link)
+		if err != nil {
+			return nil, 500, err
+		}
+		l.QR = img
+		out.Links = append(out.Links, l)
+	}
+	if direct && wifi != nil {
+		out.DirectRoot, out.DirectCert = wifi.Fingerprint(), wifi.DER()
+	}
+	return out, 200, nil
+}
+
 func (s *shell) remoteRoutes(mux *http.ServeMux) {
 	// devices: the routes of devices either way; joined: of the relay.
 	devices := func(h http.HandlerFunc) http.HandlerFunc {
@@ -1698,69 +1866,14 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 			return string(b), ring, ring == nil
 		})
 	}))
-	// The relay's switch: off, the shell leaves the hub.
-	// A first join or a confirmed replacement enrolls before connecting.
+	// The relay's switch.
 	mux.HandleFunc("PUT /shell/remote", devices(func(w http.ResponseWriter, r *http.Request) {
 		on, reconnect, ok := readSwitch(w, r)
 		if !ok {
 			return
 		}
-		rm := s.remote
-		rm.switching.Lock()
-		defer rm.switching.Unlock()
-		rm.mu.Lock()
-		joinedNow := rm.joined
-		pending := rm.reconnect
-		rm.mu.Unlock()
-		if on && reconnect != pending || !on && reconnect != "" {
-			writeJSON(w, 409, map[string]any{"error": "hub settings changed, confirm the connection again"})
-			return
-		}
-		if !joinedNow {
-			if !on {
-				w.WriteHeader(204)
-				return
-			}
-			if err := rm.enroll(r.Context(), s.enroll); err != nil {
-				status := 502
-				if errors.Is(err, errNoEnroll) {
-					status = 409
-				}
-				writeJSON(w, status, map[string]any{"error": "could not join the hub"})
-				return
-			}
-		}
-		rm.mu.Lock()
-		before := rm.off
-		rm.off = !on
-		if before != rm.off {
-			rm.code = pairCode{} // the routes shown at pairing changed
-		}
-		err := rm.saveLocked()
-		if err != nil {
-			if on {
-				rm.off = before
-			} else {
-				rm.revokedLocked()
-			}
-		}
-		rm.mu.Unlock()
-		if err == nil && on {
-			if err = rm.connect(rm.ctx); err != nil && rm.ctx.Err() == nil { //nolint:contextcheck // the hub's connection lasts as the shell does, not as this request
-				// Not at the hub: the switch says so, to be tried again.
-				rm.mu.Lock()
-				rm.off = true
-				if rm.saveLocked() != nil {
-					rm.revokedLocked()
-				}
-				rm.mu.Unlock()
-			}
-		}
-		if !on {
-			rm.disconnect()
-		}
-		if err != nil {
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+		if status, err := s.remote.setRelay(r.Context(), on, reconnect); err != nil {
+			writeJSON(w, status, map[string]any{"error": err.Error()})
 			return
 		}
 		w.WriteHeader(204)
@@ -1781,110 +1894,18 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 		}
 		w.WriteHeader(204)
 	}))
-	// A one-time code for a device that reaches every app or the ones chosen,
-	// and a link with it (and its QR) to the devices' home for each way a
-	// device reaches this computer now: directly at each of its addresses, and
-	// through the relay.
+	// A one-time code for a device that reaches every app or the ones chosen.
 	mux.HandleFunc("POST /shell/remote/code", devices(func(w http.ResponseWriter, r *http.Request) {
 		sc, ok := s.readScope(w, r)
 		if !ok {
 			return
 		}
-		rm := s.remote
-		port := rm.frontFor(deviceHome)
-		var relay string
-		rm.mu.Lock()
-		wifi, conf, own := rm.wifi, rm.conf, rm.own
-		direct := rm.direct && port != 0 && rm.ports[deviceHome] == port
-		if rm.joined && !rm.off && (!conf.Own || own != nil) {
-			rm.nameLocked(deviceHome)
-			if n := rm.names[deviceHome]; n != "" {
-				relay = "https://" + n
-			}
-		}
-		err := rm.saveLocked()
-		rm.mu.Unlock()
+		links, status, err := s.remote.pairing(sc)
 		if err != nil {
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			writeJSON(w, status, map[string]any{"error": err.Error()})
 			return
 		}
-		var bases []string
-		if direct && (sc.GuestView == "" || wifi != nil) {
-			bases = rm.directLinks(port, wifi)
-			if len(bases) == 0 && wifi != nil && relay == "" {
-				writeJSON(w, 409, map[string]any{"error": "The network changed. Turn direct access off and on to use its new addresses."})
-				return
-			}
-		}
-		direct = len(bases) != 0
-		if relay != "" {
-			bases = append([]string{relay}, bases...)
-		}
-		if len(bases) == 0 {
-			writeJSON(w, 409, map[string]any{"error": "devices reach this computer no way now: turn directly or the relay on"})
-			return
-		}
-		sc.Revision = 0
-		pc := rm.newCode(sc)
-		if pc.code == "" {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": "the apps have changed"})
-			return
-		}
-		type link struct {
-			Way  string `json:"way"` // direct or relay
-			Link string `json:"link"`
-			QR   string `json:"qr"`
-		}
-		links := []link{}
-		rm.mu.Lock()
-		var wrappedLink string
-		if conf.Wrap != "" && relay != "" && rm.wrapped.key != nil && rm.conn != "" && pc.wrapped != "" {
-			wrappedLink = relay + rm.wrapped.fragment(rm.conn, url.Values{"c": {pc.wrapped}})
-		}
-		changed := conf.Wrap != "" && relay != "" && wrappedLink == "" || rm.code.code != pc.code || rm.wifi != wifi ||
-			direct && !rm.direct || relay != "" && (rm.off || rm.own != own)
-		if changed && rm.code.code == pc.code {
-			rm.code = pairCode{}
-			rm.changedLocked()
-		}
-		rm.mu.Unlock()
-		if changed {
-			writeJSON(w, 409, map[string]any{"error": "Device access changed. Make a new code."})
-			return
-		}
-		root := ""
-		for _, base := range bases {
-			l := link{Way: "direct", Link: base + pairPath + "?code=" + pc.code}
-			if base == relay {
-				l.Way = "relay"
-				if conf.Wrap != "" {
-					l.Link = wrappedLink
-				}
-				// Sealed: the device trusts this shell's own root first. The
-				// gateway's page has the root and the link in its fragment.
-				if conf.Own && conf.Pair != "" && own != nil {
-					root = own.Fingerprint()
-					l.Link = "https://" + conf.Pair + "/#r=" + base64.RawURLEncoding.EncodeToString(own.DER()) +
-						"&n=" + url.QueryEscape(l.Link)
-				}
-			}
-			img, err := qrImage(l.Link)
-			if err != nil {
-				writeJSON(w, 500, map[string]any{"error": err.Error()})
-				return
-			}
-			l.QR = img
-			links = append(links, l)
-		}
-		out := map[string]any{"code": pc.code, "until": pc.until, "links": links, "scope": pc.scope}
-		if direct && wifi != nil {
-			out["directRoot"] = wifi.Fingerprint()
-			out["directCert"] = base64.StdEncoding.EncodeToString(wifi.DER())
-		}
-		if root != "" {
-			out["root"] = root // the person compares it with the one the device shows
-		}
-		writeJSON(w, 200, out)
+		writeJSON(w, 200, links)
 	}))
 	// What a device reaches, changed: its connections close, to open again where
 	// it still may.
@@ -1896,6 +1917,9 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 		s.remote.change(w, r.PathValue("d"), sc.Revision, func(rm *remote, d *Device) error {
 			if d.GuestView != "" {
 				return errors.New("pair a new device to change guest access")
+			}
+			if d.Manage {
+				return errors.New("a device that manages this computer reaches every app")
 			}
 			d.All, d.Apps, d.Edit = sc.All, sc.Apps, sc.Edit
 			for app := range d.Keys {

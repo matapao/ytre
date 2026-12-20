@@ -11,6 +11,8 @@ import { byId as $, download, h, icon, refreshTimes, timeEl, grantButtons, appLa
 import { icons } from "./icons.js";
 import { product, w } from "./words.js";
 let last = { joined: false };
+/** This page is on a device that manages the computer. Its own way there, and the saved Views, aren't its to change. */
+let away = false;
 const listeners = [];
 /** Tells fn each time what it says may have changed. */
 export function onRemote(fn) {
@@ -271,7 +273,7 @@ function scopePicker(apps, editing) {
     const list = h("ul", { class: "scope-apps" }, apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, checks[i] ?? null, h("span", { text: appLabel(a) })))));
     const editBox = h("input", { type: "checkbox", checked: !!editing?.edit });
     const edit = h("label", { class: "scope-edit" }, editBox, h("span", {}, h("strong", { text: w("scopeEdit") }), h("span", { class: "muted small", text: w("scopeEditHelp") })));
-    const el = h("div", { class: "scope-body" }, h("fieldset", { class: "scope" }, h("legend", { text: w("scopeQuestion") }), !editing && h("label", { class: "scope-choice" }, guest, h("span", { text: w("scopeGuest") })), !editing && options, h("label", { class: "scope-choice" }, someBox, h("span", { text: w("scopeChosen") })), list, h("label", { class: "scope-choice" }, allBox, h("span", { text: w("scopeAll") }))), edit);
+    const el = h("div", { class: "scope-body" }, h("fieldset", { class: "scope" }, h("legend", { text: w("scopeQuestion") }), !editing && !away && h("label", { class: "scope-choice" }, guest, h("span", { text: w("scopeGuest") })), !editing && !away && options, h("label", { class: "scope-choice" }, someBox, h("span", { text: w("scopeChosen") })), list, h("label", { class: "scope-choice" }, allBox, h("span", { text: w("scopeAll") }))), edit);
     let requested = false;
     const sync = () => {
         list.hidden = !someBox.checked;
@@ -524,7 +526,7 @@ function scopeSummary(d, ways, code) {
         return [...routes, w("scopeGuest"), guestName(d.guestView, d.guestTitle || w("guestUnavailable"))].join(" · ");
     const names = new Map((last.apps ?? []).map((a) => [a.id, appLabel(a)]));
     const apps = d.all ? w("scopeAll") : (d.apps ?? []).map((id) => names.get(id) ?? id).join(", ");
-    return [...routes, apps || w("deviceNoApps"), w(d.edit ? "deviceEdits" : "deviceNoEdit")].join(" · ");
+    return [...routes, apps || w("deviceNoApps"), w(d.manage ? "deviceManages" : d.edit ? "deviceEdits" : "deviceNoEdit")].join(" · ");
 }
 function deviceSummary(d) {
     return scopeSummary(d, [d.direct ? "direct" : "relay"]);
@@ -544,7 +546,7 @@ function deviceRow(d) {
     else
         status = [w("remoteNotSeen")];
     return h("li", { class: "remote-device" + (d.approved ? "" : " waiting") + (d.connected ? " live" : ""), dataset: { row: d.id + ":" + d.revision } }, h("span", { class: "remote-device-text" }, h("strong", { text: nameOf(d) }), h("span", { class: "muted small", text: deviceSummary(d) }), h("span", { class: "muted small remote-device-status" }, status)), d.approved
-        ? h("span", { class: "remote-device-actions" }, !d.guestView && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }), h("button", { type: "button", class: "button", text: w("remoteForget"), "aria-label": w("remoteForget") + " · " + deviceLabel(d),
+        ? h("span", { class: "remote-device-actions" }, !d.guestView && !d.manage && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }), h("button", { type: "button", class: "button", text: w("remoteForget"), "aria-label": w("remoteForget") + " · " + deviceLabel(d),
             onclick: () => void act(path, "DELETE", { revision: d.revision }) }))
         : decide(d));
 }
@@ -620,7 +622,7 @@ function renderMenu(r) {
     const live = devices.filter((d) => d.approved && d.connected);
     const error = errors.stream || errors.change;
     const parts = [
-        menuSwitch("direct", w("directSwitch"), directStatus(r), r.direct === true, switchDirect),
+        away ? null : menuSwitch("direct", w("directSwitch"), directStatus(r), r.direct === true, switchDirect),
         r.joined || r.reconnect
             ? menuSwitch("on", w(r.sealedRelay ? "remoteSwitchSealed" : "remoteSwitch"), relay.split(": ").pop() ?? "", switchingHub ?? r.on === true, switchHub, switchingHub !== undefined)
             : null,
@@ -689,7 +691,7 @@ function render(r) {
     renderMenu(r);
     for (const tell of listeners)
         tell(summaryOf(r));
-    $("remote-direct-row").hidden = r.direct === undefined;
+    $("remote-direct-row").hidden = away || r.direct === undefined;
     renderAssistants(r);
     $("remote-direct", HTMLInputElement).checked = r.direct === true;
     $("remote-direct-status").textContent = directStatus(r);
@@ -800,8 +802,9 @@ async function listen() {
     if (listening === ctl)
         listening = null;
 }
-/** Its words, its switch, and hearing it while the page shows. */
-export function setupRemote() {
+/** Its words, its switch, and hearing it while the page shows. managing: the page is on a device that manages the computer. */
+export function setupRemote(managing) {
+    away = managing;
     $("remote-title").textContent = w("remoteTitle");
     $("remote-direct-label").textContent = w("directSwitch");
     $("remote-devices-title").textContent = w("devicesTitle");

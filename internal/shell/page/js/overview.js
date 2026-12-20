@@ -6,7 +6,7 @@ import { byId as $, h } from "./dom.js";
 import { onRemote } from "./remote.js";
 import { w } from "./words.js";
 /** Keeps it up to date with the devices. What it returns shows it as it is now, and reads the connectors again. */
-export function setupOverview(pending) {
+export function setupOverview(pending, withConnectors) {
     let remote;
     let connectors;
     let request = 0;
@@ -46,6 +46,8 @@ export function setupOverview(pending) {
     });
     return async () => {
         render();
+        if (!withConnectors)
+            return;
         const mine = ++request;
         const got = await connectorSummary().catch(() => null);
         if (mine !== request)

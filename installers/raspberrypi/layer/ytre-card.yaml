@@ -1,0 +1,21 @@
+# METABEGIN
+# X-Env-Layer-Name: ytre-card
+# X-Env-Layer-Category: image
+# X-Env-Layer-Desc: A card every 64-bit Raspberry Pi starts from, written as little as possible. It has a partition with
+#  the start files, the read-only system, the place of the next system, and the data partition.
+# X-Env-Layer-Version: 1.0.0
+# X-Env-Layer-Requires: image-base,device-base
+# X-Env-Layer-RequiresProvider: systemd
+# X-Env-Layer-Provides: image
+# METAEND
+---
+mmdebstrap:
+  packages:
+    - dracut
+    - dosfstools
+    - e2fsprogs
+    - fdisk
+  customize-hooks:
+    - mkdir -p "$1/data"
+    # The mark of a card that hasn't started yet (96ytre-card).
+    - touch "$1/boot/firmware/first-start"

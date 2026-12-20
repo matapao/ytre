@@ -325,12 +325,18 @@ func (r *registry) save() error {
 
 // writeAtomic writes a file whole or not at all: a crash midway leaves the one
 // before. CreateTemp makes it 0600.
+//
+// A new file has none before it. Were the power cut soon after, its name could
+// be there and its content not, so the content is put on the disk first.
 func writeAtomic(file string, b []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(file), "."+filepath.Base(file)+"-*")
 	if err != nil {
 		return err
 	}
 	_, err = tmp.Write(b)
+	if err == nil && !exists(file) {
+		err = tmp.Sync()
+	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
