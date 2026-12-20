@@ -1735,7 +1735,6 @@ func (rm *remote) setRelay(ctx context.Context, on bool, reconnect string) (stat
 type pairLink struct {
 	Way  string `json:"way"` // direct or relay
 	Link string `json:"link"`
-	QR   string `json:"qr"`
 }
 
 // pairLinks is what a new device is connected with.
@@ -1820,11 +1819,6 @@ func (rm *remote) pairing(sc scope) (*pairLinks, int, error) {
 					"&n=" + url.QueryEscape(l.Link)
 			}
 		}
-		img, err := qrImage(l.Link)
-		if err != nil {
-			return nil, 500, err
-		}
-		l.QR = img
 		out.Links = append(out.Links, l)
 	}
 	if direct && wifi != nil {

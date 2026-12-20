@@ -3,13 +3,14 @@ const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 const base64 = (b) => btoa(String.fromCharCode(...b));
 const join = (...parts) => Uint8Array.from(parts.flatMap((p) => [...p]));
 const utf8 = (text) => new TextEncoder().encode(text);
+const P256 = { name: "ECDH", namedCurve: "P-256" };
 
 export async function computer() {
-  const pair = await crypto.subtle.generateKey("X25519", false, ["deriveBits"]);
+  const pair = await crypto.subtle.generateKey(P256, false, ["deriveBits"]);
   const own = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
   const keyFor = async (from, secret, way, use) => {
-    const peer = await crypto.subtle.importKey("raw", from, "X25519", false, []);
-    const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "X25519", public: peer }, pair.privateKey, 256));
+    const peer = await crypto.subtle.importKey("raw", from, P256, false, []);
+    const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: peer }, pair.privateKey, 256));
     const salt = await crypto.subtle.digest("SHA-256", join(from, own));
     const stretched = !secret ? [] : new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100_000 },
       await crypto.subtle.importKey("raw", utf8(secret), "PBKDF2", false, ["deriveBits"]), 256));

@@ -77,7 +77,7 @@ func TestAppPagePolicy(t *testing.T) {
 		if id == "demo" {
 			worker = "/shell/folders/demo/work?op=read&path=worker.js"
 		}
-		for _, p := range []string{"/apps/" + id + "/", worker, roomsModule, roomsLegacy, wiresModule, resourcesModule, actionsModule} {
+		for _, p := range []string{"/apps/" + id + "/", worker, roomsModule, qrModule, wiresModule, resourcesModule, actionsModule} {
 			res, _ := e.do("GET", p, "", e.as(id, map[string]string{"X-Forwarded-Host": "outside.example"}))
 			if res.StatusCode != 200 {
 				t.Fatalf("%s: %d", p, res.StatusCode)

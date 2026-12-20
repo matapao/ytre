@@ -139,7 +139,7 @@ func TestStreamMalformed(t *testing.T) {
 			t.Errorf("accepted malformed batch of length %d", len(b))
 		}
 	}
-	m := New(nil)
+	m := New()
 	defer m.Close()
 	for _, req := range []*http.Request{
 		httptest.NewRequestWithContext(t.Context(), "GET", "/", nil),

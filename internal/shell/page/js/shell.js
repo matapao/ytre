@@ -10,6 +10,7 @@ import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
 import { appLabel, byId as $, h, icon, withCode } from "./dom.js";
 import { icons } from "./icons.js";
+import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
 import { setupActivity } from "./activity.js";
 import { savedArt, statusOf, tileFor } from "./home.js";
@@ -98,8 +99,8 @@ function takeParts(next) {
     chat?.start();
 }
 function closeHomeMenus() {
-    for (const menu of document.querySelectorAll("#home [popover]"))
-        menu.hidePopover?.();
+    for (const open of document.querySelectorAll("#home [popover]"))
+        menu.show(open, false);
 }
 function showNoToken() {
     if (stopped)
@@ -1319,10 +1320,11 @@ function renderDock(installers) {
                     "aria-describedby": note.id }, icon(icons.info), h("span", { text: name }));
                 aboveIt(button, note);
                 button.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse")
-                    note.togglePopover(true); });
+                    menu.show(note); });
                 button.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse")
-                    note.togglePopover(false); });
-                dock.append(button, note);
+                    menu.show(note, false); });
+                dock.append(button);
+                dock.after(note);
                 continue;
             }
             const label = [icon(icons.download), h("span", { text: name })];
@@ -1336,10 +1338,11 @@ function renderDock(installers) {
                 dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label));
                 continue;
             }
-            const menu = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" }, of.map((i) => h("a", { href: i.url, download: "", text: i.arch === "arm64" ? w("archArm") : w("archX64") })));
-            const button = h("button", { class: cls, type: "button", title, popovertarget: menu.id }, ...label);
-            aboveIt(button, menu);
-            dock.append(button, menu);
+            const builds = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" }, of.map((i) => h("a", { href: i.url, download: "", text: i.arch === "arm64" ? w("archArm") : w("archX64") })));
+            const button = h("button", { class: cls, type: "button", title, popovertarget: builds.id }, ...label);
+            aboveIt(button, builds);
+            dock.append(button);
+            dock.after(builds);
         }
         if (systems.length) {
             dock.setAttribute("aria-label", w("getProduct"));
@@ -1349,16 +1352,17 @@ function renderDock(installers) {
     }
     dock.hidden = dock.childElementCount === 0;
 }
-/** A dock's menu opens over its button, as a dock's menus do. */
-function aboveIt(button, menu) {
+/** A dock's menu opens over its button, as a dock's menus do. It isn't in the dock, whose blur would hold it there
+ *  in a browser without popovers. */
+function aboveIt(button, over) {
     function place() {
         const at = button.getBoundingClientRect();
-        menu.style.setProperty("--button-center", `${at.left + at.width / 2}px`);
-        menu.style.bottom = `${window.innerHeight - at.top + 16}px`;
-        menu.style.maxHeight = `${Math.max(0, at.top - 28)}px`;
+        over.style.setProperty("--button-center", `${at.left + at.width / 2}px`);
+        over.style.bottom = `${window.innerHeight - at.top + 16}px`;
+        over.style.maxHeight = `${Math.max(0, at.top - 28)}px`;
     }
-    menu.addEventListener("beforetoggle", (e) => {
-        if (e.newState !== "open") {
+    over.addEventListener("beforetoggle", (e) => {
+        if (!menu.opening(e)) {
             window.removeEventListener("resize", place);
             return;
         }
@@ -1453,7 +1457,7 @@ function barSign(id, glyph, label, ...body) {
     const pop = h("div", { class: "bar-pop", id: id + "-pop", popover: true }, ...body);
     const button = h("button", { class: "pill", id: "to-" + id, type: "button", title: label, "aria-label": label, popovertarget: id + "-pop" }, icon(glyph));
     pop.addEventListener("beforetoggle", (e) => {
-        if (e.newState !== "open")
+        if (!menu.opening(e))
             return;
         const r = button.getBoundingClientRect();
         pop.style.top = `${r.bottom + 8}px`;

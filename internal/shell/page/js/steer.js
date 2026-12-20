@@ -3,6 +3,7 @@
 import { isRecord } from "./api.js";
 import { byId as $, h, icon } from "./dom.js";
 import { icons } from "./icons.js";
+import * as menu from "./menu.js";
 import { MAX_PANES } from "./layout.js";
 import { qrImage } from "./qr.js";
 import { joinFromLocation } from "./rooms.js";
@@ -70,7 +71,7 @@ export function screen(app, panes, open) {
             large.parentElement.hidden = !src;
     }
     function confirm(digits, decide) {
-        pop.hidePopover?.();
+        menu.show(pop, false);
         const dialog = h("dialog", { class: "pair-card", "aria-labelledby": "pair-title", "aria-describedby": "pair-digits pair-access", oncancel: () => decide(false) }, h("h2", { id: "pair-title", text: w("pairTitle") }), ...number(digits), h("p", { id: "pair-access", text: w("pairAccess") }), h("div", {}, h("button", { class: "button", id: "pair-deny", text: w("deny"), autofocus: true, onclick: () => decide(false) }), h("button", { class: "button primary", id: "pair-allow", text: w("allow"), onclick: () => decide(true) })));
         document.body.append(dialog);
         dialog.showModal();
@@ -128,18 +129,18 @@ export function screen(app, panes, open) {
     function changed() {
         const home = !panes().length && !document.hidden;
         if (!home)
-            pop.hidePopover?.();
-        sessions.show(home && !paused && (wide.matches || (typeof pop.showPopover === "function" && pop.matches(":popover-open"))));
+            menu.show(pop, false);
+        sessions.show(home && !paused && (wide.matches || menu.isOpen(pop)));
         preview.hidden = !wide.matches || !large.hasAttribute("src");
         sessions.publish();
     }
     stop.onclick = () => {
         paused = true;
         sessions.stop();
-        pop.hidePopover?.();
+        menu.show(pop, false);
     };
     pop.addEventListener("beforetoggle", e => {
-        if (e.newState === "open") {
+        if (menu.opening(e)) {
             paused = false;
             sessions.show(true);
         }

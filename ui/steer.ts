@@ -3,6 +3,7 @@
 import { isRecord } from "./api.js";
 import { byId as $, h, icon } from "./dom.js";
 import { icons } from "./icons.js";
+import * as menu from "./menu.js";
 import { MAX_PANES } from "./layout.js";
 import type { App } from "./home.js";
 import { qrImage } from "./qr.js";
@@ -68,7 +69,7 @@ export function screen(app: Apps, panes: () => string[], open: (id: string) => v
     if (large.parentElement) large.parentElement.hidden = !src;
   }
   function confirm(digits: string, decide: (allow: boolean) => void): () => void {
-    pop.hidePopover?.();
+    menu.show(pop, false);
     const dialog = h("dialog", { class: "pair-card", "aria-labelledby": "pair-title", "aria-describedby": "pair-digits pair-access", oncancel: () => decide(false) },
       h("h2", { id: "pair-title", text: w("pairTitle") }),
       ...number(digits),
@@ -125,18 +126,18 @@ export function screen(app: Apps, panes: () => string[], open: (id: string) => v
   });
   function changed(): void {
     const home = !panes().length && !document.hidden;
-    if (!home) pop.hidePopover?.();
-    sessions.show(home && !paused && (wide.matches || (typeof pop.showPopover === "function" && pop.matches(":popover-open"))));
+    if (!home) menu.show(pop, false);
+    sessions.show(home && !paused && (wide.matches || menu.isOpen(pop)));
     preview.hidden = !wide.matches || !large.hasAttribute("src");
     sessions.publish();
   }
   stop.onclick = () => {
     paused = true;
     sessions.stop();
-    pop.hidePopover?.();
+    menu.show(pop, false);
   };
   pop.addEventListener("beforetoggle", e => {
-    if ((e as ToggleEvent).newState === "open") {
+    if (menu.opening(e)) {
       paused = false;
       sessions.show(true);
     }

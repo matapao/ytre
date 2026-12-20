@@ -145,7 +145,6 @@ function token() {
 }
 /** Thrown for a non-2xx answer; `status` is the HTTP status. */
 class ApiError extends Error {
-    status;
     constructor(status, message) {
         super(message);
         this.status = status;

@@ -181,7 +181,6 @@ const replies: Record<string, string> = {
   "webapps.room.link": "webapps.room.linked",
   "webapps.room.list": "webapps.room.rooms",
   "webapps.time": "webapps.time",
-  "webapps.qr": "webapps.qrcode",
 };
 
 type Events = {
@@ -214,33 +213,15 @@ interface Write {
 const carried = new Map<string, string>();
 const linkID = (room: string, ticket: string): string => JSON.stringify([room, ticket]);
 
-/**
- * What a browser too old for this module lacks, given by the client's build
- * for those browsers (rooms.legacy.js): AES-GCM where there is no Web Crypto,
- * and UTF-8 where there is no TextEncoder. Each is used only where the page's
- * own is missing; this module never sets them.
- */
-export interface StandIns {
-  subtle?: Pick<SubtleCrypto, "importKey" | "encrypt" | "decrypt">;
-  encode?: (text: string) => Uint8Array<ArrayBuffer>;
-  decode?: (bytes: Uint8Array) => string;
-}
-let standIns: StandIns = {};
-export function useStandIns(s: StandIns): void {
-  standIns = s;
-}
-const subtle = (): StandIns["subtle"] | undefined =>
-  (typeof crypto !== "undefined" ? crypto.subtle : undefined) ?? standIns.subtle;
-const encode = (text: string): Uint8Array<ArrayBuffer> =>
-  typeof TextEncoder !== "undefined" ? new TextEncoder().encode(text) : standIns.encode!(text);
-const decode = (bytes: Uint8Array): string =>
-  typeof TextDecoder !== "undefined" ? new TextDecoder().decode(bytes) : standIns.decode!(bytes);
+const subtle = (): SubtleCrypto | undefined => (typeof crypto !== "undefined" ? crypto.subtle : undefined);
+const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
+const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const sealable = (): boolean =>
   typeof crypto !== "undefined" &&
   typeof crypto.getRandomValues === "function" &&
   !!subtle() &&
-  (typeof TextEncoder !== "undefined" || !!standIns.encode) &&
-  (typeof TextDecoder !== "undefined" || !!standIns.decode) &&
+  typeof TextEncoder !== "undefined" &&
+  typeof TextDecoder !== "undefined" &&
   typeof location !== "undefined" &&
   location.protocol === "https:";
 const toB64 = (b: Uint8Array): string => {
@@ -866,19 +847,9 @@ export class Rooms {
     return { ...l, url: wrapped ? await homeLink(base, base.hash.slice(1)) : base.href };
   }
 
-  /** A QR code of a link of this app's own, as a PNG data URL. */
+  /** A QR code of a link, as an image's address. It is drawn here, so a sealed link's key stays on the page. */
   async qr(text: string): Promise<string> {
-    // QR rendering is a server call. A sealed link must be drawn on the page.
-    const url = new URL(text, location.href);
-    const keyed = [url.hash, url.search].some(part => {
-      const fields = new URLSearchParams(part.slice(1));
-      return fields.has("webapps.fragment") || fields.has("webapps.key") || fields.has("join.key") || /^[A-Za-z0-9_-]{43}$/.test(fields.get("key") ?? "");
-    });
-    const includesKey = (key: string): boolean => key !== "" && text.indexOf(key) !== -1;
-    if (keyed || includesKey(this.key) || Array.from(this.#opened.values()).some(s => includesKey(s.text)))
-      throw new RoomsError("unsupported", "Draw a sealed link's QR code on the page.");
-    const d = await this.#ask<{ qr: string }>("webapps.qr", { text });
-    return d.qr;
+    return (await import("./qr.js")).qrImage(text, "#fff");
   }
 
   /** The rooms' clock: its time in ms since the epoch, and the round trip it was read over. */

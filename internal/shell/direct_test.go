@@ -176,7 +176,7 @@ func TestDirectDevice(t *testing.T) {
 		Links                        []struct{ Way, Link, QR string }
 	}
 	if res.StatusCode != 200 || json.Unmarshal([]byte(b), &c) != nil || len(c.Links) != 1 || c.Links[0].Way != "direct" ||
-		c.Links[0].Link != home+pairPath+"?code="+c.Code || !strings.HasPrefix(c.Links[0].QR, "data:image/png;base64,") {
+		c.Links[0].Link != home+pairPath+"?code="+c.Code {
 		t.Fatalf("a code: %d %s", res.StatusCode, b)
 	}
 

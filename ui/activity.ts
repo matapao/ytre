@@ -71,7 +71,7 @@ export function setupActivity(active: () => boolean): () => Promise<void> {
   }
 
   function renderActivity(items: readonly ActivityItem[]): void {
-    const sorted = items.toSorted((a, b) => timestamp(b.at) - timestamp(a.at));
+    const sorted = [...items].sort((a, b) => timestamp(b.at) - timestamp(a.at));
     const sig = JSON.stringify(sorted);
     const list = $("activity-list");
     const latest = $("overview-activity");

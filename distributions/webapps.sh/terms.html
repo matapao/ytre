@@ -8,7 +8,8 @@
 <style>
   :root { color-scheme: light dark }
   body { max-width: 720px; margin: 0 auto; padding: 32px max(20px, env(safe-area-inset-left)) 64px;
-    font: 16px/1.6 system-ui, sans-serif; color: light-dark(#1d1d24, #ececf1); background: light-dark(#f4f4f8, #17171c) }
+    font: 16px/1.6 system-ui, sans-serif; color: #1d1d24; background: #f4f4f8 }
+  @media (prefers-color-scheme: dark) { body { color: #ececf1; background: #17171c } }
   h1 { margin: 20px 0 12px; font-size: 30px; line-height: 1.2 }
   h2 { margin: 36px 0 8px; font-size: 20px }
   h3 { margin: 24px 0 4px; font-size: 16px }

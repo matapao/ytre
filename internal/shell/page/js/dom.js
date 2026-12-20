@@ -35,6 +35,18 @@ function append(el, children) {
             el.append(c instanceof Node ? c : String(c));
     }
 }
+/**
+ * Tells the stylesheet which of some sizes a box is smaller than, in its data-under: w640 for 640 pixels across, h560
+ * for 560 down. A pane beside another is narrower than the window, so a media query doesn't say.
+ */
+export function tellSize(box, ...sizes) {
+    new ResizeObserver(([entry]) => {
+        if (!entry)
+            return;
+        const { width, height } = entry.contentRect;
+        box.dataset.under = sizes.filter((s) => (s[0] === "w" ? width : height) < Number(s.slice(1))).join(" ");
+    }).observe(box);
+}
 /** An inline icon from icons.ts. */
 export function icon(svg, cls = "icon") {
     const span = h("span", { class: cls, "aria-hidden": "true" });

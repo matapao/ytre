@@ -975,7 +975,7 @@ export class Conversation {
     const runtime = this.state.running?.runtime || this.state.runtime;
     const lastReply = this.state.running?.lastReply;
     if (this.o.body?.app && d.ok && !d.cancelled && d.text) {
-      const request = this.state.messages.findLast((m) => m.role === "user" && m.runtime === runtime)?.text;
+      const request = [...this.state.messages].reverse().find((m) => m.role === "user" && m.runtime === runtime)?.text;
       if (request) {
         const recent = this.state.recent ??= [];
         recent.push({ runtime, request, reply: d.text });

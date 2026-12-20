@@ -10,6 +10,8 @@
 import { api, errorMessage, errorStatus, installationsOf, listIn, objectOf, stream } from "./api.js";
 import { byId as $, download, h, icon, refreshTimes, timeEl, grantButtons, appLabel, type AppIdentity } from "./dom.js";
 import { icons } from "./icons.js";
+import { opening, show } from "./menu.js";
+import { qrImage } from "./qr.js";
 import { product, w } from "./words.js";
 
 interface Device {
@@ -91,8 +93,8 @@ interface Code<T = Blob> {
   /** Direct HTTPS has a separate root. Only its public certificate is sent. */
   directRoot?: string;
   directCert?: T;
-  /** A link with the code, and its QR, for each way a device reaches this computer now. */
-  links: { way: Way; link: string; qr: string }[];
+  /** A link with the code for each way a device reaches this computer now. */
+  links: { way: Way; link: string }[];
 }
 
 let last: Remote = { joined: false };
@@ -490,7 +492,7 @@ function pairing(c: Code, way: Way): HTMLElement {
       certificate && h("button", { type: "button", class: "button", text: w("directDownload"),
         onclick: () => download(certificate, product + ".cer") }),
       c.links.filter((l) => l.way === way).map((l) =>
-        h("figure", { class: "remote-qr" }, h("img", { src: l.qr, alt: w("pairQR"), width: 200, height: 200 }),
+        h("figure", { class: "remote-qr" }, h("img", { src: qrImage(l.link, "#fff"), alt: w("pairQR"), width: 200, height: 200 }),
           !direct && last.wrappedRelay ? copyAddress(l.link, true) : null))));
 }
 
@@ -819,11 +821,11 @@ function renderMenu(r: Remote): void {
     h("div", { class: "remote-menu-foot" },
       anyWay(r)
         ? h("button", { type: "button", class: "button", text: w("remoteAdd"), onclick: () => {
-            menu.hidePopover();
+            show(menu, false);
             addDevice();
           } })
         : null,
-      h("a", { class: "remote-menu-link", href: "#settings=devices", text: w("remoteMenuSettings"), onclick: () => menu.hidePopover() })),
+      h("a", { class: "remote-menu-link", href: "#settings=devices", text: w("remoteMenuSettings"), onclick: () => show(menu, false) })),
   ];
   menu.replaceChildren(...parts.filter((p) => p !== null));
 }
@@ -995,7 +997,7 @@ export function setupRemote(managing: boolean): void {
     }
   });
   $("remote-menu").addEventListener("beforetoggle", (e) => {
-    if ((e as ToggleEvent).newState === "open") placeMenu();
+    if (opening(e)) placeMenu();
   });
   setInterval(() => {
     refreshTimes($("remote-devices"));

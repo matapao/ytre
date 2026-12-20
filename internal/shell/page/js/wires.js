@@ -1,3 +1,15 @@
+var __classPrivateFieldGet = (this && this.__classPrivateFieldGet) || function (receiver, state, kind, f) {
+    if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
+    if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
+    return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
+};
+var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (receiver, state, value, kind, f) {
+    if (kind === "m") throw new TypeError("Private method is not writable");
+    if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a setter");
+    if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot write private member to an object whose class did not declare it");
+    return (kind === "a" ? f.call(receiver, value) : f ? f.value = value : state.set(receiver, value)), value;
+};
+var _Wires_instances, _Wires_socket, _Wires_streams, _Wires_ids, _Wires_next, _Wires_scheduled, _Wires_closed, _Wires_stream, _Wires_schedule, _Wires_flush;
 // The owner authenticates the session and agrees on the bindings
 // before handing this client an open, dedicated socket.
 export const protocol = "indre.wires.v1";
@@ -77,16 +89,17 @@ function decode(data) {
     return { id, frame };
 }
 class Stream {
-    incoming = [];
-    outgoing = [];
-    received = 0;
-    queued = 0;
-    sent = 0;
-    grant = 0;
-    readEnd = false;
-    writeEnd = false;
-    preferData = false;
-    wake;
+    constructor() {
+        this.incoming = [];
+        this.outgoing = [];
+        this.received = 0;
+        this.queued = 0;
+        this.sent = 0;
+        this.grant = 0;
+        this.readEnd = false;
+        this.writeEnd = false;
+        this.preferData = false;
+    }
     // Alternate credit and data if both are pending on this wire.
     next() {
         const first = this.outgoing[0];
@@ -108,35 +121,36 @@ class Stream {
     }
 }
 export class Wires {
-    #socket;
-    #streams = new Map();
-    #ids;
-    #next = 0;
-    #scheduled = false;
-    #closed = false;
     constructor(socket, ids) {
+        _Wires_instances.add(this);
+        _Wires_socket.set(this, void 0);
+        _Wires_streams.set(this, new Map());
+        _Wires_ids.set(this, void 0);
+        _Wires_next.set(this, 0);
+        _Wires_scheduled.set(this, false);
+        _Wires_closed.set(this, false);
         if (socket.readyState !== WebSocket.OPEN || socket.protocol !== protocol)
             invalid();
         for (const id of ids) {
-            if (!Number.isInteger(id) || id < 1 || id > 0xffffffff || this.#streams.has(id))
+            if (!Number.isInteger(id) || id < 1 || id > 0xffffffff || __classPrivateFieldGet(this, _Wires_streams, "f").has(id))
                 invalid();
-            this.#streams.set(id, new Stream());
+            __classPrivateFieldGet(this, _Wires_streams, "f").set(id, new Stream());
         }
-        this.#ids = [...this.#streams.keys()];
-        this.#socket = socket;
+        __classPrivateFieldSet(this, _Wires_ids, [...__classPrivateFieldGet(this, _Wires_streams, "f").keys()], "f");
+        __classPrivateFieldSet(this, _Wires_socket, socket, "f");
         socket.binaryType = "arraybuffer";
         socket.onerror = socket.onclose = () => this.close();
         socket.onmessage = ({ data }) => {
-            if (this.#closed)
+            if (__classPrivateFieldGet(this, _Wires_closed, "f"))
                 return;
             try {
                 const { id, credit, frame } = decode(data);
-                const s = this.#stream(id);
+                const s = __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_stream).call(this, id);
                 if (credit !== undefined) {
                     if (credit > s.sent)
                         invalid();
                     s.sent -= credit;
-                    this.#schedule();
+                    __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_schedule).call(this);
                     return;
                 }
                 if (s.readEnd || s.received + cost(frame) > Window)
@@ -151,13 +165,10 @@ export class Wires {
             }
         };
     }
-    #stream(id) {
-        return this.#streams.get(id) ?? invalid();
-    }
     /** False means the queue is full. A terminal frame always fits. */
     send(id, bytes, flags = Data) {
-        const s = this.#stream(id);
-        if (this.#closed || this.#socket.readyState !== WebSocket.OPEN || s.writeEnd)
+        const s = __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_stream).call(this, id);
+        if (__classPrivateFieldGet(this, _Wires_closed, "f") || __classPrivateFieldGet(this, _Wires_socket, "f").readyState !== WebSocket.OPEN || s.writeEnd)
             throw new Error("wire closed");
         const f = { flags, bytes };
         check(f);
@@ -172,15 +183,15 @@ export class Wires {
             s.outgoing.pop();
         s.outgoing.push(f);
         s.writeEnd = flags === End || flags === WireError;
-        this.#schedule();
+        __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_schedule).call(this);
         return true;
     }
     /** One pending read per wire. End and WireError follow all prior data. */
     async read(id) {
-        const s = this.#stream(id);
+        const s = __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_stream).call(this, id);
         if (s.wake)
             throw new Error("read already pending");
-        if (!s.incoming.length && !s.readEnd && !this.#closed) {
+        if (!s.incoming.length && !s.readEnd && !__classPrivateFieldGet(this, _Wires_closed, "f")) {
             await new Promise(resolve => { s.wake = resolve; });
             delete s.wake;
         }
@@ -189,57 +200,58 @@ export class Wires {
             throw new Error("wire closed");
         s.grant += cost(f);
         if (s.grant)
-            this.#schedule();
+            __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_schedule).call(this);
         return f;
     }
     /** Close every wire, cancelling unsent data and releasing the bindings. */
     close() {
-        if (this.#closed)
+        if (__classPrivateFieldGet(this, _Wires_closed, "f"))
             return;
-        this.#closed = true;
-        for (const s of this.#streams.values()) {
+        __classPrivateFieldSet(this, _Wires_closed, true, "f");
+        for (const s of __classPrivateFieldGet(this, _Wires_streams, "f").values()) {
             s.outgoing.length = 0;
             s.wake?.();
         }
-        this.#socket.close();
-    }
-    #schedule() {
-        if (this.#scheduled || this.#closed)
-            return;
-        this.#scheduled = true;
-        queueMicrotask(() => this.#flush());
-    }
-    #flush() {
-        if (this.#closed)
-            return;
-        if (this.#socket.readyState !== WebSocket.OPEN)
-            return this.close();
-        let idle = 0;
-        while (idle < this.#ids.length) {
-            // WebSocket has no drain event. Bound its buffer across all wires.
-            if (this.#socket.bufferedAmount >= Window) {
-                setTimeout(() => this.#flush(), 16);
-                return;
-            }
-            const id = this.#ids[this.#next];
-            this.#next = (this.#next + 1) % this.#ids.length;
-            const f = this.#stream(id).next();
-            if (!f) {
-                idle++;
-                continue;
-            }
-            try {
-                this.#socket.send(encode(id, f));
-            }
-            catch {
-                this.close();
-                return;
-            }
-            idle = 0;
-        }
-        this.#scheduled = false;
+        __classPrivateFieldGet(this, _Wires_socket, "f").close();
     }
 }
+_Wires_socket = new WeakMap(), _Wires_streams = new WeakMap(), _Wires_ids = new WeakMap(), _Wires_next = new WeakMap(), _Wires_scheduled = new WeakMap(), _Wires_closed = new WeakMap(), _Wires_instances = new WeakSet(), _Wires_stream = function _Wires_stream(id) {
+    return __classPrivateFieldGet(this, _Wires_streams, "f").get(id) ?? invalid();
+}, _Wires_schedule = function _Wires_schedule() {
+    if (__classPrivateFieldGet(this, _Wires_scheduled, "f") || __classPrivateFieldGet(this, _Wires_closed, "f"))
+        return;
+    __classPrivateFieldSet(this, _Wires_scheduled, true, "f");
+    queueMicrotask(() => __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_flush).call(this));
+}, _Wires_flush = function _Wires_flush() {
+    if (__classPrivateFieldGet(this, _Wires_closed, "f"))
+        return;
+    if (__classPrivateFieldGet(this, _Wires_socket, "f").readyState !== WebSocket.OPEN)
+        return this.close();
+    let idle = 0;
+    while (idle < __classPrivateFieldGet(this, _Wires_ids, "f").length) {
+        // WebSocket has no drain event. Bound its buffer across all wires.
+        if (__classPrivateFieldGet(this, _Wires_socket, "f").bufferedAmount >= Window) {
+            setTimeout(() => __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_flush).call(this), 16);
+            return;
+        }
+        const id = __classPrivateFieldGet(this, _Wires_ids, "f")[__classPrivateFieldGet(this, _Wires_next, "f")];
+        __classPrivateFieldSet(this, _Wires_next, (__classPrivateFieldGet(this, _Wires_next, "f") + 1) % __classPrivateFieldGet(this, _Wires_ids, "f").length, "f");
+        const f = __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_stream).call(this, id).next();
+        if (!f) {
+            idle++;
+            continue;
+        }
+        try {
+            __classPrivateFieldGet(this, _Wires_socket, "f").send(encode(id, f));
+        }
+        catch {
+            this.close();
+            return;
+        }
+        idle = 0;
+    }
+    __classPrivateFieldSet(this, _Wires_scheduled, false, "f");
+};
 /** Bind in order. The first name gets id 1, the next id 2. */
 export async function connect(token, names) {
     if (location.protocol !== "http:" || !/^([a-z0-9][a-z0-9-]{0,62}\.)+localhost(:\d+)?$/.test(location.host)) {

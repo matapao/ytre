@@ -111,14 +111,14 @@ export async function exerciseSteering(phone, { query, check, until }) {
       !query("#dock a.soon") && !note.offsetWidth, "Windows should offer no download, and say why only when asked");
     const mouse = (type) => soon.dispatchEvent(new PointerEvent(type, { pointerType: "mouse" }));
     mouse("pointerenter");
-    check(note.matches(":popover-open"), "a mouse on Windows did not say it is coming");
+    check(note.matches(".open"), "a mouse on Windows did not say it is coming");
     soon.click();
-    check(note.matches(":popover-open"), "a click hid what the mouse showed");
+    check(note.matches(".open"), "a click hid what the mouse showed");
     mouse("pointerleave");
-    check(!note.matches(":popover-open"), "Windows still says it after the mouse left");
+    check(!note.matches(".open"), "Windows still says it after the mouse left");
     soon.click();
-    check(note.matches(":popover-open"), "choosing Windows did not say it is coming");
-    note.hidePopover();
+    check(note.matches(".open"), "choosing Windows did not say it is coming");
+    mouse("pointerleave");
     check(!/Notarized|Unsigned|127\.0\.0\.1|localhost|\b(?:MiB|MB)\b/i.test(query("#dock").textContent),
       "unexpected installer metadata or numeric address");
     check(query('#dock button[popovertarget="dock-linux"]')?.textContent === "Linux" &&
@@ -129,7 +129,7 @@ export async function exerciseSteering(phone, { query, check, until }) {
     await until(() => query("#steer-preview img")?.src === image, "missing local QR preview");
     check(opened?.sealed && joined?.room === room, "home opened an unsealed room");
     query("#steer-preview").click();
-    await until(() => query("#steer-pop:popover-open"), "QR preview did not open");
+    await until(() => query("#steer-pop.open"), "QR preview did not open");
     check(query("#steer-qr").src === image && query("#steer-stop"), "missing invitation or stop control");
     check(opened.observers === 1 && !leader.state, "controller state shared before pairing");
     active.members.push(observer);

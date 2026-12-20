@@ -73,7 +73,6 @@ const (
 type Manager struct {
 	mu             sync.Mutex
 	apps           map[string]*appRooms
-	qr             func(text string) (string, error) // a QR code of text, as a data URL
 	stop           chan struct{}
 	once           sync.Once
 	clients        map[*client]struct{}
@@ -127,9 +126,9 @@ type ticket struct {
 	until      time.Time
 }
 
-// New is a manager of rooms; qr draws a link's QR code.
-func New(qr func(string) (string, error)) *Manager {
-	m := &Manager{clients: map[*client]struct{}{}, apps: map[string]*appRooms{}, qr: qr, stop: make(chan struct{})}
+// New is a manager of rooms.
+func New() *Manager {
+	m := &Manager{clients: map[*client]struct{}{}, apps: map[string]*appRooms{}, stop: make(chan struct{})}
 	go m.sweep()
 	return m
 }
@@ -319,22 +318,8 @@ func (c *client) command(e event.Event, dst any) bool {
 
 func (c *client) handle(e event.Event) {
 	m := c.m
-	// Rendering a QR code does not need the manager lock.
-	if e.Type() == TypeQR && c.origin != "" {
-		var d struct{ Text string }
-		if !c.command(e, &d) {
-			return
-		}
-		if !strings.HasPrefix(d.Text, c.origin+"/") || len(d.Text) > 1024 || m.qr == nil {
-			c.fail(e, "invalid", "a QR code of a link of this app's own")
-			return
-		}
-		png, err := m.qr(d.Text)
-		if err != nil {
-			c.fail(e, "invalid", err.Error())
-			return
-		}
-		c.sendEvent(c.answer(e, TypeQRCode, map[string]string{"text": d.Text, "qr": png}))
+	if e.Type() == TypeQR {
+		c.fail(e, "unsupported", "a page draws its own QR codes")
 		return
 	}
 	m.mu.Lock()

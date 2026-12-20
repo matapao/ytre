@@ -75,7 +75,7 @@ async function answer(path, { method = "GET", body } = {}) {
         state = { ...state, joining: got.wifi };
         return new Response(null, { status: 202 });
       }
-      return json({ ...state, password, joinCode: state.step === "setup" ? "/shell/icon.svg" : undefined });
+      return json({ ...state, password, joinCode: state.step === "setup" ? "WIFI:T:WPA;S:ytre;P:test;;" : undefined });
     case "/shell/seat": return manage ? json({ seat: "device", token: "fixture", edit: true, manage: true })
       : role === "site" ? json({}, 404) : new Response(null, { status: 204, headers: { "X-WebApps-Profile": "0123456789abcdef0123456789abcdef" } });
     case "/shell/launch": return json({ token: "fixture" });

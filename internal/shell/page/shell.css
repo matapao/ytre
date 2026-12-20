@@ -22,12 +22,16 @@
   --warn-text: #6e4600;
   --info-bg: #eef2f7;
   --info-text: #344050;
-  --danger: #c0392b;
+  --danger-rgb: 192 57 43;
+  --danger: rgb(var(--danger-rgb));
+  --danger-hover: #a7352a;
   --danger-soft: #fdecea;
-  --ok: #1d7030;
+  --ok-rgb: 29 112 48;
+  --ok: rgb(var(--ok-rgb));
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
   --shadow-lg: 0 8px 24px rgb(16 24 40 / 14%), 0 2px 6px rgb(16 24 40 / 8%);
-  --wall-ink: #15171b;
+  --wall-ink-rgb: 21 23 27;
+  --wall-ink: rgb(var(--wall-ink-rgb));
   --wall-label: #23262c;
   --qr-face: #dce5fa;
   --wall:
@@ -37,14 +41,17 @@
     #f3f2f7;
   --glass: rgb(255 255 255 / 52%);
   --glass-strong: rgb(255 255 255 / 78%);
+  --panel: rgb(255 255 255 / 82%);
   --glass-line: rgb(255 255 255 / 70%);
   --glass-shadow: 0 18px 50px -18px rgb(20 24 40 / 35%), 0 1px 0 rgb(255 255 255 / 60%) inset;
   --letter-bg: linear-gradient(155deg, #2c2f37, #101216);
   --letter: #f6f6f3;
   --radius: 10px;
   --radius-sm: 7px;
-  --creator: #4b50ce;
+  --creator-rgb: 75 80 206;
+  --creator: rgb(var(--creator-rgb));
   --creator-wash: rgb(94 105 235 / 10%);
+  --screen-h: 100vh;
   --bar-h: 44px;
   --page-w: 1080px;
   --gutter: max(clamp(16px, 4vw, 40px), env(safe-area-inset-left), env(safe-area-inset-right));
@@ -52,7 +59,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --creator: #b7bfff;
+    --creator-rgb: 183 191 255;
     --creator-wash: rgb(155 157 255 / 14%);
     --bg: #121418;
     --surface: #1b1e24;
@@ -71,10 +78,11 @@
     --warn-text: #f6d27f;
     --info-bg: #232934;
     --info-text: #c3cbd6;
-    --danger: #ff7b6e;
+    --danger-rgb: 255 123 110;
+    --danger-hover: #fb8b81;
     --danger-soft: #3a1f1d;
-    --ok: #6fcf82;
-    --wall-ink: #eef0f3;
+    --ok-rgb: 111 207 130;
+    --wall-ink-rgb: 238 240 243;
     --wall-label: #e9ebef;
     --qr-face: #b4c7ee;
     --wall:
@@ -84,6 +92,7 @@
       #0b0c10;
     --glass: rgb(36 38 48 / 55%);
     --glass-strong: rgb(52 55 68 / 80%);
+    --panel: rgb(29 32 39 / 83%);
     --glass-line: rgb(255 255 255 / 10%);
     --glass-shadow: 0 18px 50px -18px rgb(0 0 0 / 70%), 0 1px 0 rgb(255 255 255 / 8%) inset;
     --letter-bg: linear-gradient(155deg, #f3f3f0, #d2d5da);
@@ -91,6 +100,10 @@
     --shadow: 0 1px 2px rgb(0 0 0 / 40%);
     --shadow-lg: 0 10px 30px rgb(0 0 0 / 50%);
   }
+}
+
+@supports (height: 100dvh) {
+  :root { --screen-h: 100dvh; }
 }
 
 *,
@@ -116,7 +129,7 @@ body {
 /* Paint behind the live viewport too as the mobile browser bars move. */
 body.public,
 body:has(.home:not([hidden])) {
-  height: 100dvh;
+  height: var(--screen-h);
   background: var(--wall);
 }
 
@@ -147,6 +160,15 @@ body.public,
 
 [hidden] {
   display: none !important;
+}
+
+/* ui/menu.ts. The browser lays its own popover over the page. */
+[popover] {
+  z-index: 20;
+}
+
+[popover]:not(.open) {
+  display: none;
 }
 
 h1,
@@ -219,7 +241,7 @@ select {
 
 .shell {
   height: 100vh;
-  height: 100dvh;
+  height: var(--screen-h);
   position: relative;
 }
 
@@ -363,7 +385,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   min-width: 0;
   font-size: 14px;
   font-weight: 450;
-  color: color-mix(in srgb, var(--wall-ink) 64%, transparent);
+  color: rgb(var(--wall-ink-rgb) / 64%);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -432,7 +454,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 /* --------------------------------------------------------------- home --- */
 
 .home {
-  --home-top: max(clamp(56px, 11dvh, 120px), calc(68px + env(safe-area-inset-top)));
+  --home-top: max(clamp(56px, var(--screen-h) * 0.11, 120px), calc(68px + env(safe-area-inset-top)));
   display: flex;
   flex-direction: column;
   overflow: auto;
@@ -827,7 +849,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 .new-version span { margin-right: 4px; }
 .new-version .button { min-height: 36px; }
 
-@media (width <= 640px) {
+@media (max-width: 640px) {
   .new-version span { flex-basis: 100%; }
 }
 
@@ -883,6 +905,7 @@ body.resizing .line::after {
 }
 
 body.resizing {
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1126,6 +1149,7 @@ body.resizing .app-frame {
   text-align: center;
   letter-spacing: 0.08em;
   color: var(--accent);
+  -webkit-user-select: all;
   user-select: all;
 }
 
@@ -1173,6 +1197,7 @@ body.resizing .app-frame {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1304,7 +1329,8 @@ body.resizing .app-frame {
 }
 
 .runtime-note code {
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  background: rgb(128 128 128 / 16%);
+  -webkit-user-select: all;
   user-select: all;
 }
 
@@ -1332,6 +1358,7 @@ body.resizing .app-frame {
   place-items: center;
   color: var(--text);
   background: var(--glass);
+  -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
   box-shadow: var(--glass-shadow);
   cursor: pointer;
@@ -1427,7 +1454,7 @@ body.resizing .app-frame {
 .work-runs button time { color: var(--muted); text-align: right; }
 .card-route { font-size: 13px; font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
 .chat-drawer .conv-head { min-height: 44px; padding: 4px 14px 6px 20px; }
-@media (width <= 400px) {
+@media (max-width: 400px) {
   .work-bar { padding-inline: 8px; }
   .work-bar > button:not(.icon-button) { font-size: 12px; padding-inline: 6px; }
 }
@@ -1859,7 +1886,7 @@ body.resizing .app-frame {
 }
 
 .composer:focus-within {
-  border-color: color-mix(in srgb, var(--creator) 50%, transparent);
+  border-color: rgb(var(--creator-rgb) / 50%);
   box-shadow: 0 0 0 3px var(--creator-wash), 0 8px 24px -9px #545cd94a;
 }
 
@@ -1868,7 +1895,7 @@ body.resizing .app-frame {
   min-width: 0;
   resize: none;
   min-height: 38px;
-  max-height: min(200px, 28dvh);
+  max-height: min(200px, var(--screen-h) * 0.28);
   padding: 8px;
   font-size: 15px;
   border: none;
@@ -2471,7 +2498,7 @@ body.resizing .app-frame {
 /* Clarifications and their answers stay in the conversation. */
 .question-card {
   gap: 12px;
-  border-color: color-mix(in srgb, var(--creator) 18%, transparent);
+  border-color: rgb(var(--creator-rgb) / 18%);
 }
 
 .question-source,
@@ -2554,7 +2581,7 @@ body.resizing .app-frame {
   field-sizing: content;
   resize: vertical;
   min-height: 40px;
-  max-height: 28dvh;
+  max-height: calc(var(--screen-h) * 0.28);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--surface);
@@ -2873,6 +2900,7 @@ body.resizing .app-frame {
 
 .ai-url {
   overflow-wrap: anywhere;
+  -webkit-user-select: all;
   user-select: all;
 }
 
@@ -2988,7 +3016,8 @@ body.resizing .app-frame {
   padding: 0;
   border: 1px solid var(--glass-line);
   border-radius: 24px;
-  background: color-mix(in srgb, var(--surface) 62%, var(--glass));
+  background: var(--panel);
+  -webkit-backdrop-filter: blur(32px);
   backdrop-filter: blur(32px);
   color: var(--text);
   box-shadow: var(--glass-shadow);
@@ -2996,6 +3025,7 @@ body.resizing .app-frame {
 
 .make-dialog::backdrop {
   background: rgb(10 14 20 / 16%);
+  -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
 
@@ -3052,7 +3082,7 @@ body.resizing .app-frame {
 }
 
 .button.delete-confirm:enabled:hover {
-  background: color-mix(in srgb, var(--danger) 85%, var(--text));
+  background: var(--danger-hover);
 }
 
 /* The built-in Creator shares the home's wallpaper and follows the size
@@ -3139,7 +3169,6 @@ body.resizing .app-frame {
 }
 
 .creator-projects {
-  container-type: inline-size;
   --app-size: 34px;
   margin-top: 28px;
   text-align: left;
@@ -3184,15 +3213,13 @@ body.resizing .app-frame {
 .creator-edit .icon { width: 16px; height: 16px; opacity: 0.7; transition: transform 0.16s; }
 .creator-edit:is(:hover, :focus-visible) { background: var(--glass-strong); }
 
-@container (width < 240px) {
-  .creator-edit small,
-  .creator-edit > .icon { display: none; }
-}
+:where(.creator-projects[data-under~="w240"]) .creator-edit small,
+:where(.creator-projects[data-under~="w240"]) .creator-edit > .icon { display: none; }
 
-/* The preview has its own origin and sits alongside the owner's tools. */
+/* The preview has its own origin and sits alongside the owner's tools. data-under: tellSize (ui/dom.ts). */
 .maker {
   --bar-h: 52px;
-  container: maker / size;
+  contain: layout;
   position: relative;
   display: flex;
   height: 100%;
@@ -3303,7 +3330,7 @@ body.resizing .maker-frame { pointer-events: none; }
   flex-direction: column;
   min-height: 0;
   margin: 10px 10px 10px 0;
-  background: color-mix(in srgb, var(--surface) 62%, var(--glass));
+  background: var(--panel);
   border-radius: 20px;
   border: 1px solid var(--glass-line);
   box-shadow: 0 8px 26px -16px rgb(32 34 70 / 22%);
@@ -3448,67 +3475,57 @@ body.resizing .maker-frame { pointer-events: none; }
 .maker-toggle .wide-toggle { display: inline-flex; }
 .maker-toggle .narrow-toggle { display: none; }
 
-@container maker (width < 640px) {
-  .maker-side {
-    position: absolute;
-    inset: var(--bar-h) 0 0;
-    width: auto;
-    margin: 0 8px 8px;
-  }
-
-  /* Keep the preview frame alive but out of the focus order behind the panel. */
-  .maker-view:has(+ .maker-side:not([hidden])) .maker-frame-box {
-    visibility: hidden;
-  }
-
-  .maker-toggle {
-    min-height: 36px;
-    width: auto;
-    padding-inline: 10px;
-    border-radius: 18px;
-    color: var(--creator);
-    background: var(--glass-strong);
-  }
-
-  .maker-toggle .wide-toggle { display: none; }
-  .maker-toggle .narrow-toggle { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 550; }
-  .maker-bar .maker-projects > span:last-child { display: inline; }
-  .maker-view:has(+ .maker-side:not([hidden])) .maker-bar .segmented,
-  .maker-view:has(+ .maker-side:not([hidden])) .maker-bar .segmented + button { display: none; }
+:where(.maker[data-under~="w640"]) .maker-side {
+  position: absolute;
+  inset: var(--bar-h) 0 0;
+  width: auto;
+  margin: 0 8px 8px;
 }
 
-@container maker (width < 860px) {
-  .maker-projects > span:last-child { display: none; }
-  .maker-bar { gap: 1px; }
+/* Keep the preview frame alive but out of the focus order behind the panel. */
+:where(.maker[data-under~="w640"]) .maker-view:has(+ .maker-side:not([hidden])) .maker-frame-box {
+  visibility: hidden;
 }
 
-@container maker (width < 430px) {
-  .maker-bar { padding-inline: 4px; }
-  .maker-bar .segmented label { padding-inline: 6px; }
-  .maker-frame-box { margin-inline: 8px; }
-  .maker-view:has(+ .maker-side[hidden]) .maker-projects > span:last-child { display: none; }
-  .maker-view:has(+ .maker-side[hidden]) .maker-toggle { padding-inline: 6px; }
-  .maker-toggle .icon { width: 16px; height: 16px; }
+:where(.maker[data-under~="w640"]) .maker-toggle {
+  min-height: 36px;
+  width: auto;
+  padding-inline: 10px;
+  border-radius: 18px;
+  color: var(--creator);
+  background: var(--glass-strong);
 }
 
-@container maker (width < 350px) {
-  .maker-bar .maker-projects > span:last-child { display: none; }
-  .maker-head { padding-inline: 10px; }
-  .maker-actions .button { min-height: 30px; }
-  .maker-tabs { gap: 8px; padding-inline: 10px; }
-  .conv-head { padding: 4px; }
-  .conv-head .segmented label { padding-inline: 5px; }
-}
+:where(.maker[data-under~="w640"]) .maker-toggle .wide-toggle { display: none; }
+:where(.maker[data-under~="w640"]) .maker-toggle .narrow-toggle { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 550; }
+:where(.maker[data-under~="w640"]) .maker-bar .maker-projects > span:last-child { display: inline; }
+:where(.maker[data-under~="w640"]) .maker-view:has(+ .maker-side:not([hidden])) .maker-bar .segmented,
+:where(.maker[data-under~="w640"]) .maker-view:has(+ .maker-side:not([hidden])) .maker-bar .segmented + button { display: none; }
 
-@container maker (height < 560px) {
-  .maker-head { padding-block: 2px; }
-  .maker-panel { flex: 1 0 230px; }
-  .panel-chat { overflow: auto; }
-  .conv-head { min-height: 40px; }
-  .conv .messages { flex: 1 0 100px; }
-  .conv .composer { margin: 4px 8px 8px; padding: 5px; }
-  .conv .composer textarea { height: 36px; }
-}
+:where(.maker[data-under~="w860"]) .maker-projects > span:last-child { display: none; }
+:where(.maker[data-under~="w860"]) .maker-bar { gap: 1px; }
+
+:where(.maker[data-under~="w430"]) .maker-bar { padding-inline: 4px; }
+:where(.maker[data-under~="w430"]) .maker-bar .segmented label { padding-inline: 6px; }
+:where(.maker[data-under~="w430"]) .maker-frame-box { margin-inline: 8px; }
+:where(.maker[data-under~="w430"]) .maker-view:has(+ .maker-side[hidden]) .maker-projects > span:last-child { display: none; }
+:where(.maker[data-under~="w430"]) .maker-view:has(+ .maker-side[hidden]) .maker-toggle { padding-inline: 6px; }
+:where(.maker[data-under~="w430"]) .maker-toggle .icon { width: 16px; height: 16px; }
+
+:where(.maker[data-under~="w350"]) .maker-bar .maker-projects > span:last-child { display: none; }
+:where(.maker[data-under~="w350"]) .maker-head { padding-inline: 10px; }
+:where(.maker[data-under~="w350"]) .maker-actions .button { min-height: 30px; }
+:where(.maker[data-under~="w350"]) .maker-tabs { gap: 8px; padding-inline: 10px; }
+:where(.maker[data-under~="w350"]) .conv-head { padding: 4px; }
+:where(.maker[data-under~="w350"]) .conv-head .segmented label { padding-inline: 5px; }
+
+:where(.maker[data-under~="h560"]) .maker-head { padding-block: 2px; }
+:where(.maker[data-under~="h560"]) .maker-panel { flex: 1 0 230px; }
+:where(.maker[data-under~="h560"]) .panel-chat { overflow: auto; }
+:where(.maker[data-under~="h560"]) .conv-head { min-height: 40px; }
+:where(.maker[data-under~="h560"]) .conv .messages { flex: 1 0 100px; }
+:where(.maker[data-under~="h560"]) .conv .composer { margin: 4px 8px 8px; padding: 5px; }
+:where(.maker[data-under~="h560"]) .conv .composer textarea { height: 36px; }
 
 /* Its versions, the newest first. */
 .versions {
@@ -3626,11 +3643,11 @@ body.resizing .maker-frame { pointer-events: none; }
 }
 
 .status-added {
-  background: color-mix(in srgb, var(--ok) 18%, var(--surface));
+  background: rgb(var(--ok-rgb) / 18%);
 }
 
 .status-removed {
-  background: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  background: rgb(var(--danger-rgb) / 16%);
 }
 
 .file-path {
@@ -3662,11 +3679,11 @@ body.resizing .maker-frame { pointer-events: none; }
 }
 
 .diff-line.add {
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  background: rgb(var(--ok-rgb) / 14%);
 }
 
 .diff-line.del {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  background: rgb(var(--danger-rgb) / 12%);
 }
 
 .diff-line.hunk {
@@ -3695,6 +3712,7 @@ body.resizing .maker-frame { pointer-events: none; }
 
 .chat-drawer::backdrop {
   background: rgb(19 20 49 / 7%);
+  -webkit-backdrop-filter: blur(1.5px);
   backdrop-filter: blur(1.5px);
 }
 
@@ -3708,12 +3726,13 @@ body.resizing .maker-frame { pointer-events: none; }
   display: flex;
   flex-direction: column;
   width: min(540px, 100vw - 2 * var(--chat-gap));
-  height: calc(100dvh - 2 * var(--chat-gap));
-  max-height: 100dvh;
+  height: calc(var(--screen-h) - 2 * var(--chat-gap));
+  max-height: var(--screen-h);
   border: 1px solid var(--glass-line);
   border-radius: 28px;
-  background: color-mix(in srgb, var(--surface) 54%, var(--glass));
+  background: var(--panel);
   box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(36px) saturate(130%);
   backdrop-filter: blur(36px) saturate(130%);
   overflow: hidden;
   transition: width 0.2s ease;
@@ -3727,25 +3746,21 @@ body.resizing .maker-frame { pointer-events: none; }
   padding-inline: max(22px, (100% - 760px) / 2);
 }
 
-@container maker (width >= 720px) {
-  .maker-side.wide {
-    width: min(660px, 100% - 300px, 62%);
-  }
+:where(.maker:not([data-under~="w720"])) .maker-side.wide {
+  width: min(660px, 100% - 300px, 62%);
 }
 
-@container maker (width < 720px) {
-  .maker-side .expand-chat { display: none; }
-}
+:where(.maker[data-under~="w720"]) .maker-side .expand-chat { display: none; }
 
-@media (width <= 740px) {
+@media (max-width: 740px) {
   .chat-drawer .expand-chat {
     display: none;
   }
 }
 
-@media (width <= 550px) {
+@media (max-width: 550px) {
   .chat-drawer, .chat-drawer.wide {
-    height: 100dvh;
+    height: var(--screen-h);
     inset: 0;
     width: 100%;
     border: 0;
@@ -3757,7 +3772,7 @@ body.resizing .maker-frame { pointer-events: none; }
   }
 }
 
-@media (width <= 380px) {
+@media (max-width: 380px) {
   #pane-chat > .conv-head,
   .conv-head {
     padding-inline: 6px;
@@ -3822,7 +3837,7 @@ body.resizing .maker-frame { pointer-events: none; }
   position: fixed;
   z-index: 30;
   width: min(340px, calc(100vw - 24px));
-  max-height: calc(100dvh - 24px);
+  max-height: calc(var(--screen-h) - 24px);
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -3913,7 +3928,7 @@ body.resizing .maker-frame { pointer-events: none; }
 /* An app's storage: where else it is kept, and each time it was kept there, to bring back. */
 .storage-dialog {
   width: min(560px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  max-height: calc(var(--screen-h) - 32px);
 }
 
 .storage-frame {
@@ -4334,8 +4349,8 @@ body.resizing .maker-frame { pointer-events: none; }
   color: var(--wall-ink);
   background: var(--glass-strong);
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(28px) saturate(170%);
   -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
 }
 
 .bar-pop h2 {
@@ -4347,7 +4362,7 @@ body.resizing .maker-frame { pointer-events: none; }
   margin-top: 6px;
   font-size: 13px;
   line-height: 1.45;
-  color: color-mix(in srgb, var(--wall-ink) 72%, transparent);
+  color: rgb(var(--wall-ink-rgb) / 72%);
 }
 
 #steer-preview,
@@ -4367,7 +4382,7 @@ body.resizing .maker-frame { pointer-events: none; }
 .steer-qr {
   display: grid;
   place-items: center;
-  width: min(100%, 244px, 44dvh);
+  width: min(100%, 244px, var(--screen-h) * 0.44);
   aspect-ratio: 1;
   margin: 2px auto 16px;
 }
@@ -4378,7 +4393,7 @@ body.resizing .maker-frame { pointer-events: none; }
 }
 
 #steer-pop {
-  max-height: calc(100dvh - 80px - env(safe-area-inset-top));
+  max-height: calc(var(--screen-h) - 80px - env(safe-area-inset-top));
   overflow: auto;
 }
 
@@ -4404,8 +4419,8 @@ body.resizing .maker-frame { pointer-events: none; }
   border: 1px solid var(--glass-line);
   border-radius: 22px;
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(28px) saturate(170%);
   -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
   font: 550 13px/1.4 var(--font);
   cursor: pointer;
   transition: background-color 0.15s;
@@ -4473,7 +4488,7 @@ body.resizing .maker-frame { pointer-events: none; }
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--wall-ink) 30%, transparent);
+  background: rgb(var(--wall-ink-rgb) / 30%);
 }
 
 .steer-live .steer-dot {
@@ -4503,8 +4518,8 @@ body.resizing .maker-frame { pointer-events: none; }
   background: var(--glass);
   border: 1px solid var(--glass-line);
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(24px) saturate(170%);
   -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
 }
 
 .dock-item {
@@ -4549,8 +4564,8 @@ body.resizing .maker-frame { pointer-events: none; }
   background: var(--glass-strong);
   border: 1px solid var(--glass-line);
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(24px) saturate(170%);
   -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
 }
 
 .dock-menu a {
@@ -4573,7 +4588,7 @@ body.resizing .maker-frame { pointer-events: none; }
 }
 
 .dock-item.soon {
-  color: color-mix(in srgb, var(--wall-ink) 78%, transparent);
+  color: rgb(var(--wall-ink-rgb) / 78%);
 }
 
 /* A public home's foot: the dock with its buttons alone, and under it, in small type, how ytre opens and its license. */
@@ -4683,7 +4698,7 @@ body.setup-page {
   margin: auto auto 0;
   width: 100%;
   max-width: 520px;
-  max-height: calc(100dvh - 16px - env(safe-area-inset-top));
+  max-height: calc(var(--screen-h) - 16px - env(safe-area-inset-top));
   overflow: auto;
   overscroll-behavior: contain;
   padding: 22px max(22px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
@@ -4696,6 +4711,7 @@ body.setup-page {
 
 .add-sheet::backdrop {
   background: rgb(10 12 18 / 35%);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
 }
 
@@ -4988,7 +5004,7 @@ body.setup-page {
 .split-tools {
   margin: auto;
   width: min(20rem, 100% - 24px);
-  max-height: calc(100dvh - 24px);
+  max-height: calc(var(--screen-h) - 24px);
   overflow: auto;
 }
 
@@ -5028,8 +5044,8 @@ body.setup-page {
   margin: auto;
   padding: 24px;
   background: var(--glass-strong);
-  backdrop-filter: blur(28px) saturate(160%);
   -webkit-backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(28px) saturate(160%);
   box-shadow: var(--glass-shadow);
   border: 1px solid var(--glass-line);
   border-radius: 22px;
@@ -5067,10 +5083,10 @@ body.setup-page {
 
 /* WebViews keep document content inside a separate, script-free frame. */
 .web-view {
+  contain: layout;
   height: 100%;
   display: flex;
   flex-direction: column;
-  container-type: inline-size;
   color: var(--text);
   background: var(--surface);
 }
@@ -5088,7 +5104,7 @@ body.setup-page {
 .view-strip[aria-busy="true"] { cursor: progress; }
 .web-view .error-line { padding-inline: 12px; }
 .view-frame { flex: 1; min-height: 0; width: 100%; display: block; border: 0; }
-.guest-view { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.guest-view { height: var(--screen-h); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .guest-view > :not(iframe) { padding: 16px; }
 /* The Views on the home: each a small picture of its content, with its name under it. */
 .home-views { display: flex; flex-direction: column; gap: 16px; margin-top: 44px; }
@@ -5119,11 +5135,9 @@ body.setup-page {
 .view-rows fieldset { display: grid; gap: 8px; margin: 0; border: 0; border-radius: 16px; padding: 12px; min-width: 0; background: var(--accent-soft); }
 .view-rows fieldset .icon-button { justify-self: end; }
 .view-compose input { min-width: 0; width: 100%; }
-@container (max-width: 440px) {
-  .view-strip { padding: 6px; gap: 4px; }
-  .view-strip > span { flex-basis: 100%; }
-  .view-strip .button { font-size: 13px; padding: 6px 8px; }
-}
+:where(.web-view[data-under~="w441"]) .view-strip { padding: 6px; gap: 4px; }
+:where(.web-view[data-under~="w441"]) .view-strip > span { flex-basis: 100%; }
+:where(.web-view[data-under~="w441"]) .view-strip .button { font-size: 13px; padding: 6px 8px; }
 
 /* What a conversation's turn waits on, over its status and composer. */
 .conv-held { flex: 0 1 auto; max-height: 62%; padding: 10px 14px; overflow-y: auto; }
@@ -5168,7 +5182,7 @@ body.setup-page {
 .setup-scan { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; padding: 20px; border-radius: 18px; background: var(--surface); }
 .setup-scan > div { display: grid; flex: 1 1 240px; gap: 6px; }
 .setup-scan img { border-radius: 6px; background: #fff; image-rendering: pixelated; }
-.setup-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.setup-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(var(--screen-h) - 32px); overflow-y: auto; }
 .setup-dialog[open] { display: grid; gap: 10px; padding: 26px; }
 .make-dialog form.setup-form { padding: 0; }
 .setup-form { display: grid; gap: 16px; }
@@ -5186,4 +5200,4 @@ body.setup-page {
 .setup-form .switch-row { padding: 0; border: 0; background: none; }
 .setup-steps { display: grid; gap: 14px; margin: 0; padding: 18px 18px 18px 38px; border-radius: var(--radius); background: var(--surface); }
 .setup-steps p { margin-top: 8px; }
-.setup-secret { font-family: var(--mono); overflow-wrap: anywhere; user-select: all; }
+.setup-secret { font-family: var(--mono); overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }

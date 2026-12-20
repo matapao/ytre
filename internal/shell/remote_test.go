@@ -488,10 +488,9 @@ func (r *remoteEnv) code() (code, link string) {
 	res, b := r.do("POST", "/shell/remote/code", `{"apps":["demo"]}`, nil)
 	var c struct {
 		Code  string
-		Links []struct{ Way, Link, QR string }
+		Links []struct{ Way, Link string }
 	}
-	if res.StatusCode != 200 || json.Unmarshal([]byte(b), &c) != nil || len(c.Links) != 1 || c.Links[0].Way != "relay" ||
-		!strings.HasPrefix(c.Links[0].QR, "data:image/png;base64,") {
+	if res.StatusCode != 200 || json.Unmarshal([]byte(b), &c) != nil || len(c.Links) != 1 || c.Links[0].Way != "relay" {
 		r.t.Fatalf("a code: %d %s", res.StatusCode, b)
 	}
 	return c.Code, c.Links[0].Link

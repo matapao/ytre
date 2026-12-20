@@ -11,9 +11,18 @@ if (role === "legacy") {
   const parse = JSON.parse;
   JSON.parse = (s, reviver) => parse(s, reviver && ((key, value) => reviver(key, value)));
   delete JSON.rawJSON;
+  // As in a browser without popovers: a button's press opens nothing by itself, and no style of the browser's hides one.
+  for (const name of ["showPopover", "hidePopover", "togglePopover"]) delete HTMLElement.prototype[name];
+  addEventListener("click", (event) => { if (event.target.closest?.("[popovertarget]")) event.preventDefault(); }, true);
+  const open = new CSSStyleSheet();
+  open.replaceSync("[popover].open { display: block }");
+  document.adoptedStyleSheets = [open];
+  for (const name of ["toSorted", "toReversed", "toSpliced", "with"]) delete Array.prototype[name];
+  delete AbortSignal.timeout;
 }
 Object.defineProperty(navigator, "languages", { value: [locale] });
 const { w, lang, product, program } = await import("/shell/js/words.js");
+const { qrImage } = await import("/shell/js/qr.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
@@ -182,8 +191,8 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/remote/devices/phone/approve": return json({ error: "not its code" }, 403);
     case "/shell/remote/code": {
       const scope = JSON.parse(body);
-      const links = [{ way: "relay", link: "fixture", qr: "/shell/icon.svg" }];
-      if (directLink) links.push({ way: "direct", link: directLink, qr: "/shell/icon.svg?direct" });
+      const links = [{ way: "relay", link: "fixture"}];
+      if (directLink) links.push({ way: "direct", link: directLink });
       return json({ scope, until: inFiveMinutes(), root: scope.all ? "ab1290ef".repeat(8) : undefined, code: "demo", links, directCert,
         directRoot: directCert && "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" });
     }
@@ -444,7 +453,7 @@ async function directPairing() {
   await showDeviceCode(scope);
   const [relay, direct] = dialog.querySelectorAll(".remote-code");
   check(dialog.textContent.includes(w("deviceDirectTLS")) && direct.querySelector("img").alt === w("pairQR") &&
-    direct.querySelector("img").src.endsWith("/shell/icon.svg?direct") && relay.querySelector("img").src.endsWith("/shell/icon.svg") &&
+    direct.querySelector("img").src === qrImage(directLink, "#fff") && relay.querySelector("img").src === qrImage("fixture", "#fff") &&
     direct.textContent.includes(w("directTrust")) && direct.textContent.includes("BA78 16BF") &&
     relay.textContent.includes(w("codeRoot")) && relay.textContent.includes("AB12 90EF") && !relay.querySelector("button"),
     "mixed up the direct and relay certificates");
@@ -486,7 +495,7 @@ async function guestPairing() {
     const request = JSON.parse(init.body);
     codes.push(request);
     return json({ scope: { ...request, all: mixed, apps: null, edit: false }, code: "demo", until: inFiveMinutes(),
-      links: [{ way: legacy ? "direct" : "relay", link: legacy ? "http://127.0.0.1/pair" : "https://example.invalid/pair", qr: "/shell/icon.svg" }] });
+      links: [{ way: legacy ? "direct" : "relay", link: legacy ? "http://127.0.0.1/pair" : "https://example.invalid/pair" }] });
   };
   const dialog = query("#device-dialog");
   const submit = () => dialog.querySelector(".primary").click();
@@ -1324,17 +1333,45 @@ async function settingsPages() {
   await until(() => !query("#home").hidden, "did not close settings");
 }
 
+/** A menu by its button opens over the page, one at a time, and closes by the button or a press beside it. */
+async function menus() {
+  location.hash = "";
+  await until(() => !query("#home").hidden, "no home for the menus");
+  const button = query("#to-remote"), menu = query("#remote-menu");
+  check(!button.hidden || seat, "no sign for the menu");
+  if (seat) return;
+  const open = () => menu.matches(".open") && menu.getClientRects().length > 0;
+  check(!open(), "a menu was open before it was asked for");
+  button.click();
+  await until(open, "a menu did not open");
+  const at = menu.getBoundingClientRect();
+  check(menu.contains(document.elementFromPoint(at.left + at.width / 2, at.top + 12)), "the page lies over its menu");
+  button.click();
+  await until(() => !open(), "a menu's button did not close it");
+  if (role !== "legacy") return; // the browser's own takes only a real press and key
+  button.click();
+  check(open() && button.getAttribute("aria-expanded") === "true", "a menu does not say it is open");
+  menu.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  check(open(), "a press in a menu closed it");
+  query("#home").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  check(!open() && button.getAttribute("aria-expanded") === "false", "a press beside a menu left it open");
+  button.click();
+  menu.querySelector("input").focus();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  check(!open() && document.activeElement === button, "Escape left a menu open or lost the keyboard's place");
+}
+
 async function resize() {
   const seen = () => requests.filter((r) => r.path.endsWith("/seen")).length;
   const preview = query("#live-preview");
   check(!preview.checked, "live preview must start off");
   query("#to-preview").click();
-  check(query("#preview-pop:popover-open .muted")?.getClientRects().length, "preview warning hidden");
+  check(query("#preview-pop.open .muted")?.getClientRects().length, "preview warning hidden");
   preview.click();
   check(query("#to-preview").getAttribute("aria-pressed") === "true", "preview status missing");
   location.hash = "split=cols&p=a,b";
   await until(() => query("#stage .line"), "no divider");
-  check(!query("#preview-pop:popover-open"), "preview menu stayed over the apps");
+  check(!query("#preview-pop.open"), "preview menu stayed over the apps");
   const first = seen();
   check(first === (seat ? 0 : 2), "wrong /seen count");
   const [a, b] = document.querySelectorAll("#stage .app-frame");
@@ -1991,6 +2028,7 @@ async function exercise() {
     await settings();
     await settingsPages();
   }
+  await menus();
   await resize();
   await layoutOrReplacement();
 }

@@ -200,7 +200,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		return nil, err
 	}
 	srv.SetMCPAuth(s.mcpAuth)
-	s.rooms = rooms.New(qrImage)
+	s.rooms = rooms.New()
 	context.AfterFunc(ctx, s.rooms.Close)
 	context.AfterFunc(ctx, s.resources.Close)
 	s.binding = make(chan struct{}, 64)
@@ -708,7 +708,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+resourcesModule, pageModule("resources.js"))
 	mux.HandleFunc("GET "+actionsModule, pageModule("actions.js"))
 	mux.HandleFunc("GET "+roomsModule, pageModule("rooms.js"))
-	mux.HandleFunc("GET "+roomsLegacy, pageModule("rooms.legacy.js"))
+	mux.HandleFunc("GET "+qrModule, pageModule("qr.js"))
 	s.makingRoutes(mux)
 	s.storageRoutes(mux)
 	s.catalogueRoutes(mux)

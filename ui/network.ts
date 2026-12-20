@@ -3,6 +3,7 @@
 
 import { api, errorMessage, errorStatus } from "./api.js";
 import { byId as $, h } from "./dom.js";
+import { qrImage } from "./qr.js";
 import { type Choice, heading, networkForm, problem, type Setup, zone } from "./setup.js";
 import { product, w } from "./words.js";
 
@@ -21,7 +22,7 @@ export async function hostSetup(): Promise<Setup | null> {
 }
 
 const hotspotCode = (s: Setup): HTMLElement | null => s.joinCode
-  ? h("figure", { class: "remote-qr" }, h("img", { src: s.joinCode, alt: w("setupScan"), width: 200, height: 200 })) : null;
+  ? h("figure", { class: "remote-qr" }, h("img", { src: qrImage(s.joinCode, "#fff"), alt: w("setupScan"), width: 200, height: 200 })) : null;
 
 /** Fills the screen until the computer is set up, from a phone or here. */
 export function firstSetup(s: Setup): void {

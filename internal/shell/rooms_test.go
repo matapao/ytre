@@ -45,8 +45,8 @@ func roomsAt(t *testing.T, client *http.Client, url string, origins ...string) (
 
 // heard is what the tests read of the rooms' answers.
 type heard struct {
-	Room, Owner, Code, QR, Invite, Ticket, Resume string
-	Rooms                                         []struct{ Room string }
+	Room, Owner, Code, Invite, Ticket, Resume string
+	Rooms                                     []struct{ Room string }
 }
 
 // say sends an event, as a page does, and reads to the first answer of typ.
@@ -98,10 +98,9 @@ func client(t *testing.T, c *http.Client, url string) {
 	}
 	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
-	// The module, or the classic script for older browsers, which sets webappsRooms.
 	want := "export async function connect"
-	if strings.HasSuffix(url, roomsLegacy) {
-		want = "webappsRooms"
+	if strings.HasSuffix(url, qrModule) {
+		want = "export function qrImage"
 	}
 	if res.StatusCode != 200 || !strings.Contains(string(b), want) ||
 		!strings.HasPrefix(res.Header.Get("Content-Type"), "text/javascript") {
@@ -135,13 +134,10 @@ func TestRooms(t *testing.T) {
 		t.Fatalf("the shell's own page: %d", st)
 	}
 	client(t, local, demo+roomsModule)
-	client(t, local, demo+roomsLegacy)
+	client(t, local, demo+qrModule)
 	screen, _ := roomsAt(t, local, socket, demo)
 	opened := say(t, screen, rooms.TypeOpen, map[string]any{"code": true}, rooms.TypeOpened)
 	say(t, screen, rooms.TypeJoin, map[string]any{"room": opened.Room, "owner": opened.Owner, "observer": true}, rooms.TypeWelcome)
-	if qr := say(t, screen, rooms.TypeQR, map[string]string{"text": demo + "/apps/demo/#webapps.room=x"}, rooms.TypeQRCode); !strings.HasPrefix(qr.QR, "data:image/png;base64,") {
-		t.Fatalf("qr: %v", qr)
-	}
 
 	// A device: once approved, from the app's page on it alone.
 	device := *r.device
@@ -164,16 +160,12 @@ func TestRooms(t *testing.T) {
 		}
 	}
 	client(t, &device, "https://"+remoteName+roomsModule)
-	client(t, &device, "https://"+remoteName+roomsLegacy)
+	client(t, &device, "https://"+remoteName+qrModule)
 	pad, _ := roomsAt(t, &device, wss, "https://"+remoteName)
 	say(t, pad, rooms.TypeJoin, map[string]any{"code": opened.Code, "role": "pad"}, rooms.TypeWelcome)
 	hear(t, screen, rooms.TypeMembers)
 	if err := pad.Write(t.Context(), websocket.MessageBinary, []byte{0, 255, 0, 7}); err != nil {
 		t.Fatal(err)
-	}
-	// Its QR codes are of its own name's links.
-	if qr := say(t, pad, rooms.TypeQR, map[string]string{"text": "https://" + remoteName + "/apps/demo/"}, rooms.TypeQRCode); qr.QR == "" {
-		t.Fatalf("its qr: %v", qr)
 	}
 
 	if res, _ := r.do("PUT", "/shell/remote/devices/"+pairedID, `{"revision":2,"apps":["other"]}`, nil); res.StatusCode != 204 {
@@ -191,8 +183,8 @@ func TestRooms(t *testing.T) {
 		t.Fatalf("the home's socket: %d", st)
 	}
 	client(t, &device, "https://"+pubName+roomsModule)
-	client(t, &device, "https://"+pubName+roomsLegacy)
-	for _, p := range []string{roomsModule, roomsLegacy} {
+	client(t, &device, "https://"+pubName+qrModule)
+	for _, p := range []string{roomsModule, qrModule} {
 		if st, _, _ := r.fetch("GET", homeName, p); st != 404 {
 			t.Fatalf("the home's client %s: %d", p, st)
 		}

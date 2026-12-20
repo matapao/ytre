@@ -2,6 +2,7 @@
 // time, and in the settings. Any other computer's network is its system's to set.
 import { api, errorMessage, errorStatus } from "./api.js";
 import { byId as $, h } from "./dom.js";
+import { qrImage } from "./qr.js";
 import { heading, networkForm, problem, zone } from "./setup.js";
 import { product, w } from "./words.js";
 const path = "/shell/setup";
@@ -19,7 +20,7 @@ export async function hostSetup() {
     }
 }
 const hotspotCode = (s) => s.joinCode
-    ? h("figure", { class: "remote-qr" }, h("img", { src: s.joinCode, alt: w("setupScan"), width: 200, height: 200 })) : null;
+    ? h("figure", { class: "remote-qr" }, h("img", { src: qrImage(s.joinCode, "#fff"), alt: w("setupScan"), width: 200, height: 200 })) : null;
 /** Fills the screen until the computer is set up, from a phone or here. */
 export function firstSetup(s) {
     const main = h("main", { class: "setup setup-screen" });

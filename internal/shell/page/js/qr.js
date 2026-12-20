@@ -1,26 +1,221 @@
-/* Built by ui/build-bundled.mjs. Includes uqr.
-
-MIT License
-
-Copyright (c) Project Nayuki
-Copyright (c) 2023 Anthony Fu <https://github.com/antfu>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-*/
-var w=(s=>(s[s.Border=-1]="Border",s[s.Data=0]="Data",s[s.Function=1]="Function",s[s.Position=2]="Position",s[s.Timing=3]="Timing",s[s.Alignment=4]="Alignment",s))(w||{}),D=[0,1],_=[1,0],F=[2,3],N=[3,2],H={L:D,M:_,Q:F,H:N},K=/^\d*$/,W=/^[A-Z0-9 $%*+./:-]*$/,b="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:",B=1,y=40,I=3,V=3,M=40,x=10,k=[[-1,7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],[-1,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28],[-1,13,22,18,26,18,24,18,22,20,24,28,26,24,20,30,24,28,28,26,30,28,30,30,30,30,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],[-1,17,28,22,16,22,28,26,26,24,28,24,28,22,24,24,30,28,28,26,28,30,24,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30]],L=[[-1,1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25],[-1,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49],[-1,1,1,2,2,4,4,6,6,8,8,8,10,12,16,12,17,16,18,21,20,23,23,25,27,29,34,34,35,38,40,43,45,48,51,53,56,59,62,65,68],[-1,1,1,2,4,4,4,5,6,8,8,11,11,16,16,18,16,19,21,25,25,25,34,30,32,35,37,40,42,45,48,51,54,57,60,63,66,70,74,77,81]],P=class{constructor(t,e,n,o){if(this.version=t,this.ecc=e,t<B||t>y)throw new RangeError("Version value out of range");if(o<-1||o>7)throw new RangeError("Mask value out of range");this.size=t*4+17;let r=Array.from({length:this.size}).fill(!1);for(let l=0;l<this.size;l++)this.modules.push(r.slice()),this.types.push(r.map(()=>0));this.drawFunctionPatterns();let i=this.addEccAndInterleave(n);if(this.drawCodewords(i),o===-1){let l=1e9;for(let a=0;a<8;a++){this.applyMask(a),this.drawFormatBits(a);let c=this.getPenaltyScore();c<l&&(o=a,l=c),this.applyMask(a)}}this.mask=o,this.applyMask(o),this.drawFormatBits(o)}size;mask;modules=[];types=[];getModule(t,e){return t>=0&&t<this.size&&e>=0&&e<this.size&&this.modules[e][t]}drawFunctionPatterns(){for(let n=0;n<this.size;n++)this.setFunctionModule(6,n,n%2===0,w.Timing),this.setFunctionModule(n,6,n%2===0,w.Timing);this.drawFinderPattern(3,3),this.drawFinderPattern(this.size-4,3),this.drawFinderPattern(3,this.size-4);let t=this.getAlignmentPatternPositions(),e=t.length;for(let n=0;n<e;n++)for(let o=0;o<e;o++)n===0&&o===0||n===0&&o===e-1||n===e-1&&o===0||this.drawAlignmentPattern(t[n],t[o]);this.drawFormatBits(0),this.drawVersion()}drawFormatBits(t){let e=this.ecc[1]<<3|t,n=e;for(let r=0;r<10;r++)n=n<<1^(n>>>9)*1335;let o=(e<<10|n)^21522;for(let r=0;r<=5;r++)this.setFunctionModule(8,r,d(o,r));this.setFunctionModule(8,7,d(o,6)),this.setFunctionModule(8,8,d(o,7)),this.setFunctionModule(7,8,d(o,8));for(let r=9;r<15;r++)this.setFunctionModule(14-r,8,d(o,r));for(let r=0;r<8;r++)this.setFunctionModule(this.size-1-r,8,d(o,r));for(let r=8;r<15;r++)this.setFunctionModule(8,this.size-15+r,d(o,r));this.setFunctionModule(8,this.size-8,!0)}drawVersion(){if(this.version<7)return;let t=this.version;for(let n=0;n<12;n++)t=t<<1^(t>>>11)*7973;let e=this.version<<12|t;for(let n=0;n<18;n++){let o=d(e,n),r=this.size-11+n%3,i=Math.floor(n/3);this.setFunctionModule(r,i,o),this.setFunctionModule(i,r,o)}}drawFinderPattern(t,e){for(let n=-4;n<=4;n++)for(let o=-4;o<=4;o++){let r=Math.max(Math.abs(o),Math.abs(n)),i=t+o,l=e+n;i>=0&&i<this.size&&l>=0&&l<this.size&&this.setFunctionModule(i,l,r!==2&&r!==4,w.Position)}}drawAlignmentPattern(t,e){for(let n=-2;n<=2;n++)for(let o=-2;o<=2;o++)this.setFunctionModule(t+o,e+n,Math.max(Math.abs(o),Math.abs(n))!==1,w.Alignment)}setFunctionModule(t,e,n,o=w.Function){this.modules[e][t]=n,this.types[e][t]=o}addEccAndInterleave(t){let e=this.version,n=this.ecc;if(t.length!==p(e,n))throw new RangeError("Invalid argument");let o=L[n[0]][e],r=k[n[0]][e],i=Math.floor(z(e)/8),l=o-i%o,a=Math.floor(i/o),c=[],u=tt(r);for(let f=0,m=0;f<o;f++){let A=t.slice(m,m+a-r+(f<l?0:1));m+=A.length;let T=et(A,u);f<l&&A.push(0),c.push(A.concat(T))}let h=[];for(let f=0;f<c[0].length;f++)c.forEach((m,A)=>{(f!==a-r||A>=l)&&h.push(m[f])});return h}drawCodewords(t){if(t.length!==Math.floor(z(this.version)/8))throw new RangeError("Invalid argument");let e=0;for(let n=this.size-1;n>=1;n-=2){n===6&&(n=5);for(let o=0;o<this.size;o++)for(let r=0;r<2;r++){let i=n-r,a=(n+1&2)===0?this.size-1-o:o;!this.types[a][i]&&e<t.length*8&&(this.modules[a][i]=d(t[e>>>3],7-(e&7)),e++)}}}applyMask(t){if(t<0||t>7)throw new RangeError("Mask value out of range");for(let e=0;e<this.size;e++)for(let n=0;n<this.size;n++){let o;switch(t){case 0:o=(n+e)%2===0;break;case 1:o=e%2===0;break;case 2:o=n%3===0;break;case 3:o=(n+e)%3===0;break;case 4:o=(Math.floor(n/3)+Math.floor(e/2))%2===0;break;case 5:o=n*e%2+n*e%3===0;break;case 6:o=(n*e%2+n*e%3)%2===0;break;case 7:o=((n+e)%2+n*e%3)%2===0;break;default:throw new Error("Unreachable")}!this.types[e][n]&&o&&(this.modules[e][n]=!this.modules[e][n])}}getPenaltyScore(){let t=0;for(let r=0;r<this.size;r++){let i=!1,l=0,a=[0,0,0,0,0,0,0];for(let c=0;c<this.size;c++)this.modules[r][c]===i?(l++,l===5?t+=I:l>5&&t++):(this.finderPenaltyAddHistory(l,a),i||(t+=this.finderPenaltyCountPatterns(a)*M),i=this.modules[r][c],l=1);t+=this.finderPenaltyTerminateAndCount(i,l,a)*M}for(let r=0;r<this.size;r++){let i=!1,l=0,a=[0,0,0,0,0,0,0];for(let c=0;c<this.size;c++)this.modules[c][r]===i?(l++,l===5?t+=I:l>5&&t++):(this.finderPenaltyAddHistory(l,a),i||(t+=this.finderPenaltyCountPatterns(a)*M),i=this.modules[c][r],l=1);t+=this.finderPenaltyTerminateAndCount(i,l,a)*M}for(let r=0;r<this.size-1;r++)for(let i=0;i<this.size-1;i++){let l=this.modules[r][i];l===this.modules[r][i+1]&&l===this.modules[r+1][i]&&l===this.modules[r+1][i+1]&&(t+=V)}let e=0;for(let r of this.modules)e=r.reduce((i,l)=>i+(l?1:0),e);let n=this.size*this.size,o=Math.ceil(Math.abs(e*20-n*10)/n)-1;return t+=o*x,t}getAlignmentPatternPositions(){if(this.version===1)return[];{let t=Math.floor(this.version/7)+2,e=this.version===32?26:Math.ceil((this.version*4+4)/(t*2-2))*2,n=[6];for(let o=this.size-7;n.length<t;o-=e)n.splice(1,0,o);return n}}finderPenaltyCountPatterns(t){let e=t[1],n=e>0&&t[2]===e&&t[3]===e*3&&t[4]===e&&t[5]===e;return(n&&t[0]>=e*4&&t[6]>=e?1:0)+(n&&t[6]>=e*4&&t[0]>=e?1:0)}finderPenaltyTerminateAndCount(t,e,n){return t&&(this.finderPenaltyAddHistory(e,n),e=0),e+=this.size,this.finderPenaltyAddHistory(e,n),this.finderPenaltyCountPatterns(n)}finderPenaltyAddHistory(t,e){e[0]===0&&(t+=this.size),e.pop(),e.unshift(t)}};function g(s,t,e){if(t<0||t>31||s>>>t)throw new RangeError("Value out of range");for(let n=t-1;n>=0;n--)e.push(s>>>n&1)}function d(s,t){return(s>>>t&1)!==0}var E=class{constructor(t,e,n){if(this.mode=t,this.numChars=e,this.bitData=n,e<0)throw new RangeError("Invalid argument");this.bitData=n.slice()}getData(){return this.bitData.slice()}},Y=[1,10,12,14],j=[2,9,11,13],G=[4,8,16,16];function v(s,t){return s[Math.floor((t+7)/17)+1]}function S(s){let t=[];for(let e of s)g(e,8,t);return new E(G,s.length,t)}function X(s){if(!O(s))throw new RangeError("String contains non-numeric characters");let t=[];for(let e=0;e<s.length;){let n=Math.min(s.length-e,3);g(Number.parseInt(s.substring(e,e+n),10),n*3+1,t),e+=n}return new E(Y,s.length,t)}function q(s){if(!$(s))throw new RangeError("String contains unencodable characters in alphanumeric mode");let t=[],e;for(e=0;e+2<=s.length;e+=2){let n=b.indexOf(s.charAt(e))*45;n+=b.indexOf(s.charAt(e+1)),g(n,11,t)}return e<s.length&&g(b.indexOf(s.charAt(e)),6,t),new E(j,s.length,t)}function Z(s){return s===""?[]:O(s)?[X(s)]:$(s)?[q(s)]:[S(Q(s))]}function O(s){return K.test(s)}function $(s){return W.test(s)}function J(s,t){let e=0;for(let n of s){let o=v(n.mode,t);if(n.numChars>=1<<o)return Number.POSITIVE_INFINITY;e+=4+o+n.bitData.length}return e}function Q(s){s=encodeURI(s);let t=[];for(let e=0;e<s.length;e++)s.charAt(e)!=="%"?t.push(s.charCodeAt(e)):(t.push(Number.parseInt(s.substring(e+1,e+3),16)),e+=2);return t}function z(s){if(s<B||s>y)throw new RangeError("Version number out of range");let t=(16*s+128)*s+64;if(s>=2){let e=Math.floor(s/7)+2;t-=(25*e-10)*e-55,s>=7&&(t-=36)}return t}function p(s,t){return Math.floor(z(s)/8)-k[t[0]][s]*L[t[0]][s]}function tt(s){if(s<1||s>255)throw new RangeError("Degree out of range");let t=[];for(let n=0;n<s-1;n++)t.push(0);t.push(1);let e=1;for(let n=0;n<s;n++){for(let o=0;o<t.length;o++)t[o]=C(t[o],e),o+1<t.length&&(t[o]^=t[o+1]);e=C(e,2)}return t}function et(s,t){let e=t.map(n=>0);for(let n of s){let o=n^e.shift();e.push(0),t.forEach((r,i)=>e[i]^=C(r,o))}return e}function C(s,t){if(s>>>8||t>>>8)throw new RangeError("Byte out of range");let e=0;for(let n=7;n>=0;n--)e=e<<1^(e>>>7)*285,e^=(t>>>n&1)*s;return e}function nt(s,t,e=1,n=40,o=-1,r=!0){if(!(B<=e&&e<=n&&n<=y)||o<-1||o>7)throw new RangeError("Invalid value");let i,l;for(i=e;;i++){let h=p(i,t)*8,f=J(s,i);if(f<=h){l=f;break}if(i>=n)throw new RangeError("Data too long")}for(let h of[_,F,N])r&&l<=p(i,h)*8&&(t=h);let a=[];for(let h of s){g(h.mode[0],4,a),g(h.numChars,v(h.mode,i),a);for(let f of h.getData())a.push(f)}let c=p(i,t)*8;g(0,Math.min(4,c-a.length),a),g(0,(8-a.length%8)%8,a);for(let h=236;a.length<c;h^=253)g(h,8,a);let u=Array.from({length:Math.ceil(a.length/8)},()=>0);return a.forEach((h,f)=>u[f>>>3]|=h<<7-(f&7)),new P(i,t,u,o)}function st(s,t){let{ecc:e="L",boostEcc:n=!1,minVersion:o=1,maxVersion:r=40,maskPattern:i=-1,border:l=1}=t||{},a=typeof s=="string"?Z(s):Array.isArray(s)?[S(s)]:void 0;if(!a)throw new Error(`uqr only supports encoding string and binary data, but got: ${typeof s}`);let c=nt(a,H[e],o,r,i,n),u=ot({version:c.version,maskPattern:c.mask,size:c.size,data:c.modules,types:c.types},l);return t?.invert&&(u.data=u.data.map(h=>h.map(f=>!f))),t?.onEncoded?.(u),u}function ot(s,t=1){if(!t)return s;let{size:e}=s,n=e+t*2;s.size=n,s.data.forEach(r=>{for(let i=0;i<t;i++)r.unshift(!1),r.push(!1)});for(let r=0;r<t;r++)s.data.unshift(Array.from({length:n},i=>!1)),s.data.push(Array.from({length:n},i=>!1));let o=w.Border;s.types.forEach(r=>{for(let i=0;i<t;i++)r.unshift(o),r.push(o)});for(let r=0;r<t;r++)s.types.unshift(Array.from({length:n},i=>o)),s.types.push(Array.from({length:n},i=>o));return s}function R(s){return s.replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}function U(s,t={}){let e=st(s,t),{pixelSize:n=10,whiteColor:o="white",blackColor:r="black"}=t,i=e.size*n,l=e.size*n,a=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${l} ${i}">`,c=[];for(let u=0;u<e.size;u++)for(let h=0;h<e.size;h++){let f=h*n,m=u*n;e.data[u][h]&&c.push(`M${f},${m}h${n}v${n}h-${n}z`)}return a+=`<rect fill="${R(o)}" width="${l}" height="${i}"/>`,a+=`<path fill="${R(r)}" d="${c.join("")}"/>`,a+="</svg>",a}function lt(s){let t=U(s,{ecc:"M",border:4,pixelSize:1,whiteColor:"none",blackColor:"#101628"});return"data:image/svg+xml,"+encodeURIComponent(t)}export{lt as qrImage};
+// A QR code of a text, drawn on this device: the key in a link's fragment never leaves it. Text in bytes of UTF-8 at
+// error correction level M, as ISO/IEC 18004 lays it out.
+/** At level M, by version: the check words of each block, and the number of blocks. */
+const CHECK = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, ...Array(19).fill(28)];
+const BLOCKS = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
+/** The clear modules around a code. */
+const CLEAR = 4;
+function version(v) {
+    const size = 17 + 4 * v, align = [];
+    let modules = (16 * v + 128) * v + 64;
+    if (v > 1) {
+        const n = Math.floor(v / 7) + 2, step = v === 32 ? 26 : Math.ceil((4 * v + 4) / (2 * n - 2)) * 2;
+        for (let i = 0; i < n - 1; i++)
+            align.unshift(size - 7 - i * step);
+        align.unshift(6);
+        modules -= (25 * n - 10) * n - 55 + (v > 6 ? 36 : 0);
+    }
+    return { size, align, words: modules >> 3, check: CHECK[v - 1], blocks: BLOCKS[v - 1] };
+}
+/** The product in the field of 256 elements, modulo x⁸+x⁴+x³+x²+1. */
+function times(a, b) {
+    let product = 0;
+    for (let bit = 7; bit >= 0; bit--) {
+        product = (product << 1) ^ (product >> 7) * 0x11d;
+        if (b >> bit & 1)
+            product ^= a;
+    }
+    return product;
+}
+/** The Reed–Solomon check words of data: its remainder by (x − 2⁰)(x − 2¹)…, n factors. */
+function checkWords(data, n) {
+    var _a;
+    const divisor = new Uint8Array(n);
+    divisor[n - 1] = 1;
+    for (let i = 0, root = 1; i < n; i++, root = times(root, 2)) {
+        for (let j = 0; j < n; j++)
+            divisor[j] = times(divisor[j], root) ^ ((_a = divisor[j + 1]) !== null && _a !== void 0 ? _a : 0);
+    }
+    const rest = new Uint8Array(n);
+    for (const word of data) {
+        const factor = word ^ rest[0];
+        rest.copyWithin(0, 1);
+        rest[n - 1] = 0;
+        for (let j = 0; j < n; j++)
+            rest[j] ^= times(divisor[j], factor);
+    }
+    return rest;
+}
+/** The words of a code in the order they are drawn, and the smallest version with room for them. */
+function encode(text) {
+    const bytes = new TextEncoder().encode(text);
+    for (let v = 1; v <= 40; v++) {
+        const of = version(v), room = of.words - of.check * of.blocks;
+        // The mode takes half a byte, so everything after it is shifted by as much.
+        const said = Uint8Array.from([...(v > 9 ? [bytes.length >> 8] : []), bytes.length & 255, ...bytes]);
+        if (v < 10 && bytes.length > 255 || said.length + 1 > room)
+            continue;
+        const data = new Uint8Array(room);
+        data[0] = 4 << 4;
+        said.forEach((b, i) => {
+            data[i] |= b >> 4;
+            data[i + 1] = (b & 15) << 4;
+        });
+        for (let i = said.length + 1, pad = 0xec; i < room; i++, pad ^= 0xec ^ 0x11)
+            data[i] = pad;
+        const short = Math.floor(room / of.blocks), shorts = of.blocks - room % of.blocks;
+        const blocks = [], checks = [];
+        for (let i = 0, at = 0; i < of.blocks; i++) {
+            const block = data.subarray(at, at += short + (i < shorts ? 0 : 1));
+            blocks.push(block);
+            checks.push(checkWords(block, of.check));
+        }
+        const words = [];
+        for (const [parts, most] of [[blocks, short + 1], [checks, of.check]]) {
+            for (let i = 0; i < most; i++)
+                for (const part of parts)
+                    if (i < part.length)
+                        words.push(part[i]);
+        }
+        return { v, of, words: Uint8Array.from(words) };
+    }
+    throw new RangeError("The text is too long for a QR code.");
+}
+/** value followed by its check bits: the remainder by a generator of the given degree. */
+function checked(value, generator, degree) {
+    let rest = value;
+    for (let i = 0; i < degree; i++)
+        rest = (rest << 1) ^ (rest >> (degree - 1)) * generator;
+    return value << degree | rest;
+}
+const MASKS = [
+    (x, y) => (x + y) % 2, (_, y) => y % 2, x => x % 3, (x, y) => (x + y) % 3,
+    (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2, (x, y) => x * y % 2 + x * y % 3,
+    (x, y) => (x * y % 2 + x * y % 3) % 2, (x, y) => ((x + y) % 2 + x * y % 3) % 2,
+];
+/** How hard a code is to read, as the standard scores it: long runs, 2 by 2 blocks, what looks like a corner, and uneven ink. */
+function penalty(dark, size) {
+    var _a;
+    var _b, _c;
+    let score = 0, ink = 0;
+    for (let a = 0; a < size; a++) {
+        let row = "", column = "";
+        for (let b = 0; b < size; b++) {
+            const at = a * size + b, here = dark[at];
+            row += here;
+            column += dark[b * size + a];
+            ink += here;
+            if (a && b && here === dark[at - 1] && here === dark[at - size] && here === dark[at - size - 1])
+                score += 3;
+        }
+        for (const line of [row, column]) {
+            for (const run of (_b = line.match(/0{5,}|1{5,}/g)) !== null && _b !== void 0 ? _b : [])
+                score += run.length - 2;
+            score += 40 * ((_c = (_a = line.match(/(?=10111010000|00001011101)/g)) === null || _a === void 0 ? void 0 : _a.length) !== null && _c !== void 0 ? _c : 0);
+        }
+    }
+    const all = size * size;
+    return score + 10 * Math.floor(Math.abs(ink * 20 - all * 10) / all);
+}
+/** The modules of a code row by row, 1 where it is dark. */
+export function qrModules(text) {
+    const { v, of: { size, align }, words } = encode(text);
+    const drawn = new Uint8Array(size * size), fixed = new Uint8Array(size * size);
+    const set = (x, y, on) => {
+        if (x < 0 || y < 0 || x >= size || y >= size)
+            return;
+        drawn[y * size + x] = on ? 1 : 0;
+        fixed[y * size + x] = 1;
+    };
+    /** Squares around a centre, dark in the rings given. */
+    const rings = (cx, cy, reach, dark) => {
+        for (let y = -reach; y <= reach; y++)
+            for (let x = -reach; x <= reach; x++) {
+                set(cx + x, cy + y, dark.includes(Math.max(Math.abs(x), Math.abs(y))));
+            }
+    };
+    for (let i = 0; i < size; i++) {
+        set(6, i, i % 2 === 0);
+        set(i, 6, i % 2 === 0);
+    }
+    for (const [x, y] of [[3, 3], [size - 4, 3], [3, size - 4]])
+        rings(x, y, 4, [0, 1, 3]);
+    for (const x of align)
+        for (const y of align) {
+            const corner = (x === 6 && y === 6) || (x === 6 && y === size - 7) || (x === size - 7 && y === 6);
+            if (!corner)
+                rings(x, y, 2, [0, 2]);
+        }
+    if (v > 6) {
+        const bits = checked(v, 0x1f25, 12);
+        for (let i = 0; i < 18; i++) {
+            const long = size - 11 + i % 3, short = Math.floor(i / 3);
+            set(long, short, bits >> i & 1);
+            set(short, long, bits >> i & 1);
+        }
+    }
+    const format = (mask) => {
+        // Level M is 00, so the mask alone is the value.
+        const bits = checked(mask, 0x537, 10) ^ 0x5412;
+        for (let i = 0; i < 15; i++) {
+            const on = bits >> i & 1;
+            if (i < 8)
+                set(size - 1 - i, 8, on);
+            else
+                set(8, size - 15 + i, on);
+            if (i < 6)
+                set(8, i, on);
+            else if (i < 8)
+                set(8, i + 1, on);
+            else if (i === 8)
+                set(7, 8, on);
+            else
+                set(14 - i, 8, on);
+        }
+        set(8, size - 8, true);
+    };
+    format(0);
+    const places = [];
+    for (let right = size - 1; right > 0; right -= 2) {
+        if (right === 6)
+            right = 5; // the column of the timing pattern
+        const up = (right + 1 & 2) === 0;
+        for (let i = 0; i < size; i++)
+            for (const x of [right, right - 1]) {
+                const at = (up ? size - 1 - i : i) * size + x;
+                if (!fixed[at])
+                    places.push(at);
+            }
+    }
+    let best = new Uint8Array(), least = Infinity;
+    MASKS.forEach((mask, n) => {
+        places.forEach((at, i) => {
+            var _a;
+            const bit = ((_a = words[i >> 3]) !== null && _a !== void 0 ? _a : 0) >> (7 - i % 8) & 1;
+            drawn[at] = bit ^ (mask(at % size, Math.floor(at / size)) === 0 ? 1 : 0);
+        });
+        format(n);
+        const score = penalty(drawn, size);
+        if (score < least)
+            [best, least] = [drawn.slice(), score];
+    });
+    return { size, dark: best };
+}
+/** The picture of a code, for an img. paper is the colour behind it, if it needs one of its own. */
+export function qrImage(text, paper = "none") {
+    const { size, dark } = qrModules(text);
+    const all = size + 2 * CLEAR;
+    let path = "";
+    for (let y = 0; y < size; y++) {
+        for (let x = 0, end; x < size; x = end) {
+            end = x + 1;
+            if (!dark[y * size + x])
+                continue;
+            while (end < size && dark[y * size + end])
+                end++;
+            path += `M${x + CLEAR},${y + CLEAR}h${end - x}v1h-${end - x}z`;
+        }
+    }
+    return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${all} ${all}" width="${all * 8}" height="${all * 8}" shape-rendering="crispEdges">` +
+        `<rect fill="${paper}" width="${all}" height="${all}"/><path fill="#101628" d="${path}"/></svg>`);
+}

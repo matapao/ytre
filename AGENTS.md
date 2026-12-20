@@ -48,10 +48,10 @@ go build -o "$work/ytre" .
 - Edit TypeScript in `ui/`, then rebuild and commit `internal/shell/page/js/`. Never edit generated files by hand,
   `notices.txt` among them.
 - Every word of the interface is in `ui/words.ts`, plain, in English and Bokmål.
-- Prefer the Go standard library. Stay within pinned indre, the MCP Go SDK, `x/oauth2`, go-git, `rsc.io/qr`, NATS with
+- Prefer the Go standard library. Stay within pinned indre, the MCP Go SDK, `x/oauth2`, go-git, NATS with
   JWT and nkeys, `x/crypto/acme`, coder/websocket and the CloudEvents Go SDK. The NATS server is for tests only. The
-  page bundles only legacy room cryptography, the cryptography of the setup page and the pinned `uqr` encoder. After a change of dependencies, run
-  `python3 -I installers/notices.py`.
+  page has no dependencies, and npm brings only `typescript`, to compile it. What it is served must run on the browsers
+  in `ui/README.md`. After a change of dependencies, run `python3 -I installers/notices.py`.
 - Name and justify each lint suppression.
 - Never send secrets through pages, prompts, logs or approval cards.
 - Never change a value in a distribution's `identity.json` once people have installed it. Published names stay too:

@@ -32,7 +32,7 @@ const (
 	TypeList  = "webapps.room.list"  // the app's listed rooms
 	TypeClose = "webapps.room.close" // end a room
 	TypeLeave = "webapps.room.leave" // leave it
-	TypeQR    = "webapps.qr"         // a QR code of a link of this app's own
+	TypeQR    = "webapps.qr"         // no longer answered: the client draws its own QR codes
 	TypeTime  = "webapps.time"       // the rooms' clock, in ms since the epoch, as {time}
 )
 
@@ -48,7 +48,6 @@ const (
 	TypeClosed  = "webapps.room.closed"
 	TypeError   = "webapps.room.error"
 	TypeOK      = "webapps.room.ok"
-	TypeQRCode  = "webapps.qrcode"
 )
 
 // newID is a random id, hex.

@@ -6,17 +6,18 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 - [cards.ts](cards.ts) shows what waits for the person, with the request as it will be sent: in the conversation whose turn waits for it, or else under **Activity**.
 - [sources.ts](sources.ts) has the person's sources to pick from and add, for New and Settings.
 - [view.ts](view.ts) draws a View from its content, and [webviews.ts](webviews.ts) checks, makes, saves and shares it. An app made from a View gets a copy of `view.ts`, which has its own few words.
-- [setup-page.ts](setup-page.ts) sets up a computer that runs nothing else, from a phone on its hotspot, and [network.ts](network.ts) does it on the computer's own screen and in the settings. [seal.ts](seal.ts) seals what the page sends, in plain JavaScript, because a page at a plain address is denied the browser's own cryptography.
+- [setup-page.ts](setup-page.ts) sets up a computer that runs nothing else, from a phone on its hotspot, and [network.ts](network.ts) does it on the computer's own screen and in the settings. [seal.ts](seal.ts) seals what the page sends with [ciphers.ts](ciphers.ts), because a page at a plain address is denied the browser's own cryptography.
+- [qr.ts](qr.ts) draws every QR code on the page, so a link's key stays there.
 - [words.ts](words.ts) has every word of the interface in English and Bokmål. Any Norwegian browser gets Bokmål. Pages the server writes itself, such as pairing, have theirs beside their code, in the same languages.
-- [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
+- [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts), [qr.ts](qr.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
 
 **Promises.** Text from an app, a service or a model is set as text, never as HTML. A decision names one item and the digest the person saw. An app's page hands over only the actions its maker registered. An app whose code changed loads again by itself only where the person hasn't used it since it loaded, or chose **Live preview**.
 
-**Runs on** the browsers `tsconfig.json` is set for. Rooms also have `rooms.legacy.js`, for iOS 9 to 10.3's Safari, Chrome 38 to 60 and Firefox 45 to 59.
+**Runs on** Safari 15.5, Chrome 105, Firefox 121, Samsung Internet 20 and later. [floor.mjs](tests/floor.mjs) refuses names in the served files that came after them. [menu.ts](menu.ts) stands in for popovers where a browser has none.
 
 **Relies on** the shell for every check. The page shows and asks, and decides nothing about access.
 
-**Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, rooms, sealed rooms, wires, pairing and setting up a computer.
+**Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, rooms, sealed rooms, wires, pairing, QR codes and setting up a computer.
 
 ```sh
 npm ci --ignore-scripts && npm run check && npm run build && npm test

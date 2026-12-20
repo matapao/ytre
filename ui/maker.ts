@@ -8,7 +8,7 @@ import { sourceEditor } from "./source.js";
 import type { App } from "./home.js";
 import { w } from "./words.js";
 import { api, errorMessage, isRecord, listIn, profileKey, text } from "./api.js";
-import { h, icon, timeEl, refreshTimes, fullTime, reloadFrame } from "./dom.js";
+import { h, icon, timeEl, refreshTimes, fullTime, reloadFrame, tellSize } from "./dom.js";
 import { icons } from "./icons.js";
 import { Conversation, conversationDom, emptyConversation } from "./chat.js";
 import { closePaneButton, creatorMark, starterPreview } from "./creator.js";
@@ -476,6 +476,7 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
 
   side.append(head, tablist, ...panels.values());
   const el = h("section", { class: "maker", "aria-labelledby": title.id }, view, side);
+  tellSize(el, "w350", "w430", "w640", "w720", "w860", "h560");
   renderHead();
   showTab(tab);
   syncPreview();

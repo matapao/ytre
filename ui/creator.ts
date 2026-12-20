@@ -1,6 +1,6 @@
 // Creator belongs to the owner's window. It is never installed, assigned
 // an app token or loaded in a frame. Its preview is the app's own frame.
-import { h, icon } from "./dom.js";
+import { h, icon, tellSize } from "./dom.js";
 import { tileFor, type App } from "./home.js";
 import { icons } from "./icons.js";
 import { w } from "./words.js";
@@ -26,6 +26,7 @@ export function creatorStart(close: () => void, create: () => void, edit: (id: s
   const empty = h("p", { class: "muted", text: w("noMatches"), hidden: true });
   const projects = h("section", { class: "creator-projects" },
     h("h2", { text: w("openProject") }), search, list, empty);
+  tellSize(projects, "w240");
   const el = h("section", { class: "creator-start", "aria-label": w("creator") },
     closePaneButton(close),
     h("div", { class: "creator-content" },

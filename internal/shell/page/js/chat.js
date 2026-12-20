@@ -90,26 +90,18 @@ function copyMessage(value) {
     return button;
 }
 export class Conversation {
-    state;
-    answering = new Set();
-    busy = false;
-    disconnected = false;
-    retryButton;
-    requestButton;
-    latest;
-    clock = h("span", { class: "turn-clock", "aria-hidden": "true" });
-    storageWarning = h("p", { class: "runtime-note warn", role: "alert", text: w("historyFull"), hidden: true });
-    timer = 0;
-    reader;
-    proposals;
-    els;
-    o;
-    painted = 0;
-    timeline = new Timeline();
-    savedMessages = 0;
-    /** What the status line says when nothing waits. */
-    doing = "";
     constructor(els, o) {
+        this.answering = new Set();
+        this.busy = false;
+        this.disconnected = false;
+        this.clock = h("span", { class: "turn-clock", "aria-hidden": "true" });
+        this.storageWarning = h("p", { class: "runtime-note warn", role: "alert", text: w("historyFull"), hidden: true });
+        this.timer = 0;
+        this.painted = 0;
+        this.timeline = new Timeline();
+        this.savedMessages = 0;
+        /** What the status line says when nothing waits. */
+        this.doing = "";
         this.els = els;
         this.o = o;
         this.state = this.load();
@@ -900,7 +892,7 @@ export class Conversation {
         const runtime = this.state.running?.runtime || this.state.runtime;
         const lastReply = this.state.running?.lastReply;
         if (this.o.body?.app && d.ok && !d.cancelled && d.text) {
-            const request = this.state.messages.findLast((m) => m.role === "user" && m.runtime === runtime)?.text;
+            const request = [...this.state.messages].reverse().find((m) => m.role === "user" && m.runtime === runtime)?.text;
             if (request) {
                 const recent = this.state.recent ??= [];
                 recent.push({ runtime, request, reply: d.text });

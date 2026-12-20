@@ -9,6 +9,8 @@
 import { api, errorMessage, errorStatus, installationsOf, listIn, objectOf, stream } from "./api.js";
 import { byId as $, download, h, icon, refreshTimes, timeEl, grantButtons, appLabel } from "./dom.js";
 import { icons } from "./icons.js";
+import { opening, show } from "./menu.js";
+import { qrImage } from "./qr.js";
 import { product, w } from "./words.js";
 let last = { joined: false };
 /** This page is on a device that manages the computer. Its own way there, and the saved Views, aren't its to change. */
@@ -318,7 +320,7 @@ function pairing(c, way) {
     const root = direct ? c.directRoot : c.root;
     const certificate = direct ? c.directCert : undefined;
     return h("div", { class: "remote-code" }, h("span", { class: "small" }, h("strong", { text: w(direct ? "codeDirect" : "codeRelay") }), root && h("span", { text: w(direct ? "directTrust" : "codeRoot") }), root && h("code", { text: "SHA-256 " + root.toUpperCase().replace(/.{4}/g, "$& ").trimEnd() }), certificate && h("button", { type: "button", class: "button", text: w("directDownload"),
-        onclick: () => download(certificate, product + ".cer") }), c.links.filter((l) => l.way === way).map((l) => h("figure", { class: "remote-qr" }, h("img", { src: l.qr, alt: w("pairQR"), width: 200, height: 200 }), !direct && last.wrappedRelay ? copyAddress(l.link, true) : null))));
+        onclick: () => download(certificate, product + ".cer") }), c.links.filter((l) => l.way === way).map((l) => h("figure", { class: "remote-qr" }, h("img", { src: qrImage(l.link, "#fff"), alt: w("pairQR"), width: 200, height: 200 }), !direct && last.wrappedRelay ? copyAddress(l.link, true) : null))));
 }
 function showCode(code, again) {
     showStep({ kind: "code", code, again, known: new Set((last.devices ?? []).map((d) => d.id)), live: last.code === code.code });
@@ -635,10 +637,10 @@ function renderMenu(r) {
         h("p", { class: "error-line", role: "alert", text: error, hidden: !error }),
         h("div", { class: "remote-menu-foot" }, anyWay(r)
             ? h("button", { type: "button", class: "button", text: w("remoteAdd"), onclick: () => {
-                    menu.hidePopover();
+                    show(menu, false);
                     addDevice();
                 } })
-            : null, h("a", { class: "remote-menu-link", href: "#settings=devices", text: w("remoteMenuSettings"), onclick: () => menu.hidePopover() })),
+            : null, h("a", { class: "remote-menu-link", href: "#settings=devices", text: w("remoteMenuSettings"), onclick: () => show(menu, false) })),
     ];
     menu.replaceChildren(...parts.filter((p) => p !== null));
 }
@@ -827,7 +829,7 @@ export function setupRemote(managing) {
         }
     });
     $("remote-menu").addEventListener("beforetoggle", (e) => {
-        if (e.newState === "open")
+        if (opening(e))
             placeMenu();
     });
     setInterval(() => {

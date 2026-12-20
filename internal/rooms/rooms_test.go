@@ -32,9 +32,9 @@ type wire struct {
 
 // data is what the rooms' answers carry, as the tests read it.
 type data struct {
-	Room, Owner, Invite, Code, Ticket, Resume, Reason, QR string
-	Leader                                                int
-	You                                                   struct {
+	Room, Owner, Invite, Code, Ticket, Resume, Reason string
+	Leader                                            int
+	You                                               struct {
 		N          int
 		Name, Role string
 		Observer   bool
@@ -52,7 +52,7 @@ type peer struct {
 
 func serve(t *testing.T) (*Manager, string) {
 	t.Helper()
-	m := New(func(s string) (string, error) { return "data:image/png;base64,QR", nil })
+	m := New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m.ServeCurrent(w, r, "games", origin, nil)
 	}))
@@ -443,14 +443,10 @@ func TestTickets(t *testing.T) {
 		t.Fatalf("time: %v", d.Time)
 	}
 
-	// A QR code of this app's own links alone.
+	// An older client hears that it draws its QR codes itself.
 	q.send(TypeQR, map[string]string{"text": origin + "/#webapps.room=" + id})
-	if _, d := q.next(TypeQRCode); d.QR == "" {
+	if _, d := q.next(TypeError); d.Code != "unsupported" {
 		t.Fatalf("qr: %v", d)
-	}
-	q.send(TypeQR, map[string]string{"text": "https://elsewhere.example/"})
-	if _, d := q.next(TypeError); d.Code != "invalid" {
-		t.Fatalf("qr elsewhere: %v", d)
 	}
 }
 
@@ -625,7 +621,7 @@ func TestRoomTraffic(t *testing.T) {
 }
 
 func TestFullRoomPreservesTicket(t *testing.T) {
-	m := New(nil)
+	m := New()
 	defer m.Close()
 	m.mu.Lock()
 	defer m.mu.Unlock()

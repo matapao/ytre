@@ -149,11 +149,11 @@ func (e *setupEnv) seen(at string) (v setupView) {
 // sealFor seals message as the page does (ui/seal.ts), and opens the answer.
 func sealFor(t *testing.T, to []byte, message any, secret string) (string, func([]byte) []byte) {
 	t.Helper()
-	own, err := ecdh.X25519().GenerateKey(rand.Reader)
+	own, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := ecdh.X25519().NewPublicKey(to)
+	key, err := ecdh.P256().NewPublicKey(to)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestSealedByThePage(t *testing.T) {
 	if err := json.Unmarshal(b, &v); err != nil {
 		t.Fatal(err)
 	}
-	key, err := ecdh.X25519().NewPrivateKey(v.Priv)
+	key, err := ecdh.P256().NewPrivateKey(v.Priv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestSetupOnAScreen(t *testing.T) {
 	w := httptest.NewRecorder()
 	e.s.hosts(mux).ServeHTTP(w, req)
 	var v setupView
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Password != e.net.shared.Password || !strings.HasPrefix(v.JoinCode, "data:image/") {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Password != e.net.shared.Password || !strings.HasPrefix(v.JoinCode, "WIFI:") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	if got := wifiCode(`a;b`, `c:"d\`); got != `WIFI:T:WPA;S:a\;b;P:c\:\"d\\;;` {

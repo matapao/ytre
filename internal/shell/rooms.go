@@ -8,20 +8,15 @@ package shell
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"net/http"
 	"strings"
-
-	"rsc.io/qr"
 )
 
 const (
 	roomsPath   = "/.webapps/rooms"    // a page's socket
 	roomsModule = "/.webapps/rooms.js" // its client, which the page imports
-	// The same client as a classic script, for browsers too old to import
-	// rooms.js (iOS 9 and 10, Chrome before 61): a phone kept as a controller.
-	roomsLegacy = "/.webapps/rooms.legacy.js"
+	qrModule    = "/.webapps/qr.js"    // what it draws a link's QR code with
 )
 
 // pageOriginKey is the origin a page that reached the shell through the
@@ -84,16 +79,6 @@ func (s *shell) roomsSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.rooms.ServeCurrent(w, r, app, page, current)
-}
-
-// qrImage is a QR code of text, as a PNG data URL.
-func qrImage(text string) (string, error) {
-	c, err := qr.Encode(text, qr.M)
-	if err != nil {
-		return "", err
-	}
-	c.Scale = 8
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(c.PNG()), nil
 }
 
 // pageModule serves a client the shell's page has for any app's page.

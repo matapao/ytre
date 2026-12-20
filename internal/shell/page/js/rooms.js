@@ -55,24 +55,19 @@ const replies = {
     "webapps.room.link": "webapps.room.linked",
     "webapps.room.list": "webapps.room.rooms",
     "webapps.time": "webapps.time",
-    "webapps.qr": "webapps.qrcode",
 };
 // Pages can read several links before their sockets open. The one-use ticket
 // and its room select a key even if the page copies only those two fields.
 const carried = new Map();
 const linkID = (room, ticket) => JSON.stringify([room, ticket]);
-let standIns = {};
-export function useStandIns(s) {
-    standIns = s;
-}
-const subtle = () => { var _a; return (_a = (typeof crypto !== "undefined" ? crypto.subtle : undefined)) !== null && _a !== void 0 ? _a : standIns.subtle; };
-const encode = (text) => typeof TextEncoder !== "undefined" ? new TextEncoder().encode(text) : standIns.encode(text);
-const decode = (bytes) => typeof TextDecoder !== "undefined" ? new TextDecoder().decode(bytes) : standIns.decode(bytes);
+const subtle = () => (typeof crypto !== "undefined" ? crypto.subtle : undefined);
+const encode = (text) => new TextEncoder().encode(text);
+const decode = (bytes) => new TextDecoder().decode(bytes);
 const sealable = () => typeof crypto !== "undefined" &&
     typeof crypto.getRandomValues === "function" &&
     !!subtle() &&
-    (typeof TextEncoder !== "undefined" || !!standIns.encode) &&
-    (typeof TextDecoder !== "undefined" || !!standIns.decode) &&
+    typeof TextEncoder !== "undefined" &&
+    typeof TextDecoder !== "undefined" &&
     typeof location !== "undefined" &&
     location.protocol === "https:";
 const toB64 = (b) => {
@@ -505,20 +500,9 @@ export class Rooms {
                 (seal ? `&webapps.key=${seal.text}` : "");
         return Object.assign(Object.assign({}, l), { url: wrapped ? await homeLink(base, base.hash.slice(1)) : base.href });
     }
-    /** A QR code of a link of this app's own, as a PNG data URL. */
+    /** A QR code of a link, as an image's address. It is drawn here, so a sealed link's key stays on the page. */
     async qr(text) {
-        // QR rendering is a server call. A sealed link must be drawn on the page.
-        const url = new URL(text, location.href);
-        const keyed = [url.hash, url.search].some(part => {
-            var _a;
-            const fields = new URLSearchParams(part.slice(1));
-            return fields.has("webapps.fragment") || fields.has("webapps.key") || fields.has("join.key") || /^[A-Za-z0-9_-]{43}$/.test((_a = fields.get("key")) !== null && _a !== void 0 ? _a : "");
-        });
-        const includesKey = (key) => key !== "" && text.indexOf(key) !== -1;
-        if (keyed || includesKey(this.key) || Array.from(__classPrivateFieldGet(this, _Rooms_opened, "f").values()).some(s => includesKey(s.text)))
-            throw new RoomsError("unsupported", "Draw a sealed link's QR code on the page.");
-        const d = await __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_ask).call(this, "webapps.qr", { text });
-        return d.qr;
+        return (await import("./qr.js")).qrImage(text, "#fff");
     }
     /** The rooms' clock: its time in ms since the epoch, and the round trip it was read over. */
     async time() {

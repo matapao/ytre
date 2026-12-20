@@ -128,7 +128,7 @@ func newSetup(s *shell, n hostNetwork) (*setup, error) {
 	// Devices find it by its name, because no one is at hand to renew a
 	// certificate as its address changes.
 	s.remote.steady = true
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
 	}
@@ -496,7 +496,7 @@ type setupView struct {
 	Countries []string `json:"countries"`
 	// For the person alone: on the computer's own screen, and a device that manages it.
 	Password string `json:"password,omitempty"`
-	JoinCode string `json:"joinCode,omitempty"` // a QR that joins the hotspot
+	JoinCode string `json:"joinCode,omitempty"` // what a QR code that joins the hotspot says
 }
 
 func (u *setup) view(zone string) setupView {
@@ -631,12 +631,7 @@ func (u *setup) setupRoutes(mux *http.ServeMux) {
 		open := u.open
 		u.mu.Unlock()
 		if open != nil {
-			img, err := qrImage(wifiCode(open.Name, open.Password))
-			if err != nil {
-				writeJSON(w, 500, map[string]any{"error": err.Error()})
-				return
-			}
-			v.JoinCode = img
+			v.JoinCode = wifiCode(open.Name, open.Password)
 		}
 		writeJSON(w, 200, v)
 	}))
@@ -743,7 +738,7 @@ func (u *setup) unseal(w http.ResponseWriter, r *http.Request, secret string, ds
 }
 
 func openSealed(key *ecdh.PrivateKey, in sealed, secret string) ([]byte, cipher.AEAD, error) {
-	from, err := ecdh.X25519().NewPublicKey(in.From)
+	from, err := ecdh.P256().NewPublicKey(in.From)
 	if err != nil {
 		return nil, nil, err
 	}

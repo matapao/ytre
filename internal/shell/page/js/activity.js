@@ -51,7 +51,7 @@ export function setupActivity(active) {
         return h("li", { class: "activity-item kind-" + (it.kind || "other") }, h("span", { class: "activity-dot", "aria-hidden": "true" }), h("div", { class: "activity-body" }, h("div", { class: "activity-text", text: sentence(it) }), h("div", { class: "activity-meta" }, h("span", { class: "kind", text: KIND_LABEL[it.kind] || it.kind || "" }), where ? h("span", { class: "where", text: where }) : null, timeEl(it.at))));
     }
     function renderActivity(items) {
-        const sorted = items.toSorted((a, b) => timestamp(b.at) - timestamp(a.at));
+        const sorted = [...items].sort((a, b) => timestamp(b.at) - timestamp(a.at));
         const sig = JSON.stringify(sorted);
         const list = $("activity-list");
         const latest = $("overview-activity");

@@ -2,10 +2,10 @@
 // Even a generated View supplies no markup, script, tool or storage key: view.ts draws it.
 import { reviewable } from "./actions.js";
 import { api, errorStatus, isRecord, listIn } from "./api.js";
-import { h, icon } from "./dom.js";
+import { h, icon, tellSize } from "./dom.js";
 import { icons } from "./icons.js";
 import { sourceLines, sourcePicker } from "./sources.js";
-import { drawView, viewStyle } from "./view.js";
+import { drawView, narrowStyle, viewStyle } from "./view.js";
 import { lang, product, w } from "./words.js";
 export const endpoint = "/shell/webviews";
 const invalid = () => new Error(w("viewInvalid"));
@@ -196,20 +196,15 @@ export function newView(form, { close, show, ask }) {
         write();
 }
 const pictures = new Map();
-let pictureStyle;
+const pictureStyle = viewStyle.replace(/:root/g, ":host") + narrowStyle + "h1{display:none}details.text:first-of-type,section:first-of-type{border:0}";
 /** A small picture of a View for its tile: its first chart, or else how it begins. Its content never changes, so one drawing lasts as long as the page. */
 export function viewPicture({ id, ...doc }) {
     let picture = pictures.get(id);
     if (!picture) {
-        if (!pictureStyle) {
-            pictureStyle = new CSSStyleSheet();
-            pictureStyle.replaceSync(viewStyle.replace(":root", ":host") + "h1{display:none}details.text:first-of-type,section:first-of-type{border:0}");
-        }
         const page = h("div", {});
         const root = page.attachShadow({ mode: "closed" });
-        root.adoptedStyleSheets = [pictureStyle];
         const charts = doc.items.flatMap(({ name, chart }) => chart ? [{ name, chart }] : []);
-        root.append(drawView({ title: doc.title, items: charts.length ? charts.slice(0, 1) : doc.items.slice(0, 4) }, lang));
+        root.append(h("style", { text: pictureStyle }), drawView({ title: doc.title, items: charts.length ? charts.slice(0, 1) : doc.items.slice(0, 4) }, lang));
         picture = h("span", { class: "view-picture", "aria-hidden": "true", inert: true }, page);
         pictures.set(id, picture);
     }
@@ -231,7 +226,7 @@ export function showGuest(id) {
     const poll = async () => {
         const n = ++seq;
         try {
-            const got = listIn(await api(endpoint, { signal: AbortSignal.timeout(8000) }), "views");
+            const got = listIn(await api(endpoint, { signal: AbortSignal.timeout?.(8000) }), "views");
             if (n !== seq)
                 return;
             if (got.length !== 1 || got[0]?.id !== id)
@@ -267,6 +262,7 @@ export function webViewPane(key, doc, host) {
     const error = h("p", { class: "error-line", role: "alert", hidden: true });
     const bar = h("div", { class: "view-strip" }, h("span", { class: "muted small", text: temporary ? w("viewTemporary") : w("viewKind") + " · " + id.slice(0, 8) }));
     const panel = h("section", { class: "web-view", "aria-label": title }, bar, error, documentFrame(doc));
+    tellSize(panel, "w441");
     let busy = false;
     function command(label, run, primary = false) {
         const button = h("button", { type: "button", class: primary ? "button primary" : "button", text: label });

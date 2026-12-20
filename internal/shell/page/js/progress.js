@@ -118,7 +118,9 @@ export function progressRow(p, agent, start) {
 /** Show a tool's result on the step that started it. Keep both events and
  * never replace a detail disclosure the person is already reading. */
 export class Timeline {
-    open = new Map();
+    constructor() {
+        this.open = new Map();
+    }
     reset() { this.open.clear(); }
     append(list, before, p, agent) {
         const key = p.kind === "tool" ? text(p.id) : "";
