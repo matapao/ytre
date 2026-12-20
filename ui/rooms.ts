@@ -5,7 +5,7 @@
 // messages [channel][to or from][flags][bytes], flags 1 droppable. It knows no app: what roles,
 // messages and states mean is the app's.
 
-import { PageStream, controlled } from "./stream.js";
+import { PageStream, controlled, wrappedPage } from "./stream.js";
 
 const PROTOCOL = "webapps.rooms.v1";
 const PATH = "/.webapps/rooms";
@@ -276,11 +276,11 @@ async function readStates(seal: Seal, members: Member[]): Promise<void> {
   }
 }
 
+const wrapped = wrappedPage();
+
 let seq = 0;
 const nextID = (): string => `${Date.now().toString(36)}-${(++seq).toString(36)}`;
 
-const wrapped = controlled() || (typeof location !== "undefined" && location.protocol === "https:" &&
-  /^a[a-z2-7]{26}\./.test(location.hostname));
 
 // Share through Home so a device can prove access even before opening
 // the app for the first time. Only the root path reaches the page host.

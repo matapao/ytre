@@ -20,6 +20,13 @@ export function controlled(): boolean {
   return !!worker && worker.startsWith(location.origin + "/") && /^\/sw-[\w-]{43}\.js$/.test(worker.slice(location.origin.length));
 }
 
+/** Whether this page's fetches go through its device's encrypted channel,
+ * where it can't open a WebSocket. */
+export function wrappedPage(): boolean {
+  return controlled() || (typeof location !== "undefined" && location.protocol === "https:" &&
+    /^a[a-z2-7]{26}\./.test(location.hostname));
+}
+
 const FRAME_LIMIT = 5 << 20;
 
 // The streaming GET starts with a random capability. Every POST carries it

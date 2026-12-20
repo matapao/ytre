@@ -83,6 +83,7 @@ func (s *shell) putState(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", rev)
 	w.WriteHeader(204)
+	s.changed(r.PathValue("id"), "document", actor(r), map[string]string{"etag": rev})
 }
 
 // errStale is a save over a revision that is no longer the document's.

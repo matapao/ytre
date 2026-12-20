@@ -177,6 +177,9 @@ func (s *shell) clearInstallation(id, host string, st *appState) {
 	if s.rooms != nil {
 		s.rooms.Forget(id)
 	}
+	if s.ops != nil {
+		s.ops.Forget(id)
+	}
 	s.turns.order = slices.DeleteFunc(s.turns.order, func(key string) bool {
 		t := s.turns.byID[key]
 		if t == nil {

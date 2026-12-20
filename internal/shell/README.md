@@ -16,7 +16,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | Other devices | [remote.go](remote.go), [direct.go](direct.go), [seat.go](seat.go), [relay.go](relay.go), [wrap.go](wrap.go), [enroll.go](enroll.go), [ownroot.go](ownroot.go) |
 | A computer that runs nothing else, such as a Raspberry Pi: its setup page, its place, clock and language, and the device that manages it | [setup.go](setup.go), [place.go](place.go), [managing.go](managing.go) |
 | Views, and layouts saved as tiles | [webviews.go](webviews.go), [views.go](views.go) |
-| Live rooms and public pages | [rooms.go](rooms.go), [public.go](public.go) |
+| Live rooms, operations and public pages | [rooms.go](rooms.go), [operations.go](operations.go), [public.go](public.go) |
 
 **Promises**
 
@@ -40,7 +40,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - Without a hub, everything here works on the computer and on its own network.
 - A new profile has apps and **Add a web app**, and nothing else is on.
 
-**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [agentruntimes](../agentruntimes/README.md) for turns, [rooms](../rooms/README.md), [resources](../resources/README.md), [channel](../channel/README.md), [network](../network/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
+**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [agentruntimes](../agentruntimes/README.md) for turns, [rooms](../rooms/README.md), [operations](../operations/README.md), [resources](../resources/README.md), [channel](../channel/README.md), [network](../network/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
 
 **Doesn't**
 

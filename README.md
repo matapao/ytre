@@ -19,7 +19,8 @@ read only as far as you need.
 | [internal/gates](internal/gates/README.md) | Holds every call that leaves the computer until it is decided |
 | [internal/graph](internal/graph/README.md) | The names that can be called, and the services behind them |
 | [internal/resources](internal/resources/README.md) | The instances an app has asked for, such as a session of its own at a connector |
-| [internal/rooms](internal/rooms/README.md) | Live messages between an app’s pages |
+| [internal/rooms](internal/rooms/README.md), [internal/stream](internal/stream/README.md) | Live messages between an app’s pages, and a page’s connection where its fetches are encrypted |
+| [internal/operations](internal/operations/README.md) | What an app’s pages serve and call, as MCP tools, and the changes they follow |
 | [internal/agentruntimes](internal/agentruntimes/README.md) | Starts an agent runtime for a turn and reports what it does |
 | [internal/channel](internal/channel/README.md) | Encrypts what passes between a device’s browser and the computer |
 | [internal/pagehost](internal/pagehost/README.md), [cmd/pagehost](cmd/pagehost/README.md) | The page a device starts from, and the program that serves it |

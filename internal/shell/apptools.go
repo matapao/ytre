@@ -145,6 +145,11 @@ app.json
 - sandboxed (optional): ["folder"]: folders of the app with pages it shows but doesn't trust, such as a game it
   hosts. Their pages have an opaque origin, so they can't reach the app's data. Only the app's own pages may frame them.
 - graph and localTools (optional): tools the app came with, and whether they work in it. Keep them as they are.
+- operations (optional): what its pages can do, as MCP tools: [{"name", "title"?, "description", "inputSchema",
+  "outputSchema", "annotations"?}]. Names use lowercase letters, digits and underscores. Schemas use only type,
+  properties, required, additionalProperties, items, enum, const, minimum, maximum, minLength, maxLength and pattern,
+  and describe an object. One that changes something (no "readOnlyHint": true) requires "idempotencyKey" (a string)
+  or "expectedVersion" in its input, so a retry is safe.
 
 Its document
 - GET /shell/apps/<id>/state: the app's one JSON document (null before the first save), its revision in the ETag header.
@@ -185,6 +190,17 @@ Its connections: services a turn uses as tools, whose keys and sign-in {product}
   OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
 - POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, signin (gives the address to open),
   headers {"headers"}, inputs {"inputs"}. {product} keeps these values and never shows them back.
+
+Its operations, between its pages
+- import { serve, call, list, follow, use } from "/.webapps/operations.js". It takes the token from the address;
+  use(token) gives it one kept elsewhere.
+- const stop = await serve("add_note", async ({text}, {from}) => ({count})) answers calls to add_note from the app's
+  pages, here or on a paired device, while this page is open. Arguments are checked against inputSchema before the
+  handler runs, and its result against outputSchema. from is the same for the same caller and says nothing more.
+- await call("add_note", {text}) is the result. A missing idempotencyKey is filled in. A failure has a code: nobody (no
+  page serves it now), lost (whether it ran is unknown), refused, invalid, timeout, cancelled or failed.
+- follow(e => …) hears each change to the document and folders, the document's revision first. Read the state again and
+  render from it, whoever made the change.
 
 Live between its pages (a game on two phones, a quiz on a screen), without a server of its own
 - import { connect, joinFromLocation } from "/.webapps/rooms.js"; const rooms = await connect().

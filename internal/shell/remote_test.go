@@ -386,7 +386,10 @@ func newRemoteOn(t *testing.T, h *operatorHub, host string, rc RemoteConf) *remo
 		t.Fatal(err)
 	}
 	data := transport.GatewayConf{Routes: map[string]string{homeName: host, pubName: host},
-		Zone: rc.Zone, Local: map[string]http.Handler{rc.Pair: pairpage.Handler(rc.Zone)}, Cert: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }}
+		Zone: rc.Zone, Cert: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }}
+	if rc.Pair != "" { // a gateway serves the pairing page on a name of its own, or none
+		data.Local = map[string]http.Handler{rc.Pair: pairpage.Handler(rc.Zone)}
+	}
 	if rc.Own {
 		delete(data.Routes, pubName)
 		data.Edge = map[string]string{pubName: host}

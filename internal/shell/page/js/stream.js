@@ -27,6 +27,12 @@ export function controlled() {
     const worker = (_b = (_a = navigator.serviceWorker) === null || _a === void 0 ? void 0 : _a.controller) === null || _b === void 0 ? void 0 : _b.scriptURL;
     return !!worker && worker.startsWith(location.origin + "/") && /^\/sw-[\w-]{43}\.js$/.test(worker.slice(location.origin.length));
 }
+/** Whether this page's fetches go through its device's encrypted channel,
+ * where it can't open a WebSocket. */
+export function wrappedPage() {
+    return controlled() || (typeof location !== "undefined" && location.protocol === "https:" &&
+        /^a[a-z2-7]{26}\./.test(location.hostname));
+}
 const FRAME_LIMIT = 5 << 20;
 // The streaming GET starts with a random capability. Every POST carries it
 // and the next batch number. Both directions frame messages with a kind

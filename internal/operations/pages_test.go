@@ -1,0 +1,583 @@
+package operations
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/matapao/indre/x/local"
+)
+
+// A server of pages for the apps notes and other, with a page token for
+// each name in tokens.
+type host struct {
+	pages *Pages
+	url   string
+	mu    sync.Mutex
+	state map[string][]byte
+}
+
+func newHost(t *testing.T, b *local.Broker, set ...func(*Pages)) *host {
+	t.Helper()
+	h := &host{state: map[string][]byte{}}
+	p, err := New(b, func(app string) []byte {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.state[app]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.pages = p
+	for _, f := range set {
+		f(p)
+	}
+	t.Cleanup(p.Close)
+	for _, app := range []string{"notes", "other"} {
+		if err := p.Declare(app, declared(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verify := func(token string) (Identity, bool) {
+		app, page, ok := strings.Cut(token, "/")
+		if !ok || (app != "notes" && app != "other") {
+			return Identity{}, false
+		}
+		return Identity{App: app, From: "stamp-" + page, Key: token}, true
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{Protocol}})
+		if err != nil {
+			return
+		}
+		c.SetReadLimit(MaxMessage)
+		p.Serve(r.Context(), c, verify)
+	}))
+	t.Cleanup(srv.Close)
+	h.url = "ws" + strings.TrimPrefix(srv.URL, "http")
+	return h
+}
+
+func declared(t *testing.T) []Operation {
+	t.Helper()
+	ops, err := Parse(json.RawMessage(`[
+		{"name":"add","description":"Adds a note.","inputSchema":{"type":"object","properties":{"idempotencyKey":{"type":"string"}},"required":["idempotencyKey"]},"outputSchema":{"type":"object"}},
+		{"name":"copy","description":"Copies its input to its output.","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ops
+}
+
+func broker(t *testing.T) *local.Broker {
+	t.Helper()
+	b, err := local.Start(local.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	return b
+}
+
+type msg struct {
+	h    head
+	body []byte
+}
+
+// page is a page's side of the protocol, as operations.js has it.
+type page struct {
+	t       *testing.T
+	c       *websocket.Conn
+	in      chan msg
+	closed  chan struct{}
+	sent    uint64
+	mu      sync.Mutex
+	got     uint64
+	session string
+	hold    bool // receive without acknowledging
+}
+
+func (h *host) open(t *testing.T, token string) *page {
+	t.Helper()
+	pg := &page{t: t}
+	pg.connect(h.url, token)
+	if m := pg.next(); m.h.Op != "declared" {
+		t.Fatalf("first message %q", m.h.Op)
+	}
+	return pg
+}
+
+func (pg *page) connect(url, token string) {
+	pg.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{Subprotocols: []string{Protocol}})
+	if res != nil && res.Body != nil {
+		_ = res.Body.Close()
+	}
+	if err != nil {
+		pg.t.Fatal(err)
+	}
+	c.SetReadLimit(MaxMessage)
+	pg.c, pg.in, pg.closed = c, make(chan msg, 1024), make(chan struct{})
+	pg.t.Cleanup(func() { _ = c.CloseNow() })
+	pg.mu.Lock()
+	got := pg.got
+	pg.mu.Unlock()
+	pg.write(head{Op: "hello", Token: token, Session: pg.session, Got: &got}, nil)
+	go pg.read(c, pg.in, pg.closed)
+	w := pg.next()
+	if w.h.Op != "welcome" || w.h.Got == nil || *w.h.Got > pg.sent {
+		pg.t.Fatalf("welcome: %+v", w.h)
+	}
+	pg.session = w.h.Session
+}
+
+func (pg *page) read(c *websocket.Conn, in chan msg, closed chan struct{}) {
+	defer close(closed)
+	for {
+		_, b, err := c.Read(context.Background())
+		if err != nil {
+			return
+		}
+		h, body, err := decode(b)
+		if err != nil {
+			pg.t.Errorf("host sent %q", b)
+			return
+		}
+		if h.N > 0 {
+			pg.mu.Lock()
+			if h.N <= pg.got {
+				pg.mu.Unlock()
+				continue
+			}
+			if h.N != pg.got+1 {
+				pg.mu.Unlock()
+				pg.t.Errorf("host skipped from %d to %d", pg.got, h.N)
+				return
+			}
+			pg.got = h.N
+			got, hold := pg.got, pg.hold
+			pg.mu.Unlock()
+			if !hold {
+				_ = c.Write(context.Background(), websocket.MessageBinary, encode(head{Op: "ack", Got: &got}, nil))
+			}
+		}
+		if h.Op != "ack" {
+			in <- msg{h, body}
+		}
+	}
+}
+
+func (pg *page) write(h head, body []byte) {
+	pg.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := pg.c.Write(ctx, websocket.MessageBinary, encode(h, body)); err != nil {
+		pg.t.Fatal(err)
+	}
+}
+
+func (pg *page) send(h head, body []byte) {
+	pg.t.Helper()
+	pg.sent++
+	h.N = pg.sent
+	pg.write(h, body)
+}
+
+func (pg *page) next() msg {
+	pg.t.Helper()
+	select {
+	case m := <-pg.in:
+		return m
+	case <-time.After(10 * time.Second):
+		pg.t.Fatal("nothing came")
+		return msg{}
+	}
+}
+
+func (pg *page) expect(op string) msg {
+	pg.t.Helper()
+	m := pg.next()
+	if m.h.Op != op {
+		pg.t.Fatalf("got %q (%+v %s), want %q", m.h.Op, m.h, m.body, op)
+	}
+	return m
+}
+
+// serve says what the page holds, and is what the host now answers for it.
+func (pg *page) serve(names ...string) string {
+	pg.t.Helper()
+	pg.send(head{Op: "serve", Names: names}, nil)
+	return strings.Join(pg.expect("serving").h.Names, ",")
+}
+
+func (pg *page) gone() bool {
+	select {
+	case <-pg.closed:
+		return true
+	case <-time.After(10 * time.Second):
+		return false
+	}
+}
+
+func request(name, key string) []byte {
+	// Spacing and a number past 2^53, as a client may send them: they
+	// arrive as they were.
+	return []byte(`{"jsonrpc":"2.0", "id":12345678901234567890,"method":"tools/call","params":{"name":"` + name +
+		`","arguments":{"idempotencyKey":"` + key + `","n":12345678901234567890 },"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`)
+}
+
+const version = "2026-07-28"
+
+func TestCallPassesBytes(t *testing.T) {
+	h := newHost(t, broker(t))
+	holder := h.open(t, "notes/a")
+	caller := h.open(t, "notes/b")
+	if got := holder.serve("add", "missing"); got != "add" {
+		t.Fatalf("serving %q", got)
+	}
+
+	body := request("notes.add", "k1")
+	caller.send(head{Op: "call", ID: "p1", Name: "notes.add", Version: version, Deadline: 30000}, body)
+	o := holder.expect("offer")
+	if o.h.Name != "add" || len(o.body) != 0 {
+		t.Fatalf("offer %+v %q", o.h, o.body)
+	}
+	holder.send(head{Op: "take", ID: o.h.ID}, nil)
+	run := holder.expect("run")
+	if run.h.Name != "notes.add" || run.h.ID != o.h.ID || run.h.From != "stamp-b" || run.h.Deadline <= 0 || run.h.Deadline > 30000 {
+		t.Fatalf("run %+v", run.h)
+	}
+	if sha256.Sum256(run.body) != sha256.Sum256(body) {
+		t.Fatalf("the request changed on its way:\n%s\n%s", body, run.body)
+	}
+	answer := []byte(`{"jsonrpc":"2.0","id":12345678901234567890,"result":{"resultType":"complete","content":[],"structuredContent":{"n": 1.0e0}}}`)
+	holder.send(head{Op: "result", ID: o.h.ID}, answer)
+	res := caller.expect("result")
+	if res.h.ID != "p1" || !bytes.Equal(res.body, answer) || res.h.From != "" {
+		t.Fatalf("result %+v %s", res.h, res.body)
+	}
+}
+
+func TestNobodyRefusedAndInvalid(t *testing.T) {
+	h := newHost(t, broker(t))
+	caller := h.open(t, "notes/b")
+	caller.send(head{Op: "call", ID: "p1", Name: "notes.add", Version: version}, request("notes.add", "k"))
+	if m := caller.expect("failed"); m.h.Code != "nobody" || m.h.ID != "p1" {
+		t.Fatalf("%+v", m.h)
+	}
+	// Another app's operations are not in this page's grant.
+	caller.send(head{Op: "call", ID: "p2", Name: "other.add", Version: version}, request("other.add", "k"))
+	if m := caller.expect("failed"); m.h.Code != "refused" {
+		t.Fatalf("%+v", m.h)
+	}
+	// A call that names no operation ends the connection.
+	caller.send(head{Op: "call", ID: "p3", Name: "notes.*", Version: version}, nil)
+	if !caller.gone() {
+		t.Fatal("still open")
+	}
+
+	for _, first := range []head{
+		{Op: "serve"},
+		{Op: "hello", Token: "nobody/x"},
+	} {
+		pg := &page{t: t}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		c, res, err := websocket.Dial(ctx, h.url, &websocket.DialOptions{Subprotocols: []string{Protocol}})
+		cancel()
+		if res != nil && res.Body != nil {
+			_ = res.Body.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.CloseNow() })
+		pg.c = c
+		pg.write(first, nil)
+		if _, _, err := c.Read(context.Background()); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+			t.Fatalf("%+v: %v", first, err)
+		}
+	}
+
+	// Numbers out of step end it too.
+	pg := h.open(t, "notes/c")
+	pg.sent++
+	pg.send(head{Op: "follow"}, nil)
+	if !pg.gone() {
+		t.Fatal("still open")
+	}
+}
+
+func TestHolderAsleepAndGone(t *testing.T) {
+	h := newHost(t, broker(t), func(p *Pages) { p.takeWait, p.grace = 300*time.Millisecond, 50*time.Millisecond })
+	older := h.open(t, "notes/a")
+	newer := h.open(t, "notes/c")
+	caller := h.open(t, "notes/b")
+	older.serve("add")
+	newer.serve("add")
+
+	// The newer holder is asked first. It doesn't take the call, so the
+	// older one gets it, and only the one that took it gets the request.
+	caller.send(head{Op: "call", ID: "p1", Name: "notes.add", Version: version}, request("notes.add", "k1"))
+	o1 := newer.expect("offer")
+	if c := newer.expect("cancel"); c.h.ID != o1.h.ID {
+		t.Fatalf("%+v", c.h)
+	}
+	o2 := older.expect("offer")
+	older.send(head{Op: "take", ID: o2.h.ID}, nil)
+	newer.send(head{Op: "take", ID: o1.h.ID}, nil) // too late: nothing comes
+	older.expect("run")
+	older.send(head{Op: "result", ID: o2.h.ID}, []byte(`{}`))
+	caller.expect("result")
+	select {
+	case m := <-newer.in:
+		t.Fatalf("the late page got %+v", m.h)
+	default:
+	}
+
+	// A holder that goes away while it runs a call: the caller learns the
+	// call is lost, not that it failed.
+	caller.send(head{Op: "call", ID: "p2", Name: "notes.add", Version: version}, request("notes.add", "k2"))
+	o := newer.expect("offer")
+	newer.send(head{Op: "take", ID: o.h.ID}, nil)
+	newer.expect("run")
+	_ = newer.c.CloseNow()
+	if m := caller.expect("failed"); m.h.Code != "lost" {
+		t.Fatalf("%+v", m.h)
+	}
+
+	// No page holds it.
+	older.serve()
+	caller.send(head{Op: "call", ID: "p3", Name: "notes.add", Version: version}, request("notes.add", "k3"))
+	if m := caller.expect("failed"); m.h.Code != "nobody" {
+		t.Fatalf("%+v", m.h)
+	}
+}
+
+func TestResume(t *testing.T) {
+	h := newHost(t, broker(t))
+	holder := h.open(t, "notes/a")
+	caller := h.open(t, "notes/b")
+	holder.serve("add")
+
+	// The holder's connection drops before it acknowledges the offer. It
+	// comes back to the same session and gets it again.
+	holder.mu.Lock()
+	holder.hold = true
+	holder.mu.Unlock()
+	caller.send(head{Op: "call", ID: "p1", Name: "notes.add", Version: version}, request("notes.add", "k1"))
+	o := holder.expect("offer")
+	_ = holder.c.CloseNow()
+	<-holder.closed
+	holder.mu.Lock()
+	holder.hold = false
+	holder.got--
+	holder.mu.Unlock()
+	holder.connect(h.url, "notes/a")
+	again := holder.expect("offer")
+	if again.h.ID != o.h.ID || again.h.N != o.h.N {
+		t.Fatalf("%+v and %+v", o.h, again.h)
+	}
+	holder.send(head{Op: "take", ID: o.h.ID}, nil)
+	holder.expect("run")
+	holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{"ok":1}`))
+	if m := caller.expect("result"); string(m.body) != `{"ok":1}` {
+		t.Fatalf("%s", m.body)
+	}
+
+	// Another page's identity can't take the session over.
+	other := &page{t: t, session: holder.session}
+	other.connect(h.url, "notes/z")
+	if other.session == holder.session {
+		t.Fatal("a session resumed under another token")
+	}
+}
+
+func TestStreams(t *testing.T) {
+	h := newHost(t, broker(t))
+	holder := h.open(t, "notes/a")
+	caller := h.open(t, "notes/b")
+	holder.serve("copy")
+
+	data := bytes.Repeat([]byte("0123456789abcdef"), 50_000) // 800 kB, past the window both ways
+	caller.send(head{Op: "call", ID: "p1", Name: "notes.copy", Version: version, Streams: []string{"in", "out"}}, request("notes.copy", "k"))
+	o := holder.expect("offer")
+	holder.send(head{Op: "take", ID: o.h.ID}, nil)
+	run := holder.expect("run")
+	if strings.Join(run.h.Streams, ",") != "in,out" {
+		t.Fatalf("%+v", run.h)
+	}
+
+	// The caller sends its input within the room the host gives it. The
+	// holder sends back what it gets, within the room it is given.
+	var sentIn, hostReadIn, gotIn, sentOut, hostReadOut int64
+	var echoed, result, queued []byte
+	pending, ended, outEnded := data, false, false
+	for result == nil {
+		for len(pending) > 0 && sentIn-hostReadIn < window {
+			k := min(len(pending), chunk, int(window-(sentIn-hostReadIn)))
+			caller.send(head{Op: "data", ID: "p1", Stream: "in"}, pending[:k])
+			pending, sentIn = pending[k:], sentIn+int64(k)
+		}
+		if len(pending) == 0 && !ended {
+			caller.send(head{Op: "end", ID: "p1", Stream: "in"}, nil)
+			ended = true
+		}
+		for len(queued) > 0 && sentOut-hostReadOut < window {
+			k := min(len(queued), chunk, int(window-(sentOut-hostReadOut)))
+			holder.send(head{Op: "data", ID: o.h.ID, Stream: "out"}, queued[:k])
+			queued, sentOut = queued[k:], sentOut+int64(k)
+		}
+		if outEnded && len(queued) == 0 {
+			holder.send(head{Op: "end", ID: o.h.ID, Stream: "out"}, nil)
+			holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{"copied":true}`))
+			outEnded = false
+		}
+		select {
+		case m := <-caller.in:
+			switch m.h.Op {
+			case "read":
+				hostReadIn = m.h.Bytes
+			case "data":
+				echoed = append(echoed, m.body...)
+				caller.send(head{Op: "read", ID: "p1", Stream: "out", Bytes: int64(len(echoed))}, nil)
+			case "end":
+			case "result":
+				result = m.body
+			default:
+				t.Fatalf("caller got %+v", m.h)
+			}
+		case m := <-holder.in:
+			switch m.h.Op {
+			case "data":
+				gotIn += int64(len(m.body))
+				holder.send(head{Op: "read", ID: o.h.ID, Stream: "in", Bytes: gotIn}, nil)
+				queued = append(queued, m.body...)
+			case "read":
+				hostReadOut = m.h.Bytes
+			case "end":
+				outEnded = true
+			default:
+				t.Fatalf("holder got %+v", m.h)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("stuck: in %d/%d, out %d/%d, echoed %d", sentIn, hostReadIn, sentOut, hostReadOut, len(echoed))
+		}
+	}
+	if !bytes.Equal(echoed, data) || string(result) != `{"copied":true}` {
+		t.Fatalf("echoed %d of %d bytes, result %s", len(echoed), len(data), result)
+	}
+}
+
+func TestState(t *testing.T) {
+	h := newHost(t, broker(t))
+	h.mu.Lock()
+	h.state["notes"] = []byte(`{"type":"webapps.state.changed","data":{"etag":"1"}}`)
+	h.state["other"] = []byte(`{"type":"webapps.state.changed","data":{"etag":"x"}}`)
+	h.mu.Unlock()
+	pg := h.open(t, "notes/a")
+	other := h.open(t, "other/a")
+
+	// A page that follows gets the state as it is, then each change, and
+	// never another app's.
+	pg.send(head{Op: "follow"}, nil)
+	if m := pg.expect("state"); !strings.Contains(string(m.body), `"etag":"1"`) {
+		t.Fatalf("%s", m.body)
+	}
+	other.send(head{Op: "follow"}, nil)
+	other.expect("state")
+	h.pages.Changed("notes", []byte(`{"etag":"2"}`))
+	h.pages.Changed("other", []byte(`{"etag":"y"}`))
+	if m := pg.expect("state"); string(m.body) != `{"etag":"2"}` || m.h.From != "" {
+		t.Fatalf("%+v %s", m.h, m.body)
+	}
+	if m := other.expect("state"); string(m.body) != `{"etag":"y"}` {
+		t.Fatalf("%s", m.body)
+	}
+}
+
+func TestDeclareAndForget(t *testing.T) {
+	h := newHost(t, broker(t))
+	holder := h.open(t, "notes/a")
+	caller := h.open(t, "notes/b")
+	if got := holder.serve("add", "copy", "gone"); got != "add,copy" {
+		t.Fatalf("serving %q", got)
+	}
+
+	// An operation that is no longer declared is no longer answered.
+	ops := declared(t)
+	if err := h.pages.Declare("notes", ops[1:]); err != nil {
+		t.Fatal(err)
+	}
+	if m := caller.expect("declared"); strings.Contains(string(m.body), `"notes.add"`) || !strings.Contains(string(m.body), `"notes.copy"`) {
+		t.Fatalf("%s", m.body)
+	}
+	holder.expect("declared")
+	caller.send(head{Op: "call", ID: "p1", Name: "notes.add", Version: version}, request("notes.add", "k"))
+	if m := caller.expect("failed"); m.h.Code != "nobody" {
+		t.Fatalf("%+v", m.h)
+	}
+
+	h.pages.Forget("notes")
+	if !holder.gone() || !caller.gone() {
+		t.Fatal("a page of a removed app is still connected")
+	}
+}
+
+// Two hosts on one broker, as two devices that may serve the same app:
+// each call runs once.
+func TestTwoHostsRunEachCallOnce(t *testing.T) {
+	b := broker(t)
+	one, two := newHost(t, b), newHost(t, b)
+	a := one.open(t, "notes/a")
+	c := two.open(t, "notes/c")
+	caller := one.open(t, "notes/b")
+	a.serve("add")
+	c.serve("add")
+
+	const calls = 40
+	for i := range calls {
+		id := "p" + strings.Repeat("n", i+1)
+		caller.send(head{Op: "call", ID: id, Name: "notes.add", Version: version}, request("notes.add", id))
+	}
+	offers, results := 0, 0
+	answer := func(pg *page, m msg) {
+		switch m.h.Op {
+		case "offer":
+			offers++
+			pg.send(head{Op: "take", ID: m.h.ID}, nil)
+		case "run":
+			pg.send(head{Op: "result", ID: m.h.ID}, []byte(`{}`))
+		default:
+			t.Fatalf("%+v", m.h)
+		}
+	}
+	for results < calls {
+		select {
+		case m := <-a.in:
+			answer(a, m)
+		case m := <-c.in:
+			answer(c, m)
+		case m := <-caller.in:
+			if m.h.Op != "result" {
+				t.Fatalf("%+v", m.h)
+			}
+			results++
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%d results, %d offers", results, offers)
+		}
+	}
+	if offers != calls {
+		t.Fatalf("%d calls ran %d times", calls, offers)
+	}
+}

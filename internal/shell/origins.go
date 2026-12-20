@@ -211,7 +211,7 @@ func forApp(value string, h http.HandlerFunc) http.HandlerFunc {
 
 // The installed app's static SDK modules are separate from the wire socket.
 func installedModule(p string) bool {
-	return p == actionsModule || p == resourcesModule || p == wiresModule
+	return p == actionsModule || p == resourcesModule || p == wiresModule || p == operationsModule
 }
 
 // hosts serves each origin its own: the shell's everything but the apps'
@@ -222,7 +222,7 @@ func installedModule(p string) bool {
 func (s *shell) hosts(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		app, known := s.hostApp(r.Host)
-		if app != "" && known && r.URL.Path != roomsPath && r.URL.Path != wiresPath {
+		if app != "" && known && !livePath(r.URL.Path) {
 			// A replacement never waits on a streaming request while holding the turn lock.
 			lease := s.appAccess(app)
 			lease.RLock()
@@ -238,12 +238,12 @@ func (s *shell) hosts(next http.Handler) http.Handler {
 		case app == "" && under("/apps"):
 			http.NotFound(w, r)
 		case app != "" && !under("/apps/"+app) && !under("/shell") && !under("/boxes") &&
-			p != roomsPath && !roomsFile(p) && p != wiresPath && !installedModule(p):
+			!livePath(p) && !roomsFile(p) && !installedModule(p):
 			http.NotFound(w, r)
 		default:
 			// A worker has the policy of its own response. Cover shell
 			// modules and folder files as well as the app's own files.
-			if app != "" && !under("/apps") && p != roomsPath && p != wiresPath && (r.Method == "GET" || r.Method == "HEAD") {
+			if app != "" && !under("/apps") && !livePath(p) && (r.Method == "GET" || r.Method == "HEAD") {
 				s.appPolicy(w.Header(), r, app)
 			}
 			next.ServeHTTP(w, r)

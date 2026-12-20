@@ -27,7 +27,7 @@ var __rest = (this && this.__rest) || function (s, e) {
     return t;
 };
 var _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_clearRoom;
-import { PageStream, controlled } from "./stream.js";
+import { PageStream, controlled, wrappedPage } from "./stream.js";
 const PROTOCOL = "webapps.rooms.v1";
 const PATH = "/.webapps/rooms";
 /** Bytes waiting to go, past which a droppable message isn't sent. */
@@ -121,10 +121,9 @@ async function readStates(seal, members) {
             m.state = state;
     }
 }
+const wrapped = wrappedPage();
 let seq = 0;
 const nextID = () => `${Date.now().toString(36)}-${(++seq).toString(36)}`;
-const wrapped = controlled() || (typeof location !== "undefined" && location.protocol === "https:" &&
-    /^a[a-z2-7]{26}\./.test(location.hostname));
 // Share through Home so a device can prove access even before opening
 // the app for the first time. Only the root path reaches the page host.
 async function homeLink(page, fields) {

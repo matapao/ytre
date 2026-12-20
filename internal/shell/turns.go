@@ -737,6 +737,9 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	// What the turn wrote in the app's folders, or in the app it made, is kept where the app is kept.
 	if !spec.ownerChat {
 		ts.s.storage.changed(cmp.Or(spec.Make, spec.App))
+		if spec.App != "" {
+			ts.s.changed(spec.App, "folders", "turn\x00"+spec.App, map[string]any{})
+		}
 	}
 	ended(res.OK, res.Text, res.Err)
 }

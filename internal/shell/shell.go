@@ -16,6 +16,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -37,8 +38,10 @@ import (
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/operations"
 	"github.com/matapao/ytre/internal/resources"
 	"github.com/matapao/ytre/internal/rooms"
+	pagestream "github.com/matapao/ytre/internal/stream"
 )
 
 //go:embed all:page
@@ -80,6 +83,8 @@ type shell struct {
 	remoteUnavailable bool
 	remote            *remote // nil until `remote join`
 	rooms             *rooms.Manager
+	ops               *operations.Pages
+	opStreams         *pagestream.Set
 	resources         resources.Registry
 	wires             wireAccess
 	binding           chan struct{}
@@ -132,6 +137,9 @@ type AppInfo struct {
 	// Editable: false when its maker keeps it as it is (seal.go): it is
 	// installed locked, and stays so.
 	Editable *bool `json:"editable,omitempty"`
+	// Operations: what its pages serve, as MCP tools (internal/operations).
+	Operations json.RawMessage `json:"operations,omitempty"`
+	operations []operations.Operation
 }
 
 // Grant is one address an app may reach: its own plumbing (a licence, its
@@ -202,6 +210,9 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 	srv.SetMCPAuth(s.mcpAuth)
 	s.rooms = rooms.New()
 	context.AfterFunc(ctx, s.rooms.Close)
+	if err := s.openOperations(ctx); err != nil {
+		slog.Warn("operations are off", "err", err) // the shell serves on without them
+	}
 	context.AfterFunc(ctx, s.resources.Close)
 	s.binding = make(chan struct{}, 64)
 	if err := s.wires.load(s); err != nil {
@@ -347,6 +358,9 @@ func readApp(dir string) (AppInfo, error) {
 	if app.Name == "" {
 		app.Name = app.ID
 	}
+	if app.operations, err = operations.Parse(app.Operations); err != nil {
+		return app, fmt.Errorf("app.json: %w", err)
+	}
 	for _, f := range app.Sandboxed {
 		if !folderName.MatchString(f) {
 			return app, fmt.Errorf("app.json: sandboxed %q must be one of its folders, by its name", f)
@@ -381,6 +395,7 @@ func (s *shell) placeApp(app AppInfo) error {
 		return err
 	}
 	s.discoverApp(app)
+	s.declareOperations(app)
 	return nil
 }
 func (s *shell) validateAppGraph(app AppInfo) error { return s.updateGraph(app, false) }
@@ -710,6 +725,9 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+roomsModule, pageModule("rooms.js"))
 	mux.HandleFunc("GET "+qrModule, pageModule("qr.js"))
 	mux.HandleFunc("GET "+streamModule, pageModule("stream.js"))
+	mux.HandleFunc("GET "+operationsPath, s.operationsSocket)
+	mux.HandleFunc("POST "+operationsPath, s.operationsSocket)
+	mux.HandleFunc("GET "+operationsModule, pageModule("operations.js"))
 	s.makingRoutes(mux)
 	s.storageRoutes(mux)
 	s.catalogueRoutes(mux)
@@ -863,6 +881,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 				return 500, err
 			}
 			s.storage.changed(app)
+			s.changed(app, "folders/"+name, actor(r), map[string]any{})
 			return 204, nil
 		})
 	})))
@@ -990,6 +1009,7 @@ func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.storage.changed(r.PathValue("app"))
+	s.changed(r.PathValue("app"), "folders/"+r.PathValue("folder"), actor(r), map[string]string{"path": filepath.ToSlash(p)})
 	w.WriteHeader(204)
 }
 

@@ -23,5 +23,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "include": ["*.ts"],
-  "exclude": ["rooms.ts", "stream.ts"]
+  "exclude": ["rooms.ts", "stream.ts", "operations.ts"]
 }

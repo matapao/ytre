@@ -205,6 +205,7 @@ func (s *shell) reloadApp(id string) error {
 		return nil
 	}
 	s.retirePageChannels(AppInfo{ID: id})
+	s.declareOperations(AppInfo{ID: id})
 	err = errors.Join(err, s.g.Replace("app:"+id, nil, nil))
 	s.note(graphFailed(id, err))
 	return err

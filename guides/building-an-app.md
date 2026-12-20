@@ -7,7 +7,8 @@ An app is a folder with `index.html`, its local assets and an `app.json` manifes
 ```
 
 Use a lowercase ID with letters, digits and dashes. Reserve `shell` for ytre.
-Bundle the assets the page needs offline. Add `graph` for tools and `https` for exact network grants.
+Bundle the assets the page needs offline. Add `graph` for tools, `https` for exact network grants and
+`operations` for what the app’s pages can do, as MCP tools.
 A maker lock (`"editable": false`) allows only newer versions from the original source.
 Read the app token from the URL fragment and send `Authorization: Bearer <token>` only to the
 app’s own origin. The [app API](../internal/shell/apptools.go) describes the available operations.
@@ -22,6 +23,7 @@ app’s own origin. The [app API](../internal/shell/apptools.go) describes the a
 | Use a service in a task | Register its MCP server or web API at `/shell/connections`, or use a connector the person shares with the app. |
 | Separate connector sessions | `/shell/apps/<id>/resources` and [named resources](../ui/resources.ts) |
 | Share live state | [Rooms](../ui/rooms.ts) via `/.webapps/rooms.js`. Sealed rooms require a link with the key in its fragment. |
+| Serve and call the app’s operations, and follow its state | `serve`, `call`, `list` and `follow` from [operations](../internal/operations/README.md) via `/.webapps/operations.js` |
 
 Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root.
 A site can publish a [catalogue](../internal/shell/catalogue.go) at `/.well-known/webapps.json`.

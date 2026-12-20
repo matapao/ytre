@@ -1212,7 +1212,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	p := pagePath(r)
 	// Static imports carry the app's cookie but cannot set a bearer header.
 	module := installedModule(p) && r.URL.EscapedPath() == p && (r.Method == http.MethodGet || r.Method == http.MethodHead)
-	page := appPageFile(app, p) || p == roomsPath || module
+	page := appPageFile(app, p) || p == roomsPath || p == operationsPath || module
 	if !page && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 		http.Error(w, "only the app's page asks this", http.StatusUnauthorized)
 		return
@@ -1225,7 +1225,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	}
 	// As the app's own page asks, from this computer: every check after
 	// this is the one its page gets.
-	if p == roomsPath && r.ProtoMajor == 1 {
+	if (p == roomsPath || p == operationsPath) && r.ProtoMajor == 1 {
 		// HTTP hands the connection to the socket. Keep it revocable until the reader returns.
 		if c, ok := r.Context().Value(connKey{}).(net.Conn); ok {
 			defer rm.detach(c)
@@ -1233,6 +1233,9 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	}
 	ctx := gates.FromDevice(context.WithValue(r.Context(), deviceKey{}, d), d.ID)
 	ctx = context.WithValue(ctx, pageOriginKey{}, strings.ToLower(wy.origin))
+	if p == operationsPath {
+		ctx = context.WithValue(ctx, pageTokenKey{}, token) // its first message carries it
+	}
 	q := r.Clone(context.WithValue(ctx, framerKey{}, home))
 	q.Host, q.RemoteAddr, q.TLS = strings.TrimPrefix(local, "http://"), "127.0.0.1:0", nil
 	q.Header.Del("Cookie")

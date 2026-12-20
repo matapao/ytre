@@ -1,0 +1,92 @@
+package operations
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/matapao/ytre/internal/jsonutil"
+)
+
+type example struct {
+	Schema json.RawMessage `json:"schema"`
+	Valid  bool            `json:"valid"`
+	Values []struct {
+		Value json.RawMessage `json:"value"`
+		Valid bool            `json:"valid"`
+	} `json:"values"`
+}
+
+// The examples operations.js is tested with give the same answers here (§10).
+func TestSharedExamples(t *testing.T) {
+	b, err := os.ReadFile("testdata/schemas.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Schemas []example `json:"schemas"`
+	}
+	if err := json.Unmarshal(b, &file); err != nil {
+		t.Fatal(err)
+	}
+	for _, ex := range file.Schemas {
+		s, err := Compile(ex.Schema)
+		if (err == nil) != ex.Valid {
+			t.Errorf("schema %s: compiled %v, want %v (%v)", ex.Schema, err == nil, ex.Valid, err)
+			continue
+		}
+		for _, v := range ex.Values {
+			var value any
+			if err := jsonutil.Decode(v.Value, &value); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Check(value); (err == nil) != v.Valid {
+				t.Errorf("schema %s, value %s: valid %v, want %v (%v)", ex.Schema, v.Value, err == nil, v.Valid, err)
+			}
+		}
+	}
+}
+
+func TestParse(t *testing.T) {
+	good := `[{"name":"move_card","title":"Move a card","description":"Moves a card to another column.",
+		"inputSchema":{"type":"object","properties":{"card":{"type":"string"},"column":{"type":"string"},"idempotencyKey":{"type":"string"}},"required":["card","column","idempotencyKey"]},
+		"outputSchema":{"type":"object","properties":{"version":{"type":"integer"}}},
+		"annotations":{"idempotentHint":true}},
+		{"name":"list_cards","description":"The cards.","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]`
+	ops, err := Parse(json.RawMessage(good))
+	if err != nil || len(ops) != 2 || ops[1].ReadOnly() == false {
+		t.Fatal(ops, err)
+	}
+	var tool map[string]any
+	if err := json.Unmarshal(ops[0].Tool("kanban"), &tool); err != nil || tool["name"] != "kanban.move_card" {
+		t.Fatalf("tool %v %v", tool, err)
+	}
+	if ops[0].CheckInput(map[string]any{"card": "1", "column": "done"}) == nil {
+		t.Fatal("input without its key")
+	}
+	for _, bad := range []string{
+		`{}`, `[null]`, `[{"name":"Move","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]`,
+		`[{"name":"m","description":"","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]`,
+		`[{"name":"m","description":"x","inputSchema":{"type":"array"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]`,
+		`[{"name":"m","description":"x","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]`,
+		`[{"name":"m","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true},"icons":[]}]`,
+		`[{"name":"m","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true,"title":"x"}}]`,
+		`[{"name":"m","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"}}]`,
+		`[{"name":"m","description":"x","inputSchema":{"type":"object","properties":{"idempotencyKey":{"type":"string"}}},"outputSchema":{"type":"object"}}]`,
+		`[{"name":"m","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},
+		  {"name":"m","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]`,
+		`[{"name":"m","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true},"Name":"n"}]`,
+	} {
+		if _, err := Parse(json.RawMessage(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	many := "[" + strings.Repeat(`{"name":"m","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},`, MaxOperations) + "1]"
+	if _, err := Parse(json.RawMessage(many)); err == nil {
+		t.Error("accepted too many")
+	}
+	if ops, err := Parse(nil); err != nil || ops != nil {
+		t.Error("no operations is no error")
+	}
+}

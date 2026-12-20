@@ -134,6 +134,10 @@ func TestWrappedDevice(t *testing.T) {
 			if res, _ := r.do("DELETE", "/shell/remote/devices/"+id, `{"revision":2}`, nil); res.StatusCode != 204 {
 				t.Fatal("revoking device", res.StatusCode)
 			}
+			// The shell closes the device's connections. A browser sends again
+			// on a new one when a kept one closes under it; Go's client doesn't
+			// for a POST.
+			r.control.CloseIdleConnections()
 		default:
 			t.Error("unknown test event")
 			stop()

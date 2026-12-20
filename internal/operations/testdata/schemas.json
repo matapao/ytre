@@ -1,0 +1,96 @@
+{
+  "about": "Schemas of the subset operations use, and values checked against them. Go (schema_test.go) and operations.js (ui/tests/operations.mjs) must give each the same answer.",
+  "schemas": [
+    {"schema": {"type": "object"}, "valid": true, "values": [
+      {"value": {}, "valid": true}, {"value": {"a": 1}, "valid": true}, {"value": [], "valid": false},
+      {"value": null, "valid": false}, {"value": "x", "valid": false}]},
+    {"schema": {"type": "object", "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 3}}, "required": ["title"], "additionalProperties": false}, "valid": true, "values": [
+      {"value": {"title": "abc"}, "valid": true}, {"value": {"title": "æøå"}, "valid": true}, {"value": {"title": "😀😀😀"}, "valid": true},
+      {"value": {"title": "abcd"}, "valid": false}, {"value": {"title": ""}, "valid": false}, {"value": {}, "valid": false},
+      {"value": {"title": "a", "extra": 1}, "valid": false}, {"value": {"title": 1}, "valid": false}]},
+    {"schema": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 10}}, "valid": true, "values": [
+      {"value": {"a": 0, "b": 10, "c": 3.0}, "valid": true}, {"value": {"a": -1}, "valid": false}, {"value": {"a": 10.5}, "valid": false},
+      {"value": {"a": 1.5}, "valid": false}, {"value": {"a": "1"}, "valid": false}]},
+    {"schema": {"type": "number", "minimum": 0.1, "maximum": 1e3}, "valid": true, "values": [
+      {"value": 0.1, "valid": true}, {"value": 1000, "valid": true}, {"value": 0.09, "valid": false}, {"value": 1000.0001, "valid": false},
+      {"value": 5, "valid": true}, {"value": true, "valid": false}]},
+    {"schema": {"type": ["string", "null"]}, "valid": true, "values": [
+      {"value": null, "valid": true}, {"value": "", "valid": true}, {"value": 0, "valid": false}, {"value": false, "valid": false}]},
+    {"schema": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}}, "valid": true, "values": [
+      {"value": [], "valid": true}, {"value": [{"id": 1}, {"id": 2, "x": "y"}], "valid": true}, {"value": [{"id": 1}, {}], "valid": false},
+      {"value": [{"id": "1"}], "valid": false}, {"value": {"0": {"id": 1}}, "valid": false}]},
+    {"schema": {"enum": ["low", "high", 3, null, {"a": [1]}]}, "valid": true, "values": [
+      {"value": "low", "valid": true}, {"value": 3.0, "valid": true}, {"value": null, "valid": true}, {"value": {"a": [1.0]}, "valid": true},
+      {"value": "LOW", "valid": false}, {"value": 4, "valid": false}, {"value": {"a": [1], "b": 2}, "valid": false}, {"value": [1], "valid": false}]},
+    {"schema": {"const": {"kind": "card", "n": [1, 2]}}, "valid": true, "values": [
+      {"value": {"n": [1, 2], "kind": "card"}, "valid": true}, {"value": {"kind": "card", "n": [2, 1]}, "valid": false},
+      {"value": {"kind": "card"}, "valid": false}]},
+    {"schema": {"type": "integer"}, "valid": true, "values": [
+      {"value": 1, "valid": true}, {"value": 1.0, "valid": true}, {"value": -0, "valid": true}, {"value": 1e2, "valid": true},
+      {"value": 1.5, "valid": false}, {"value": "1", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,30}$"}, "valid": true, "values": [
+      {"value": "move_card", "valid": true}, {"value": "a-b", "valid": true}, {"value": "Move", "valid": false}, {"value": "", "valid": false},
+      {"value": "a\n", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "valid": true, "values": [
+      {"value": "2026-12-20", "valid": true}, {"value": "2026-1-20", "valid": false}, {"value": "２０２６-12-20", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "^\\w+\\s\\w+$"}, "valid": true, "values": [
+      {"value": "ab cd", "valid": true}, {"value": "ab\u00a0cd", "valid": true}, {"value": "ab\u3000cd", "valid": true},
+      {"value": "æb cd", "valid": false}, {"value": "abcd", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "^.$"}, "valid": true, "values": [
+      {"value": "a", "valid": true}, {"value": "😀", "valid": true}, {"value": "\n", "valid": false}, {"value": "\r", "valid": false},
+      {"value": "\u2028", "valid": false}, {"value": "ab", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "colou?r"}, "valid": true, "values": [
+      {"value": "the color red", "valid": true}, {"value": "colour", "valid": true}, {"value": "colr", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "^[^\\s,]+(,[^\\s,]+)*$"}, "valid": true, "values": [
+      {"value": "a,b,c", "valid": true}, {"value": "a, b", "valid": false}, {"value": "a,,b", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "^\\u00e6+$"}, "valid": true, "values": [
+      {"value": "ææ", "valid": true}, {"value": "a", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "^(?:ab)+?c*$"}, "valid": true, "values": [
+      {"value": "ababcc", "valid": true}, {"value": "abc", "valid": true}, {"value": "c", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "^[\\w.-]+$"}, "valid": true, "values": [
+      {"value": "a.b-c_d", "valid": true}, {"value": "a b", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "^[a-z\\d]+$"}, "valid": true, "values": [
+      {"value": "abc123", "valid": true}, {"value": "ABC", "valid": false}]},
+
+    {"schema": {"type": "string", "format": "email"}, "valid": false},
+    {"schema": {"type": "string", "description": "words"}, "valid": false},
+    {"schema": {"$ref": "#/x"}, "valid": false},
+    {"schema": {"type": "strin"}, "valid": false},
+    {"schema": {"type": []}, "valid": false},
+    {"schema": {"type": ["string", "string"]}, "valid": false},
+    {"schema": {"properties": {"a": {"oneOf": []}}}, "valid": false},
+    {"schema": {"required": ["a", "a"]}, "valid": false},
+    {"schema": {"minLength": -1}, "valid": false},
+    {"schema": {"minLength": 1.5}, "valid": false},
+    {"schema": {"minimum": "1"}, "valid": false},
+    {"schema": {"enum": []}, "valid": false},
+    {"schema": {"items": true}, "valid": false},
+    {"schema": true, "valid": false},
+    {"schema": {"pattern": "(?=a)"}, "valid": false},
+    {"schema": {"pattern": "(?<n>a)"}, "valid": false},
+    {"schema": {"pattern": "(a)\\1"}, "valid": false},
+    {"schema": {"pattern": "\\p{L}"}, "valid": false},
+    {"schema": {"pattern": "[[:alpha:]]"}, "valid": false},
+    {"schema": {"pattern": "[]"}, "valid": false},
+    {"schema": {"pattern": "[^]"}, "valid": false},
+    {"schema": {"pattern": "[\\d-z]"}, "valid": false},
+    {"schema": {"pattern": "a{2,1}"}, "valid": false},
+    {"schema": {"pattern": "a{1001}"}, "valid": false},
+    {"schema": {"pattern": "a**"}, "valid": false},
+    {"schema": {"pattern": "{1}"}, "valid": false},
+    {"schema": {"pattern": "a{,3}"}, "valid": false},
+    {"schema": {"pattern": "a}"}, "valid": false},
+    {"schema": {"pattern": "\\uD83D\\uDE00"}, "valid": false},
+    {"schema": {"pattern": "\\q"}, "valid": false},
+    {"schema": {"pattern": "(?i)a"}, "valid": false},
+    {"schema": {"pattern": "\\A"}, "valid": false},
+    {"schema": {"type": "string", "minLength": 2.0, "maxLength": 3}, "valid": true, "values": [
+      {"value": "ab", "valid": true}, {"value": "a", "valid": false}, {"value": "abcd", "valid": false}]},
+    {"schema": {"type": "string", "maxLength": 1.5}, "valid": false, "values": []},
+    {"schema": {"type": "string", "minLength": -1}, "valid": false, "values": []},
+    {"schema": {"type": "string", "maxLength": 3e9}, "valid": false, "values": []},
+    {"schema": {"type": "string", "pattern": "^øøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøø$"}, "valid": true, "values": [
+      {"value": "øøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøø", "valid": true}, {"value": "øøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøø", "valid": false}]},
+    {"schema": {"type": "string", "pattern": "øøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøø"}, "valid": false, "values": []}
+]
+}
