@@ -190,7 +190,7 @@ func pagePath(r *http.Request) string {
 }
 
 func appPageFile(app, p string) bool {
-	return p == "/apps/"+app || strings.HasPrefix(p, "/apps/"+app+"/") || p == roomsModule || p == qrModule
+	return p == "/apps/"+app || strings.HasPrefix(p, "/apps/"+app+"/") || roomsFile(p)
 }
 
 // public serves the public home or an app on its own public name.

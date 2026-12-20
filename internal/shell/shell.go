@@ -709,6 +709,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+actionsModule, pageModule("actions.js"))
 	mux.HandleFunc("GET "+roomsModule, pageModule("rooms.js"))
 	mux.HandleFunc("GET "+qrModule, pageModule("qr.js"))
+	mux.HandleFunc("GET "+streamModule, pageModule("stream.js"))
 	s.makingRoutes(mux)
 	s.storageRoutes(mux)
 	s.catalogueRoutes(mux)

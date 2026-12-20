@@ -2,7 +2,7 @@
 
 Live messages between an app's pages: a game on two phones, a quiz on a screen, a page that steers another. A room has numbered members in roles the app names, and one of them leads.
 
-A page talks over a WebSocket with the subprotocol `webapps.rooms.v1`, or over a streamed response with ordered POSTs where a worker has to encrypt the traffic. Both run the same code. Every message is a CloudEvent in JSON, and bytes travel as binary messages with a channel and an address. [event.go](event.go) lists the types, which are published. [rooms.ts](../../ui/rooms.ts) is the client an app loads from `/.webapps/rooms.js`.
+A page talks over a WebSocket with the subprotocol `webapps.rooms.v1`, or over a [stream](../stream/README.md) where a worker has to encrypt the traffic. Both run the same code. Every message is a CloudEvent in JSON, and bytes travel as binary messages with a channel and an address. [event.go](event.go) lists the types, which are published. [rooms.ts](../../ui/rooms.ts) is the client an app loads from `/.webapps/rooms.js`.
 
 A page joins by invite, ticket, code or link. With a sealed room, the link carries a key the shell never sees, and the members' messages and states are encrypted before they get here.
 
@@ -19,4 +19,4 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 
 **Doesn't** know an app, what its roles and messages mean, or what is in a sealed message. It doesn't deliver later: who isn't there doesn't get it.
 
-**Proved by** `rooms_test.go` (joining, leading, limits, slow readers, order), `queue_test.go`, `stream_test.go` with a fuzz test of its batches, and the page's side in `ui/tests/browser.mjs` and `ui/tests/sealed.mjs`.
+**Proved by** `rooms_test.go` (joining, leading, limits, slow readers, order), `queue_test.go`, `stream_test.go` (a stream stays with the app and page that opened it), and the page's side in `ui/tests/browser.mjs` and `ui/tests/sealed.mjs`.

@@ -4,16 +4,16 @@
 // socket a page; every message a CloudEvent in its JSON format; binary
 // messages [channel][to or from][flags][bytes], flags 1 droppable. It knows no app: what roles,
 // messages and states mean is the app's.
-var __classPrivateFieldGet = (this && this.__classPrivateFieldGet) || function (receiver, state, kind, f) {
-    if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
-    if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
-    return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
-};
 var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (receiver, state, value, kind, f) {
     if (kind === "m") throw new TypeError("Private method is not writable");
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a setter");
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot write private member to an object whose class did not declare it");
     return (kind === "a" ? f.call(receiver, value) : f ? f.value = value : state.set(receiver, value)), value;
+};
+var __classPrivateFieldGet = (this && this.__classPrivateFieldGet) || function (receiver, state, kind, f) {
+    if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
+    if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
+    return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
 };
 var __rest = (this && this.__rest) || function (s, e) {
     var t = {};
@@ -26,7 +26,8 @@ var __rest = (this && this.__rest) || function (s, e) {
         }
     return t;
 };
-var _RoomStream_instances, _RoomStream_abort, _RoomStream_key, _RoomStream_next, _RoomStream_writes, _RoomStream_sending, _RoomStream_request, _RoomStream_read, _RoomStream_queue, _RoomStream_send, _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_clearRoom;
+var _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_clearRoom;
+import { PageStream, controlled } from "./stream.js";
 const PROTOCOL = "webapps.rooms.v1";
 const PATH = "/.webapps/rooms";
 /** Bytes waiting to go, past which a droppable message isn't sent. */
@@ -122,15 +123,6 @@ async function readStates(seal, members) {
 }
 let seq = 0;
 const nextID = () => `${Date.now().toString(36)}-${(++seq).toString(36)}`;
-// A WebSocket bypasses the browser's encrypted channel. A page served by
-// the worker uses fetch in both directions and cannot fall back on reconnect.
-function controlled() {
-    var _a, _b;
-    if (typeof navigator === "undefined" || typeof location === "undefined")
-        return false;
-    const worker = (_b = (_a = navigator.serviceWorker) === null || _a === void 0 ? void 0 : _a.controller) === null || _b === void 0 ? void 0 : _b.scriptURL;
-    return !!worker && worker.startsWith(location.origin + "/") && /^\/sw-[\w-]{43}\.js$/.test(worker.slice(location.origin.length));
-}
 const wrapped = controlled() || (typeof location !== "undefined" && location.protocol === "https:" &&
     /^a[a-z2-7]{26}\./.test(location.hostname));
 // Share through Home so a device can prove access even before opening
@@ -161,142 +153,6 @@ export async function pageLink(href) {
         throw new RoomsError("invalid", "Expected an app invitation.");
     return homeLink(page, "webapps.fragment=" + encodeURIComponent(fragment));
 }
-const FRAME_LIMIT = 5 << 20;
-// The streaming GET starts with a random capability. Every POST carries it
-// and the next batch number. Both directions frame messages with a kind
-// byte and a four-byte big-endian size, independent of network chunking.
-class RoomStream {
-    constructor(url) {
-        _RoomStream_instances.add(this);
-        this.readyState = WebSocket.CONNECTING;
-        this.bufferedAmount = 0;
-        _RoomStream_abort.set(this, new AbortController());
-        _RoomStream_key.set(this, new Uint8Array(16));
-        _RoomStream_next.set(this, 0);
-        _RoomStream_writes.set(this, []);
-        _RoomStream_sending.set(this, false);
-        if (url !== "wss://" + location.host + PATH)
-            throw new RoomsError("unsupported", "Only this app's rooms are available.");
-        void __classPrivateFieldGet(this, _RoomStream_instances, "m", _RoomStream_read).call(this).catch(() => this.close(1006));
-    }
-    send(data) {
-        if (typeof data === "string")
-            __classPrivateFieldGet(this, _RoomStream_instances, "m", _RoomStream_queue).call(this, 1, encode(data));
-        else
-            __classPrivateFieldGet(this, _RoomStream_instances, "m", _RoomStream_queue).call(this, 2, data);
-    }
-    close(code, reason = "") {
-        var _a;
-        if (__classPrivateFieldGet(this, _RoomStream_abort, "f").signal.aborted)
-            return;
-        this.readyState = WebSocket.CLOSED;
-        __classPrivateFieldGet(this, _RoomStream_abort, "f").abort();
-        __classPrivateFieldGet(this, _RoomStream_writes, "f").length = 0;
-        this.bufferedAmount = 0;
-        (_a = this.onclose) === null || _a === void 0 ? void 0 : _a.call(this, new CloseEvent("close", { code, reason }));
-    }
-}
-_RoomStream_abort = new WeakMap(), _RoomStream_key = new WeakMap(), _RoomStream_next = new WeakMap(), _RoomStream_writes = new WeakMap(), _RoomStream_sending = new WeakMap(), _RoomStream_instances = new WeakSet(), _RoomStream_request = function _RoomStream_request(init) {
-    if (!controlled())
-        throw new RoomsError("disconnected", "The secure connection ended.");
-    return fetch(PATH, Object.assign(Object.assign({}, init), { signal: __classPrivateFieldGet(this, _RoomStream_abort, "f").signal, mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-store" }));
-}, _RoomStream_read = async function _RoomStream_read() {
-    var _a, _b;
-    const res = await __classPrivateFieldGet(this, _RoomStream_instances, "m", _RoomStream_request).call(this, { headers: { Accept: "application/octet-stream" } });
-    if (res.status !== 200 || !res.body || res.headers.get("Content-Type") !== "application/octet-stream")
-        return this.close(1006);
-    const reader = res.body.getReader();
-    let chunk = new Uint8Array();
-    const take = async (n) => {
-        const out = new Uint8Array(n);
-        for (let i = 0; i < n;) {
-            if (!chunk.length) {
-                const part = await reader.read();
-                if (part.done)
-                    throw new Error("stream ended");
-                chunk = part.value;
-            }
-            const count = Math.min(n - i, chunk.length);
-            out.set(chunk.subarray(0, count), i);
-            chunk = chunk.subarray(count);
-            i += count;
-        }
-        return out;
-    };
-    try {
-        while (!__classPrivateFieldGet(this, _RoomStream_abort, "f").signal.aborted) {
-            const head = await take(5);
-            const kind = head[0], length = new DataView(head.buffer).getUint32(1);
-            if (length > FRAME_LIMIT)
-                return this.close(1009);
-            const body = await take(length);
-            if (__classPrivateFieldGet(this, _RoomStream_abort, "f").signal.aborted)
-                return;
-            if (this.readyState === WebSocket.CONNECTING) {
-                if (kind !== 0 || length !== __classPrivateFieldGet(this, _RoomStream_key, "f").length)
-                    return this.close(1002);
-                __classPrivateFieldSet(this, _RoomStream_key, body, "f");
-                this.readyState = WebSocket.OPEN;
-                (_a = this.onopen) === null || _a === void 0 ? void 0 : _a.call(this);
-            }
-            else if (kind === 1 || kind === 2) {
-                (_b = this.onmessage) === null || _b === void 0 ? void 0 : _b.call(this, new MessageEvent("message", { data: kind === 1 ? decode(body) : body.buffer }));
-            }
-            else if (kind === 3 && length >= 2) {
-                return this.close(new DataView(body.buffer).getUint16(0), decode(body.subarray(2)));
-            }
-            else if (kind === 4 && !length) {
-                __classPrivateFieldGet(this, _RoomStream_instances, "m", _RoomStream_queue).call(this, kind, body);
-            }
-            else {
-                return this.close(1002);
-            }
-        }
-    }
-    finally {
-        await reader.cancel();
-    }
-}, _RoomStream_queue = function _RoomStream_queue(kind, body) {
-    const size = body.length + 5;
-    if (body.length > FRAME_LIMIT || __classPrivateFieldGet(this, _RoomStream_writes, "f").length >= MAX_WRITES || this.bufferedAmount + size > MAX_QUEUED)
-        throw new RoomsError("unavailable", "Too many room messages are waiting.");
-    const frame = new Uint8Array(size);
-    frame[0] = kind;
-    new DataView(frame.buffer).setUint32(1, body.length);
-    frame.set(body, 5);
-    __classPrivateFieldGet(this, _RoomStream_writes, "f").push(frame);
-    this.bufferedAmount += size;
-    if (!__classPrivateFieldGet(this, _RoomStream_sending, "f")) {
-        __classPrivateFieldSet(this, _RoomStream_sending, true, "f");
-        void Promise.resolve().then(() => __classPrivateFieldGet(this, _RoomStream_instances, "m", _RoomStream_send).call(this)).catch(() => this.close(1006));
-    }
-}, _RoomStream_send = async function _RoomStream_send() {
-    var _a, _b;
-    while (__classPrivateFieldGet(this, _RoomStream_writes, "f").length) {
-        let size = 0, count = 0;
-        for (const frame of __classPrivateFieldGet(this, _RoomStream_writes, "f")) {
-            if (count === 128 || size + frame.length > 8 << 20)
-                break;
-            size += frame.length;
-            count++;
-        }
-        const body = new Uint8Array(20 + size);
-        body.set(__classPrivateFieldGet(this, _RoomStream_key, "f"));
-        new DataView(body.buffer).setUint32(16, (__classPrivateFieldSet(this, _RoomStream_next, (_b = __classPrivateFieldGet(this, _RoomStream_next, "f"), _a = _b++, _b), "f"), _a));
-        let pos = 20;
-        for (const frame of __classPrivateFieldGet(this, _RoomStream_writes, "f").splice(0, count)) {
-            body.set(frame, pos);
-            pos += frame.length;
-        }
-        const r = await __classPrivateFieldGet(this, _RoomStream_instances, "m", _RoomStream_request).call(this, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body });
-        if (r.status !== 204)
-            return this.close(1006);
-        if (__classPrivateFieldGet(this, _RoomStream_abort, "f").signal.aborted)
-            return;
-        this.bufferedAmount -= size;
-    }
-    __classPrivateFieldSet(this, _RoomStream_sending, false, "f");
-};
 /** The rooms of this page's app, on one socket. */
 export class Rooms {
     constructor(url, WS = WebSocket) {
@@ -343,9 +199,9 @@ export class Rooms {
         if (__classPrivateFieldGet(this, _Rooms_ended, "f") || __classPrivateFieldGet(this, _Rooms_ws, "f"))
             return Promise.reject(new RoomsError("unavailable", "this socket can't be started"));
         return new Promise((resolve, reject) => {
-            const ws = wrapped ? new RoomStream(__classPrivateFieldGet(this, _Rooms_url, "f")) : new (__classPrivateFieldGet(this, _Rooms_WS, "f"))(__classPrivateFieldGet(this, _Rooms_url, "f"), PROTOCOL);
+            const ws = wrapped ? new PageStream(PATH, (code, message) => new RoomsError(code, message)) : new (__classPrivateFieldGet(this, _Rooms_WS, "f"))(__classPrivateFieldGet(this, _Rooms_url, "f"), PROTOCOL);
             __classPrivateFieldSet(this, _Rooms_ws, ws, "f");
-            if (!(ws instanceof RoomStream))
+            if (!(ws instanceof PageStream))
                 ws.binaryType = "arraybuffer";
             let opened = false;
             ws.onopen = () => {

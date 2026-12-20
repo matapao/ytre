@@ -238,7 +238,7 @@ func (s *shell) hosts(next http.Handler) http.Handler {
 		case app == "" && under("/apps"):
 			http.NotFound(w, r)
 		case app != "" && !under("/apps/"+app) && !under("/shell") && !under("/boxes") &&
-			p != roomsPath && p != roomsModule && p != qrModule && p != wiresPath && !installedModule(p):
+			p != roomsPath && !roomsFile(p) && p != wiresPath && !installedModule(p):
 			http.NotFound(w, r)
 		default:
 			// A worker has the policy of its own response. Cover shell

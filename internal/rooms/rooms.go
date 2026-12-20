@@ -26,6 +26,7 @@ import (
 	"github.com/matapao/indre/group"
 	"github.com/matapao/indre/port"
 	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/stream"
 )
 
 // Close codes: RFC 6455's, and the rooms' own.
@@ -80,6 +81,7 @@ type Manager struct {
 	rooms, members int
 	flowMu         sync.Mutex // shared byte and rate counters, independent of room state
 	traffic        traffic
+	streams        stream.Set
 }
 
 type appRooms struct {
@@ -128,7 +130,8 @@ type ticket struct {
 
 // New is a manager of rooms.
 func New() *Manager {
-	m := &Manager{clients: map[*client]struct{}{}, apps: map[string]*appRooms{}, stop: make(chan struct{})}
+	m := &Manager{clients: map[*client]struct{}{}, apps: map[string]*appRooms{}, stop: make(chan struct{}),
+		streams: stream.Set{MaxFrame: maxFrame}}
 	go m.sweep()
 	return m
 }
@@ -167,24 +170,22 @@ func (m *Manager) Forget(app string) {
 // disconnectLocked releases the manager lock before closing sockets. A nil
 // group means the whole manager is stopping.
 func (m *Manager) disconnectLocked(group *appRooms) {
-	var sockets []*websocket.Conn
+	var sockets []socket
 	for c := range m.clients {
 		if group != nil && c.group != group {
 			continue
 		}
-		if c.stream != nil {
-			c.end(websocket.StatusGoingAway, "")
-		} else if c.ws != nil {
-			sockets = append(sockets, c.ws)
+		if c.sock != nil {
+			sockets = append(sockets, c.sock)
 		}
 	}
 	m.mu.Unlock()
-	for _, ws := range sockets {
-		_ = ws.CloseNow()
+	for _, s := range sockets {
+		_ = s.CloseNow()
 	}
 }
 
-func (m *Manager) admit(w http.ResponseWriter, app, origin string, current func() bool, stream *stream) *client {
+func (m *Manager) admit(w http.ResponseWriter, app, origin string, current func() bool) *client {
 	m.mu.Lock()
 	a := m.app(app)
 	if m.closed || current != nil && !current() || len(m.clients) >= totalClients || a.clients >= appClients {
@@ -193,7 +194,7 @@ func (m *Manager) admit(w http.ResponseWriter, app, origin string, current func(
 		return nil
 	}
 	c := &client{m: m, app: app, group: a, origin: origin, out: make(port.Queue[frame], queued), done: make(chan struct{}),
-		source: "/apps/" + app + "/rooms", stream: stream}
+		source: "/apps/" + app + "/rooms"}
 	m.clients[c] = struct{}{}
 	a.clients++
 	m.mu.Unlock()
@@ -211,7 +212,7 @@ func (c *client) unregister() {
 // supplies its origin. An empty origin allows only capability-based joins
 // and member messages in the joined room.
 func (m *Manager) ServeCurrent(w http.ResponseWriter, r *http.Request, app, origin string, current func() bool) {
-	c := m.admit(w, app, origin, current, nil)
+	c := m.admit(w, app, origin, current)
 	if c == nil {
 		return
 	}
@@ -220,19 +221,54 @@ func (m *Manager) ServeCurrent(w http.ResponseWriter, r *http.Request, app, orig
 	if err != nil {
 		return
 	}
-	m.mu.Lock()
-	if m.closed || m.apps[app] != c.group {
-		m.mu.Unlock()
-		_ = ws.CloseNow()
-		return
-	}
-	c.ws = ws
-	m.mu.Unlock()
 	if ws.Subprotocol() != Protocol {
 		_ = ws.Close(websocket.StatusProtocolError, "subprotocol "+Protocol+" only")
 		return
 	}
 	ws.SetReadLimit(maxFrame)
+	m.run(c, ws, r)
+}
+
+// ServeStream is for authenticated device requests admitted by the shell:
+// a stream's GET or one of its POSTs (internal/stream). binding is the
+// shell's verified device, key and grant revision.
+func (m *Manager) ServeStream(w http.ResponseWriter, r *http.Request, app, origin, binding string, current func() bool) {
+	if app == "" || origin == "" || binding == "" {
+		http.NotFound(w, r)
+		return
+	}
+	key := app + "\x00" + origin + "\x00" + binding
+	if r.Method == http.MethodPost {
+		m.streams.Post(w, r, key, func() bool {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return !m.closed && (current == nil || current())
+		})
+		return
+	}
+	c := m.admit(w, app, origin, current)
+	if c == nil {
+		return
+	}
+	defer c.unregister()
+	conn, ok := m.streams.Accept(w, r, key)
+	if !ok {
+		return
+	}
+	defer func() { _ = conn.CloseNow() }()
+	m.run(c, conn, r)
+}
+
+// run serves a page's socket until it ends.
+func (m *Manager) run(c *client, s socket, r *http.Request) {
+	m.mu.Lock()
+	if m.closed || m.apps[c.app] != c.group {
+		m.mu.Unlock()
+		_ = s.CloseNow()
+		return
+	}
+	c.sock = s
+	m.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
 	go c.writer(ctx)

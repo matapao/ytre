@@ -5,12 +5,9 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,11 +16,7 @@ import (
 
 func streamRecord(t *testing.T, typ byte, body []byte) []byte {
 	t.Helper()
-	w := httptest.NewRecorder()
-	if err := sendFrame(w, typ, body); err != nil {
-		t.Fatal(err)
-	}
-	return w.Body.Bytes()
+	return append(binary.BigEndian.AppendUint32([]byte{typ}, uint32(len(body))), body...) //nolint:gosec // G115: test frames are small
 }
 
 func readRecord(t *testing.T, r io.Reader) (byte, []byte) {
@@ -68,7 +61,7 @@ func TestStreamScope(t *testing.T) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	kind, key := readRecord(t, resp.Body)
-	if resp.StatusCode != 200 || kind != streamOpen || len(key) != 16 || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+	if resp.StatusCode != 200 || kind != 0 || len(key) != 16 || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal("no stream")
 	}
 	post := func(key []byte, n uint32, body []byte, app, page, binding string, current bool, want int) {
@@ -99,7 +92,7 @@ func TestStreamScope(t *testing.T) {
 	if kind != 1 || json.Unmarshal(body, &welcome) != nil || welcome.Type != TypeWelcome || welcome.InReplyTo != "j" {
 		t.Fatal("expected one successful join")
 	}
-	batch := streamRecord(t, streamPing, nil)
+	batch := streamRecord(t, 4, nil)
 	for i := byte(1); i <= 2; i++ {
 		batch = append(batch, streamRecord(t, 2, []byte{3, 255, 0, i})...)
 	}
@@ -128,88 +121,4 @@ func TestStreamScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	post(key, 2, join, "games", origin, device, true, 404)
-}
-
-func TestStreamMalformed(t *testing.T) {
-	for _, b := range [][]byte{
-		nil, {1}, {1, 0, 0, 0, 1}, {0, 0, 0, 0, 0}, {3, 0, 0, 0, 0}, {4, 0, 0, 0, 1, 1},
-		{2, 255, 255, 255, 255}, bytes.Repeat([]byte{4, 0, 0, 0, 0}, maxFrames+1),
-	} {
-		if parseBatch(b) != nil {
-			t.Errorf("accepted malformed batch of length %d", len(b))
-		}
-	}
-	m := New()
-	defer m.Close()
-	for _, req := range []*http.Request{
-		httptest.NewRequestWithContext(t.Context(), "GET", "/", nil),
-		httptest.NewRequestWithContext(t.Context(), "HEAD", "/", nil),
-		httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader("unframed")),
-		httptest.NewRequestWithContext(t.Context(), "POST", "/?key=x", nil),
-	} {
-		w := httptest.NewRecorder()
-		m.ServeStream(w, req, "games", origin, "device", nil)
-		if w.Code != 404 {
-			t.Fatalf("unexpected request: %d", w.Code)
-		}
-	}
-}
-
-func FuzzStreamBatch(f *testing.F) {
-	f.Add([]byte{4, 0, 0, 0, 0, 1, 0, 0, 0, 2, '{', '}', 2, 0, 0, 0, 3, 1, 2, 3})
-	f.Add([]byte{2, 255, 255, 255, 255})
-	f.Fuzz(func(t *testing.T, input []byte) {
-		frames := parseBatch(input)
-		if frames == nil {
-			return
-		}
-		if len(frames) == 0 || len(frames) > maxFrames {
-			t.Fatal("invalid batch size")
-		}
-		var encoded []byte
-		for _, frame := range frames {
-			kind := input[len(encoded)]
-			if frame.typ != websocket.MessageType(kind) {
-				t.Fatal("unexpected frame type")
-			}
-			encoded = append(encoded, streamRecord(t, kind, frame.b)...)
-		}
-		if !bytes.Equal(encoded, input) {
-			t.Fatal("ambiguous framing")
-		}
-	})
-}
-
-// stuck is a connection whose reader stopped: a write ends at its deadline, and
-// without one it never would.
-type stuck struct {
-	http.ResponseWriter
-	deadline time.Time
-	cleared  bool
-}
-
-func (s *stuck) SetWriteDeadline(t time.Time) error {
-	s.deadline, s.cleared = t, t.IsZero()
-	return nil
-}
-
-func (s *stuck) Write([]byte) (int, error) {
-	if s.deadline.IsZero() {
-		panic("a write without a deadline")
-	}
-	return 0, os.ErrDeadlineExceeded
-}
-
-func TestStreamDeadline(t *testing.T) {
-	w := &stuck{ResponseWriter: httptest.NewRecorder()}
-	if err := sendFrame(w, streamPing, nil); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("a stuck reader: %v", err)
-	}
-	if left := time.Until(w.deadline); left <= 0 || left > writeWait {
-		t.Fatalf("its deadline is in %v", left)
-	}
-	(&client{stream: &stream{}}).pipe(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
-	if !w.cleared {
-		t.Fatal("the stream left its deadline on the connection")
-	}
 }

@@ -14,10 +14,14 @@ import (
 )
 
 const (
-	roomsPath   = "/.webapps/rooms"    // a page's socket
-	roomsModule = "/.webapps/rooms.js" // its client, which the page imports
-	qrModule    = "/.webapps/qr.js"    // what it draws a link's QR code with
+	roomsPath    = "/.webapps/rooms"     // a page's socket
+	roomsModule  = "/.webapps/rooms.js"  // its client, which the page imports
+	qrModule     = "/.webapps/qr.js"     // what it draws a link's QR code with
+	streamModule = "/.webapps/stream.js" // its connection where a worker encrypts the page's fetches
 )
+
+// roomsFile is a module of the rooms' client, which public pages load too.
+func roomsFile(p string) bool { return p == roomsModule || p == qrModule || p == streamModule }
 
 // pageOriginKey is the origin a page that reached the shell through the
 // gateway has: its links are of it.

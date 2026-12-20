@@ -14,6 +14,15 @@ import (
 	"github.com/matapao/indre/port"
 )
 
+// socket is a page's connection: a WebSocket, or a stream (internal/stream).
+type socket interface {
+	Read(context.Context) (websocket.MessageType, []byte, error)
+	Write(context.Context, websocket.MessageType, []byte) error
+	Ping(context.Context) error
+	Close(websocket.StatusCode, string) error
+	CloseNow() error
+}
+
 // frame is a message to send: text, binary, or the socket's close.
 type frame struct {
 	typ   websocket.MessageType
@@ -26,8 +35,7 @@ type client struct {
 	app      string
 	origin   string
 	source   string
-	ws       *websocket.Conn
-	stream   *stream
+	sock     socket // set once it is open
 	out      port.Queue[frame]
 	done     chan struct{}
 	gone     sync.Once
@@ -171,8 +179,8 @@ func (c *client) end(code websocket.StatusCode, reason string) {
 		c.releaseLocked(c.traffic.queued)
 		close(c.done)
 		c.m.flowMu.Unlock()
-		if c.ws != nil {
-			_ = c.ws.Close(code, reason)
+		if c.sock != nil {
+			_ = c.sock.Close(code, reason)
 		}
 	})
 }
@@ -190,11 +198,11 @@ func (c *client) writer(ctx context.Context) {
 				return
 			}
 			ctx, cancel := context.WithTimeout(ctx, writeWait)
-			err = c.ws.Write(ctx, f.typ, f.b)
+			err = c.sock.Write(ctx, f.typ, f.b)
 			cancel()
 		case <-t.C:
 			ctx, cancel := context.WithTimeout(ctx, writeWait)
-			err = c.ws.Ping(ctx)
+			err = c.sock.Ping(ctx)
 			cancel()
 		case <-c.done:
 			return
@@ -210,7 +218,7 @@ func (c *client) writer(ctx context.Context) {
 // to close it.
 func (c *client) reader(ctx context.Context) (websocket.StatusCode, string) {
 	for {
-		typ, msg, err := c.ws.Read(ctx)
+		typ, msg, err := c.sock.Read(ctx)
 		if err != nil {
 			return CloseNormal, "" // what the peer did wrong, the library has answered
 		}
