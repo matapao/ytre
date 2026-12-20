@@ -151,6 +151,11 @@ func (ts *turns) validateTurnTools(spec *turnSpec) error {
 			return err
 		}
 	}
+	ops, err := ts.turnOperations(spec, claim)
+	if err != nil {
+		return err
+	}
+	spec.ops = ops
 	if spec.Graph != nil {
 		nodes := map[string]bool{}
 		for _, n := range spec.Graph.Nodes {
@@ -187,7 +192,7 @@ func (ts *turns) currentTool(u toolUse, app string) *graph.Node {
 }
 
 // exposed is what the turn's own runtime sees: the entry node's exports, or,
-// without a graph, every tool and function it was given. Tools not in the
+// without a graph, every tool, function and operation it was given. Tools not in the
 // graph now are named apart.
 func (ts *turns) exposed(t *turn) (map[string]bool, []string) {
 	out := map[string]bool{}
@@ -210,6 +215,9 @@ func (ts *turns) exposed(t *turn) (map[string]bool, []string) {
 	for _, f := range t.spec.Functions {
 		out[f.Name] = true
 	}
+	for _, op := range t.spec.ops {
+		out[t.spec.App+"."+op.Name] = true
+	}
 	for _, u := range t.spec.uses {
 		out[u.export] = true
 	}
@@ -222,7 +230,7 @@ func (ts *turns) exposed(t *turn) (map[string]bool, []string) {
 const maxWait = 280
 
 // server is the MCP server one runtime of the turn reaches: what `exposed`
-// names of the turn's tools, functions and asks. ask is the ask whose runtime
+// names of the turn's tools, functions, operations and asks. ask is the ask whose runtime
 // it is, or "" for the turn's own.
 func (ts *turns) server(t *turn, origin *graph.Origin, exposed map[string]bool, ask string) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: identity.This.Name, Version: graph.Version}, nil)
@@ -302,6 +310,16 @@ func (ts *turns) server(t *turn, origin *graph.Origin, exposed map[string]bool, 
 			toolHandler(func(ctx context.Context, args map[string]any) *mcp.CallToolResult {
 				return ts.function(ctx, t, f.Name, args, ask)
 			}))
+	}
+	for i := range t.spec.ops {
+		op := &t.spec.ops[i]
+		tool := operationTool(t.spec.App, op)
+		if !exposed[tool.Name] {
+			continue
+		}
+		srv.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return ts.operation(ctx, t, op, req.Params.Arguments), nil
+		})
 	}
 	if g := t.spec.Graph; g != nil && ask == "" {
 		for _, n := range g.Nodes {

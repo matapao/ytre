@@ -768,7 +768,6 @@ func (rm *remote) endChatLocked(id string) {
 func (rm *remote) removeChatLocked(chat string) error {
 	delete(rm.assistants, chat)
 	delete(rm.aiServers, chat)
-	delete(rm.aiMCP, chat)
 	for h, t := range rm.oauth.access {
 		if t.chat == chat {
 			delete(rm.oauth.access, h)

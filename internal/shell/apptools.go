@@ -166,6 +166,7 @@ Actions and optional work
 - GET /shell/work returns {available}. Only for work the person chose to send to {product}, POST /shell/work with
   {"description":text, "context"?:[text], "label"?:text, "destination"?:text, "folder"?:folder ("none" for temporary),
    "thread"?:earlier session in this folder, "resources"?:[tool names], "actions"?:[{"name","description","input":JSON Schema}],
+   "operations"?:[names of its declared operations],
    "keep"?:true to continue when the page closes}. The shell binds the app and selects the runtime. "work-chat" is reserved.
   This returns a Server-Sent Events stream. Requests to services still go through the outbox and inbox.
   Events: turn {turn}, session {session}, activity {text}, tool {name}, call {id, name, arguments}: a function the
@@ -201,6 +202,8 @@ Its operations, between its pages
   page serves it now), lost (whether it ran is unknown), refused, invalid, timeout, cancelled or failed.
 - follow(e => …) hears each change to the document and folders, the document's revision first. Read the state again and
   render from it, whoever made the change.
+- Work the app sends with "operations":[names] may call those operations, as the tools <id>.<name>, while it runs. Each
+  call goes to a page that serves it, with from the turn's own.
 
 Live between its pages (a game on two phones, a quiz on a screen), without a server of its own
 - import { connect, joinFromLocation } from "/.webapps/rooms.js"; const rooms = await connect().

@@ -250,7 +250,6 @@ type remote struct {
 	persistFailed bool
 	assistants    map[string]*Assistant   // the AI chats the person added, by id
 	aiServers     map[string]*mcp.Server  // each one's MCP server, made as it first asks
-	aiMCP         map[string]http.Handler // their MCP, served at the connector's name
 	clients       map[string]*oauthClient // chats' OAuth clients, registered
 	oauth         oauthState              // the connector's authorization server's, in memory alone
 }
@@ -385,7 +384,6 @@ func openRemote(s *shell) (*remote, error) {
 	rm := &remote{s: s, dir: dir, done: make(chan struct{}), names: map[string]string{}, devices: map[string]*Device{}, passes: map[string]pass{},
 		ports: map[string]int{}, fronts: map[string]*directFront{}, conns: map[net.Conn]string{}, live: map[string]int{}, ring: make(chan struct{}),
 		assistants: map[string]*Assistant{}, aiServers: map[string]*mcp.Server{}}
-	rm.aiMCP = make(map[string]http.Handler)
 	rm.clients = map[string]*oauthClient{}
 	rm.oauth = oauthState{requests: map[string]*authRequest{}, codes: map[string]*authCode{}, access: map[string]accessToken{},
 		documents: map[string]documentEntry{}, fetch: documentFetcher()}

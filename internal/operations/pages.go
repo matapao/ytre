@@ -757,6 +757,16 @@ type delivery struct {
 	out  io.Writer
 }
 
+// Call is a call to app's operation from outside its pages, by the caller
+// from stamps: body is its MCP request, and the answer the JSON-RPC response
+// of the page that carried it out, as the page sent it.
+func (p *Pages) Call(ctx context.Context, app, name, from string, body []byte) ([]byte, error) {
+	if len(body) > maxBody {
+		return nil, &failure{"invalid", "the arguments are too large"}
+	}
+	return p.offer(ctx, app, name, &delivery{from: from, body: body})
+}
+
 // offer is a call to app's operation, offered to each page that holds it
 // until one takes it.
 func (p *Pages) offer(ctx context.Context, app, name string, r *delivery) ([]byte, error) {
@@ -915,7 +925,7 @@ func (s *session) pageCalls(h head, body []byte) bool {
 			out.close(nil)
 		}
 		if err != nil {
-			code, text := failed(err)
+			code, text := Failed(err)
 			s.send(head{Op: "failed", ID: h.ID, Code: code, Text: text}, nil)
 			return
 		}
@@ -924,8 +934,8 @@ func (s *session) pageCalls(h head, body []byte) bool {
 	return true
 }
 
-// failed is a call's error as a code and words for the page.
-func failed(err error) (string, string) {
+// Failed is a call's error as a code and words, as a page gets them.
+func Failed(err error) (code, text string) {
 	var f *failure
 	switch {
 	case errors.As(err, &f):

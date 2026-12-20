@@ -36,6 +36,7 @@ import (
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/operations"
 	"github.com/matapao/ytre/internal/textutil"
 )
 
@@ -51,14 +52,16 @@ type turnSpec struct {
 	Session         string   `json:"session,omitempty"`
 	Model           string   `json:"model,omitempty"`
 	uses            []toolUse
-	Tools           []json.RawMessage `json:"tools,omitempty"` // a name, or {name, mode: on | ask, wait, instance, as}
-	SkipUnavailable bool              `json:"skipUnavailable,omitempty"`
-	Functions       []funcSpec        `json:"functions,omitempty"`
-	Graph           *turnGraph        `json:"graph,omitempty"`
-	Files           []turnFile        `json:"files,omitempty"`
-	Keep            bool              `json:"keep,omitempty"`
-	Label           string            `json:"label,omitempty"`
-	Destination     string            `json:"destination,omitempty"`
+	ops             []operations.Operation // Operations, as the app declares them
+	Tools           []json.RawMessage      `json:"tools,omitempty"` // a name, or {name, mode: on | ask, wait, instance, as}
+	SkipUnavailable bool                   `json:"skipUnavailable,omitempty"`
+	Functions       []funcSpec             `json:"functions,omitempty"`
+	Operations      []string               `json:"operations,omitempty"` // the app's own declared operations (turnops.go)
+	Graph           *turnGraph             `json:"graph,omitempty"`
+	Files           []turnFile             `json:"files,omitempty"`
+	Keep            bool                   `json:"keep,omitempty"`
+	Label           string                 `json:"label,omitempty"`
+	Destination     string                 `json:"destination,omitempty"`
 	choice          *workChoice
 	ownerChat       bool
 	device          string // the paired device it was started from
@@ -258,11 +261,11 @@ type turns struct {
 	order    []string
 	stopping bool
 	askSlots chan struct{}
-	servers  map[string]http.Handler // by key, for /mcp/turn/{key}
+	callers  map[string]gates.Caller // by the key a runtime is given: its token (mcp.go)
 }
 
 func newTurns(ctx context.Context, s *shell) *turns {
-	return &turns{s: s, base: ctx, askSlots: make(chan struct{}, maxAsks), byID: map[string]*turn{}, servers: map[string]http.Handler{}}
+	return &turns{s: s, base: ctx, askSlots: make(chan struct{}, maxAsks), byID: map[string]*turn{}, callers: map[string]gates.Caller{}}
 }
 
 // busy says whether a turn of the app works in the folder now.
@@ -933,8 +936,8 @@ func (ts *turns) askNode(ctx context.Context, t *turn, origin *graph.Origin, n g
 	return textResult(res.Text)
 }
 
-// serve gives an MCP server an address of its own, under a key only the
-// runtime it is for is given.
+// serve makes an MCP server the view of a caller whose token is the key,
+// which only the runtime it is for is given (mcp.go).
 func (ts *turns) serve(parent context.Context, srv *mcp.Server) (string, func()) {
 	key := randID() + randID()
 	life, cancel := context.WithCancel(parent)
@@ -954,14 +957,13 @@ func (ts *turns) serve(parent context.Context, srv *mcp.Server) (string, func())
 			return next(call, method, req)
 		}
 	})
-	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true})
 	ts.mu.Lock()
-	ts.servers[key] = h
+	ts.callers[key] = gates.Caller{ID: "turn:" + randID(), View: srv, Stateless: true}
 	ts.mu.Unlock()
 	return key, func() {
 		cancel()
 		ts.mu.Lock()
-		delete(ts.servers, key)
+		delete(ts.callers, key)
 		ts.mu.Unlock()
 		// New requests fail the check above. Wait for already admitted
 		// methods outside ts.mu so nested servers can finish as well.
@@ -1002,7 +1004,7 @@ func (ts *turns) startStream(w http.ResponseWriter, r *http.Request, spec turnSp
 }
 
 // Routes: POST /shell/turns (a stream), GET /shell/turns (the list, or with
-// ?turn= a turn's stream again), answers, stops, and the turns' MCP servers.
+// ?turn= a turn's stream again), answers and stops.
 func (ts *turns) Routes(mux *http.ServeMux) {
 	s := ts.s
 	mux.HandleFunc("GET /shell/work", s.guard(ts.work))
@@ -1147,19 +1149,14 @@ func (ts *turns) Routes(mux *http.ServeMux) {
 		t.cancel()
 		w.WriteHeader(204)
 	}))
-	mux.HandleFunc("/mcp/turn/{key}", func(w http.ResponseWriter, r *http.Request) {
-		if !gates.LocalMCP(w, r) {
-			return
-		}
-		ts.mu.Lock()
-		h := ts.servers[r.PathValue("key")]
-		ts.mu.Unlock()
-		if h == nil {
-			http.NotFound(w, r)
-			return
-		}
-		h.ServeHTTP(w, r)
-	})
+}
+
+// caller is the runtime that was given key, while its turn runs.
+func (ts *turns) caller(key string) (gates.Caller, bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	c, ok := ts.callers[key]
+	return c, ok
 }
 
 // stream writes a turn's events after `after` as server-sent events, as they

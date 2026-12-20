@@ -53,6 +53,7 @@ type shell struct {
 	exports  packageCache
 	launches launches
 	srv      *gates.Server
+	mcp      *gates.MCP // the one MCP server's handler, which every door hands its callers to (mcp.go)
 	g        *graph.Graph
 	data     string
 	token    string
@@ -208,6 +209,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		return nil, err
 	}
 	srv.SetMCPAuth(s.mcpAuth)
+	s.mcp = gates.NewMCP()
 	s.rooms = rooms.New()
 	context.AfterFunc(ctx, s.rooms.Close)
 	s.openOperations(ctx)
@@ -923,6 +925,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	s.registryRoutes(mux)
 	s.resourceRoutes(mux)
 	s.turns.Routes(mux)
+	s.mcpRoutes(mux)
 }
 
 func (s *shell) readFolder(w http.ResponseWriter, r *http.Request) {

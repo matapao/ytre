@@ -26,6 +26,7 @@ type workRequest struct {
 	Files           []turnFile        `json:"files"`
 	Resources       []json.RawMessage `json:"resources"`
 	Actions         []funcSpec        `json:"actions"`
+	Operations      []string          `json:"operations"`
 	Route           *workRoute        `json:"route"`
 	Keep            bool              `json:"keep"`
 	SkipUnavailable bool              `json:"skipUnavailable"`
@@ -133,7 +134,7 @@ func (ts *turns) work(w http.ResponseWriter, r *http.Request) {
 
 func (req *workRequest) turn(app string) (turnSpec, error) {
 	spec := turnSpec{App: app, Prompt: req.Description, Instructions: req.Context, Folder: req.Folder,
-		Session: req.Thread, Files: req.Files, Tools: req.Resources, Functions: req.Actions, Keep: req.Keep,
+		Session: req.Thread, Files: req.Files, Tools: req.Resources, Functions: req.Actions, Operations: req.Operations, Keep: req.Keep,
 		SkipUnavailable: req.SkipUnavailable, Label: req.Label, Destination: req.Destination, choice: req.Choice}
 	if strings.TrimSpace(req.Description) == "" {
 		return turnSpec{}, errors.New("work needs a description")
@@ -148,7 +149,7 @@ func (req *workRequest) turn(app string) (turnSpec, error) {
 		}
 	}
 	if req.Choice != nil {
-		if len(req.Context)+len(req.Resources)+len(req.Actions)+len(req.Files) != 0 || req.Route != nil || req.Folder != "" && req.Folder != "none" {
+		if len(req.Context)+len(req.Resources)+len(req.Actions)+len(req.Operations)+len(req.Files) != 0 || req.Route != nil || req.Folder != "" && req.Folder != "none" {
 			return turnSpec{}, errors.New("a choice needs only a description and options")
 		}
 		err := req.Choice.prepare(&spec)

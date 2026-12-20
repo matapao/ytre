@@ -62,6 +62,7 @@ func muxBefore(t *testing.T, base string) (*Server, *http.ServeMux, *graph.Node)
 	})
 	mux := http.NewServeMux()
 	s.Routes(mux)
+	mux.Handle("/mcp", LocalDoor(NewMCP(), s.LocalCaller))
 	return s, mux, g.Node("record")
 }
 

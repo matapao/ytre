@@ -64,8 +64,6 @@ type Assistant struct {
 	RefreshUntil time.Time `json:"refreshUntil,omitzero"`
 }
 
-type assistantKey struct{}
-
 func (rm *remote) isConnector(name string) bool {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
@@ -132,29 +130,16 @@ func (rm *remote) serveAssistant(w http.ResponseWriter, r *http.Request, name st
 }
 
 // Both public-client OAuth and the original address must resolve the same
-// chat-specific server. A removal during authentication grants no session.
+// chat, and its view of the shell. A removal during authentication grants no
+// session.
 func (rm *remote) dispatchChat(w http.ResponseWriter, r *http.Request, id string) bool {
 	rm.sawAssistant(id, r.UserAgent())
-	rm.mu.Lock()
-	handler := rm.aiMCP[id]
-	if handler == nil && rm.assistants[id] != nil {
-		handler = rm.assistantsMCP()
-		rm.aiMCP[id] = handler
-	}
-	rm.mu.Unlock()
-	if handler == nil {
+	srv := rm.assistantServer(id)
+	if srv == nil {
 		return false
 	}
-	handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), assistantKey{}, id)))
+	rm.s.mcp.Serve(w, r, gates.Caller{ID: "chat:" + id, View: srv})
 	return true
-}
-
-// assistantsMCP serves each approved chat its own view of the shell.
-func (rm *remote) assistantsMCP() http.Handler {
-	return gates.StreamableMCP(func(r *http.Request) *mcp.Server {
-		id, _ := r.Context().Value(assistantKey{}).(string)
-		return rm.assistantServer(id)
-	})
 }
 
 // sawAssistant keeps when a chat last asked, and what it says it is: on
@@ -360,10 +345,11 @@ func retainedApps(next, previous []string) []string {
 
 var assistantInstructions = identity.Say(`{product} runs web apps on the person's own computer: each app a folder of static files (app.json, index.html and what it loads), with one JSON document of its data, which is the app's own: you never read or change it. With these tools you make apps and change their files, those the person lets you. Every change you deploy is kept as a version the person can go back to. app_api says what an app's page can use. Use deploy_app to deliver the files locally. Never substitute a hosted page, preview or sharing link. Report success only after the tool confirms it.`)
 
-// assistantServer is the chat's MCP server, made as it first asks.
+// assistantServer is the chat's MCP server, made as it first asks; nil
+// once it is removed.
 func (rm *remote) assistantServer(id string) *mcp.Server {
 	rm.mu.Lock()
-	if srv := rm.aiServers[id]; srv != nil {
+	if srv := rm.aiServers[id]; srv != nil || rm.assistants[id] == nil {
 		rm.mu.Unlock()
 		return srv
 	}

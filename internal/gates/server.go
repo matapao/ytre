@@ -136,39 +136,98 @@ func (s *Server) Close() {
 	b.workers.Wait()
 }
 
-// StreamableMCP serves a caller's view after the caller has been authenticated.
-// Clients declaring the stateless revision need no session. Older clients
-// retain server-to-client requests such as elicitation for up to an hour idle.
-func StreamableMCP(view func(*http.Request) *mcp.Server) http.Handler {
-	stateless := mcp.NewStreamableHTTPHandler(view, &mcp.StreamableHTTPOptions{Stateless: true})
-	sessions := mcp.NewStreamableHTTPHandler(view, &mcp.StreamableHTTPOptions{SessionTimeout: heldLifetime})
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Mcp-Protocol-Version") >= "2026-07-28" || r.Header.Get("Mcp-Method") != "" {
-			stateless.ServeHTTP(w, r)
-			return
-		}
-		sessions.ServeHTTP(w, r)
-	})
+// Caller is who an MCP request is from, as the door it came in by proved:
+// ID is whose its sessions are, View the server its grant gives it.
+type Caller struct {
+	ID        string
+	View      *mcp.Server
+	Stateless bool // never holds a session, as a turn's runtime
 }
 
-// Routes serves MCP at /mcp and the approvals API.
-func (s *Server) Routes(mux *http.ServeMux) {
-	check := auth.RequireBearerToken(func(_ context.Context, _ string, r *http.Request) (*auth.TokenInfo, error) {
-		if s.mcpAuth != nil {
-			if id, ok := s.mcpAuth(r); ok && id != "" {
-				return &auth.TokenInfo{UserID: id}, nil
-			}
-		}
-		return nil, auth.ErrInvalidToken
+type callerKey struct{}
+
+// MCP is the one handler every door hands its callers to, each served its
+// own view. Clients declaring the stateless revision need no session. Older
+// clients retain server-to-client requests such as elicitation for up to an
+// hour idle, in sessions only the caller that opened them may use.
+type MCP struct{ stateless, sessions http.Handler }
+
+// NewMCP makes the handler.
+func NewMCP() *MCP {
+	view := func(r *http.Request) *mcp.Server {
+		c, _ := r.Context().Value(callerKey{}).(*Caller)
+		return c.View
+	}
+	return &MCP{
+		stateless: mcp.NewStreamableHTTPHandler(view, &mcp.StreamableHTTPOptions{Stateless: true}),
+		sessions:  mcp.NewStreamableHTTPHandler(view, &mcp.StreamableHTTPOptions{SessionTimeout: heldLifetime}),
+	}
+}
+
+// Serve answers r for c, whom its door has authenticated.
+func (m *MCP) Serve(w http.ResponseWriter, r *http.Request, c Caller) {
+	if c.ID == "" || c.View == nil {
+		http.NotFound(w, r)
+		return
+	}
+	r, ok := asUser(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, &c)), c.ID)
+	if !ok {
+		return
+	}
+	if c.Stateless || r.Header.Get("Mcp-Protocol-Version") >= "2026-07-28" || r.Header.Get("Mcp-Method") != "" {
+		m.stateless.ServeHTTP(w, r)
+		return
+	}
+	m.sessions.ServeHTTP(w, r)
+}
+
+// asUser is r with id as its token's user: whom the SDK binds a session to,
+// and checks each later request of it against. Only the SDK's bearer check
+// sets that, so it runs on a copy whose token is id's placeholder; r keeps
+// the headers it came with, its own credential among them.
+func asUser(w http.ResponseWriter, r *http.Request, id string) (*http.Request, bool) {
+	var out *http.Request
+	check := auth.RequireBearerToken(func(context.Context, string, *http.Request) (*auth.TokenInfo, error) {
+		return &auth.TokenInfo{UserID: id}, nil
 	}, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})
-	serve := check(StreamableMCP(func(*http.Request) *mcp.Server { return s.server }))
-	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+	placeholder := r.WithContext(r.Context())
+	placeholder.Header = http.Header{"Authorization": {"Bearer caller"}}
+	check(http.HandlerFunc(func(_ http.ResponseWriter, bound *http.Request) {
+		out = r.WithContext(bound.Context())
+	})).ServeHTTP(w, placeholder)
+	return out, out != nil
+}
+
+// LocalDoor serves m to local native clients, each the caller its bearer
+// token names (resolve). It offers no OAuth metadata and no resource hint:
+// a client without a token it knows is turned away.
+func LocalDoor(m *MCP, resolve func(*http.Request) (Caller, bool)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !LocalMCP(w, r) {
 			return
 		}
-		serve.ServeHTTP(w, r)
+		if f := strings.Fields(r.Header.Get("Authorization")); len(f) != 2 || !strings.EqualFold(f[0], "bearer") {
+			http.Error(w, "no bearer token", http.StatusUnauthorized)
+			return
+		}
+		c, ok := resolve(r)
+		if !ok {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			http.Error(w, "invalid token", http.StatusUnauthorized)
+			return
+		}
+		m.Serve(w, r, c)
 	})
-	s.approvalRoutes(mux)
+}
+
+// LocalCaller is whom a local MCP credential names (SetMCPAuth), with all
+// of this server for its view.
+func (s *Server) LocalCaller(r *http.Request) (Caller, bool) {
+	if s.mcpAuth == nil {
+		return Caller{}, false
+	}
+	id, ok := s.mcpAuth(r)
+	return Caller{ID: id, View: s.server}, ok && id != ""
 }
 
 // RunStdio serves MCP over stdin and stdout, for a client that started the
