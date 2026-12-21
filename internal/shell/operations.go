@@ -89,17 +89,12 @@ func (s *shell) changed(app, subject, who string, data any) {
 }
 
 func (s *shell) operationsSocket(w http.ResponseWriter, r *http.Request) {
-	app, _ := s.origin(r)
-	if app == "" || s.ops == nil {
+	if s.ops == nil {
 		http.NotFound(w, r)
 		return
 	}
-	if !web.OriginIsOrAbsent(r, "http://"+r.Host) {
-		http.Error(w, "the app's own page alone", http.StatusForbidden)
-		return
-	}
-	if _, ok := s.verifiedApp(app); !ok {
-		refuseChanged(w, r)
+	app, ok := s.pageSocket(w, r)
+	if !ok {
 		return
 	}
 	d, _ := r.Context().Value(deviceKey{}).(*Device)
@@ -108,17 +103,7 @@ func (s *shell) operationsSocket(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	host := r.Host
-	current := func() bool {
-		// As rooms: never wait while a replacement holds the app.
-		lease := s.appAccess(app)
-		if !lease.TryRLock() {
-			return false
-		}
-		defer lease.RUnlock()
-		a, ok := s.hostApp(host)
-		return ok && a == app && s.deviceCurrent(r, app)
-	}
+	current := s.liveApp(r, app).current
 	who := s.stamp(app, "here\x00"+app) // the app's page, by its token
 	if d != nil {
 		who = s.stamp(app, actor(r))
@@ -142,7 +127,7 @@ func (s *shell) operationsSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	if key, ok := r.Context().Value(roomDeviceKey{}).([32]byte); ok {
 		// Through the device's channel: a stream, bound to the device.
-		if d == nil || d.Direct || !d.Approved || d.GuestView != "" || !s.deviceCurrent(r, app) {
+		if d = s.streamDevice(r, app); d == nil {
 			http.NotFound(w, r)
 			return
 		}

@@ -809,8 +809,7 @@ func (rm *remote) attachStatus(r *http.Request, device *Device, key string) int 
 	c, _ := r.Context().Value(connKey{}).(net.Conn)
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	if d := rm.devices[id]; d == nil || d.Revision != device.Revision || gone(d) || !d.Approved || (key != deviceHome && !d.reaches(key)) ||
-		(d.Direct && !rm.direct) || (!d.Direct && rm.off) || (rm.ctx != nil && rm.ctx.Err() != nil) {
+	if !rm.reachesLocked(device, key) {
 		return http.StatusUnauthorized
 	}
 	if c == nil {
@@ -827,6 +826,22 @@ func (rm *remote) attachStatus(r *http.Request, device *Device, key string) int 
 		rm.changedLocked()
 	}
 	return http.StatusOK
+}
+
+// reachesLocked says whether device, as it was read, is still one, and still
+// reaches key (an app, or deviceHome) the way it came. rm.mu is held.
+func (rm *remote) reachesLocked(device *Device, key string) bool {
+	d := rm.devices[device.ID]
+	return d != nil && d.Revision == device.Revision && !gone(d) && d.Approved && (key == deviceHome || d.reaches(key)) &&
+		(!d.Direct || rm.direct) && (d.Direct || !rm.off) && (rm.ctx == nil || rm.ctx.Err() == nil)
+}
+
+// stillReaches is reachesLocked for a connection that outlives the request
+// that opened it.
+func (rm *remote) stillReaches(device *Device, key string) bool {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	return rm.reachesLocked(device, key)
 }
 
 func (rm *remote) detach(c net.Conn) {
@@ -1210,7 +1225,8 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	p := pagePath(r)
 	// Static imports carry the app's cookie but cannot set a bearer header.
 	module := web.InstalledModule(p) && r.URL.EscapedPath() == p && (r.Method == http.MethodGet || r.Method == http.MethodHead)
-	page := appPageFile(app, p) || p == web.Rooms || p == web.Operations || module
+	socket := p == web.Rooms || p == web.Operations // the live sockets a device's page opens
+	page := appPageFile(app, p) || socket || module
 	if !page && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 		http.Error(w, "only the app's page asks this", http.StatusUnauthorized)
 		return
@@ -1223,7 +1239,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	}
 	// As the app's own page asks, from this computer: every check after
 	// this is the one its page gets.
-	if (p == web.Rooms || p == web.Operations) && r.ProtoMajor == 1 {
+	if socket && r.ProtoMajor == 1 {
 		// HTTP hands the connection to the socket. Keep it revocable until the reader returns.
 		if c, ok := r.Context().Value(connKey{}).(net.Conn); ok {
 			defer rm.detach(c)

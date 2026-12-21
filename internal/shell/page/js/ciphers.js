@@ -14,7 +14,7 @@ var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (
 };
 var _AES_instances, _AES_keys, _AES_hash, _AES_block, _AES_stream, _AES_tag;
 const view = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
-function concat(...parts) {
+export function concat(...parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let at = 0;
     for (const part of parts) {

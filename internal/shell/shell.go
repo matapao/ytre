@@ -148,7 +148,7 @@ type Grant struct {
 	URL    string `json:"url"`
 }
 
-var appID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+var appID = operations.AppID
 
 // folderName is what an app's folder may be named: one plain name, never a
 // path, nor one a dot starts (".", "..", and what a runtime or git would read
@@ -337,6 +337,36 @@ func sandboxed(app AppInfo, p string) bool {
 	return false
 }
 
+// parsed keeps the operations of the app.json files read lately, by the
+// SHA-256 of the whole file: what an app declares is parsed once, not on
+// each read. Each is read alone, never changed. At most maxParsed.
+var parsed struct {
+	sync.Mutex
+	ops map[[32]byte][]operations.Operation
+}
+
+const maxParsed = 256
+
+func parseOperations(manifest [32]byte, raw json.RawMessage) ([]operations.Operation, error) {
+	parsed.Lock()
+	ops, ok := parsed.ops[manifest]
+	parsed.Unlock()
+	if ok {
+		return ops, nil
+	}
+	ops, err := operations.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	parsed.Lock()
+	if len(parsed.ops) >= maxParsed || parsed.ops == nil {
+		parsed.ops = map[[32]byte][]operations.Operation{}
+	}
+	parsed.ops[manifest] = ops
+	parsed.Unlock()
+	return ops, nil
+}
+
 func readApp(dir string) (AppInfo, error) {
 	var app AppInfo
 	b, err := readAppFile(dir, "app.json")
@@ -356,7 +386,7 @@ func readApp(dir string) (AppInfo, error) {
 	if app.Name == "" {
 		app.Name = app.ID
 	}
-	if app.operations, err = operations.Parse(app.Operations); err != nil {
+	if app.operations, err = parseOperations(app.manifestSum, app.Operations); err != nil {
 		return app, fmt.Errorf("app.json: %w", err)
 	}
 	for _, f := range app.Sandboxed {

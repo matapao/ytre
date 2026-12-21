@@ -11,13 +11,14 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/matapao/ytre/internal/network"
 )
 
 // placeUnit is the system's own unit, started as the file changes.
@@ -88,7 +89,7 @@ func localise(ctx context.Context, country, zone, language string) error {
 	if err := writeAtomic(file, b); err != nil {
 		return err
 	}
-	return exec.CommandContext(ctx, "systemctl", "restart", placeUnit).Run()
+	return network.Systemctl(ctx, "restart", placeUnit)
 }
 
 // setClock gives the computer the time now, in seconds since 1970, if its own
@@ -97,5 +98,5 @@ func setClock(ctx context.Context, now int64) error {
 	if at := time.Unix(now, 0); !at.After(time.Now()) || at.Year() >= 2100 {
 		return nil
 	}
-	return exec.CommandContext(ctx, "systemctl", "start", "ytre-clock@"+strconv.FormatInt(now, 10)+".service").Run() //nolint:gosec // a number
+	return network.Systemctl(ctx, "start", "ytre-clock@"+strconv.FormatInt(now, 10)+".service")
 }

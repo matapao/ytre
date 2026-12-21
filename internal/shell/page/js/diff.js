@@ -98,8 +98,10 @@ export function diff(before, after) {
     const hunks = [];
     let at = 0;
     while (at < rows.length) {
-        const first = rows.findIndex((r, n) => n >= at && r.op !== " ");
-        if (first < 0)
+        let first = at;
+        while (first < rows.length && rows[first]?.op === " ")
+            first++;
+        if (first === rows.length)
             break;
         let last = first;
         for (let n = first + 1; n < rows.length && n - last <= 2 * CONTEXT; n++)
@@ -108,7 +110,13 @@ export function diff(before, after) {
         const lo = Math.max(0, first - CONTEXT), hi = Math.min(rows.length, last + CONTEXT + 1);
         const part = rows.slice(lo, hi);
         const top = part[0] ?? { i: 0, j: 0 };
-        const fromCount = part.filter((r) => r.op !== "+").length, toCount = part.filter((r) => r.op !== "-").length;
+        let fromCount = 0, toCount = 0;
+        for (const r of part) {
+            if (r.op !== "+")
+                fromCount++;
+            if (r.op !== "-")
+                toCount++;
+        }
         hunks.push({
             from: fromCount ? top.i + 1 : top.i,
             fromCount,

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -224,6 +225,34 @@ func TestOperations(t *testing.T) {
 
 // A paired device's page connects through it with the device's token,
 // never the app's own.
+// A page's live socket outlives the request that opened it: what keeps it
+// usable is the device's state, never that request.
+func TestLiveAppOutlivesItsRequest(t *testing.T) {
+	r := newRemote(t)
+	code, _ := r.code()
+	if st := r.pair(code); st != 303 {
+		t.Fatalf("pair: %d", st)
+	}
+	id := r.approve()
+	r.s.remote.mu.Lock()
+	device := r.s.remote.devices[id]
+	r.s.remote.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), deviceKey{}, device))
+	req := httptest.NewRequestWithContext(ctx, "GET", web.Operations, nil)
+	req.Host = strings.TrimPrefix(r.s.appOrigin("demo"), "http://")
+	live := r.s.liveApp(req, "demo")
+	cancel()
+	if !live.current() {
+		t.Fatal("ended with its request")
+	}
+	if res, _ := r.do("PUT", "/shell/remote/devices/"+id, `{"revision":2,"apps":["other"]}`, nil); res.StatusCode != 204 {
+		t.Fatalf("scope: %d", res.StatusCode)
+	}
+	if live.current() {
+		t.Fatal("current for a device that may no longer open the app")
+	}
+}
+
 func TestOperationsOnDevice(t *testing.T) {
 	r := newRemote(t)
 	code, _ := r.code()
@@ -272,12 +301,24 @@ func TestOperationsOnDevice(t *testing.T) {
 	p := &opPage{t: t, ws: ws}
 	got := 0
 	p.write(opMsg{Op: "hello", Token: token, Got: &got})
-	p.expect("welcome")
+	session := p.expect("welcome").Session
 	if d := p.expect("declared"); string(d.body) != "[]" {
 		t.Fatalf("declared %s", d.body)
 	}
 	p.send(opMsg{Op: "follow"})
-	p.expect("state")
+	got = p.expect("state").N
+
+	// The page comes back on another connection, after the first one's
+	// request has ended, and its session goes on.
+	_ = ws.CloseNow()
+	ws, _ = dial("https://" + remoteName)
+	p.ws = ws
+	p.write(opMsg{Op: "hello", Token: token, Session: session, Got: &got})
+	if w := p.expect("welcome"); w.Session != session {
+		t.Fatalf("resumed as %q, want %q", w.Session, session)
+	}
+	p.send(opMsg{Op: "serve", Names: []string{}})
+	p.expect("serving")
 
 	// A device that may no longer open the app loses its connection.
 	if res, _ := r.do("PUT", "/shell/remote/devices/"+id, `{"revision":2,"apps":["other"]}`, nil); res.StatusCode != 204 {

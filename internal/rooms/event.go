@@ -67,10 +67,7 @@ func newEvent(source, typ string, data any) event.Event {
 	return e
 }
 
-// errNotJSON: what came isn't a CloudEvent in its JSON format at all.
-var errNotJSON = event.ErrNotEvent
-
-// readEvent is a page's event: errNotJSON if it is none, another error if it
+// readEvent is a page's event: event.ErrNotEvent if it is none, another error if it
 // is one the rooms can't take.
 func readEvent(b []byte) (event.Event, error) {
 	e, err := event.Decode(b)

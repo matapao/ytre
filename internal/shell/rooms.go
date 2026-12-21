@@ -9,9 +9,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"github.com/matapao/ytre/internal/web"
 	"net/http"
 	"strings"
+
+	"github.com/matapao/ytre/internal/web"
 )
 
 // pageOriginKey is the origin a page that reached the shell through the
@@ -26,19 +27,68 @@ func withRoomDevice(ctx context.Context, device []byte) context.Context {
 	return context.WithValue(ctx, roomDeviceKey{}, sha256.Sum256(device))
 }
 
-// roomsSocket takes the app from its current host, never from a join event.
-func (s *shell) roomsSocket(w http.ResponseWriter, r *http.Request) {
+// pageSocket admits a request for one of an app's live sockets: from the
+// app's own page, of the app as it is now. It answers any other and says
+// false. The app comes from its current host, never from what is sent.
+func (s *shell) pageSocket(w http.ResponseWriter, r *http.Request) (string, bool) {
 	app, _ := s.origin(r)
 	if app == "" {
 		http.NotFound(w, r)
-		return
+		return "", false
 	}
 	if !web.OriginIsOrAbsent(r, "http://"+r.Host) {
 		http.Error(w, "the app's own page alone", http.StatusForbidden)
-		return
+		return "", false
 	}
 	if _, ok := s.verifiedApp(app); !ok {
 		refuseChanged(w, r)
+		return "", false
+	}
+	return app, true
+}
+
+// liveApp is what a page's live socket stays usable by: its app holds its
+// host, no replacement holds the app, and on a device the device still
+// reaches the app as it did. It keeps nothing of the request that opened it.
+type liveApp struct {
+	s      *shell
+	app    string
+	host   string
+	device *Device // nil for a page on this computer
+}
+
+func (s *shell) liveApp(r *http.Request, app string) liveApp {
+	d, _ := r.Context().Value(deviceKey{}).(*Device)
+	return liveApp{s: s, app: app, host: r.Host, device: d}
+}
+
+func (l liveApp) current() bool {
+	// A reset publishes the new host before retiring the previous sockets.
+	// Never wait while a replacement holds the app.
+	lease := l.s.appAccess(l.app)
+	if !lease.TryRLock() {
+		return false
+	}
+	defer lease.RUnlock()
+	a, ok := l.s.hostApp(l.host)
+	return ok && a == l.app && (l.device == nil || l.s.remote != nil && l.s.remote.stillReaches(l.device, l.app))
+}
+
+// streamDevice is the device a page's live socket comes from through the
+// device's channel, as a stream: approved, through the hub, not a guest, and
+// reaching app now. nil for any other.
+func (s *shell) streamDevice(r *http.Request, app string) *Device {
+	d, _ := r.Context().Value(deviceKey{}).(*Device)
+	if d == nil || d.Direct || !d.Approved || d.GuestView != "" || !s.deviceCurrent(r, app) {
+		return nil
+	}
+	return d
+}
+
+// roomsSocket is a page's socket to its app's rooms.
+func (s *shell) roomsSocket(w http.ResponseWriter, r *http.Request) {
+	app, ok := s.pageSocket(w, r)
+	if !ok {
 		return
 	}
 	var page string
@@ -48,20 +98,12 @@ func (s *shell) roomsSocket(w http.ResponseWriter, r *http.Request) {
 			page = "http://" + strings.ToLower(r.Host)
 		}
 	}
-	current := func() bool {
-		// A reset publishes the new host before retiring the previous rooms.
-		// Never wait while holding the rooms lock or keep a lease for the socket.
-		lease := s.appAccess(app)
-		if !lease.TryRLock() {
-			return false
-		}
-		defer lease.RUnlock()
-		a, ok := s.hostApp(r.Host)
-		return ok && a == app
-	}
+	// Checked while holding the rooms lock: it never waits, and keeps no
+	// lease for the socket.
+	current := s.liveApp(r, app).current
 	if key, ok := r.Context().Value(roomDeviceKey{}).([32]byte); ok {
-		d, _ := r.Context().Value(deviceKey{}).(*Device)
-		if d == nil || d.Direct || !d.Approved || d.GuestView != "" || !s.deviceCurrent(r, app) {
+		d := s.streamDevice(r, app)
+		if d == nil {
 			http.NotFound(w, r)
 			return
 		}

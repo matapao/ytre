@@ -61,11 +61,8 @@ func commitApp(data, id, message string) (string, error) {
 func head(data, id string) string {
 	revMu.Lock()
 	defer revMu.Unlock()
-	lines, err := logOf(data, data, id)
-	if err != nil || len(lines) == 0 {
-		return ""
-	}
-	return lines[len(lines)-1].Version
+	newest, _ := newestOf(data, data, id)
+	return newest
 }
 
 // revisions are the app's versions, the newest first, at most n.
@@ -93,7 +90,7 @@ func revisions(data, id string, n int) ([]revision, error) {
 func changes(data, id, version string, with bool) ([]fileChange, error) {
 	revMu.Lock()
 	defer revMu.Unlock()
-	return changesOf(data, data, id, version, with)
+	return changesOf(data, id, version, with)
 }
 
 // fileAt is the text of the file at path before and after version changed it.
@@ -179,11 +176,11 @@ func restoreRevision(data, id, version string, live *shell, check func(AppInfo) 
 
 // headManifestSum is the SHA-256 of app.json in the app's newest version.
 func headManifestSum(data, id string) (string, bool) {
-	lines, err := logOf(data, data, id)
-	if err != nil || len(lines) == 0 {
+	newest, err := newestOf(data, data, id)
+	if err != nil || newest == "" {
 		return "", false
 	}
-	entries, err := readManifest(data, lines[len(lines)-1].Version)
+	entries, err := readManifest(data, newest)
 	if err != nil {
 		return "", false
 	}

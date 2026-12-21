@@ -12,16 +12,9 @@ import (
 	"github.com/matapao/indre/event"
 	"github.com/matapao/indre/group"
 	"github.com/matapao/indre/port"
-)
 
-// socket is a page's connection: a WebSocket, or a stream (internal/stream).
-type socket interface {
-	Read(context.Context) (websocket.MessageType, []byte, error)
-	Write(context.Context, websocket.MessageType, []byte) error
-	Ping(context.Context) error
-	Close(websocket.StatusCode, string) error
-	CloseNow() error
-}
+	"github.com/matapao/ytre/internal/stream"
+)
 
 // frame is a message to send: text, binary, or the socket's close.
 type frame struct {
@@ -35,7 +28,7 @@ type client struct {
 	app      string
 	origin   string
 	source   string
-	sock     socket // set once it is open
+	sock     stream.Socket // set once it is open
 	out      port.Queue[frame]
 	done     chan struct{}
 	gone     sync.Once
@@ -186,7 +179,7 @@ func (c *client) end(code websocket.StatusCode, reason string) {
 }
 
 func (c *client) writer(ctx context.Context) {
-	t := time.NewTicker(keepAlive)
+	t := time.NewTicker(stream.KeepAlive)
 	defer t.Stop()
 	for {
 		var err error
@@ -197,11 +190,11 @@ func (c *client) writer(ctx context.Context) {
 				c.end(f.close, string(f.b))
 				return
 			}
-			ctx, cancel := context.WithTimeout(ctx, writeWait)
+			ctx, cancel := context.WithTimeout(ctx, stream.WriteWait)
 			err = c.sock.Write(ctx, f.typ, f.b)
 			cancel()
 		case <-t.C:
-			ctx, cancel := context.WithTimeout(ctx, writeWait)
+			ctx, cancel := context.WithTimeout(ctx, stream.WriteWait)
 			err = c.sock.Ping(ctx)
 			cancel()
 		case <-c.done:
@@ -243,7 +236,7 @@ func (c *client) receive(typ websocket.MessageType, msg []byte) (websocket.Statu
 		return 0, ""
 	}
 	e, err := readEvent(msg)
-	if errors.Is(err, errNotJSON) {
+	if errors.Is(err, event.ErrNotEvent) {
 		return CloseData, err.Error()
 	}
 	if err != nil {

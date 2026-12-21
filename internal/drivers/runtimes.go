@@ -13,33 +13,49 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/matapao/ytre/internal/identity"
 )
 
-// Runtime is one agent runtime: what it is called and how it is connected
-// to the shell. Its program is the path the person gives in Settings: ytre
-// looks for none.
+// Runtime is one agent runtime, by the kind Settings keeps: what it is called
+// and how it is connected to the shell. Its program is the path the person
+// gives in Settings: ytre looks for none.
 type Runtime struct {
+	Kind   string
 	Name   string
 	AddMCP string // how to connect it to the shell as an MCP client (%s = MCP URL)
 }
 
-var runtimes = map[string]Runtime{
-	"claude": {Name: "Claude Code", AddMCP: "claude mcp add --transport http webapps %s"},
-	"codex":  {Name: "Codex", AddMCP: "codex mcp add webapps --url %s"},
+// runtimes are the drivers ytre knows, in the order Settings lists them.
+var runtimes = []Runtime{
+	{Kind: "claude-code", Name: "Claude Code", AddMCP: "claude mcp add --transport http webapps %s"},
+	{Kind: "codex", Name: "Codex", AddMCP: "codex mcp add webapps --url %s"},
 }
 
 // Kinds are the drivers ytre knows, by the names Settings keeps.
-func Kinds() []string { return []string{"claude-code", "codex"} }
+func Kinds() []string {
+	kinds := make([]string, len(runtimes))
+	for i, r := range runtimes {
+		kinds[i] = r.Kind
+	}
+	return kinds
+}
 
-// kinds is the runtime of each kind.
-var kinds = map[string]string{"claude-code": "claude", "codex": "codex"}
+// known says whether ytre knows a driver of kind.
+func known(kind string) bool {
+	return slices.ContainsFunc(runtimes, func(r Runtime) bool { return r.Kind == kind })
+}
 
 // Name is what the person's Settings call the driver of a kind, or "".
-func Name(kind string) string { return runtimes[kinds[kind]].Name }
+func Name(kind string) string {
+	if i := slices.IndexFunc(runtimes, func(r Runtime) bool { return r.Kind == kind }); i >= 0 {
+		return runtimes[i].Name
+	}
+	return ""
+}
 
 // Driver is one driver as the person set it up in Settings: its kind, and
 // the path of its program.
@@ -62,7 +78,7 @@ var ErrThread = errors.New("the driver of this thread is off or has no program a
 // now, or, to go on in a session, the one of the kind that issued it.
 func Pick(order []Driver, issuer string) (Driver, error) {
 	for _, d := range order {
-		if _, ok := kinds[d.Kind]; !ok || issuer != "" && d.Kind != issuer || Usable(d.Program) != nil {
+		if !known(d.Kind) || issuer != "" && d.Kind != issuer || Usable(d.Program) != nil {
 			continue
 		}
 		return d, nil
@@ -93,8 +109,7 @@ func Usable(p string) error {
 // Report is the program's `runtimes` command: how to use the shell's MCP
 // server from each runtime.
 func Report(mcpURL string) {
-	for _, key := range []string{"claude", "codex"} {
-		r := runtimes[key]
+	for _, r := range runtimes {
 		fmt.Printf("%s\n%s\n", r.Name, r.mcpSetup(mcpURL))
 	}
 }

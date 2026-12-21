@@ -116,7 +116,7 @@ func gitHistory(profile, dir string) ([]logLine, error) {
 		if _, _, err := putBlob(profile, bytes.NewReader(m)); err != nil {
 			return nil, err
 		}
-		lines = append(lines, logLine{Version: version, Message: strings.TrimSpace(c.Message), At: c.Author.When.UTC(), Files: changedFiles(before, entries)})
+		lines = append(lines, logLine{Version: version, Message: strings.TrimSpace(c.Message), At: c.Author.When.UTC(), Files: len(changesBetween(before, entries))})
 		before = entries
 	}
 	return lines, nil

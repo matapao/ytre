@@ -43,20 +43,23 @@ type Annotations struct {
 // that only reads (readOnlyHint) waits when it says it reaches outside.
 func (op *Operation) Waits() bool {
 	a := op.Annotations
-	if op.Effect() == "read" {
-		return a.OpenWorldHint != nil && *a.OpenWorldHint
+	if op.ReadOnly() {
+		return yes(a.OpenWorldHint)
 	}
-	return a == nil || a.DestructiveHint == nil || *a.DestructiveHint || a.OpenWorldHint == nil || *a.OpenWorldHint
+	return a == nil || !no(a.DestructiveHint) || !no(a.OpenWorldHint)
 }
+
+// yes and no say whether a hint is set, and to which.
+func yes(hint *bool) bool { return hint != nil && *hint }
+func no(hint *bool) bool  { return hint != nil && !*hint }
 
 // Effect is what a call to op does, as the person is shown it: read, write
 // or destructive write.
 func (op *Operation) Effect() string {
-	a := op.Annotations
 	switch {
-	case a != nil && a.ReadOnlyHint != nil && *a.ReadOnlyHint:
+	case op.ReadOnly():
 		return "read"
-	case a != nil && a.DestructiveHint != nil && *a.DestructiveHint:
+	case op.Annotations != nil && yes(op.Annotations.DestructiveHint):
 		return "destructive write"
 	}
 	return "write"
@@ -66,6 +69,9 @@ func (op *Operation) Effect() string {
 const MaxOperations = 128
 
 var operationName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+
+// AppID is an app's ID, as the shell gives it.
+var AppID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // The words that make a retried change safe: a key the page that answers
 // remembers, or the version the change expects to replace.
@@ -137,7 +143,7 @@ func (op *Operation) check() error {
 
 // ReadOnly says whether the operation declares that it changes nothing.
 func (op *Operation) ReadOnly() bool {
-	return op.Annotations != nil && op.Annotations.ReadOnlyHint != nil && *op.Annotations.ReadOnlyHint
+	return op.Annotations != nil && yes(op.Annotations.ReadOnlyHint)
 }
 
 // retrySafe says whether the input requires a key or the expected version.
@@ -163,11 +169,14 @@ func (op *Operation) retrySafe() bool {
 func (op *Operation) CheckInput(v any) error  { return op.input.Check(v) }
 func (op *Operation) CheckOutput(v any) error { return op.output.Check(v) }
 
+// ToolName is what app's operation op is called by: app.op.
+func ToolName(app, op string) string { return app + "." + op }
+
 // Tool is the operation as MCP lists it for app: named app.name, its schemas
 // as the app wrote them.
 func (op *Operation) Tool(app string) json.RawMessage {
 	t := *op
-	t.Name = app + "." + op.Name
+	t.Name = ToolName(app, op.Name)
 	b, _ := json.Marshal(t)
 	return b
 }

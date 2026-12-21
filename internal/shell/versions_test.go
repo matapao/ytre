@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -67,7 +68,7 @@ func TestVersionsByContent(t *testing.T) {
 	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "same.html"), "<p>demo</p>")
 	backupWrite(t, filepath.Join(appDir(e.data, "demo"), ".hidden"), "not the app's")
 	rev, err := commitApp(e.data, "demo", "A second page")
-	if err != nil || !isSum(rev) {
+	if err != nil || !sumName.MatchString(rev) {
 		t.Fatal(rev, err)
 	}
 	if got := len(blobs(t, e.data)); got != before+1 {
@@ -146,6 +147,63 @@ func TestChangedFiles(t *testing.T) {
 	}
 	if _, err := fileAt(e.data, "demo", rev, "app.json"); err == nil {
 		t.Fatal("a file the version didn't change")
+	}
+}
+
+// The newest version is read from the log's end: past a line cut short, and
+// from the whole log when its last line is longer than what is read.
+func TestNewestFromTheLogsEnd(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "log")
+	if v, err := lastVersion(file); v != "" || err != nil {
+		t.Fatalf("no log: %q %v", v, err)
+	}
+	backupWrite(t, file, "")
+	if v, err := lastVersion(file); v != "" || err != nil {
+		t.Fatalf("an empty log: %q %v", v, err)
+	}
+	sum := func(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+	lines := []logLine{{Version: sum("a"), Message: "first"}, {Version: sum("b"), Message: "second"}}
+	if err := writeLog(file, lines); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // G304: the test's own file
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"version":"`)
+	_ = f.Close()
+	if v, err := lastVersion(file); v != sum("b") || err != nil {
+		t.Fatalf("past a line cut short: %q %v", v, err)
+	}
+	lines = append(lines, logLine{Version: sum("c"), Message: strings.Repeat("x", tailRead)})
+	if err := writeLog(file, lines); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := lastVersion(file); v != sum("c") || err != nil {
+		t.Fatalf("a long last line: %q %v", v, err)
+	}
+	backupWrite(t, file, "{}\n")
+	if _, err := lastVersion(file); err == nil {
+		t.Fatal("a damaged log")
+	}
+}
+
+// A file a blob already keeps is not written again.
+func TestKeptBlobIsNotWrittenAgain(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a folder's permissions bind no one here")
+	}
+	data := t.TempDir()
+	sum, _, err := putBlob(data, strings.NewReader("kept"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(blobDir(data), 0o500); err != nil { //nolint:gosec // G302: a folder of the test's own, which no one may write to now
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(blobDir(data), 0o700) }) //nolint:gosec // G302: the test's own folder, as putBlob makes it
+	if again, n, err := putBlob(data, strings.NewReader("kept")); again != sum || n != 4 || err != nil {
+		t.Fatalf("kept again: %q %d %v", again, n, err)
 	}
 }
 
@@ -259,7 +317,7 @@ func TestUnreadableOldHistory(t *testing.T) {
 	revMu.Lock()
 	rev, err := commitLocked(e.data, "broken", "As it was")
 	revMu.Unlock()
-	if err != nil || !isSum(rev) {
+	if err != nil || !sumName.MatchString(rev) {
 		t.Fatal(rev, err)
 	}
 	if lines, _ := readLog(e.data, "broken"); len(lines) != 1 || lines[0].Version != rev {

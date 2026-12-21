@@ -517,21 +517,11 @@ func (u *setup) view(zone string) setupView {
 	countries, of := zones(zoneTab)
 	v := setupView{Step: step, Key: u.key.PublicKey().Bytes(), Near: u.near, Wifi: st.Wifi, Alone: st.Alone, Hotspot: st.Hotspot,
 		Radio: u.now.Radio, Cable: u.now.Cable, Chats: u.s.enroll != nil, Joining: u.joining, Problem: u.problem, Tried: u.tried,
-		Address: hostName() + ".local", Country: of[zone], Countries: append([]string{}, countries...)}
+		Address: localLabel() + ".local", Country: of[zone], Countries: append([]string{}, countries...)}
 	if v.Near == nil {
 		v.Near = []network.Wifi{}
 	}
 	return v
-}
-
-// hostName is the computer's own name on its network, without a domain.
-func hostName() string {
-	name, err := os.Hostname()
-	name, _, _ = strings.Cut(strings.ToLower(name), ".")
-	if err != nil || !localName(name+".local") {
-		return "localhost"
-	}
-	return name
 }
 
 // overHotspot is the hotspot r came over, or nil.
@@ -554,7 +544,8 @@ func (u *setup) cut(r *http.Request) bool {
 
 // setupHandler serves the setup page to anyone who reaches this computer.
 func (u *setup) setupHandler() http.Handler {
-	files := http.FileServer(http.FS(must(fs.Sub(pageFiles, "page"))))
+	page, _ := fs.Sub(pageFiles, "page") // "page" is a folder of pageFiles
+	files := http.FileServer(http.FS(page))
 	assets := servePage("/shell/", files)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /setup/state", func(w http.ResponseWriter, r *http.Request) {
@@ -604,13 +595,6 @@ func (u *setup) setupHandler() http.Handler {
 	})
 }
 
-func must[T any](v T, err error) T {
-	if err != nil {
-		panic(err)
-	}
-	return v
-}
-
 // ownHost says whether host is this computer: one of its addresses, or its
 // name with or without .local, as many routers know it.
 func ownHost(host string) bool {
@@ -618,7 +602,7 @@ func ownHost(host string) bool {
 		host = h
 	}
 	host = strings.ToLower(strings.Trim(host, "[]"))
-	if name := hostName(); host == name || host == name+".local" {
+	if name := localLabel(); host == name || host == name+".local" {
 		return true
 	}
 	ip, err := netip.ParseAddr(host)

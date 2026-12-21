@@ -92,7 +92,6 @@ func Serve(ctx context.Context, o Options) error {
 	if err := recoverUpdates(o.Data); err != nil {
 		return err
 	}
-	tidyBlobs(o.Data)
 	if err := startParts(o.Data); err != nil {
 		return err
 	}
@@ -188,6 +187,16 @@ func Serve(ctx context.Context, o Options) error {
 		}
 	}
 
+	// Blobs no version names any more, left by a removal cut short, go in the
+	// background: the shell starts without reading every app's history.
+	tidied := make(chan struct{})
+	go func() {
+		defer close(tidied)
+		revMu.Lock()
+		defer revMu.Unlock()
+		tidyBlobs(o.Data)
+	}()
+
 	// Discoveries the graph file configures run in the background, so no
 	// client waits on an upstream. What they find waits in the inbox.
 	discovered := make(chan struct{})
@@ -217,6 +226,7 @@ func Serve(ctx context.Context, o Options) error {
 		err = errors.Join(err, shutdownErr)
 	}
 	<-discovered
+	<-tidied
 	if remoteErr := s.remote.waitShutdown(drain); remoteErr != nil {
 		err = errors.Join(err, remoteErr)
 	}

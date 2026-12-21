@@ -159,6 +159,10 @@ export function errorMessage(err) {
     return err instanceof Error ? err.message : String(err);
 }
 /** A JSON object: not null, not an array. */
+/** The bytes base64 says. */
+export function fromBase64(b64) {
+    return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
 export function isRecord(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }

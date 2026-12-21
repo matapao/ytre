@@ -119,7 +119,7 @@ func (h Headless) input() string {
 }
 
 func (h Headless) run(ctx context.Context, maxEvent int) Result {
-	if _, ok := kinds[h.Driver.Kind]; !ok {
+	if !known(h.Driver.Kind) {
 		return Result{Err: "Unknown driver"}
 	}
 	if err := Usable(h.Driver.Program); err != nil {
@@ -141,20 +141,20 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 		return Result{Err: "The driver can't start: " + err.Error()}
 	}
 	cmd.Stdin = strings.NewReader(h.input())
-	cmd.Env = withToken(cmd.Env, h.Token)
+	cmd.Env = withEnv(cmd.Env, TokenVariable, h.Token) // the turn's token
 	return h.events(ctx, cmd, maxEvent, cancel)
 }
 
-// withToken is env with the turn's token as TokenVariable, in place of any
-// it had.
-func withToken(env []string, token string) []string {
+// withEnv is env with key set to value, in place of any it had in any case,
+// as Windows reads a name.
+func withEnv(env []string, key, value string) []string {
 	out := make([]string, 0, len(env)+1)
 	for _, line := range env {
-		if key, _, _ := strings.Cut(line, "="); !strings.EqualFold(key, TokenVariable) {
+		if k, _, _ := strings.Cut(line, "="); !strings.EqualFold(k, key) {
 			out = append(out, line)
 		}
 	}
-	return append(out, TokenVariable+"="+token)
+	return append(out, key+"="+value)
 }
 
 func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cancel context.CancelFunc) Result {

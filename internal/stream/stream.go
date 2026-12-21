@@ -34,8 +34,23 @@ const (
 const (
 	maxBatch  = 8 << 20
 	maxFrames = 128
-	writeWait = 10 * time.Second // a reader that stopped reading goes
 )
+
+// The times a page's connection lives by, either way it comes: a ping this
+// often, and a reader that stopped reading goes after WriteWait.
+const (
+	KeepAlive = 25 * time.Second
+	WriteWait = 10 * time.Second
+)
+
+// Socket is a page's connection: a WebSocket, or a Conn.
+type Socket interface {
+	Read(context.Context) (websocket.MessageType, []byte, error)
+	Write(context.Context, websocket.MessageType, []byte) error
+	Ping(context.Context) error
+	Close(websocket.StatusCode, string) error
+	CloseNow() error
+}
 
 // ErrClosed is a stream that ended.
 var ErrClosed = errors.New("stream closed")
@@ -263,14 +278,14 @@ func (c *Conn) write(kind byte, b []byte) error {
 	return nil
 }
 
-// writeFrame writes one frame within writeWait: as on a socket, a reader that
+// writeFrame writes one frame within WriteWait: as on a socket, a reader that
 // stopped reading goes. Where a connection has no deadlines, its own end is
 // the limit.
 func writeFrame(w http.ResponseWriter, kind byte, b []byte) error {
 	h := [5]byte{kind}
 	binary.BigEndian.PutUint32(h[1:], uint32(len(b))) //nolint:gosec // G115: bounded by the largest frame, far below 4 GiB
 	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Now().Add(writeWait))
+	_ = rc.SetWriteDeadline(time.Now().Add(WriteWait))
 	// Frames a script reads, sent as octet-stream with nosniff: never a page.
 	// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 	if _, err := w.Write(h[:]); err != nil {

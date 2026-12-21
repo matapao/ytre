@@ -93,7 +93,7 @@ func Inside(node, owner, service, summary string, args map[string]any, body []by
 	r.Arguments, _ = Redact(args).(map[string]any)
 	r.Payload = map[string]any{"arguments": r.Arguments}
 	r.Secret = digest(args) != digest(r.Arguments)
-	r.Action = map[string]string{"read": "Look up", "write": "Change", "destructive write": "Delete or overwrite"}[effect]
+	r.Action = actionOf[effect]
 	return r
 }
 
@@ -241,11 +241,14 @@ func (g *Graph) Plan(n *Node, args map[string]any) (*Request, error) {
 	case p.question && r.Effect == "write":
 		r.Action = "Ask"
 	default:
-		r.Action = map[string]string{"read": "Look up", "write": "Change", "destructive write": "Delete or overwrite"}[r.Effect]
+		r.Action = actionOf[r.Effect]
 	}
 	r.Digest = digest([]any{r.Target, r.wire})
 	return r, nil
 }
+
+// actionOf is what a call of each effect does, as the person is shown it.
+var actionOf = map[string]string{"read": "Look up", "write": "Change", "destructive write": "Delete or overwrite"}
 
 func accountOf(c *Client) string {
 	// ConfigDigest already includes a literal endpoint. If it is a

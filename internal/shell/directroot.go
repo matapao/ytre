@@ -51,19 +51,22 @@ func (rm *remote) directAddresses() []netip.Addr {
 }
 
 func (rm *remote) loadDirectRoot() (*ownRoot, error) {
-	host, err := os.Hostname()
-	if err != nil {
-		return nil, err
-	}
-	label, _, _ := strings.Cut(strings.ToLower(host), ".")
-	if !localName(label + ".local") {
-		label = computerName() // a DNS-safe label even for spaces, underscores or long hostnames
-	}
-	o, err := loadWiFiRoot(filepath.Join(rm.dir, "direct-root"), label+".local", rm.directAddresses())
+	o, err := loadWiFiRoot(filepath.Join(rm.dir, "direct-root"), localLabel()+".local", rm.directAddresses())
 	if err == nil {
 		o.anywhere = rm.steady
 	}
 	return o, err
+}
+
+// localLabel is the computer's name on its network, without a domain: its
+// host name, or one made DNS-safe from it for spaces, underscores or a long
+// one (computerName).
+func localLabel() string {
+	host, _ := os.Hostname()
+	if label, _, _ := strings.Cut(strings.ToLower(host), "."); localName(label + ".local") {
+		return label
+	}
+	return computerName()
 }
 
 func loadWiFiRoot(dir, name string, ips []netip.Addr) (*ownRoot, error) {

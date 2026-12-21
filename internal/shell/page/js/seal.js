@@ -1,17 +1,8 @@
 // What the setup page sends, sealed to the computer (setup.go): on a hotspot without a password anyone near can listen.
 // The page has a plain address, where the browser's own cryptography isn't offered.
-import { AES, curve, hkdf, pbkdf2, sha256 } from "./ciphers.js";
-const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+import { fromBase64 as bytes } from "./api.js";
+import { AES, concat as join, curve, hkdf, pbkdf2, sha256 } from "./ciphers.js";
 const base64 = (b) => btoa(String.fromCharCode(...b));
-const join = (...parts) => {
-    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-    let at = 0;
-    for (const p of parts) {
-        out.set(p, at);
-        at += p.length;
-    }
-    return out;
-};
 /** Seals message to the computer's key. Who knows no secret can't seal to a computer that asks for one, nor read its
  *  answer, which open gives. */
 export function seal(key, message, secret = "") {

@@ -57,23 +57,25 @@ var errNoVersion = errors.New("no such revision")
 func blobDir(data string) string     { return filepath.Join(data, "blobs", "sha256") }
 func logFile(data, id string) string { return filepath.Join(revDir(data, id), "log") }
 
-// isSum says whether s is a SHA-256 in lower-case hex.
-func isSum(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for _, c := range []byte(s) {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
-}
-
 // putBlob keeps what r reads in the profile's blobs, once, and says its
-// SHA-256 and size.
+// SHA-256 and size. What r reads again, as a file does, is written only when
+// no blob has it yet.
 func putBlob(profile string, r io.Reader) (string, int64, error) {
 	dir := blobDir(profile)
+	if rs, ok := r.(io.ReadSeeker); ok {
+		h := sha256.New()
+		n, err := io.Copy(h, rs)
+		if err != nil {
+			return "", 0, err
+		}
+		sum := hex.EncodeToString(h.Sum(nil))
+		if _, err := os.Lstat(filepath.Join(dir, sum)); err == nil {
+			return sum, n, nil
+		}
+		if _, err := rs.Seek(0, io.SeekStart); err != nil {
+			return "", 0, err
+		}
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", 0, err
 	}
@@ -103,7 +105,7 @@ func putBlob(profile string, r io.Reader) (string, int64, error) {
 
 // readBlob is the blob sum, at most limit bytes.
 func readBlob(profile, sum string, limit int64) ([]byte, error) {
-	if !isSum(sum) {
+	if !sumName.MatchString(sum) {
 		return nil, errNoVersion
 	}
 	return readStored(filepath.Join(blobDir(profile), sum), limit)
@@ -134,7 +136,7 @@ func readManifest(profile, version string) ([]entry, error) {
 		return nil, fmt.Errorf("version %s: %w", version, err)
 	}
 	for i, e := range entries {
-		if !fs.ValidPath(e.Path) || e.Path == "." || !isSum(e.SHA256) || e.Size < 0 || i > 0 && entries[i-1].Path >= e.Path {
+		if !fs.ValidPath(e.Path) || e.Path == "." || !sumName.MatchString(e.SHA256) || e.Size < 0 || i > 0 && entries[i-1].Path >= e.Path {
 			return nil, fmt.Errorf("version %s is damaged", version)
 		}
 	}
@@ -192,7 +194,7 @@ func readLogFile(file string) ([]logLine, error) {
 			break
 		}
 		var l logLine
-		if err := json.Unmarshal(raw, &l); err != nil || !isSum(l.Version) {
+		if err := json.Unmarshal(raw, &l); err != nil || !sumName.MatchString(l.Version) {
 			return nil, fmt.Errorf("%s is damaged", file)
 		}
 		lines = append(lines, l)
@@ -258,13 +260,14 @@ func wholeLines(f *os.File) (int64, error) {
 	if size > maxLog {
 		return 0, fmt.Errorf("%s is too long", f.Name())
 	}
-	b := make([]byte, size)
-	if _, err := f.ReadAt(b[size-1:], size-1); err != nil {
+	var last [1]byte
+	if _, err := f.ReadAt(last[:], size-1); err != nil {
 		return 0, err
 	}
-	if b[size-1] == '\n' {
+	if last[0] == '\n' {
 		return size, nil
 	}
+	b := make([]byte, size)
 	if _, err := f.ReadAt(b, 0); err != nil {
 		return 0, err
 	}
@@ -284,26 +287,99 @@ func logOf(profile, data, id string) ([]logLine, error) {
 	return readLog(data, id)
 }
 
-// changedFiles is how many files differ between two versions' files, one
-// moved, the same, counted once, as changesOf shows it.
-func changedFiles(from, to []entry) int {
-	n, gone, came := 0, map[string]int{}, []string{}
+// newestOf is the app's newest version, "" before its first. revMu is held.
+func newestOf(profile, data, id string) (string, error) {
+	if !appID.MatchString(id) {
+		return "", errors.New("no such app")
+	}
+	if err := convertHistory(profile, data, id); err != nil {
+		return "", err
+	}
+	return lastVersion(logFile(data, id))
+}
+
+// tailRead is how much of a log's end lastVersion reads for its last line.
+const tailRead = 64 << 10
+
+// lastVersion is the newest version a log lists, read from its end; the
+// whole log only when its last line is longer than tailRead.
+func lastVersion(file string) (string, error) {
+	root, err := confinedRoot(filepath.Dir(file))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := treeFile(root, filepath.Base(file))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	size := st.Size()
+	n := min(size, tailRead)
+	b := make([]byte, n)
+	if _, err := f.ReadAt(b, size-n); err != nil {
+		return "", err
+	}
+	b = b[:bytes.LastIndexByte(b, '\n')+1] // a line cut short is no version
+	start := bytes.LastIndexByte(b[:max(len(b)-1, 0)], '\n') + 1
+	if start == 0 && n < size {
+		lines, err := readLogFile(file)
+		if err != nil || len(lines) == 0 {
+			return "", err
+		}
+		return lines[len(lines)-1].Version, nil
+	}
+	if len(b) == 0 {
+		return "", nil
+	}
+	var l logLine
+	if err := json.Unmarshal(b[start:], &l); err != nil || !sumName.MatchString(l.Version) {
+		return "", fmt.Errorf("%s is damaged", file)
+	}
+	return l.Version, nil
+}
+
+// change is one file a version changed: added (a nil), removed (b nil),
+// changed, or moved, the same file in another place.
+type change struct{ a, b *entry }
+
+// changesBetween are the files that differ between two versions' files, sorted by
+// path. A file removed in one place and added in another, the same, is one,
+// moved.
+func changesBetween(from, to []entry) []change {
+	var out []change
+	var removed []*entry
+	added := map[string][]int{} // by SHA-256, where in out each added file is
 	walkChanges(from, to, func(a, b *entry) {
 		switch {
-		case b == nil:
-			gone[a.SHA256]++
 		case a == nil:
-			came = append(came, b.SHA256)
+			added[b.SHA256] = append(added[b.SHA256], len(out))
+			out = append(out, change{nil, b})
+		case b == nil:
+			removed = append(removed, a)
+		default:
+			out = append(out, change{a, b})
 		}
-		n++
 	})
-	for _, s := range came {
-		if gone[s] > 0 {
-			gone[s]--
-			n--
+	for _, r := range removed {
+		if at := added[r.SHA256]; len(at) > 0 {
+			out[at[0]].a, added[r.SHA256] = r, at[1:]
+			continue
 		}
+		out = append(out, change{r, nil})
 	}
-	return n
+	slices.SortFunc(out, func(x, y change) int { return strings.Compare(pathOf(x.a, x.b), pathOf(y.a, y.b)) })
+	return out
 }
 
 // walkChanges calls each with each path whose file was added (a nil), removed
@@ -331,7 +407,7 @@ func walkChanges(from, to []entry, each func(a, b *entry)) {
 // commitTo keeps the app's folder in data as it is now as a version, its
 // files in profile's blobs; "" when nothing changed. revMu is held.
 func commitTo(profile, data, id, message string) (string, error) {
-	lines, err := logOf(profile, data, id)
+	newest, err := newestOf(profile, data, id)
 	if err != nil {
 		return "", err
 	}
@@ -340,22 +416,22 @@ func commitTo(profile, data, id, message string) (string, error) {
 		return "", err
 	}
 	var before []entry
-	if n := len(lines); n > 0 {
-		if lines[n-1].Version == version {
+	if newest != "" {
+		if newest == version {
 			return "", nil
 		}
-		if before, err = readManifest(profile, lines[n-1].Version); err != nil {
+		if before, err = readManifest(profile, newest); err != nil {
 			return "", err
 		}
 	}
-	l := logLine{Version: version, Message: message, At: time.Now().UTC(), Files: changedFiles(before, entries)}
+	l := logLine{Version: version, Message: message, At: time.Now().UTC(), Files: len(changesBetween(before, entries))}
 	return version, appendLog(data, id, l)
 }
 
 // versionAt is where version is in lines, and the files before it.
 func versionAt(profile string, lines []logLine, version string) (int, []entry, error) {
 	i := slices.IndexFunc(lines, func(l logLine) bool { return l.Version == version })
-	if !isSum(version) || i < 0 {
+	if !sumName.MatchString(version) || i < 0 {
 		return 0, nil, errNoVersion
 	}
 	if i == 0 {
@@ -399,48 +475,21 @@ type fileChange struct {
 }
 
 // changesOf are the files version changed from the one before it, each with
-// its text when with is true and it fits.
-func changesOf(profile, data, id, version string, with bool) ([]fileChange, error) {
-	lines, err := logOf(profile, data, id)
+// its text when with is true and it fits. revMu is held.
+func changesOf(data, id, version string, with bool) ([]fileChange, error) {
+	lines, err := logOf(data, data, id)
 	if err != nil {
 		return nil, err
 	}
-	_, before, err := versionAt(profile, lines, version)
+	_, before, err := versionAt(data, lines, version)
 	if err != nil {
 		return nil, err
 	}
-	after, err := readManifest(profile, version)
+	after, err := readManifest(data, version)
 	if err != nil {
 		return nil, err
 	}
-	var added, removed []*entry
-	type pair struct{ a, b *entry }
-	var changed []pair
-	walkChanges(before, after, func(a, b *entry) {
-		switch {
-		case a == nil:
-			added = append(added, b)
-		case b == nil:
-			removed = append(removed, a)
-		default:
-			changed = append(changed, pair{a, b})
-		}
-	})
-	// A file removed in one place and added in another, the same, moved.
-	for _, r := range removed {
-		if i := slices.IndexFunc(added, func(e *entry) bool { return e != nil && e.SHA256 == r.SHA256 }); i >= 0 {
-			changed = append(changed, pair{r, added[i]})
-			added[i] = nil
-			continue
-		}
-		changed = append(changed, pair{r, nil})
-	}
-	for _, a := range added {
-		if a != nil {
-			changed = append(changed, pair{nil, a})
-		}
-	}
-	slices.SortFunc(changed, func(x, y pair) int { return strings.Compare(pathOf(x.a, x.b), pathOf(y.a, y.b)) })
+	changed := changesBetween(before, after)
 	budget := int64(maxShownAll)
 	out := make([]fileChange, 0, len(changed))
 	for _, p := range changed {
@@ -458,10 +507,10 @@ func changesOf(profile, data, id, version string, with bool) ([]fileChange, erro
 		}
 		if with && (fc.From == "" || p.a.SHA256 != p.b.SHA256) {
 			var bin1, bin2, big1, big2 bool
-			if fc.Before, bin1, big1, err = blobText(profile, p.a, &budget); err != nil {
+			if fc.Before, bin1, big1, err = blobText(data, p.a, &budget); err != nil {
 				return nil, err
 			}
-			if fc.After, bin2, big2, err = blobText(profile, p.b, &budget); err != nil {
+			if fc.After, bin2, big2, err = blobText(data, p.b, &budget); err != nil {
 				return nil, err
 			}
 			fc.Binary = bin1 || bin2
@@ -549,7 +598,7 @@ func collectBlobs(data string) error {
 		return err
 	}
 	for _, b := range blobs {
-		if name := b.Name(); !kept[name] && (isSum(name) || strings.HasPrefix(name, ".blob-")) {
+		if name := b.Name(); !kept[name] && (sumName.MatchString(name) || strings.HasPrefix(name, ".blob-")) {
 			if err := os.Remove(filepath.Join(blobDir(data), name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}

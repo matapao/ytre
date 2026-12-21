@@ -17,6 +17,7 @@ import (
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/operations"
 	"github.com/matapao/ytre/internal/resources"
 )
 
@@ -213,7 +214,7 @@ func (ts *turns) exposed(t *turn) (map[string]bool, []string) {
 		out[f.Name] = true
 	}
 	for _, op := range t.spec.ops {
-		out[t.spec.App+"."+op.Name] = true
+		out[operations.ToolName(t.spec.App, op.Name)] = true
 	}
 	for _, u := range t.spec.uses {
 		out[u.export] = true

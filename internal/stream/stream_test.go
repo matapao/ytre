@@ -96,7 +96,7 @@ func TestDeadline(t *testing.T) {
 	if err := writeFrame(w, kindPing, nil); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("a stuck reader: %v", err)
 	}
-	if left := time.Until(w.deadline); left <= 0 || left > writeWait {
+	if left := time.Until(w.deadline); left <= 0 || left > WriteWait {
 		t.Fatalf("its deadline is in %v", left)
 	}
 	var s Set

@@ -38,14 +38,14 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/stream"
 )
 
 // Protocol is the WebSocket subprotocol of a page's connection.
 const Protocol = "webapps.operations.v1"
 
 var (
-	appName         = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`) // an app's ID, as the shell gives it
-	callID          = regexp.MustCompile(`^p[A-Za-z0-9_-]{1,63}$`)    // the page's own calls; the host's start with h
+	callID          = regexp.MustCompile(`^p[A-Za-z0-9_-]{1,63}$`) // the page's own calls; the host's start with h
 	protocolVersion = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
 
@@ -67,21 +67,8 @@ const (
 	maxDeadline    = int64(time.Hour / time.Millisecond)
 )
 
-// The times a session lives by.
-const (
-	ackWait   = 250 * time.Millisecond
-	keepAlive = 25 * time.Second
-	writeWait = 10 * time.Second
-)
-
-// Conn is a page's connection: a WebSocket, or a stream (internal/stream).
-type Conn interface {
-	Read(context.Context) (websocket.MessageType, []byte, error)
-	Write(context.Context, websocket.MessageType, []byte) error
-	Ping(context.Context) error
-	Close(websocket.StatusCode, string) error
-	CloseNow() error
-}
+// ackWait is how long a session waits to acknowledge what it got.
+const ackWait = 250 * time.Millisecond
 
 // Identity is who a page is, as the server found from its token.
 type Identity struct {
@@ -155,17 +142,24 @@ func (p *Pages) Declare(app string, ops []Operation) error {
 		return err
 	}
 	a.ops, a.declared = byName, b
-	var open []*session
-	for _, s := range p.byID {
-		if s.who.App == app {
-			open = append(open, s)
-		}
-	}
+	open := p.sessionsLocked(app, nil)
 	p.mu.Unlock()
 	for _, s := range open {
 		s.send(head{Op: "declared"}, b)
 	}
 	return nil
+}
+
+// sessionsLocked are app's sessions, those keep says yes to when it isn't
+// nil. p.mu is held.
+func (p *Pages) sessionsLocked(app string, keep func(*session) bool) []*session {
+	var out []*session
+	for _, s := range p.byID {
+		if s.who.App == app && (keep == nil || keep(s)) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (p *Pages) appLocked(app string) (*appOps, error) {
@@ -185,12 +179,7 @@ func (p *Pages) appLocked(app string) (*appOps, error) {
 func (p *Pages) Forget(app string) {
 	p.mu.Lock()
 	delete(p.apps, app)
-	var open []*session
-	for _, s := range p.byID {
-		if s.who.App == app {
-			open = append(open, s)
-		}
-	}
+	open := p.sessionsLocked(app, nil)
 	p.mu.Unlock()
 	for _, s := range open {
 		s.end()
@@ -201,12 +190,7 @@ func (p *Pages) Forget(app string) {
 // that follow the app.
 func (p *Pages) Changed(app string, event []byte) {
 	p.mu.Lock()
-	var following []*session
-	for _, s := range p.byID {
-		if s.who.App == app && s.who.Grant.MayFollow(app) {
-			following = append(following, s)
-		}
-	}
+	following := p.sessionsLocked(app, func(s *session) bool { return s.who.Grant.MayFollow(app) })
 	p.mu.Unlock()
 	for _, s := range following {
 		s.mu.Lock()
@@ -265,7 +249,7 @@ type session struct {
 
 	mu        sync.Mutex
 	wake      chan struct{}
-	conn      Conn
+	conn      stream.Socket
 	gen       int // which connection is current
 	lost      *time.Timer
 	sent      uint64    // numbered messages made
@@ -297,7 +281,7 @@ type offer struct {
 }
 
 // Serve runs a page's connection until it ends. verify finds who a token is.
-func (p *Pages) Serve(ctx context.Context, c Conn, verify func(token string) (Identity, bool)) {
+func (p *Pages) Serve(ctx context.Context, c stream.Socket, verify func(token string) (Identity, bool)) {
 	defer func() { _ = c.CloseNow() }()
 	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	typ, b, err := c.Read(hctx)
@@ -374,7 +358,7 @@ func (p *Pages) session(id string, who Identity) (*session, error) {
 
 // attach makes c the session's connection. The page got peerGot of its
 // numbered messages; the rest are sent again.
-func (s *session) attach(c Conn, peerGot uint64) (int, bool) {
+func (s *session) attach(c stream.Socket, peerGot uint64) (int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ended || peerGot > s.sent || peerGot < s.acked {
@@ -449,8 +433,8 @@ func (s *session) send(h head, body []byte) {
 	}
 }
 
-func (s *session) writer(ctx context.Context, c Conn, gen int) {
-	ping := time.NewTicker(keepAlive)
+func (s *session) writer(ctx context.Context, c stream.Socket, gen int) {
+	ping := time.NewTicker(stream.KeepAlive)
 	defer ping.Stop()
 	for {
 		s.mu.Lock()
@@ -467,7 +451,7 @@ func (s *session) writer(ctx context.Context, c Conn, gen int) {
 		}
 		s.mu.Unlock()
 		if next != nil {
-			wctx, cancel := context.WithTimeout(ctx, writeWait)
+			wctx, cancel := context.WithTimeout(ctx, stream.WriteWait)
 			err := c.Write(wctx, websocket.MessageBinary, next)
 			cancel()
 			if err != nil {
@@ -479,7 +463,7 @@ func (s *session) writer(ctx context.Context, c Conn, gen int) {
 		select {
 		case <-s.wake:
 		case <-ping.C:
-			pctx, cancel := context.WithTimeout(ctx, writeWait)
+			pctx, cancel := context.WithTimeout(ctx, stream.WriteWait)
 			err := c.Ping(pctx)
 			cancel()
 			if err != nil {
@@ -495,7 +479,7 @@ func (s *session) writer(ctx context.Context, c Conn, gen int) {
 	}
 }
 
-func (s *session) reader(ctx context.Context, c Conn) {
+func (s *session) reader(ctx context.Context, c stream.Socket) {
 	for {
 		typ, b, err := c.Read(ctx)
 		if err != nil {
@@ -701,7 +685,13 @@ func (s *session) served() []string {
 	if a == nil {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(s.serving), func(n string) bool { return a.ops[n] == nil || !s.who.Grant.MayServe(a.id, n) })
+	return slices.DeleteFunc(slices.Clone(s.serving), func(n string) bool { return !s.holds(a, n) })
+}
+
+// holds says whether a name the session serves counts: its app declares it,
+// and the session's grant lets it serve it.
+func (s *session) holds(a *appOps, n string) bool {
+	return a.ops[n] != nil && s.who.Grant.MayServe(a.id, n)
 }
 
 // Holding says whether a page of app whose stamp is from is connected now and
@@ -713,14 +703,9 @@ func (p *Pages) Holding(app, from string) bool {
 	if a == nil {
 		return false
 	}
-	for _, s := range p.byID {
-		if s.who.App != app || s.who.From != from {
-			continue
-		}
+	for _, s := range p.sessionsLocked(app, func(s *session) bool { return s.who.From == from }) {
 		s.mu.Lock()
-		held := s.conn != nil && !s.ended && slices.ContainsFunc(s.serving, func(n string) bool {
-			return a.ops[n] != nil && s.who.Grant.MayServe(app, n)
-		})
+		held := s.conn != nil && !s.ended && slices.ContainsFunc(s.serving, func(n string) bool { return s.holds(a, n) })
 		s.mu.Unlock()
 		if held {
 			return true
@@ -740,13 +725,11 @@ func (p *Pages) holders(app, name string) []*session {
 		at   uint64
 	}
 	var list []held
-	if a := p.apps[app]; a == nil || a.ops[name] == nil {
+	a := p.apps[app]
+	if a == nil {
 		return nil
 	}
-	for _, s := range p.byID {
-		if s.who.App != app || !s.who.Grant.MayServe(app, name) {
-			continue
-		}
+	for _, s := range p.sessionsLocked(app, func(s *session) bool { return s.holds(a, name) }) {
 		s.mu.Lock()
 		if slices.Contains(s.serving, name) && !s.ended {
 			list = append(list, held{s, s.conn == nil, s.servedAt})
@@ -847,8 +830,6 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 	defer func() {
 		s.mu.Lock()
 		delete(s.offers, id)
-		delete(s.streams, id+".out")
-		delete(s.credit, id+".in")
 		s.mu.Unlock()
 	}()
 	s.send(head{Op: "offer", ID: id, Name: name}, nil)
@@ -865,7 +846,7 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 		s.send(head{Op: "cancel", ID: id}, nil)
 		return nil, ctx.Err()
 	}
-	h := head{Op: "run", ID: id, Name: app + "." + name, From: r.from}
+	h := head{Op: "run", ID: id, Name: ToolName(app, name), From: r.from}
 	if d, ok := ctx.Deadline(); ok {
 		h.Deadline = max(1, time.Until(d).Milliseconds())
 	}
@@ -874,23 +855,14 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 	s.mu.Lock()
 	if r.in != nil {
 		h.Streams = append(h.Streams, "in")
-		in = s.outbound(id + ".in")
+		in = s.outbound(id, "in")
 	}
 	if r.out != nil {
 		h.Streams = append(h.Streams, "out")
-		out = s.inbound(id + ".out")
+		out = s.inbound(id, "out")
 	}
 	s.mu.Unlock()
-	// Once the call is over its streams are: copying stops, whatever either
-	// end still sends.
-	defer func() {
-		if in != nil {
-			in.fail()
-		}
-		if out != nil {
-			out.fail(errCallOver)
-		}
-	}()
+	defer s.release(out, in)
 	s.send(h, r.body)
 	if in != nil {
 		go func() {
@@ -929,10 +901,29 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 	}
 }
 
+// release ends a call's streams on s with the call: they are forgotten, what
+// the page still sends of them is dropped, and copying to or from them stops.
+func (s *session) release(r *inbound, w *outbound) {
+	s.mu.Lock()
+	if r != nil {
+		delete(s.streams, r.id+"."+r.stream)
+	}
+	if w != nil {
+		delete(s.credit, w.id+"."+w.stream)
+	}
+	s.mu.Unlock()
+	if r != nil {
+		r.fail(errCallOver)
+	}
+	if w != nil {
+		w.fail()
+	}
+}
+
 // pageCalls carries out a call the page makes.
 func (s *session) pageCalls(h head, body []byte) bool {
 	app, op, ok := strings.Cut(h.Name, ".")
-	if !ok || !appName.MatchString(app) || !operationName.MatchString(op) || !callID.MatchString(h.ID) ||
+	if !ok || !AppID.MatchString(app) || !operationName.MatchString(op) || !callID.MatchString(h.ID) ||
 		!protocolVersion.MatchString(h.Version) || h.Deadline < 0 || len(h.Streams) > 2 {
 		return false
 	}
@@ -963,11 +954,11 @@ func (s *session) pageCalls(h head, body []byte) bool {
 	var in *inbound
 	var out *outbound
 	if wantIn {
-		in = s.inbound(h.ID + ".in")
+		in = s.inbound(h.ID, "in")
 		r.in = in
 	}
 	if wantOut {
-		out = s.outbound(h.ID + ".out")
+		out = s.outbound(h.ID, "out")
 		r.out = out
 	}
 	s.mu.Unlock()
@@ -976,8 +967,6 @@ func (s *session) pageCalls(h head, body []byte) bool {
 		defer func() {
 			s.mu.Lock()
 			delete(s.calls, h.ID)
-			delete(s.streams, h.ID+".in")
-			delete(s.credit, h.ID+".out")
 			s.mu.Unlock()
 		}()
 		var res []byte
@@ -987,12 +976,10 @@ func (s *session) pageCalls(h head, body []byte) bool {
 		} else {
 			res, err = s.p.offer(ctx, app, op, r)
 		}
-		if in != nil {
-			in.fail(errCallOver) // what the page still streams is for no one
-		}
 		if out != nil {
 			out.close(nil)
 		}
+		s.release(in, out)
 		if err != nil {
 			code, text := Failed(err)
 			s.send(head{Op: "failed", ID: h.ID, Code: code, Text: text}, nil)
@@ -1020,22 +1007,23 @@ func Failed(err error) (code, text string) {
 // inbound is bytes the page streams to the host, read as an io.Reader. The
 // page may send a window ahead of what was read.
 type inbound struct {
-	s    *session
-	key  string
-	mu   sync.Mutex
-	more chan struct{}
-	buf  []byte
-	read int64
-	told int64
-	err  error
+	s          *session
+	id, stream string // the call and which of its streams
+	mu         sync.Mutex
+	more       chan struct{}
+	buf        []byte
+	read       int64
+	told       int64
+	err        error
 }
 
-func (s *session) inbound(key string) *inbound {
-	in := &inbound{s: s, key: key, more: make(chan struct{}, 1)}
+// inbound is the call's stream id of the page's. s.mu is held.
+func (s *session) inbound(id, stream string) *inbound {
+	in := &inbound{s: s, id: id, stream: stream, more: make(chan struct{}, 1)}
 	if s.ended {
 		in.err = io.ErrUnexpectedEOF
 	}
-	s.streams[key] = in
+	s.streams[id+"."+stream] = in
 	return in
 }
 
@@ -1092,8 +1080,7 @@ func (in *inbound) Read(p []byte) (int, error) {
 			}
 			in.mu.Unlock()
 			if tell {
-				id, stream, _ := strings.Cut(in.key, ".")
-				in.s.send(head{Op: "read", ID: id, Stream: stream, Bytes: read}, nil)
+				in.s.send(head{Op: "read", ID: in.id, Stream: in.stream, Bytes: read}, nil)
 			}
 			return n, nil
 		}
@@ -1114,19 +1101,20 @@ func (in *inbound) Read(p []byte) (int, error) {
 // outbound is bytes the host streams to the page, written as an io.Writer
 // that waits while the page is a window behind.
 type outbound struct {
-	s       *session
-	key     string
-	mu      sync.Mutex
-	more    chan struct{}
-	sent    int64
-	seen    int64 // what the page has read
-	failed  bool
-	closing sync.Once
+	s          *session
+	id, stream string // the call and which of its streams
+	mu         sync.Mutex
+	more       chan struct{}
+	sent       int64
+	seen       int64 // what the page has read
+	failed     bool
+	closing    sync.Once
 }
 
-func (s *session) outbound(key string) *outbound {
-	o := &outbound{s: s, key: key, more: make(chan struct{}, 1)}
-	s.credit[key] = o
+// outbound is the call's stream id to the page. s.mu is held.
+func (s *session) outbound(id, stream string) *outbound {
+	o := &outbound{s: s, id: id, stream: stream, more: make(chan struct{}, 1)}
+	s.credit[id+"."+stream] = o
 	return o
 }
 
@@ -1153,7 +1141,6 @@ func (o *outbound) fail() {
 }
 
 func (o *outbound) Write(p []byte) (int, error) {
-	id, stream, _ := strings.Cut(o.key, ".")
 	n := 0
 	for len(p) > 0 {
 		o.mu.Lock()
@@ -1174,7 +1161,7 @@ func (o *outbound) Write(p []byte) (int, error) {
 		k := min(len(p), room, chunk)
 		o.sent += int64(k)
 		o.mu.Unlock()
-		o.s.send(head{Op: "data", ID: id, Stream: stream}, bytes.Clone(p[:k]))
+		o.s.send(head{Op: "data", ID: o.id, Stream: o.stream}, p[:k]) // send copies it
 		p, n = p[k:], n+k
 	}
 	return n, nil
@@ -1182,8 +1169,7 @@ func (o *outbound) Write(p []byte) (int, error) {
 
 func (o *outbound) close(err error) {
 	o.closing.Do(func() {
-		id, stream, _ := strings.Cut(o.key, ".")
-		h := head{Op: "end", ID: id, Stream: stream}
+		h := head{Op: "end", ID: o.id, Stream: o.stream}
 		if err != nil {
 			h.Text = "the stream failed"
 		}

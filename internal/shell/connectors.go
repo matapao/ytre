@@ -48,9 +48,8 @@ type agentServer struct {
 // isn't there or can't say adds nothing.
 func (s *shell) findInAgents(ctx context.Context) []agentServer {
 	var out []agentServer
-	p := readParts(s.data)
-	for _, kind := range p.Agents {
-		for _, f := range s.driverServers(ctx, drivers.Driver{Kind: kind, Program: p.Paths[kind]}) {
+	for _, d := range s.order() {
+		for _, f := range s.driverServers(ctx, d) {
 			a := agentServer{From: f.Kind, Name: f.Name, Where: f.Where, URL: f.URL, Why: f.Why, headers: f.Headers}
 			a.Usable = a.Why == "" && a.URL != ""
 			if a.URL != "" && graph.ValidateAddress(a.URL) != nil {

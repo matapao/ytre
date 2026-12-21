@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -67,13 +68,7 @@ func compile(v any, at string, depth int, nodes *int) (*Schema, error) {
 	}
 	s := &Schema{maxLength: -1}
 	fail := func(word, why string) error { return fmt.Errorf("%s/%s: %s", at, word, why) }
-	for _, word := range slices.Sorted(func(yield func(string) bool) {
-		for k := range m {
-			if !yield(k) {
-				return
-			}
-		}
-	}) {
+	for _, word := range slices.Sorted(maps.Keys(m)) {
 		val := m[word]
 		switch word {
 		case "type":
@@ -279,13 +274,7 @@ func (s *Schema) check(v any, at string) error {
 				return where("missing " + name)
 			}
 		}
-		for _, name := range slices.Sorted(func(yield func(string) bool) {
-			for k := range x {
-				if !yield(k) {
-					return
-				}
-			}
-		}) {
+		for _, name := range slices.Sorted(maps.Keys(x)) {
 			if p, ok := s.properties[name]; ok {
 				if err := p.check(x[name], at+"/"+name); err != nil {
 					return err

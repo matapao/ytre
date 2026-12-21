@@ -6,7 +6,7 @@
 // each to change or forget; and adding one: the apps it reaches, then a
 // one-time code (as a QR and as letters). What the shell has is pushed here as
 // it changes (one event stream), never asked for again.
-import { api, errorMessage, errorStatus, installationsOf, listIn, objectOf, stream } from "./api.js";
+import { api, errorMessage, errorStatus, fromBase64, installationsOf, listIn, objectOf, stream } from "./api.js";
 import { byId as $, download, h, icon, refreshTimes, timeEl, grantButtons, appLabel } from "./dom.js";
 import { icons } from "./icons.js";
 import { opening, show } from "./menu.js";
@@ -510,7 +510,7 @@ async function requestCode(scope, apps) {
     if (!direct.every((l) => l.link.startsWith("https://")))
         throw new Error(w("directInvalid"));
     try {
-        const bytes = Uint8Array.from(atob(directCert ?? ""), (c) => c.charCodeAt(0));
+        const bytes = fromBase64(directCert ?? "");
         const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
         const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
         if (bytes.length && hex === code.directRoot?.toLowerCase()) {

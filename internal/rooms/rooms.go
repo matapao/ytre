@@ -54,8 +54,6 @@ const (
 	wrongPerApp  = 120 // and all of an app's in a minute
 	queued       = 512 // messages waiting for a slow reader, past which it goes
 	behind       = 32  // messages waiting, past which a droppable one isn't sent
-	keepAlive    = 25 * time.Second
-	writeWait    = 10 * time.Second // a reader that stopped reading goes
 	codeLetters  = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	codeLen      = 5
 
@@ -170,7 +168,7 @@ func (m *Manager) Forget(app string) {
 // disconnectLocked releases the manager lock before closing sockets. A nil
 // group means the whole manager is stopping.
 func (m *Manager) disconnectLocked(group *appRooms) {
-	var sockets []socket
+	var sockets []stream.Socket
 	for c := range m.clients {
 		if group != nil && c.group != group {
 			continue
@@ -260,7 +258,7 @@ func (m *Manager) ServeStream(w http.ResponseWriter, r *http.Request, app, origi
 }
 
 // run serves a page's socket until it ends.
-func (m *Manager) run(c *client, s socket, r *http.Request) {
+func (m *Manager) run(c *client, s stream.Socket, r *http.Request) {
 	m.mu.Lock()
 	if m.closed || m.apps[c.app] != c.group {
 		m.mu.Unlock()

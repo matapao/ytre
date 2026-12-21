@@ -33,7 +33,7 @@ func (ts *turns) turnOperations(spec *turnSpec, claim func(string) error) ([]ope
 		if i < 0 {
 			return nil, fmt.Errorf("%s declares no operation %q", spec.App, name)
 		}
-		if err := claim(spec.App + "." + name); err != nil {
+		if err := claim(operations.ToolName(spec.App, name)); err != nil {
 			return nil, err
 		}
 		ops = append(ops, app.operations[i])
@@ -44,7 +44,7 @@ func (ts *turns) turnOperations(spec *turnSpec, claim func(string) error) ([]ope
 // operationTool is op as the turn's runtime lists it: its schemas as the app
 // wrote them.
 func operationTool(app string, op *operations.Operation) *mcp.Tool {
-	t := &mcp.Tool{Name: app + "." + op.Name, Title: op.Title, Description: op.Description,
+	t := &mcp.Tool{Name: operations.ToolName(app, op.Name), Title: op.Title, Description: op.Description,
 		InputSchema: op.InputSchema, OutputSchema: op.OutputSchema}
 	if a := op.Annotations; a != nil {
 		t.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: a.ReadOnlyHint != nil && *a.ReadOnlyHint,
@@ -56,7 +56,7 @@ func operationTool(app string, op *operations.Operation) *mcp.Tool {
 // operation carries out the turn's call to its app's operation op, with the
 // arguments as the runtime sent them.
 func (ts *turns) operation(ctx context.Context, t *turn, op *operations.Operation, raw json.RawMessage) *mcp.CallToolResult {
-	app, name := t.spec.App, t.spec.App+"."+op.Name
+	app, name := t.spec.App, operations.ToolName(t.spec.App, op.Name)
 	args, err := gates.DecodeArguments(raw)
 	if err != nil {
 		return errorResult("%s", err)

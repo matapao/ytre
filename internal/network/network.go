@@ -138,6 +138,13 @@ func run(ctx context.Context, stdin, program string, args ...string) (string, er
 	return out.String(), nil
 }
 
+// Systemctl asks systemd here to do what args say, as the network's own
+// changes do: a plain environment, and what it says when it fails.
+func Systemctl(ctx context.Context, args ...string) error {
+	_, err := run(ctx, "", "systemctl", args...)
+	return err
+}
+
 // fields takes a line of nmcli's terse output apart.
 func fields(line string) []string {
 	out, b := []string{}, strings.Builder{}

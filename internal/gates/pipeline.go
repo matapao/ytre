@@ -130,27 +130,7 @@ func (s *Server) direct(ctx context.Context, n *graph.Node, r *graph.Request) *m
 // outboxBy, when set, approves the outbox up front (operator configuration).
 func (s *Server) Start(n *graph.Node, r *graph.Request, outboxBy string) *Held {
 	r.BindCaller()
-	r.Caller = cmp.Or(r.Caller, "operator")
-	owner := r.Caller
-	if o := r.Origin; o != nil {
-		if o.App != "" {
-			r.Caller = "app:" + o.App
-		} else {
-			r.Caller = cmp.Or(o.Turn, r.Caller)
-		}
-		owner = cmp.Or(o.Turn, r.Caller)
-	}
-	h := s.boxes.newHeldFor(n.Name, owner, r.Caller, r.Owner)
-	if h.ID == "" {
-		return h
-	}
-	// Also check discoveries and operator calls, which need no app-turn
-	// callback. A withdrawal between planning and Start invalidates them.
-	if !r.Current() {
-		s.boxes.set(h, "cancelled", ErrorResult("The tool or its permission changed. Nothing was sent."))
-		return h
-	}
-	ob := s.boxes.Hold(h, "waiting in the outbox; nothing has been sent", "outbox", r, nil, nil)
+	h, ob := s.hold(n.Name, r, "tool")
 	if ob == nil {
 		return h
 	}
@@ -167,40 +147,12 @@ func (s *Server) Start(n *graph.Node, r *graph.Request, outboxBy string) *Held {
 // rules decide it. Its answer comes from the person's own devices and goes
 // to the caller with no inbox.
 func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.CallToolResult) *Held {
-	r.Caller = cmp.Or(r.Caller, "operator")
-	owner := r.Caller
-	if o := r.Origin; o != nil {
-		if o.App != "" {
-			r.Caller = "app:" + o.App
-		} else {
-			r.Caller = cmp.Or(o.Turn, r.Caller)
-		}
-		owner = cmp.Or(o.Turn, r.Caller)
-	}
-	h := s.boxes.newHeldFor(r.Node, owner, r.Caller, r.Owner)
-	if h.ID == "" {
-		return h
-	}
-	if !r.Current() {
-		s.boxes.set(h, "cancelled", ErrorResult("The operation or its permission changed. Nothing was sent."))
-		return h
-	}
-	ob := s.boxes.Hold(h, "waiting in the outbox; nothing has been sent", "outbox", r, nil, nil)
+	h, ob := s.hold(r.Node, r, "operation")
 	if ob == nil {
 		return h
 	}
 	s.boxes.run(h, func() {
-		if ok, _ := s.boxes.Wait(ob.ID); !ok {
-			it, _ := s.boxes.Get(ob.ID)
-			s.boxes.set(h, "declined in the outbox",
-				ErrorResult("%s: the call was declined (%s, by %s); nothing was sent.", r.Node, ob.ID, it.DecidedBy))
-			return
-		}
-		if !r.Current() {
-			s.boxes.set(h, "cancelled", ErrorResult("The operation or its permission changed. Nothing was sent."))
-			return
-		}
-		if !s.boxes.sending(h, ob.ID) {
+		if _, ok := s.outboxPassed(h, r.Node, ob.ID, r, "operation"); !ok {
 			return
 		}
 		res := send(h.ctx)
@@ -212,28 +164,63 @@ func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.Ca
 	return h
 }
 
+// hold starts holding r, a call of name, for whoever r's origin says it is.
+// It is cancelled at once when r is no longer current, and otherwise waits in
+// the outbox, whose card hold returns: nil when it doesn't wait. what is what
+// changing would cancel it: the tool, or the operation.
+func (s *Server) hold(name string, r *graph.Request, what string) (*Held, *BoxItem) {
+	r.Caller = cmp.Or(r.Caller, "operator")
+	owner := r.Caller
+	if o := r.Origin; o != nil {
+		if o.App != "" {
+			r.Caller = "app:" + o.App
+		} else {
+			r.Caller = cmp.Or(o.Turn, r.Caller)
+		}
+		owner = cmp.Or(o.Turn, r.Caller)
+	}
+	h := s.boxes.newHeldFor(name, owner, r.Caller, r.Owner)
+	if h.ID == "" {
+		return h, nil
+	}
+	// Also check discoveries and operator calls, which need no app-turn
+	// callback. A withdrawal between planning and holding invalidates them.
+	if !r.Current() {
+		s.boxes.set(h, "cancelled", ErrorResult("The %s or its permission changed. Nothing was sent.", what))
+		return h, nil
+	}
+	return h, s.boxes.Hold(h, "waiting in the outbox; nothing has been sent", "outbox", r, nil, nil)
+}
+
+// outboxPassed waits for the person's answer to the outbox card ob, and says
+// whether r goes now: approved, still current, and sending. The request it
+// returns is what the person approved: their arguments, where they gave new
+// ones (editOutbox).
+func (s *Server) outboxPassed(h *Held, name, ob string, r *graph.Request, what string) (*graph.Request, bool) {
+	if ok, _ := s.boxes.Wait(ob); !ok {
+		it, _ := s.boxes.Get(ob)
+		s.boxes.set(h, "declined in the outbox",
+			ErrorResult("%s: the request was declined in the outbox (%s, by %s); nothing was sent.", name, ob, it.DecidedBy))
+		return r, false
+	}
+	if it, ok := s.boxes.Get(ob); ok && it.Request != nil {
+		r = it.Request
+	}
+	if !r.Current() {
+		s.boxes.set(h, "cancelled", ErrorResult("The %s or its permission changed. Nothing was sent.", what))
+		return r, false
+	}
+	return r, s.boxes.sending(h, ob)
+}
+
 func (s *Server) pipeline(h *Held, n *graph.Node, r *graph.Request, ob string) {
 	// Withdraw pending cards as well as calls already at the service.
 	stop := r.OnWithdrawal(func() {
 		s.boxes.cancelCall(h.ID, h.Owner, identity.This.Name, "The connector or its permission changed.")
 	})
 	defer stop()
-	if ok, _ := s.boxes.Wait(ob); !ok {
-		it, _ := s.boxes.Get(ob)
-		s.boxes.set(h, "declined in the outbox",
-			ErrorResult("%s: the request was declined in the outbox (%s, by %s); nothing was sent.", n.Name, ob, it.DecidedBy))
-		return
-	}
-	// What the person approved is what goes: their arguments, where they
-	// gave new ones (editOutbox).
-	if it, ok := s.boxes.Get(ob); ok && it.Request != nil {
-		r = it.Request
-	}
-	if !r.Current() {
-		s.boxes.set(h, "cancelled", ErrorResult("The tool or its permission changed. Nothing was sent."))
-		return
-	}
-	if !s.boxes.sending(h, ob) {
+	var ok bool
+	if r, ok = s.outboxPassed(h, n.Name, ob, r, "tool"); !ok {
 		return
 	}
 	res, commit := s.send(h.ctx, n, r)

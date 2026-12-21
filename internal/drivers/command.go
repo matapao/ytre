@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -54,19 +53,13 @@ func Command(ctx context.Context, dir, prog string, args ...string) (*exec.Cmd, 
 // node, which is beside it, by its name: opened from the Dock or a desktop
 // menu, this program's own PATH has only the system's folders.
 func onPath(env []string, dir string) []string {
-	out := make([]string, 0, len(env)+1)
 	path := dir
 	for _, line := range env {
-		key, value, _ := strings.Cut(line, "=")
-		if key == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
-			if value != "" {
-				path = dir + string(os.PathListSeparator) + value
-			}
-			continue
+		if key, value, _ := strings.Cut(line, "="); strings.EqualFold(key, "PATH") && value != "" {
+			path = dir + string(os.PathListSeparator) + value
 		}
-		out = append(out, line)
 	}
-	return append(out, "PATH="+path)
+	return withEnv(env, "PATH", path)
 }
 
 // Start starts cmd, made by Command, where stopping it ends what it starts:

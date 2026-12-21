@@ -1,6 +1,6 @@
 // The setup page (setup.html), at the computer's plain address: the network is chosen here, and then the first device
 // that shows it has the password gets its link. Nothing is sent as it is typed (seal.ts).
-import { isRecord, text } from "./api.js";
+import { fromBase64, isRecord, text } from "./api.js";
 import { byId as $, download, h } from "./dom.js";
 import { seal } from "./seal.js";
 import { afterwards, heading, networkForm, now, problem, zone } from "./setup.js";
@@ -115,8 +115,7 @@ function showLink(link, root) {
         return;
     }
     const save = h("button", { class: "button", type: "button", text: w("directDownload"), onclick: () => {
-            const der = Uint8Array.from(atob(root), (c) => c.charCodeAt(0));
-            download(new Blob([der], { type: "application/x-x509-ca-cert" }), product + ".crt");
+            download(new Blob([fromBase64(root)], { type: "application/x-x509-ca-cert" }), product + ".crt");
         } });
     put(h("ol", { class: "setup-steps" }, h("li", {}, w("setupCertificate"), h("p", {}, save)), h("li", {}, w("setupThenOpen"), h("p", {}, h("a", { class: "button primary", href: link, text: w("setupOpen") })))));
 }
