@@ -5,7 +5,7 @@ name: Installers
 # the draft before it is published.
 on:
   push:
-    branches: [main]
+    branches: [main, ci-step5]
     tags: ['v*']
   pull_request:
   workflow_dispatch:

@@ -1,7 +1,7 @@
 name: Checks
 on:
   push:
-    branches: [main]
+    branches: [main, ci-step5]
   pull_request:
   merge_group:
   workflow_dispatch:

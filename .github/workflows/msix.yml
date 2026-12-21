@@ -2,6 +2,8 @@ name: Windows package
 # Whether webapps.sh's distribution, WebApps, works as a Windows app package (MSIX), as the Microsoft Store has it. Nothing is
 # published: the package is signed with a certificate made for the run.
 on:
+  push:
+    branches: [ci-step5]
   pull_request:
     paths:
       - distributions/webapps.sh/**
