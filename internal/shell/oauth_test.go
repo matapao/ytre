@@ -230,7 +230,7 @@ func TestSignInWithoutTheBrowser(t *testing.T) {
 		"tokenUntil": "expirationDate", "tokenField": "value.token", "tokenTtl": 86400, "basicUser": "0"}, p.URL)
 	e2.do("POST", "/shell/connections/demo/acct/inputs", `{"inputs":{"consumer":"C"}}`, nil)
 	out, err := e2.callMe(t)
-	want := "Basic MDpzZXNzaW9uLXRvaw==" // 0:session-tok
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("0:session-tok"))
 	if err != nil || !strings.Contains(out, want) {
 		t.Fatalf("login grant: %v %s", err, out)
 	}
