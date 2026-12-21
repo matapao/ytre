@@ -1,4 +1,5 @@
 // Small DOM helpers. Text from the API is always set as text, never as HTML.
+import { product, w } from "./words.js";
 /**
  * h("div", {class: "x", onclick: fn}, child, "text", [more])
  * Attributes: on* become listeners, `text` becomes textContent,
@@ -125,8 +126,12 @@ export function refreshTimes(root) {
 export const nameIsId = (name, id) => name.trim().toLowerCase().replace(/\s+/g, "-") === id;
 /** An app's name, with its id where the name alone could be another app's. */
 export const appLabel = (app) => !app.name ? app.id : nameIsId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
-/** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card. */
-export const cardApp = (id, name = "") => nameIsId(name, id) ? name.trim() : id;
+/** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card,
+ *  and so does one a card gives the product or the person's own conversations. */
+export function cardApp(id, name = "") {
+    const own = [product, w("chat"), w("creator")].some((s) => s.toLowerCase() === name.trim().toLowerCase());
+    return nameIsId(name, id) && !own ? name.trim() : id;
+}
 /** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict. */
 export function grantButtons(apps, granted, change, busy = false) {
     return h("span", { class: "conn-chips" }, apps.map((app) => {

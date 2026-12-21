@@ -54,7 +54,7 @@ func (s *shell) appTools(edits *turnEdits) []appTool {
 	if edits != nil {
 		tools = append(tools, edits.tools(s)...)
 	}
-	return append(tools, s.connectorTools()...)
+	return append(tools, s.connectorTools(edits != nil)...)
 }
 
 func (s *shell) installTool(edits *turnEdits) appTool {

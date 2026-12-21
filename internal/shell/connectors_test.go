@@ -224,6 +224,11 @@ func TestConnectorTools(t *testing.T) {
 	if add.run == nil || list.run == nil {
 		t.Fatal("the connector tools aren't the shell's")
 	}
+	// A client of the MCP server may have the connectors' tools. The person's own turns don't.
+	const notHere = "not tools of this conversation"
+	if own := e.s.connectorTools(true)[0].tool; own.Name != "list_connectors" || !strings.Contains(own.Description, notHere) || strings.Contains(list.tool.Description, notHere) {
+		t.Fatal("list_connectors says who can call the connectors wrongly")
+	}
 	if r := add.run(map[string]any{"title": "Weather", "base_url": "https://weather.example.test"}); !r.IsError {
 		t.Fatal("a web API without its calls")
 	}
@@ -397,7 +402,7 @@ func TestRejectCollidingCallNames(t *testing.T) {
 	if err == nil {
 		t.Error("accepted ambiguous connector")
 	}
-	for _, a := range e.s.connectorTools() {
+	for _, a := range e.s.connectorTools(false) {
 		if a.tool.Name == "add_connector" {
 			for _, method := range []any{42, nil} {
 				out := a.run(map[string]any{"title": "Other", "base_url": "https://example.invalid", "calls": map[string]any{"foo": map[string]any{"method": method, "path": "/one"}}})

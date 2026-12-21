@@ -617,15 +617,17 @@ function directAbout(r) {
         return w(r.directTLS ? "directOn" : "directLegacy");
     return w(r.directTLS === false ? "directUpgrade" : "directOn");
 }
-/** The hub switch's line: a change under way, or what it is for. */
+/** The hub switch's line: a change under way, what it is for, or the warning where the hub can read the traffic. */
 function hubLine(r) {
     if (switchingHub !== undefined)
         return w(switchingHub ? "remoteJoining" : "remoteDisconnecting");
     if (r.reconnect)
         return w("remoteReconnect");
-    if (!r.joined)
-        return w(r.canJoin ? "hubWhat" : "remoteNotJoined");
-    return w(r.on && !r.connected ? "remoteOffline" : "hubWhat");
+    if (!r.joined && !r.canJoin)
+        return w("remoteNotJoined");
+    if (r.joined && r.on && !r.connected)
+        return w("remoteOffline");
+    return w(r.sealedRelay ? "hubWhat" : "hubReads");
 }
 /** What the hub can read, and how a device pairs through it, in full. */
 function hubAbout(r) {

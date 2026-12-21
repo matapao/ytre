@@ -488,7 +488,7 @@ func (s *shell) discoverApp(app AppInfo) {
 	for name, n := range app.Graph.Nodes {
 		if n.Behind != nil && len(n.Behind.Discover) > 0 {
 			if placed := s.g.Node(app.nodeName(name)); placed != nil {
-				startDiscovery(s.srv, s.g, placed, &graph.Origin{App: app.ID, Installation: metaOf(s.data, app.ID).Installation}, app.Name+" (its app.json)", "", false)
+				startDiscovery(s.srv, s.g, placed, &graph.Origin{App: app.ID, Installation: metaOf(s.data, app.ID).Installation}, app.ID+" (its app.json)", "", false)
 			}
 		}
 	}
