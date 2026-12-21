@@ -237,6 +237,9 @@ func (p *reporter) read(runtime string, ev fields) {
 		default:
 			return
 		}
+		if name == "status" && ev["status"] == "requesting" {
+			return // before each request to the model: the turn's own clock says as much
+		}
 		state := "updated"
 		if name == "init" || name == "task_started" {
 			state = "started"

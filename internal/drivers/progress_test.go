@@ -156,11 +156,12 @@ func TestProgressToolInputs(t *testing.T) {
 
 // A tool shows as started when its input begins, which for a whole app can be
 // minutes before the input is complete. Nothing else of a partial message
-// shows.
+// shows, nor the note before each request to the model.
 func TestProgressToolStartsEarly(t *testing.T) {
 	var events []fields
 	p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
 	for _, line := range []string{
+		`{"type":"system","subtype":"status","status":"requesting"}`,
 		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m"}}}`,
 		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
 		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"PRIVATE"}}}`,
