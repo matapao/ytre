@@ -88,17 +88,7 @@ jobs:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    # Debian 13's own package of the browser a device without a person runs (installers/device), as a user of its own
-    # with its sandbox on, which needs the namespaces a container's default filters keep from it.
-    container:
-      image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
-      options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined
     steps:
-      - name: The browser, and its user
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates chromium-headless-shell
-          useradd --create-home device
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -106,7 +96,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # Debian 13's own package of the browser a device without a person runs (installers/device), as a user of its
+      # own with its sandbox on. Its sandbox makes user namespaces, as Debian lets it, where Ubuntu lets only a
+      # program with an AppArmor profile; and a container's default filters let none.
       - name: The device unit, and the runtime check in that browser
+        env:
+          DEBIAN: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
         run: |
-          runuser -u device -- env "PATH=$PATH" HOME=/home/device GOTOOLCHAIN=local \
-            YTRE_RUNTIME_BROWSER=/usr/bin/chromium-headless-shell go test -count=1 -v ./installers/device/
+          go mod download
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            -v "$PWD:/src:ro" -v "$(go env GOROOT):/go:ro" -v "$(go env GOMODCACHE):/mod:ro" -w /src "$DEBIAN" sh -ec '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends ca-certificates chromium-headless-shell >/dev/null
+              useradd --create-home device
+              runuser -u device -- env PATH=/go/bin:/usr/bin:/bin HOME=/home/device GOMODCACHE=/mod GOPROXY=off \
+                GOTOOLCHAIN=local YTRE_RUNTIME_BROWSER=/usr/bin/chromium-headless-shell go test -count=1 -v ./installers/device/'
