@@ -12,6 +12,7 @@ import (
 // The shell applies its normal credential redaction before retaining them.
 type reporter struct {
 	emit      func(map[string]any)
+	runtime   string // what Settings call the driver, for the person's own turn
 	subagents subagents
 	tools     map[string]string
 	endpoint  string // ytre's MCP server's address, and its token there: never shown
@@ -119,6 +120,15 @@ func (p *reporter) start(id, name string, in, d fields) {
 	switch name {
 	case "Bash", "command_execution":
 		detail(d, "command", str(in, "command"))
+	case "ToolSearch", "WebSearch":
+		detail(d, "query", str(in, "query"))
+	case "Grep", "Glob":
+		detail(d, "query", str(in, "pattern"))
+		detail(d, "path", str(in, "path"))
+	case "WebFetch":
+		detail(d, "path", str(in, "url"))
+	case "Task", "Agent":
+		detail(d, "note", str(in, "description"))
 	case "Read", "Write", "Edit", "MultiEdit":
 		detail(d, "path", str(in, "file_path"))
 		numbers(d, in, "offset", "limit")
@@ -250,6 +260,9 @@ func (p *reporter) read(runtime string, ev fields) {
 				d[k] = s
 			}
 		}
+		if name == "init" && p.runtime != "" {
+			d["runtime"] = p.runtime
+		}
 		if tool := toolName(str(ev, "last_tool_name")); displayID(tool) {
 			d["tool"] = tool
 		}
@@ -332,6 +345,9 @@ func (p *reporter) codex(event string, ev fields) {
 		d := fields{}
 		if model := str(ev, "model"); displayID(model) {
 			d["model"] = model
+		}
+		if p.runtime != "" {
+			d["runtime"] = p.runtime
 		}
 		p.send("status", event, "", "started", event, "", d)
 	case "turn.failed", "error":

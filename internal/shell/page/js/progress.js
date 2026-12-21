@@ -43,7 +43,7 @@ export function progressLabel(p, agent) {
         case "ask_user": return w("questionForYou");
         case "thread.started": return w("stepContext");
         case "turn.started":
-        case "init": return agent;
+        case "init": return isRecord(p.details) && text(p.details.runtime) || agent;
         default: return text(p.name).replaceAll("_", " ") || text(p.event) || w("stepUpdate");
     }
 }

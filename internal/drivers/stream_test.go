@@ -37,8 +37,8 @@ func TestSetupExplainsAuthentication(t *testing.T) {
 	}
 }
 
-// A run ends well only on its completion event and a good exit. Callers
-// never learn which driver answered: no ending names it.
+// A run ends well only on its completion event and a good exit. An app
+// never learns which driver answered: no ending names it.
 func TestRuntimeCompletion(t *testing.T) {
 	const success = `echo '{"type":"turn.completed"}'`
 	for _, test := range []struct{ name, script, wantErr string }{

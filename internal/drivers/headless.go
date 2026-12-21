@@ -176,7 +176,7 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 	var last string
 	var progress *reporter
 	if h.OnProgress != nil {
-		progress = &reporter{emit: h.OnProgress, tools: make(map[string]string), endpoint: h.MCPURL, token: h.Token}
+		progress = &reporter{emit: h.OnProgress, runtime: Name(h.Driver.Kind), tools: make(map[string]string), endpoint: h.MCPURL, token: h.Token}
 		h.OnActivity = nil
 	}
 	sc := bufio.NewScanner(out)

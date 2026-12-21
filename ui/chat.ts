@@ -22,6 +22,8 @@ interface Message {
   allowed?: boolean;
   progress?: Progress;
   exchange?: Exchange;
+  /** The runtime that answered, once its first record named it. */
+  by?: string;
 }
 
 /** The turn being read: its id once the shell names it, and the last event read. */
@@ -121,7 +123,7 @@ interface ConvOptions {
 
 // ----------------------------------------------------------------- gen ---
 
-// Whether gen has a driver that can run now (GET /shell/runtimes). Which one answers, no conversation learns.
+// Whether gen has a driver that can run now (GET /shell/runtimes). A turn's first record names the one that answers.
 let available = false;
 let availableKnown = false;
 let availableError = "";
@@ -221,11 +223,14 @@ export class Conversation {
   private savedMessages = 0;
   /** What the status line says when nothing waits. */
   private doing = "";
+  /** The runtime the turns named: a session goes on with the one that started it. */
+  private runtime = "";
 
   constructor(els: ConvEls, o: ConvOptions) {
     this.els = els;
     this.o = o;
     this.state = this.load();
+    this.runtime = text([...this.state.messages].reverse().find((m) => m.by)?.by);
     conversations.add(this);
     for (const [el, key] of [
       [els.newButton, "newConversation"],
@@ -276,6 +281,7 @@ export class Conversation {
     els.newButton.addEventListener("click", () => {
       if (this.busy) return;
       this.state = { messages: [], running: null, asks: [] };
+      this.runtime = "";
       this.storageWarning.hidden = true;
       this.save();
       this.renderNote();
@@ -412,9 +418,17 @@ export class Conversation {
   // ---------------------------------------------------------- messages ---
 
   add(role: Role, msg: string, extra: Partial<Omit<Message, "role" | "text">> = {}): void {
-    this.state.messages.push({ role, text: msg, at: new Date().toISOString(), ...extra });
+    const named = isRecord(extra.progress?.details) ? text(extra.progress.details.runtime) : "";
+    if (named) this.runtime = named;
+    const by = role === "user" ? "" : this.runtime;
+    this.state.messages.push({ role, text: msg, at: new Date().toISOString(), ...(by && { by }), ...extra });
     this.save();
     this.renderMessages();
+  }
+
+  /** The runtime this conversation's turns named, or else `otherwise`. */
+  private who(otherwise = w("agent")): string {
+    return this.runtime || otherwise;
   }
 
   private nearEnd(): boolean {
@@ -445,11 +459,11 @@ export class Conversation {
     for (const m of messages.slice(this.painted)) {
       if (m.role === "user" || m.progress?.event === "done") this.timeline.reset();
       if (m.exchange) {
-        list.insertBefore(questionHistory(w("agent"), m.exchange), before);
+        list.insertBefore(questionHistory(m.by || w("agent"), m.exchange), before);
         continue;
       }
       if (m.progress && m.role === "note") {
-        this.timeline.append(list, before, m.progress, w("agent"));
+        this.timeline.append(list, before, m.progress, m.by || w("agent"));
         continue;
       }
       const allowed = m.allowed;
@@ -457,7 +471,7 @@ export class Conversation {
         appendDecision(list, before, m.text, m.at, allowed);
         continue;
       }
-      const names: Record<Role, string> = { user: w("you"), agent: w("agent"), error: w("didntFinish"), note: "" };
+      const names: Record<Role, string> = { user: w("you"), agent: m.by || w("agent"), error: w("didntFinish"), note: "" };
       const who = names[m.role] ?? "";
       list.insertBefore(h(
         "div",
@@ -513,12 +527,12 @@ export class Conversation {
       card.classList.add("ask-card");
       card.dataset.ask = a.id;
       card.tabIndex = -1;
-      const label = w("agent") + " · " + w("questionForYou");
+      const label = this.who() + " · " + w("questionForYou");
       card.setAttribute("aria-label", label);
       card.prepend(h("div", { class: "question-source", text: label }));
       return card;
     }
-    const title = permissionTitle(w("agent"), a.tool);
+    const title = permissionTitle(this.who(), a.tool);
     title.id = `ask-${this.o.key}-${a.id}`;
     const disabled = this.answering.has(a.id);
     return h(
@@ -713,7 +727,7 @@ export class Conversation {
     stop.disabled = Boolean(this.state.running?.stopping);
     send.disabled = !this.canSend();
     input.disabled = Boolean(this.o.blocked?.());
-    input.placeholder = w("askAgent", w("agent"));
+    input.placeholder = w("askAgent", this.who());
     newButton.disabled = this.busy;
   }
 
@@ -800,7 +814,7 @@ export class Conversation {
             this.add("note", "", { at, progress: d });
           }
           if (!running.stopping) this.status(d.kind === "tool" && d.state === "started" ?
-            progressLabel(d, w("agent")) : w("working"));
+            progressLabel(d, this.who()) : w("working"));
           return;
         }
         case "activity":
@@ -935,7 +949,7 @@ export class Conversation {
     else if (!d.ok) this.add("error", d.error || w("didntFinish"));
     else if (!d.text && lastReply === undefined) this.add("agent", w("noAnswer"));
     if (d.durationMs !== undefined) this.add("note", "", { progress: {
-      event: "done", kind: "status", name: w("agent"), state: d.cancelled ? "stopped" : d.ok ? "completed" : "failed",
+      event: "done", kind: "status", name: this.who(), state: d.cancelled ? "stopped" : d.ok ? "completed" : "failed",
       details: { duration_ms: d.durationMs },
     } });
     this.save();

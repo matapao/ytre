@@ -996,6 +996,8 @@ async function dialogue(runtime) {
   emit("turn", { turn: key, callReceipts: true });
   const progress = (kind, event, fields) => emit("progress", { kind, event, at: "2026-01-01T00:00:00Z", state: "completed", ...fields });
   const message = (id, text) => progress("message", claude ? "assistant" : "item.completed", { id, text });
+  const named = claude ? "Claude Code" : "Codex", begun = claude ? "init" : "turn.started";
+  progress("status", begun, { name: begun, state: "started", details: { runtime: named } });
   const ask = (id, args, native = false) => {
     emit("call", { id, name: native ? "permission" : "ask_user",
       arguments: native ? { tool_name: "AskUserQuestion", input: args } : args });
@@ -1013,8 +1015,10 @@ async function dialogue(runtime) {
   const long = "Reviewing a long timer description. ".repeat(80) + "\nSecond line <img>";
   message("first", long);
   check(els.messages.querySelector(".msg.agent .msg-text")?.textContent === long, "truncated live reply");
+  check(els.messages.querySelector(".msg.agent .msg-meta > span:not(.icon)")?.textContent === named, runtime + " reply not named by its runtime");
   els.messages.scrollTop = 0;
   const first = ask("a", { question: "What to time?", options: ["Tea", "Dinner"], multiple: true });
+  check(first.querySelector(".question-source")?.textContent === named + " · " + w("questionForYou"), runtime + " question not named by its runtime");
   const jump = root.querySelector(".jump-request");
   check(jump?.checkVisibility(), "missing shortcut to the question");
   jump.click();
@@ -1034,7 +1038,7 @@ async function dialogue(runtime) {
   ] } : { question: "Sound?", options: ["Bell", "Chime"] }, claude);
   progress("tool", claude ? "assistant" : "item.started",
     { id: "read", state: "started", name: "read_app", details: { path: "index.html" } });
-  check(document.activeElement === draft && root.querySelector(".progress-row")?.textContent.includes("index.html"),
+  check(document.activeElement === draft && [...root.querySelectorAll(".progress-row")].some((row) => row.textContent.includes("index.html")),
     "progress interrupted the pending answer");
   second.querySelector("input[type=radio]").click();
   for (const choice of second.querySelectorAll("input[type=checkbox]")) choice.click();

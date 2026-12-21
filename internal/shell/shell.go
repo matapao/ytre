@@ -931,7 +931,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	})))
 	mux.HandleFunc("PUT /shell/apps/{id}/state", s.guard(forApp("id", s.putState)))
 	mux.HandleFunc("GET /shell/runtimes", s.personal(func(w http.ResponseWriter, _ *http.Request) {
-		// The drivers as Settings shows them, and whether gen can run now. No caller learns which one answers it.
+		// The drivers as Settings shows them, and whether gen can run now. A turn's first record names the one that answers.
 		writeJSON(w, 200, map[string]any{"runtimes": s.Runtimes(), "available": s.available()})
 	}))
 	mux.HandleFunc("GET /shell/activity", s.guard(func(w http.ResponseWriter, r *http.Request) {

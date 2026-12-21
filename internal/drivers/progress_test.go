@@ -47,6 +47,9 @@ func TestOwnerProgress(t *testing.T) {
 				t.Error("lost dialogue")
 			}
 			checkProgress(t, events)
+			if d := object(events[0]["details"]); d["runtime"] != Name(tc.runtime) {
+				t.Errorf("runtime not named: %v", d)
+			}
 			h.OnProgress = nil
 			events = nil
 			if r = h.Run(t.Context()); !r.OK || len(events) != 0 || !slices.Contains(activity, "Done") {
@@ -124,6 +127,30 @@ func TestProgressBudget(t *testing.T) {
 	p.send("message", "assistant", "", "completed", "", large, nil)
 	if object(events[4]["details"])["private_details"] != true || events[5]["text"] != large {
 		t.Fatal("tool output displaced the conversation")
+	}
+}
+
+func TestProgressToolInputs(t *testing.T) {
+	for _, tc := range []struct{ name, input, key, want string }{
+		{"ToolSearch", `{"query":"select:mcp__webapps__deploy_app"}`, "query", "select:mcp__webapps__deploy_app"},
+		{"WebSearch", `{"query":"tea steeping times"}`, "query", "tea steeping times"},
+		{"Grep", `{"pattern":"timer","path":"src"}`, "query", "timer"},
+		{"Glob", `{"pattern":"*.html"}`, "query", "*.html"},
+		{"WebFetch", `{"url":"https://example.org/tea","prompt":"PRIVATE"}`, "path", "https://example.org/tea"},
+		{"Task", `{"description":"Check the layout","prompt":"PRIVATE"}`, "note", "Check the layout"},
+	} {
+		var events []fields
+		p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
+		var ev fields
+		line := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"` + tc.name + `","input":` + tc.input + `}]}}`
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatal(err)
+		}
+		p.read("claude-code", ev)
+		checkProgress(t, events)
+		if len(events) != 1 || object(events[0]["details"])[tc.key] != tc.want {
+			t.Errorf("%s: %v", tc.name, events)
+		}
 	}
 }
 

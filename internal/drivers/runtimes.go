@@ -1,7 +1,7 @@
 // Package drivers starts and follows the generative drivers ytre
 // coordinates, and serves the generation name gen with them: each call goes
 // to the first driver, in the order the person gave in Settings, that can run
-// now. Callers name gen and never learn which driver answered. Its first kind
+// now. An app names gen and never learns which driver answered. Its first kind
 // is a binary: Claude Code and Codex, each run from the program the person
 // gave in Settings.
 package drivers
