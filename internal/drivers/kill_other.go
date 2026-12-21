@@ -8,9 +8,6 @@ import (
 	"syscall"
 )
 
-// NoConsole is only needed on Windows.
-func NoConsole(*exec.Cmd) {}
-
 // prepareRuntime starts the runtime as a process group of its own, so killTree
 // reaches what it starts: npm's codex is node starting the codex program.
 // Stopping it signals the group.

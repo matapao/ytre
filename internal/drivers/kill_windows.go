@@ -10,9 +10,9 @@ import (
 	"unsafe"
 )
 
-// NoConsole keeps a headless program off the desktop and independent of
+// noConsole keeps a headless program off the desktop and independent of
 // the caller's terminal. Its standard handles still carry the protocol.
-func NoConsole(cmd *exec.Cmd) {
+func noConsole(cmd *exec.Cmd) {
 	const createNoWindow = 0x08000000
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -63,7 +63,7 @@ type job struct {
 var jobs sync.Map // *exec.Cmd → *job, from Command until the run has ended
 
 func prepareRuntime(_ context.Context, cmd *exec.Cmd) {
-	NoConsole(cmd)
+	noConsole(cmd)
 	j := &job{}
 	jobs.Store(cmd, j)
 	cmd.Cancel = func() error { return j.end(cmd) }
@@ -72,11 +72,11 @@ func prepareRuntime(_ context.Context, cmd *exec.Cmd) {
 // contain puts the started runtime in a Job Object of its own, before it
 // has started anything: what it starts is in the job too.
 func contain(cmd *exec.Cmd) {
-	v, ok := jobs.Load(cmd)
+	v, _ := jobs.Load(cmd)
+	j, ok := v.(*job)
 	if !ok {
 		return
 	}
-	j := v.(*job)
 	h, err := newJob(uint32(cmd.Process.Pid)) //nolint:gosec // a process id Windows gave, which fits
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -137,7 +137,8 @@ func endLeft(*exec.Cmd) {}
 // release closes the job of a run that has ended, and with it what the run
 // left running.
 func release(cmd *exec.Cmd) {
-	if v, ok := jobs.LoadAndDelete(cmd); ok {
-		_ = v.(*job).end(cmd)
+	v, _ := jobs.LoadAndDelete(cmd)
+	if j, ok := v.(*job); ok {
+		_ = j.end(cmd)
 	}
 }

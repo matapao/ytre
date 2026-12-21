@@ -1,73 +1,34 @@
 package graph
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func obj(props ...string) map[string]any {
-	p := map[string]any{}
-	for _, k := range props {
-		p[k] = map[string]any{"type": "string"}
-	}
-	return map[string]any{"type": "object", "properties": p}
-}
+// obj is an input schema with no properties.
+func obj() map[string]any { return map[string]any{"type": "object", "properties": map[string]any{}} }
 
-func must(t *testing.T, text, what string) {
-	t.Helper()
-	if !strings.Contains(text, what) {
-		t.Fatalf("expected %q in:\n%s", what, text)
+// No client starts a program: an agent runtime or an MCP server run as a
+// command is refused, in the graph file as in an app's.
+func TestNoClientStartsAProgram(t *testing.T) {
+	for _, client := range []string{
+		`{"kind":"runtime","runtime":"claude","program":"/usr/local/bin/claude"}`,
+		`{"kind":"mcp","command":["claude","mcp","serve"]}`,
+		`{"kind":"mcp","url":"https://mcp.example/mcp","command":["server"]}`,
+	} {
+		if _, err := Load("", []byte(`{"name":"g","clients":{"local":`+client+`}}`)); err == nil {
+			t.Fatalf("loaded %s", client)
+		}
 	}
-}
-
-// An agent runtime behind a node: found on PATH, given the prompt on stdin,
-// in the mode and folder the approver saw. A fake "claude" plays it.
-func TestRuntimeBehindANode(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake runtime is a shell script")
-	}
-	dir := t.TempDir()
-	script := "#!/bin/sh\necho \"args: $*\"\necho \"cwd: $(pwd)\"\necho \"prompt: $(cat)\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil { //nolint:gosec // the fake harness must be executable
+	if _, err := Load("", []byte(`{"name":"g","clients":{"remote":{"kind":"mcp","url":"https://mcp.example/mcp"}}}`)); err != nil {
 		t.Fatal(err)
 	}
-	work := t.TempDir()
-	raw, _ := json.Marshal(map[string]any{"name": "rt",
-		"clients": map[string]any{"agent": map[string]any{"kind": "runtime", "runtime": "claude", "program": filepath.Join(dir, "claude"), "cwd": work}},
-		"nodes": map[string]any{"second_opinion": map[string]any{"description": "Second opinion.", "inputSchema": obj("question"),
-			"behind": map[string]any{"client": "agent", "template": "Opinion on: {question}"}}}})
-	g, err := Load("", raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := g.Plan(g.Node("second_opinion"), map[string]any{"question": "refund 49 EUR?"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.Action != "Send for processing" || r.Payload["prompt"] != "Opinion on: refund 49 EUR?" || r.Payload["program"] != filepath.Join(dir, "claude") {
-		t.Fatalf("%+v", r.Payload)
-	}
-	// Mutating the display copy cannot change the approved command.
-	args, _ := r.Payload["args"].([]string)
-	args[0] = "changed"
-	out, err := r.SendContext(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	must(t, out.Text, "args: -p --output-format text\n")
-	real, _ := filepath.EvalSymlinks(work) // on macOS the temporary folder is reached through a link
-	must(t, out.Text, "cwd: "+real)
-	must(t, out.Text, "prompt: Opinion on: refund 49 EUR?")
 }
 
 // A dot names an app's client: the graph file's own have none.

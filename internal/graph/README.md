@@ -2,7 +2,7 @@
 
 The names ytre can call, and what is behind each.
 
-A node is a name with a title, a description, a JSON Schema for its input, annotations, and an output schema where the service has one. It is the shape of an MCP tool. Behind it, and never shown to a caller, is a client and the call to make. A client is one of three kinds ([kinds.go](kinds.go)): an HTTP API, an MCP server, or an agent runtime. The first two involve no model.
+A node is a name with a title, a description, a JSON Schema for its input, annotations, and an output schema where the service has one. It is the shape of an MCP tool. Behind it, and never shown to a caller, is a client and the call to make. A client is one of two kinds ([kinds.go](kinds.go)): an HTTP API or an MCP server, each reached at its address. Neither involves a model.
 
 A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A node can also open others, or discover them from an MCP server or an OpenAPI description. `Find` searches them all by terms.
 
@@ -11,12 +11,13 @@ A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A nod
 - `Plan` makes the whole request before anything is sent. What it returns is what the person sees and what goes out.
 - A call counts as a read only where the kind can tell, such as an HTTP GET. A service's own word for it isn't enough, but can make a read count as a change.
 - A replacement or a discovery is taken whole or not at all. Two tools that would share a name are refused.
+- No client starts a program. A graph that names one, as an agent runtime or as an MCP server run as a command, is refused.
 - A client or node an app adds always goes through the gates. Only the operator's own graph file can mark one as internal.
 - Each app and instance has its own session at an MCP server.
 - Credentials are added as the request is sent. They are never in what is shown, the digest or the log. Known secret fields are hidden from view.
 - An address is HTTPS, or HTTP on this computer. A redirect stays at the same origin. An answer is at most 16 MiB.
 - A call has 60 seconds, or what its client sets in `timeout_sec`, up to 24 hours. A connector added in Settings or by an app's page has 120 seconds.
-- A call that comes back to a node it already passed is refused, and so is a chain of more than 8. This works through every MCP server that passes the metadata `webapps/chain` on. An HTTP API gets the chain as a header and a program as an environment variable, but ytre doesn't read those when a call comes back.
+- A call that comes back to a node it already passed is refused, and so is a chain of more than 8. This works through every MCP server that passes the metadata `webapps/chain` on. An HTTP API gets the chain as a header, but ytre doesn't read it when a call comes back.
 
 **Relies on** indre's `reach` for every connection, with its guards on where one may go, and on the [gates](../gates/README.md) to ask before `SendContext`.
 

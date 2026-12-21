@@ -77,19 +77,6 @@ type Client struct {
 	channels map[resources.Identity]*channel // app transports, under the graph lock
 }
 
-// RunsHere reports whether the client starts a program on this computer: an
-// agent runtime, or an MCP server it runs (command).
-func (c *Client) RunsHere() bool {
-	if c.Kind == "runtime" {
-		return true
-	}
-	var f struct {
-		Command json.RawMessage `json:"command"`
-	}
-	_ = json.Unmarshal(c.raw, &f)
-	return len(f.Command) > 0 && string(f.Command) != "null"
-}
-
 // expand is a value of the client's as it is sent.
 func (c *Client) expand(s string) string {
 	if c.Literal {
@@ -672,15 +659,13 @@ func (g *Graph) PutClient(c *Client) error {
 	}
 	// Header names are case-insensitive on the wire. Reject ambiguous
 	// credentials instead of choosing one according to map iteration order.
-	if !c.RunsHere() {
-		seen := map[string]bool{}
-		for name := range c.Headers {
-			key := strings.ToLower(name)
-			if seen[key] {
-				return fmt.Errorf("client %s: duplicate header name", c.Name)
-			}
-			seen[key] = true
+	seen := map[string]bool{}
+	for name := range c.Headers {
+		key := strings.ToLower(name)
+		if seen[key] {
+			return fmt.Errorf("client %s: duplicate header name", c.Name)
 		}
+		seen[key] = true
 	}
 	// Keep the old generation immutable even if its configuration is reused.
 	next := *c

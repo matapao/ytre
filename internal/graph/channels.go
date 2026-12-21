@@ -33,7 +33,7 @@ func (g *Graph) Allocate(n *Node, o *Origin) error {
 	owner, name := g.Owner(n)
 	c := g.Client(name)
 	borrowed := owner != id.App
-	if owner == "" || c == nil || c.RunsHere() || borrowed && c.SharingRevision == nil ||
+	if owner == "" || c == nil || borrowed && c.SharingRevision == nil ||
 		c.CanSend != nil && !c.CanSend() || o.CanSend != nil && !o.CanSend() {
 		return resources.ErrUnavailable
 	}
@@ -83,7 +83,7 @@ func (g *Graph) channel(n *Node, c *Client, id resources.Identity, borrowed, all
 	case *httpConn:
 		a.conn = newHTTPConn(c, base.base)
 	case *mcpConn:
-		a.conn = newMCPConn(c, base.url, base.command)
+		a.conn = newMCPConn(c, base.url)
 	default:
 		if allocate {
 			return nil

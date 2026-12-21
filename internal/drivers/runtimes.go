@@ -6,14 +6,6 @@
 // gave in Settings.
 package drivers
 
-// A runtime is also one more client kind of the graph: behind a node it is
-// handed the input as a prompt and its final answer comes back, like any
-// other client. What a runtime does while it works (its own tools, its own
-// model provider) is governed by the runtime's own settings; the shell
-// governs what goes in (the outbox) and what comes out (the inbox). A runtime
-// can also use the graph itself, as an MCP client: then each of its calls is
-// gated too.
-
 import (
 	"context"
 	"errors"
@@ -27,22 +19,17 @@ import (
 	"github.com/matapao/ytre/internal/identity"
 )
 
-// Runtime is one agent runtime: what it is called and how it runs headless.
-// Its program is the path the person gives in Settings: ytre looks for none.
+// Runtime is one agent runtime: what it is called and how it is connected
+// to the shell. Its program is the path the person gives in Settings: ytre
+// looks for none.
 type Runtime struct {
 	Name   string
 	AddMCP string // how to connect it to the shell as an MCP client (%s = MCP URL)
-	// Headless runs one prompt (read from stdin) and prints the final answer.
-	Headless []string
 }
 
 var runtimes = map[string]Runtime{
-	"claude": {Name: "Claude Code",
-		AddMCP:   "claude mcp add --transport http webapps %s",
-		Headless: []string{"-p", "--output-format", "text"}},
-	"codex": {Name: "Codex",
-		AddMCP:   "codex mcp add webapps --url %s",
-		Headless: []string{"exec", "--skip-git-repo-check", "-"}},
+	"claude": {Name: "Claude Code", AddMCP: "claude mcp add --transport http webapps %s"},
+	"codex":  {Name: "Codex", AddMCP: "codex mcp add webapps --url %s"},
 }
 
 // Kinds are the drivers ytre knows, by the names Settings keeps.

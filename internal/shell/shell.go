@@ -401,7 +401,7 @@ func (s *shell) updateGraph(app AppInfo, live bool) error {
 	nodes := map[string]*graph.Node{}
 	if app.Graph != nil {
 		for name, original := range app.Graph.Clients {
-			if original == nil || name == "" || original.RunsHere() {
+			if original == nil || name == "" {
 				return fmt.Errorf("invalid app service %q", name)
 			}
 			c := *original

@@ -10,13 +10,11 @@ package graph
 //   - an Outcome: the text and data that came back.
 //   - discovered tools: ordinary nodes whose "call" is the kind's own JSON.
 //
-// Three kinds exist now: http, mcp, and runtime (an agent runtime such as
-// Claude Code or Codex, run headless with the input as its prompt). Another
-// kind (a queue, a database, a process, a CLI) is one more type implementing
-// clientKind and conn, registered in kinds; nothing else changes.
+// Two kinds exist now: http and mcp, both reached at an address. Another
+// kind (a queue, a database) is one more type implementing clientKind and
+// conn, registered in kinds; nothing else changes. No kind starts a program.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,9 +24,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,7 +34,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/indre/x/reach"
-	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/matapao/ytre/internal/textutil"
 )
@@ -78,7 +72,7 @@ type Discovered struct {
 	Node *Node
 }
 
-var kinds = map[string]clientKind{"http": httpKind{}, "mcp": mcpKind{}, "runtime": runtimeKind{}}
+var kinds = map[string]clientKind{"http": httpKind{}, "mcp": mcpKind{}}
 
 func kindNames() []string { return slices.Sorted(maps.Keys(kinds)) }
 
@@ -468,12 +462,10 @@ func (h *httpConn) Tools(_ json.RawMessage, out *Outcome) ([]Discovered, error) 
 
 type mcpKind struct{}
 
-// An mcp client is reached over Streamable HTTP ("url"), or over stdio by
-// starting a local process ("command"), e.g. ["claude", "mcp", "serve"].
+// An mcp client is reached over Streamable HTTP at its "url".
 type mcpConn struct {
 	c         *Client
 	url       string
-	command   []string
 	active    sync.RWMutex
 	closed    bool
 	mu        sync.Mutex
@@ -482,8 +474,8 @@ type mcpConn struct {
 }
 
 type mcpConfig struct {
-	URL     string   `json:"url"`
-	Command []string `json:"command"`
+	URL     string          `json:"url"`
+	Command json.RawMessage `json:"command"` // refused: ytre starts no MCP server
 }
 
 func (mcpKind) Open(c *Client) (conn, error) {
@@ -491,29 +483,25 @@ func (mcpKind) Open(c *Client) (conn, error) {
 	if err := json.Unmarshal(c.raw, &cfg); err != nil {
 		return nil, err
 	}
-	if (cfg.URL == "") == (len(cfg.Command) == 0) {
-		return nil, fmt.Errorf("mcp clients need url or command (one of them)")
+	if len(cfg.Command) > 0 {
+		return nil, fmt.Errorf("an mcp client is reached at its url: no program is started for it")
 	}
-	if cfg.URL != "" {
-		cfg.URL = c.openEndpoint(cfg.URL)
-		if err := ValidateAddress(cfg.URL); err != nil {
-			return nil, err
-		}
+	if cfg.URL == "" {
+		return nil, fmt.Errorf("mcp clients need url")
 	}
-	return newMCPConn(c, cfg.URL, cfg.Command), nil
+	cfg.URL = c.openEndpoint(cfg.URL)
+	if err := ValidateAddress(cfg.URL); err != nil {
+		return nil, err
+	}
+	return newMCPConn(c, cfg.URL), nil
 }
 
-func newMCPConn(c *Client, endpoint string, command []string) *mcpConn {
-	return &mcpConn{c: c, url: endpoint, command: command, transport: reach.Anywhere.Transport()}
+func newMCPConn(c *Client, endpoint string) *mcpConn {
+	return &mcpConn{c: c, url: endpoint, transport: reach.Anywhere.Transport()}
 }
 
 // where names the server for people and for payloads.
-func (m *mcpConn) where() string {
-	if argv := m.command; len(argv) > 0 {
-		return "stdio:" + filepath.Base(argv[0])
-	}
-	return DisplayEndpoint(m.url)
-}
+func (m *mcpConn) where() string { return DisplayEndpoint(m.url) }
 
 // mcpCall is the JSON of an mcp node's call: {"tool": "lookup"}.
 type mcpCall struct {
@@ -587,18 +575,8 @@ func (m *mcpConn) connect(ctx context.Context, u string) (*mcp.ClientSession, er
 	if m.where() != u {
 		return nil, fmt.Errorf("the approved server %q is no longer this client's", u)
 	}
-	argv := m.command
-	var t mcp.Transport = &mcp.StreamableClientTransport{Endpoint: m.url,
+	t := &mcp.StreamableClientTransport{Endpoint: m.url,
 		HTTPClient: reach.Client(headerTransport{origin: m.url, headers: m.c.headers, base: m.transport}, 0)} // each call has its own deadline
-	if len(argv) > 0 {
-		// The process lives as long as the session; it is not tied to one call.
-		// Only the operator's graph can select a stdio program and arguments.
-		// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
-		cmd := exec.CommandContext(m.c.lifetime, argv[0], argv[1:]...) //nolint:gosec,contextcheck // operator-configured server lives until the client is retired
-		drivers.NoConsole(cmd)
-		cmd.Env = append(os.Environ(), envOf(m.c.headers)...)
-		t = &mcp.CommandTransport{Command: cmd}
-	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "webapps", Version: Version}, nil)
 	s, err := client.Connect(ctx, t, nil)
 	if err != nil {
@@ -735,99 +713,4 @@ func (m *mcpConn) Tools(_ json.RawMessage, out *Outcome) ([]Discovered, error) {
 			Annotations: ann, Behind: &Behind{Call: call}}})
 	}
 	return found, nil
-}
-
-// envOf turns the resolved client headers into environment entries.
-func envOf(h map[string]string) []string {
-	var out []string
-	for k, v := range h {
-		out = append(out, k+"="+v)
-	}
-	return out
-}
-
-// --------------------------------------------------------------- runtime ---
-
-// A runtime client is an agent runtime (internal/drivers) run headless from
-// the program its config names: the input is its prompt, and its final
-// answer comes back.
-
-type runtimeKind struct{}
-
-type runtimeConn struct {
-	c    *Client
-	rt   drivers.Runtime
-	key  string
-	prog string
-	cwd  string
-}
-
-func (runtimeKind) Open(c *Client) (conn, error) {
-	var cfg struct {
-		Runtime string `json:"runtime"`
-		Program string `json:"program"` // its program: a full path, never looked for
-		Cwd     string `json:"cwd"`     // the folder it works in
-	}
-	if err := json.Unmarshal(c.raw, &cfg); err != nil {
-		return nil, err
-	}
-	rt, ok := drivers.Lookup(cfg.Runtime)
-	if !ok {
-		return nil, fmt.Errorf("runtime must be claude or codex, not %q", cfg.Runtime)
-	}
-	if cfg.Cwd == "" {
-		cfg.Cwd = os.TempDir()
-	}
-	return &runtimeConn{c: c, rt: rt, key: cfg.Runtime, prog: cfg.Program, cwd: cfg.Cwd}, nil
-}
-
-// Plan: the prompt is the "input" argument (what a template builds), or the
-// arguments as JSON. The approver sees the exact program, arguments, folder
-// and prompt that will run.
-func (r *runtimeConn) Plan(_ json.RawMessage, args map[string]any) (planned, error) {
-	prog := r.prog
-	if err := drivers.Usable(prog); err != nil {
-		return planned{}, fmt.Errorf("%s: %w", r.rt.Name, err)
-	}
-	prompt, ok := args["input"].(string)
-	if !ok {
-		raw, _ := json.Marshal(args)
-		prompt = string(raw)
-	}
-	argv := append([]string{}, r.rt.Headless...)
-	return planned{Payload: map[string]any{"runtime": r.key, "program": prog, "args": argv, "cwd": r.cwd, "prompt": prompt},
-		Line: fmt.Sprintf("%s: run %s %s (in %s)", r.rt.Name, filepath.Base(prog), strings.Join(argv, " "), r.cwd)}, nil
-}
-
-func (r *runtimeConn) PlanDiscover(json.RawMessage) (planned, error) {
-	return planned{}, fmt.Errorf("a runtime has nothing to discover; give the node a call")
-}
-
-func (r *runtimeConn) Tools(json.RawMessage, *Outcome) ([]Discovered, error) { return nil, nil }
-
-func (r *runtimeConn) close() {} // each call owns its process
-
-func (r *runtimeConn) Send(ctx context.Context, p map[string]any) (*Outcome, error) {
-	prog, _ := p["program"].(string)
-	cwd, _ := p["cwd"].(string)
-	prompt, _ := p["prompt"].(string)
-	argv, _ := p["args"].([]string)
-	cmd, err := drivers.Command(ctx, cwd, prog, argv...)
-	if err != nil {
-		return nil, err
-	}
-	cmd.Stdin = strings.NewReader(prompt)
-	cmd.Env = append(os.Environ(), envOf(r.c.headers)...)
-	if chain := chainFrom(ctx); len(chain) > 0 {
-		cmd.Env = append(cmd.Env, "WEBAPPS_SHELL_CHAIN="+strings.Join(chain, ","))
-	}
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := drivers.Run(cmd); err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("%s gave no answer in time", r.rt.Name)
-		}
-		return nil, fmt.Errorf("%s failed to complete the request", r.rt.Name)
-	}
-	return &Outcome{Text: strings.TrimSpace(out.String())}, nil
 }
