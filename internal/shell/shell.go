@@ -696,10 +696,14 @@ func bareRepository(dir string) bool {
 // version or copied), to aside in the app's history folder, which goes with
 // the app: a repository or a driver's settings among them would be taken as
 // more than files. An app installed from a folder before kept them, and a
-// driver may write them. What was set aside before is replaced.
+// driver may write them. What was set aside first stays: a later one of the
+// same name, a driver's, goes.
 func setAside(data, id string) error {
 	dir, to := appDir(data, id), filepath.Join(revDir(data, id), "aside")
 	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -708,14 +712,20 @@ func setAside(data, id string) error {
 		if !strings.HasPrefix(name, ".") {
 			continue
 		}
-		from := filepath.Join(dir, name)
+		from, kept := filepath.Join(dir, name), filepath.Join(to, name)
+		if there, err := existsForSwap(kept); err != nil {
+			return err
+		} else if there {
+			slog.Info("removed from an app's folder what a name that starts with a dot holds, as one is set aside", "app", id, "name", name)
+			if err := os.RemoveAll(from); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := os.MkdirAll(to, 0o700); err != nil {
 			return err
 		}
-		if err := os.RemoveAll(filepath.Join(to, name)); err != nil {
-			return err
-		}
-		if err := os.Rename(from, filepath.Join(to, name)); err != nil {
+		if err := os.Rename(from, kept); err != nil {
 			return err
 		}
 		slog.Info("set aside from an app's folder what a name that starts with a dot holds", "app", id, "name", name)

@@ -596,11 +596,15 @@ func TestInstallLeavesOutDotted(t *testing.T) {
 	for name, body := range map[string]string{".claude/settings.json": "{}", ".mcp.json": "{}", "assets/.git/config": "[core]", "assets/a.css": "p{}"} {
 		backupWrite(t, filepath.Join(src, filepath.FromSlash(name)), body)
 	}
+	backupWrite(t, filepath.Join(appDir(e.data, "demo"), ".git", "config"), "[core]")
 	if _, err := installFolder(e.data, src, nil); err != nil {
 		t.Fatal(err)
 	}
 	if e.exists("apps", "demo", ".claude") || e.exists("apps", "demo", ".mcp.json") || e.exists("apps", "demo", "assets", ".git") || !e.exists("apps", "demo", "assets", "a.css") {
 		t.Fatal("what an installed app keeps")
+	}
+	if e.exists("apps", "demo", ".git") || !e.exists("revisions", "demo", "aside", ".git", "config") {
+		t.Fatal("what the app's folder held before wasn't set aside with its history")
 	}
 	if err := driverMayStart(appDir(e.data, "demo")); err != nil {
 		t.Fatal(err)

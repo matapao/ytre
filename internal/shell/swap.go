@@ -169,6 +169,13 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 	if err := recoverUpdate(data, id); err != nil {
 		return err
 	}
+	// A new folder in place of the app's, with its history kept: what the
+	// old one held that is no app's is set aside with that history.
+	if len(src) < 4 && src[0] != "" {
+		if err := setAside(data, id); err != nil {
+			return err
+		}
+	}
 	dest := transactionPaths(data, id)[:len(src)]
 	had := make([]bool, len(src))
 	for i, p := range dest {

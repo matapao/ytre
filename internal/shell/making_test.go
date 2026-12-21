@@ -307,12 +307,28 @@ func TestMakerSetsAsideSettings(t *testing.T) {
 			t.Fatalf("%s wasn't set aside", name)
 		}
 	}
+	// What the driver writes there goes at the next turn; what was set aside
+	// first stays.
+	backupWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"later":true}`)
 	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if done := next(t, ch, "done"); done.data["ok"] != true {
 		t.Fatalf("done: %v", done.data)
 	}
+	if err := os.Remove(filepath.Join(out, "ready")); err != nil {
+		t.Fatal(err)
+	}
+	ch = e.startTurn(`{"app":"shell","prompt":"Again","make":"demo","keep":true}`)
+	waitFile(t, filepath.Join(out, "ready"))
+	kept, err := os.ReadFile(filepath.Join(revDir(e.data, "demo"), "aside", ".claude", "settings.json"))
+	if err != nil || string(kept) != `{"hooks":{}}` || e.exists("apps", "demo", ".claude") {
+		t.Fatalf("set aside: %s %v", kept, err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	next(t, ch, "done")
 }
 
 // startTurn starts a turn as the person's page does, and reads its events.
