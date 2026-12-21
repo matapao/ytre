@@ -146,6 +146,9 @@ export const nameIsId = (name: string, id: string): boolean => name.trim().toLow
 export const appLabel = (app: AppIdentity): string =>
   !app.name ? app.id : nameIsId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
 
+/** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card. */
+export const cardApp = (id: string, name = ""): string => nameIsId(name, id) ? name.trim() : id;
+
 /** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict. */
 export function grantButtons(apps: readonly AppIdentity[], granted: readonly string[],
     change: (apps: string[]) => void, busy = false): HTMLElement {

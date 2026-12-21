@@ -26,11 +26,16 @@ const { qrImage } = await import("/shell/js/qr.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
-const { appLabel } = await import("/shell/js/dom.js");
+const { appLabel, cardApp } = await import("/shell/js/dom.js");
 // An app's id shows only where its name alone could be another app's.
 for (const [name, id, want] of [["Steeper", "steeper", "Steeper"], ["Tea  timer", "tea-timer", "Tea  timer"], ["Steeper", "x", "Steeper (x)"],
   ["St\u0435eper", "steeper", "St\u0435eper (steeper)"], ["", "steeper", "steeper"]]) {
   if (appLabel({ id, name }) !== want) throw new Error("app label of " + name + " and " + id);
+}
+// An approval card takes no name but the id's own: not another alphabet, another direction or another app.
+for (const [name, id, want] of [["Note taker", "note-taker", "Note taker"], ["St\u0435eper", "steeper", "steeper"],
+  ["\u202eNotes", "notes", "notes"], ["Notes \u2192 Mail", "evil", "evil"], [undefined, "gone", "gone"]]) {
+  if (cardApp(id, name) !== want) throw new Error("card's app of " + name + " and " + id);
 }
 // Whether an element of root names text whole, alone or among others listed with " · " or ", ".
 const labelled = (root, text) => [...root.querySelectorAll("*")].some((e) => !e.childElementCount &&

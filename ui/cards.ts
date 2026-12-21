@@ -129,7 +129,7 @@ interface BoxesOptions {
   /** What the panel they show in is called now. */
   title: () => string;
   isStopped: () => boolean;
-  /** An app by the label the person knows it by. */
+  /** What a card calls an app: never a name another app could take. */
   appName?: (id: string) => string;
 }
 
