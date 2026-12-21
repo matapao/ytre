@@ -35,16 +35,22 @@ func mcp(config string) (readable bool, status string) {
 	}
 	var c struct {
 		MCPServers map[string]struct {
-			URL string `json:"url"`
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
 		} `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(b, &c); err != nil {
 		return false, err.Error()
 	}
 	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}`
-	req, err := http.NewRequest(http.MethodPost, c.MCPServers["webapps"].URL, strings.NewReader(body)) //nolint:noctx // the shell's own loopback address
+	server := c.MCPServers["webapps"]
+	req, err := http.NewRequest(http.MethodPost, server.URL, strings.NewReader(body)) //nolint:noctx // the shell's own loopback address
 	if err != nil {
 		return true, err.Error()
+	}
+	// The headers the settings give, the turn's token among them, as Claude Code sends them.
+	for k, v := range server.Headers {
+		req.Header.Set(k, v)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
