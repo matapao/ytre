@@ -726,9 +726,7 @@ func setAside(data, id, dir string) error {
 			return err
 		}
 		if e.IsDir() {
-			// A folder moves to another only if it can be written: its ".."
-			// changes.
-			_ = os.Chmod(from, 0o700) //nolint:gosec // G302: the owner's own folder, so that it can move
+			writable(dir, name) // a folder moves to another only if it can be written: its ".." changes
 		}
 		if err := os.Rename(from, kept); err != nil {
 			return err
@@ -738,20 +736,34 @@ func setAside(data, id, dir string) error {
 	return nil
 }
 
-// removeTree removes p, making what is in it writable first if it must: a
-// tool may leave folders read-only, as Go's module cache does. It follows no
-// link.
+// removeTree removes p, making its folders writable first if it must: a tool
+// may leave them read-only, as Go's module cache does. Removing a file needs
+// only its folder to be. The folders are changed through a root at p, so no
+// link takes a change outside it.
 func removeTree(p string) error {
 	if os.RemoveAll(p) == nil {
 		return nil
 	}
-	_ = filepath.WalkDir(p, func(q string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type()&fs.ModeSymlink == 0 {
-			_ = os.Chmod(q, 0o700) //nolint:gosec // G302: the owner's own folder or file, so that it can go
+	if info, err := os.Lstat(p); err == nil && info.IsDir() {
+		if root, err := os.OpenRoot(p); err == nil {
+			_ = fs.WalkDir(root.FS(), ".", func(q string, d fs.DirEntry, err error) error {
+				if err == nil && d.IsDir() {
+					_ = root.Chmod(q, 0o700)
+				}
+				return nil
+			})
+			_ = root.Close()
 		}
-		return nil
-	})
+	}
 	return os.RemoveAll(p)
+}
+
+// writable makes the folder name in dir writable, through a root at dir.
+func writable(dir, name string) {
+	if root, err := os.OpenRoot(dir); err == nil {
+		_ = root.Chmod(name, 0o700)
+		_ = root.Close()
+	}
 }
 
 func folderPath(r *http.Request) string {
