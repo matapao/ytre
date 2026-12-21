@@ -139,8 +139,12 @@ export interface AppIdentity {
   installation?: string;
 }
 
+/** Whether an app's id is its name as ids are written, so showing both says nothing more. */
+export const nameIsId = (name: string, id: string): boolean => name.trim().toLowerCase().replace(/\s+/g, "-") === id;
+
+/** An app's name, with its id where the name alone could be another app's. */
 export const appLabel = (app: AppIdentity): string =>
-  app.name && app.name !== app.id ? `${app.name} (${app.id})` : app.id;
+  !app.name ? app.id : nameIsId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
 
 /** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict. */
 export function grantButtons(apps: readonly AppIdentity[], granted: readonly string[],

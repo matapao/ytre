@@ -121,7 +121,10 @@ export function refreshTimes(root) {
             t.textContent = text;
     }
 }
-export const appLabel = (app) => app.name && app.name !== app.id ? `${app.name} (${app.id})` : app.id;
+/** Whether an app's id is its name as ids are written, so showing both says nothing more. */
+export const nameIsId = (name, id) => name.trim().toLowerCase().replace(/\s+/g, "-") === id;
+/** An app's name, with its id where the name alone could be another app's. */
+export const appLabel = (app) => !app.name ? app.id : nameIsId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
 /** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict. */
 export function grantButtons(apps, granted, change, busy = false) {
     return h("span", { class: "conn-chips" }, apps.map((app) => {

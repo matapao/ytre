@@ -305,8 +305,10 @@ export class Conversation {
     // ---------------------------------------------------------- messages ---
     add(role, msg, extra = {}) {
         const named = isRecord(extra.progress?.details) ? text(extra.progress.details.runtime) : "";
-        if (named)
+        if (named && named !== this.runtime) {
             this.runtime = named;
+            this.updateComposer();
+        }
         const by = role === "user" ? "" : this.runtime;
         this.state.messages.push({ role, text: msg, at: new Date().toISOString(), ...(by && { by }), ...extra });
         this.save();

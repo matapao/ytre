@@ -26,6 +26,15 @@ const { qrImage } = await import("/shell/js/qr.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
+const { appLabel } = await import("/shell/js/dom.js");
+// An app's id shows only where its name alone could be another app's.
+for (const [name, id, want] of [["Steeper", "steeper", "Steeper"], ["Tea  timer", "tea-timer", "Tea  timer"], ["Steeper", "x", "Steeper (x)"],
+  ["St\u0435eper", "steeper", "St\u0435eper (steeper)"], ["", "steeper", "steeper"]]) {
+  if (appLabel({ id, name }) !== want) throw new Error("app label of " + name + " and " + id);
+}
+// Whether an element of root names text whole, alone or among others listed with " · " or ", ".
+const labelled = (root, text) => [...root.querySelectorAll("*")].some((e) => !e.childElementCount &&
+  e.textContent.split(/ · |, /).some((part) => part.trim() === text));
 const { openAdd } = await import("/shell/js/catalogue.js");
 const { editorKey } = await import("/shell/js/editor.js");
 const { openStorage } = await import("/shell/js/storage.js");
@@ -324,7 +333,7 @@ async function device() {
   await showDeviceCode({ all: false, apps: ["a"] });
   const pairing = body("/shell/remote/code");
   check(pairing.installations.a === "first" && !pairing.installations.b && !pairing.edit, "stale pairing target");
-  check(query("#device-dialog").textContent.includes("A (a)"), "selected apps absent at pairing");
+  check(labelled(query("#device-dialog"), "A"), "selected apps absent at pairing");
   check(!query("#device-dialog").textContent.includes(w("codeRoot")), "no certificate to install");
   check(query("#device-dialog").textContent.includes(w("deviceRelay")), "missing relay operator warning");
   await showDeviceCode({ all: true, apps: [] });
@@ -336,7 +345,7 @@ async function device() {
   await until(() => query("#remote-menu .asking"), "no quick approval");
   for (const selector of ["#remote-menu .asking", "#remote-devices .waiting"]) {
     const text = query(selector).textContent;
-    check([w("deviceDirect"), "B (b)", w("deviceNoEdit")].every((s) => text.includes(s)), "approval omitted scope");
+    check([w("deviceDirect"), w("deviceNoEdit")].every((s) => text.includes(s)) && labelled(query(selector), "B"), "approval omitted scope");
   }
   query("#remote-menu .asking input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true }));
   check(!body("/shell/remote/devices/d/approve"), "submitted an unfinished code");
@@ -373,7 +382,7 @@ async function pairing() {
   push(state([asked, phone(1)]));
   await until(() => dialog.querySelector(".remote-confirm"), "the dialog didn't ask for the device's code");
   check(dialog.open && !dialog.querySelector(".remote-qr") && dialog.textContent.includes(w("pairEnter", "Phone")) &&
-    dialog.textContent.includes("A (a)") && !dialog.textContent.includes("Tablet"), "wrong device in the dialog");
+    labelled(dialog, "A") && !dialog.textContent.includes("Tablet"), "wrong device in the dialog");
   const input = dialog.querySelector(".remote-confirm");
   check(document.activeElement === input && input.dataset.device === "phone:1", "the device's code had no focus");
   input.value = "123 45";

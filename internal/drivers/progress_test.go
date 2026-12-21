@@ -151,6 +151,13 @@ func TestProgressToolInputs(t *testing.T) {
 		if len(events) != 1 || object(events[0]["details"])[tc.key] != tc.want {
 			t.Errorf("%s: %v", tc.name, events)
 		}
+		// What ToolSearch finds is the runtime's own tool list, neither shown nor called private.
+		if tc.name == "ToolSearch" {
+			p.read("claude-code", fields{"type": "user", "message": fields{"content": []any{fields{"type": "tool_result", "tool_use_id": "t", "content": "PRIVATE"}}}})
+			if d := object(events[1]["details"]); len(d) != 0 || events[1]["state"] != "completed" {
+				t.Errorf("ToolSearch result: %v", events[1])
+			}
+		}
 	}
 }
 
