@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -54,7 +55,7 @@ func TestDeviceUnit(t *testing.T) {
 		return u[key][0]
 	}
 	start := strings.Fields(one("ExecStart"))
-	if start[0] != "/usr/bin/chromium-headless-shell" || !filepath.IsAbs(start[0]) {
+	if start[0] != "/usr/bin/chromium-headless-shell" || !path.IsAbs(start[0]) {
 		t.Fatalf("the browser: %q", start[0])
 	}
 	if user := one("User"); user == "" || user == "root" || user == "0" || one("Group") == "root" || u["DynamicUser"] != nil {

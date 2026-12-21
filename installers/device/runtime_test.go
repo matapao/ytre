@@ -174,7 +174,7 @@ func open(t *testing.T, browser, profile, link string, reports <-chan heard, rol
 		args = append(args, "--headless") // a browser with a screen, as on a computer that tries the check
 	}
 	cmd := exec.CommandContext(ctx, browser, append(args, link)...) //nolint:gosec // G204: the browser the person running the test named
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	endTogether(cmd)
 	cmd.WaitDelay = 20 * time.Second
 	var out strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -192,8 +192,12 @@ func open(t *testing.T, browser, profile, link string, reports <-chan heard, rol
 			t.Fatalf("no report from %v; the browser said:\n%s", roles, out.String())
 		}
 	}
+	ending := time.Now()
 	cancel()
 	_ = cmd.Wait()
+	if took := time.Since(ending); took >= cmd.WaitDelay {
+		t.Fatalf("the browser took %v to end; the browser said:\n%s", took.Round(time.Second), out.String())
+	}
 	return got
 }
 

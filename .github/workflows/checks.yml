@@ -105,7 +105,7 @@ jobs:
         run: |
           go mod download
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+          docker run --rm --init --shm-size=512m --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -v "$PWD:/src:ro" -v "$(go env GOROOT):/go:ro" -v "$(go env GOMODCACHE):/mod:ro" -w /src "$DEBIAN" sh -ec '
               apt-get update -qq
               apt-get install -y -qq --no-install-recommends ca-certificates chromium-headless-shell >/dev/null
