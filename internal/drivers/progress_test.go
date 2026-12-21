@@ -47,6 +47,9 @@ func TestOwnerProgress(t *testing.T) {
 				t.Error("lost dialogue")
 			}
 			checkProgress(t, events)
+			if d := object(events[0]["details"]); d["runtime"] != Name(tc.runtime) {
+				t.Errorf("runtime not named: %v", d)
+			}
 			h.OnProgress = nil
 			events = nil
 			if r = h.Run(t.Context()); !r.OK || len(events) != 0 || !slices.Contains(activity, "Done") {
@@ -124,6 +127,82 @@ func TestProgressBudget(t *testing.T) {
 	p.send("message", "assistant", "", "completed", "", large, nil)
 	if object(events[4]["details"])["private_details"] != true || events[5]["text"] != large {
 		t.Fatal("tool output displaced the conversation")
+	}
+}
+
+func TestProgressToolInputs(t *testing.T) {
+	for _, tc := range []struct{ name, input, key, want string }{
+		{"ToolSearch", `{"query":"select:mcp__webapps__deploy_app"}`, "query", "select:mcp__webapps__deploy_app"},
+		{"WebSearch", `{"query":"tea steeping times"}`, "query", "tea steeping times"},
+		{"Grep", `{"pattern":"timer","path":"src"}`, "query", "timer"},
+		{"Glob", `{"pattern":"*.html"}`, "query", "*.html"},
+		{"WebFetch", `{"url":"https://example.org/tea","prompt":"PRIVATE"}`, "path", "https://example.org/tea"},
+		{"Task", `{"description":"Check the layout","prompt":"PRIVATE"}`, "note", "Check the layout"},
+	} {
+		var events []fields
+		p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
+		var ev fields
+		line := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"` + tc.name + `","input":` + tc.input + `}]}}`
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatal(err)
+		}
+		p.read("claude-code", ev)
+		checkProgress(t, events)
+		if len(events) != 1 || object(events[0]["details"])[tc.key] != tc.want {
+			t.Errorf("%s: %v", tc.name, events)
+		}
+		// What ToolSearch finds is the runtime's own tool list, neither shown nor called private.
+		if tc.name == "ToolSearch" {
+			p.read("claude-code", fields{"type": "user", "message": fields{"content": []any{fields{"type": "tool_result", "tool_use_id": "t", "content": "PRIVATE"}}}})
+			if d := object(events[1]["details"]); len(d) != 0 || events[1]["state"] != "completed" {
+				t.Errorf("ToolSearch result: %v", events[1])
+			}
+		}
+	}
+}
+
+// A tool shows as started when its input begins, which for a whole app can be
+// minutes before the input is complete. Nothing else of a partial message
+// shows, nor the note before each request to the model.
+func TestProgressToolStartsEarly(t *testing.T) {
+	var events []fields
+	p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
+	for _, line := range []string{
+		`{"type":"system","subtype":"status","status":"requesting"}`,
+		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"PRIVATE"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"w","name":"Write","input":{}}},"parent_tool_use_id":null}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"content\":\"PRIVATE"}}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"w","name":"Write","input":{"file_path":"index.html","content":"PRIVATE"}}]}}`,
+	} {
+		var ev fields
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatal(err)
+		}
+		p.read("claude-code", ev)
+	}
+	checkProgress(t, events)
+	if len(events) != 2 || events[0]["name"] != "Write" || events[0]["state"] != "started" || events[0]["id"] != "w" ||
+		events[0]["details"] != nil || object(events[1]["details"])["path"] != "index.html" || events[1]["state"] != "started" {
+		t.Fatalf("%v", events)
+	}
+}
+
+// ytre's own answers about the apps show; another server's never do.
+func TestProgressShowsYtreResults(t *testing.T) {
+	for _, tc := range []struct {
+		server, tool string
+		shown        bool
+	}{{"webapps", "list_apps", true}, {"webapps", "app_history", true}, {"webapps", "list_connectors", false}, {"mail", "list_apps", false}} {
+		var events []fields
+		p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
+		p.read("codex", fields{"type": "item.completed", "item": fields{"id": "c", "type": "mcp_tool_call", "server": tc.server, "tool": tc.tool,
+			"arguments": fields{}, "result": fields{"content": []any{fields{"type": "text", "text": "Steeper, Tea timer"}}}}})
+		d := object(events[len(events)-1]["details"])
+		if (d["output"] == "Steeper, Tea timer") != tc.shown || (d["private_output"] == true) == tc.shown {
+			t.Errorf("%s %s: %v", tc.server, tc.tool, d)
+		}
 	}
 }
 

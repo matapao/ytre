@@ -696,8 +696,9 @@ func bareRepository(dir string) bool {
 // the app's (it is never served, kept in a version or copied), to aside in the
 // app's history folder, which goes with the app: a repository or a driver's
 // settings among them would be taken as more than files. An app installed from
-// a folder before kept them, and a driver may write them. What was set aside
-// first stays: a later one of the same name, a driver's, goes. revMu is held.
+// a folder before kept them, and a driver may write them. The first of each
+// name stays, and of those after it the last, in aside/last: two at most.
+// revMu is held.
 func setAside(data, id, dir string) error {
 	to := filepath.Join(revDir(data, id), "aside")
 	entries, err := os.ReadDir(dir)
@@ -716,14 +717,16 @@ func setAside(data, id, dir string) error {
 		if there, err := existsForSwap(kept); err != nil {
 			return err
 		} else if there {
-			slog.Info("removed from an app's folder what a name that starts with a dot holds, as one is set aside", "app", id, "name", name)
-			if err := os.RemoveAll(from); err != nil {
+			kept = filepath.Join(to, "last", name)
+			if err := removeTree(kept); err != nil {
 				return err
 			}
-			continue
 		}
-		if err := os.MkdirAll(to, 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
 			return err
+		}
+		if e.IsDir() {
+			writable(dir, name) // a folder moves to another only if it can be written: its ".." changes
 		}
 		if err := os.Rename(from, kept); err != nil {
 			return err
@@ -731,6 +734,54 @@ func setAside(data, id, dir string) error {
 		slog.Info("set aside from an app's folder what a name that starts with a dot holds", "app", id, "name", name)
 	}
 	return nil
+}
+
+// removeTree removes p, making its folders writable first if it must: a tool
+// may leave them read-only, as Go's module cache does. Removing a file needs
+// only its folder to be. The folders are changed through a root at p's
+// parent, so no link takes a change outside that parent.
+func removeTree(p string) error {
+	if os.RemoveAll(p) == nil {
+		return nil
+	}
+	if parent, err := os.OpenRoot(filepath.Dir(p)); err == nil {
+		makeWritable(parent, filepath.Base(p))
+		_ = parent.Close()
+	}
+	return os.RemoveAll(p)
+}
+
+// makeWritable makes the folder name in root writable, and then each folder
+// in it.
+func makeWritable(root *os.Root, name string) {
+	if info, err := root.Lstat(name); err != nil || !info.IsDir() {
+		return
+	}
+	_ = root.Chmod(name, 0o700)
+	sub, err := root.OpenRoot(name)
+	if err != nil {
+		return
+	}
+	defer func() { _ = sub.Close() }()
+	f, err := sub.Open(".")
+	if err != nil {
+		return
+	}
+	entries, _ := f.ReadDir(-1)
+	_ = f.Close()
+	for _, e := range entries {
+		if e.IsDir() {
+			makeWritable(sub, e.Name())
+		}
+	}
+}
+
+// writable makes the folder name in dir writable, through a root at dir.
+func writable(dir, name string) {
+	if root, err := os.OpenRoot(dir); err == nil {
+		_ = root.Chmod(name, 0o700)
+		_ = root.Close()
+	}
 }
 
 func folderPath(r *http.Request) string {
@@ -880,7 +931,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	})))
 	mux.HandleFunc("PUT /shell/apps/{id}/state", s.guard(forApp("id", s.putState)))
 	mux.HandleFunc("GET /shell/runtimes", s.personal(func(w http.ResponseWriter, _ *http.Request) {
-		// The drivers as Settings shows them, and whether gen can run now. No caller learns which one answers it.
+		// The drivers as Settings shows them, and whether gen can run now. A turn's first record names the one that answers.
 		writeJSON(w, 200, map[string]any{"runtimes": s.Runtimes(), "available": s.available()})
 	}))
 	mux.HandleFunc("GET /shell/activity", s.guard(func(w http.ResponseWriter, r *http.Request) {

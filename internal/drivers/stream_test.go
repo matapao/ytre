@@ -37,8 +37,8 @@ func TestSetupExplainsAuthentication(t *testing.T) {
 	}
 }
 
-// A run ends well only on its completion event and a good exit. Callers
-// never learn which driver answered: no ending names it.
+// A run ends well only on its completion event and a good exit. An app
+// never learns which driver answered: no ending names it.
 func TestRuntimeCompletion(t *testing.T) {
 	const success = `echo '{"type":"turn.completed"}'`
 	for _, test := range []struct{ name, script, wantErr string }{
@@ -59,5 +59,25 @@ func TestRuntimeCompletion(t *testing.T) {
 	}
 	if got := (Headless{Driver: Driver{Kind: "codex", Program: "codex"}, Files: t.TempDir()}).Run(t.Context()); got.OK || !strings.Contains(got.Err, "full path") {
 		t.Fatalf("ran a program by name: %+v", got)
+	}
+}
+
+func TestActivityNamesTools(t *testing.T) {
+	for _, tc := range []struct {
+		kind string
+		ev   map[string]any
+	}{
+		{"claude-code", map[string]any{"type": "assistant", "message": map[string]any{"content": []any{
+			map[string]any{"type": "tool_use", "id": "t", "name": "mcp__webapps__note_added", "input": map[string]any{}}}}}},
+		{"codex", map[string]any{"type": "item.started", "item": map[string]any{"type": "mcp_tool_call", "server": "webapps", "tool": "note_added"}}},
+	} {
+		var said []string
+		h := Headless{Driver: Driver{Kind: tc.kind}, OnActivity: func(s string) { said = append(said, s) }}
+		var end Result
+		var last string
+		h.readEvent(tc.ev, &end, &last)
+		if len(said) != 1 || said[0] != "Using note_added" {
+			t.Fatalf("%s: activity %q", tc.kind, said)
+		}
 	}
 }

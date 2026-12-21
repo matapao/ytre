@@ -48,7 +48,7 @@ Create a `counter` folder with an `index.html` and this `app.json`, and run it w
 ```
 
 ```sh
-npm ci --ignore-scripts && npm run build
+pnpm install --frozen-lockfile --ignore-scripts && pnpm run build
 work=$(mktemp -d)
 go build -o "$work/ytre" .
 "$work/ytre" install -data "$work/data" ./counter

@@ -26,6 +26,15 @@ const { qrImage } = await import("/shell/js/qr.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
+const { appLabel } = await import("/shell/js/dom.js");
+// An app's id shows only where its name alone could be another app's.
+for (const [name, id, want] of [["Steeper", "steeper", "Steeper"], ["Tea  timer", "tea-timer", "Tea  timer"], ["Steeper", "x", "Steeper (x)"],
+  ["St\u0435eper", "steeper", "St\u0435eper (steeper)"], ["", "steeper", "steeper"]]) {
+  if (appLabel({ id, name }) !== want) throw new Error("app label of " + name + " and " + id);
+}
+// Whether an element of root names text whole, alone or among others listed with " · " or ", ".
+const labelled = (root, text) => [...root.querySelectorAll("*")].some((e) => !e.childElementCount &&
+  e.textContent.split(/ · |, /).some((part) => part.trim() === text));
 const { openAdd } = await import("/shell/js/catalogue.js");
 const { editorKey } = await import("/shell/js/editor.js");
 const { openStorage } = await import("/shell/js/storage.js");
@@ -233,9 +242,10 @@ async function hubSwitch() {
   await until(() => on.disabled && status.textContent === w("remoteNotJoined"), "missing unconfigured hub hint");
   check(!status.textContent.includes(program), "settings required a command");
   push(ready);
-  await until(() => !on.disabled && status.textContent === w("remoteCanJoin"), "hub switch unavailable");
-  check(!query("#remote-master").hidden && query("#remote-on-label").textContent === w("remoteSwitchSealed"),
-    "missing privacy information before joining");
+  const about = () => query("#remote-about-hub").textContent;
+  await until(() => !on.disabled && status.textContent === w("hubWhat"), "hub switch unavailable");
+  check(!query("#remote-master").hidden && query("#remote-on-label").textContent === w("hubName") &&
+    !query("#remote-about").hidden && about().includes(w("hubSealed")), "missing privacy information before joining");
   switchingHub = Promise.withResolvers();
   on.click();
   push({ ...ready, direct: true });
@@ -254,14 +264,14 @@ async function hubSwitch() {
   menu().click();
   check(on.disabled && menu().disabled && changes().length === 2, "menu bypassed pending switch");
   switchingHub.resolve(new Response(null, { status: 204 }));
-  await until(() => !on.disabled && status.textContent === w("remoteConnectedSealed"), "hub retry failed");
+  await until(() => !on.disabled && status.textContent === w("hubWhat") && about().includes(w("hubFingerprint")), "hub retry failed");
   check(error.hidden && on.checked && menu().checked, "hub did not reflect successful enrollment");
   switchingHub = Promise.withResolvers();
   menu().click();
   check(on.disabled && !on.checked && status.textContent === w("remoteDisconnecting"), "disconnect not reflected");
   push({ ...joined, on: false });
   switchingHub.resolve(new Response(null, { status: 204 }));
-  await until(() => !on.disabled && status.textContent === w("remoteSwitchedOff"), "hub did not turn off");
+  await until(() => !on.disabled && !on.checked && status.textContent === w("hubWhat"), "hub did not turn off");
   check(changes().join() === "true,true,false" && query("#remote-direct").checked, "unexpected switch changes");
 
   push({ ...ready, reconnect: "updated" });
@@ -279,7 +289,7 @@ async function hubSwitch() {
   check(on.disabled && requests.at(-1).body.reconnect === "updated", "missing confirmation for this hub update");
   push({ ...joined, on: true, connected: true, wrappedRelay: true });
   switchingHub.resolve(new Response(null, { status: 204 }));
-  await until(() => status.textContent === w("remoteConnectedWrapped") && !on.disabled, "hub did not reconnect");
+  await until(() => about().includes(w("hubWrapped")) && status.textContent === w("hubWhat") && !on.disabled, "hub did not reconnect");
 }
 
 async function device() {
@@ -323,7 +333,7 @@ async function device() {
   await showDeviceCode({ all: false, apps: ["a"] });
   const pairing = body("/shell/remote/code");
   check(pairing.installations.a === "first" && !pairing.installations.b && !pairing.edit, "stale pairing target");
-  check(query("#device-dialog").textContent.includes("A (a)"), "selected apps absent at pairing");
+  check(labelled(query("#device-dialog"), "A"), "selected apps absent at pairing");
   check(!query("#device-dialog").textContent.includes(w("codeRoot")), "no certificate to install");
   check(query("#device-dialog").textContent.includes(w("deviceRelay")), "missing relay operator warning");
   await showDeviceCode({ all: true, apps: [] });
@@ -335,7 +345,7 @@ async function device() {
   await until(() => query("#remote-menu .asking"), "no quick approval");
   for (const selector of ["#remote-menu .asking", "#remote-devices .waiting"]) {
     const text = query(selector).textContent;
-    check([w("deviceDirect"), "B (b)", w("deviceNoEdit")].every((s) => text.includes(s)), "approval omitted scope");
+    check([w("deviceDirect"), w("deviceNoEdit")].every((s) => text.includes(s)) && labelled(query(selector), "B"), "approval omitted scope");
   }
   query("#remote-menu .asking input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true }));
   check(!body("/shell/remote/devices/d/approve"), "submitted an unfinished code");
@@ -372,7 +382,7 @@ async function pairing() {
   push(state([asked, phone(1)]));
   await until(() => dialog.querySelector(".remote-confirm"), "the dialog didn't ask for the device's code");
   check(dialog.open && !dialog.querySelector(".remote-qr") && dialog.textContent.includes(w("pairEnter", "Phone")) &&
-    dialog.textContent.includes("A (a)") && !dialog.textContent.includes("Tablet"), "wrong device in the dialog");
+    labelled(dialog, "A") && !dialog.textContent.includes("Tablet"), "wrong device in the dialog");
   const input = dialog.querySelector(".remote-confirm");
   check(document.activeElement === input && input.dataset.device === "phone:1", "the device's code had no focus");
   input.value = "123 45";
@@ -418,13 +428,15 @@ async function directPairing() {
   const status = () => query("#remote-direct-status").textContent;
   const dialog = query("#device-dialog");
   const scope = { all: true, apps: [] };
-  check(status() === w("directLegacy") && query("#remote-on-label").textContent === w("remoteSwitch"), "missing legacy warning");
+  const about = (way) => query("#remote-about-" + way).textContent;
+  check(status() === w("directPlain") && about("direct").includes(w("directLegacy")) && about("hub").includes(w("hubPlain")),
+    "missing legacy warning");
   directLink = "http://127.0.0.1/pair";
   await showDeviceCode(scope);
   check(dialog.textContent.includes(w("deviceDirect")) && !dialog.querySelector(".remote-code button"), "legacy device needs no certificate");
   closeCode();
   push({ direct: false, directTLS: false, joined: true });
-  await until(() => status().includes(w("directUpgrade")), "missing upgrade warning");
+  await until(() => status() === w("directWhat") && about("direct").includes(w("directUpgrade")), "missing upgrade warning");
   const confirm = window.confirm;
   let prompt;
   window.confirm = (text) => { prompt = text; return false; };
@@ -437,9 +449,8 @@ async function directPairing() {
   check(body("/shell/remote/direct", "PUT")?.on, "no HTTPS upgrade");
   push({ direct: true, directTLS: true, joined: true, sealedRelay: true, on: true, connected: true, ai: true,
     devices: [{ id: "d", label: "Device", all: true, revision: 1, approved: false }] });
-  await until(() => status() === w("directOn"), "incorrect HTTPS status");
-  check(query("#remote-on-label").textContent === w("remoteSwitchSealed") &&
-    query("#remote-status").textContent === w("remoteConnectedSealed") &&
+  await until(() => about("direct").includes(w("directOn")), "incorrect HTTPS status");
+  check(status() === w("directWhat") && about("hub").includes(w("hubSealed")) && about("hub").includes(w("hubFingerprint")) &&
     query("#remote-menu .asking").textContent.includes(w("deviceRelaySealed")), "incorrect sealed relay status");
 
   async function refused(why) {
@@ -469,7 +480,7 @@ async function directPairing() {
   directCert = undefined;
   directLink = undefined;
   push({ joined: true, on: true, connected: true, sealedRelay: true, wrappedRelay: true, ai: true });
-  await until(() => query("#remote-status").textContent === w("remoteConnectedWrapped"), "missing wrapped status");
+  await until(() => about("hub").includes(w("hubWrapped")), "missing wrapped status");
   await showDeviceCode({ all: false, apps: ["a"] });
   check(!dialog.querySelector(".remote-letters") && dialog.textContent.includes(w("scanLink")) &&
     dialog.querySelector(".remote-qr button")?.textContent === w("copyPair") &&
@@ -477,7 +488,7 @@ async function directPairing() {
     "wrapped pairing exposed the link, showed a local code or omitted the copy action");
   closeCode();
   push({ direct: true, directTLS: true, joined: true, sealedRelay: true, on: true, connected: true, ai: true });
-  await until(() => query("#remote-status").textContent === w("remoteConnectedSealed"), "sealed mode did not return");
+  await until(() => about("hub").includes(w("hubFingerprint")), "sealed mode did not return");
   await guestPairing();
 }
 
@@ -652,14 +663,25 @@ async function catalogue() {
 }
 
 async function approvals() {
-  cards = ["inbox", "outbox"].map((box) => ({
+  const held = ["inbox", "outbox"].map((box) => ({
     id: box, box, status: "pending", created: "2026-01-01", node: "fixture",
     request: { effect: "read", action: "Look up", digest: "a", payload: { ref: rawJSON("9007199254740993") } },
     flags: [{ level: "warn", code: "secret" }],
     content: box === "inbox" ? { text: "demo", digest: "b" } : undefined,
   }));
   let open = true;
-  const boxes = setupBoxes({ visible: () => open, onPending() {}, title: () => w("chat"), isStopped: () => false });
+  const boxes = setupBoxes({ visible: () => open, onPending() {}, title: () => w("chat"), isStopped: () => false, appName: (id) => "App " + id.toUpperCase() });
+  // An app's own call says the app once, by its name; someone else asking for it is named.
+  cards = [["own", "a", "", "a"], ["found", "b", "goal-1", "the person"]].map(([id, app, folder, askedBy]) => ({
+    id, box: "outbox", status: "pending", created: "2026-01-01", node: "fixture", app, folder,
+    request: { effect: "write", digest: id, askedBy } }));
+  await boxes.poll();
+  await until(() => query("#held-cards").querySelectorAll(".card-meta").length === 2, "app calls not shown: " + query("#held-cards").textContent);
+  const metas = [...query("#held-cards").querySelectorAll(".card-meta")].map((m) => m.textContent);
+  check(metas.length === 2 && metas[0].includes("App A") && !metas[0].includes(w("cardAskedBy")),
+    "an app's own call named its app twice or by its id: " + JSON.stringify(metas));
+  check(metas[1].includes("App B / goal-1") && metas[1].includes(w("cardAskedBy") + " the person"), "lost who asked: " + metas[1]);
+  cards = held;
   await boxes.poll();
   const shown = query("#held").textContent;
   if (role === "legacy") check(shown.includes(w("reviewNumbers")), "rounded request number without warning");
@@ -996,6 +1018,8 @@ async function dialogue(runtime) {
   emit("turn", { turn: key, callReceipts: true });
   const progress = (kind, event, fields) => emit("progress", { kind, event, at: "2026-01-01T00:00:00Z", state: "completed", ...fields });
   const message = (id, text) => progress("message", claude ? "assistant" : "item.completed", { id, text });
+  const named = claude ? "Claude Code" : "Codex", begun = claude ? "init" : "turn.started";
+  progress("status", begun, { name: begun, state: "started", details: { runtime: named } });
   const ask = (id, args, native = false) => {
     emit("call", { id, name: native ? "permission" : "ask_user",
       arguments: native ? { tool_name: "AskUserQuestion", input: args } : args });
@@ -1013,8 +1037,10 @@ async function dialogue(runtime) {
   const long = "Reviewing a long timer description. ".repeat(80) + "\nSecond line <img>";
   message("first", long);
   check(els.messages.querySelector(".msg.agent .msg-text")?.textContent === long, "truncated live reply");
+  check(els.messages.querySelector(".msg.agent .msg-meta > span:not(.icon)")?.textContent === named, runtime + " reply not named by its runtime");
   els.messages.scrollTop = 0;
   const first = ask("a", { question: "What to time?", options: ["Tea", "Dinner"], multiple: true });
+  check(first.querySelector(".question-source")?.textContent === named + " · " + w("questionForYou"), runtime + " question not named by its runtime");
   const jump = root.querySelector(".jump-request");
   check(jump?.checkVisibility(), "missing shortcut to the question");
   jump.click();
@@ -1032,10 +1058,13 @@ async function dialogue(runtime) {
     { question: "Sound?", header: "Timer", options: [{ label: "Bell", description: "Ring once" }, { label: "Chime" }] },
     { question: "Colors?", options: [{ label: "Blue" }, { label: "Teal" }], multiSelect: true },
   ] } : { question: "Sound?", options: ["Bell", "Chime"] }, claude);
+  if (claude) progress("tool", "stream_event", { id: "read", state: "started", name: "read_app" });
   progress("tool", claude ? "assistant" : "item.started",
     { id: "read", state: "started", name: "read_app", details: { path: "index.html" } });
-  check(document.activeElement === draft && root.querySelector(".progress-row")?.textContent.includes("index.html"),
+  check(document.activeElement === draft && [...root.querySelectorAll(".progress-row")].some((row) => row.textContent.includes("index.html")),
     "progress interrupted the pending answer");
+  check([...root.querySelectorAll(".progress-row")].filter((row) => row.textContent.includes(w("stepRead"))).length === 1,
+    runtime + " tool shown twice as it started");
   second.querySelector("input[type=radio]").click();
   for (const choice of second.querySelectorAll("input[type=checkbox]")) choice.click();
   // The runtime can receive the answer and finish before the POST returns.
@@ -1466,6 +1495,17 @@ async function focusedWork() {
   }
   await open("app=a", "a");
   await changed(() => launcher("a"), "single app actions unavailable");
+  // With a call waiting, the handle says so and opens on it.
+  cards = [{ id: "held-a", box: "outbox", status: "pending", created: "2026-01-01", node: "fixture", app: "a",
+    request: { effect: "write", action: "Send", digest: "a", payload: {} }, flags: [] }];
+  document.dispatchEvent(new Event("visibilitychange"));
+  await changed(() => launcher("a").getAttribute("aria-label").endsWith(w("waiting", "1")), "the handle didn't say a call waits");
+  launcher("a").click();
+  await changed(() => drawer.open && !query("#work-feed").hidden, "the panel opened away from what waits");
+  cards = [];
+  document.dispatchEvent(new Event("visibilitychange"));
+  query("#chat-close").click();
+  await changed(() => !drawer.open && !launcher("a").getAttribute("aria-label").includes(w("waiting", "1")), "the decided call still waits");
   const pick = query("#pick-work");
   const choice = (id) => query('#work-picker[open] button[data-app="' + id + '"]');
   check(pick.hidden, "single app asked for a destination");
@@ -1649,7 +1689,7 @@ async function freshHome() {
   };
   await back("settings", "#part-codex");
   check(!query("#part-creator").checked && !query("#part-claude-code").checked && !query("#part-claude-code").disabled, "wrong switches");
-  check(query("#part-codex").disabled && query("#part-codex-about").textContent === w("partMissing", "Codex"), "offered an agent that isn't here");
+  check(query("#part-codex").disabled && query("#part-codex-about").textContent === w("partNoPath", "Codex"), "offered an agent that isn't here");
   query("#part-creator").click();
   await until(() => query("#part-creator").checked && !query("#part-creator").disabled, "Creator stayed off");
   check(JSON.stringify(body("/shell/parts", "PUT")) === '{"creator":true}', "another part was changed");

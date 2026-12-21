@@ -151,7 +151,7 @@ func TestWorkTurn(t *testing.T) {
 			{"id":"review","title":"Reviewer","context":["private role"],"answer":true,"exports":["demo_send"]}]}}`)
 	id, _ := next(t, ch, "turn").data["turn"].(string)
 	waitFile(t, filepath.Join(out, "ready"))
-	if waitFile(t, filepath.Join(out, "prompt")) != "private task\n\ndoc/picture.png" || waitFile(t, filepath.Join(out, "instructions")) != "private detail" {
+	if waitFile(t, filepath.Join(out, "prompt")) != "private task\n\ndoc/picture.png" || waitFile(t, filepath.Join(out, "instructions")) != "Context item 1:\nprivate detail" {
 		t.Fatal("lost description, attachment or context")
 	}
 	ts := e.s.turns
@@ -160,7 +160,7 @@ func TestWorkTurn(t *testing.T) {
 	ts.mu.Unlock()
 	spec := tr.spec
 	if spec.App != "demo" || spec.driver.Kind != "claude-code" || !spec.Keep || !spec.SkipUnavailable || spec.Folder != "notes" ||
-		spec.Graph.MostAsks != 2 || spec.Graph.Nodes[1].Run == nil || spec.Graph.Nodes[1].Instructions[0] != "private role" ||
+		spec.Graph.MostAsks != 2 || spec.Graph.Nodes[1].Run == nil || spec.Graph.Nodes[1].Instructions[0] != "Context item 1:\nprivate role" ||
 		len(spec.uses) != 1 || spec.uses[0].on || spec.uses[0].wait != 30*time.Second {
 		t.Fatal("misrouted work or bypassed the gate")
 	}

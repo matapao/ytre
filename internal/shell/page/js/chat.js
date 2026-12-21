@@ -11,7 +11,7 @@ import { replyText } from "./reply.js";
 import { questionCard, questionHistory } from "./questions.js";
 import { subagentCount, elapsed, eventDetails, progressLabel, Timeline } from "./progress.js";
 // ----------------------------------------------------------------- gen ---
-// Whether gen has a driver that can run now (GET /shell/runtimes). Which one answers, no conversation learns.
+// Whether gen has a driver that can run now (GET /shell/runtimes). A turn's first record names the one that answers.
 let available = false;
 let availableKnown = false;
 let availableError = "";
@@ -103,9 +103,12 @@ export class Conversation {
         this.savedMessages = 0;
         /** What the status line says when nothing waits. */
         this.doing = "";
+        /** The runtime the turns named: a session goes on with the one that started it. */
+        this.runtime = "";
         this.els = els;
         this.o = o;
         this.state = this.load();
+        this.runtime = text([...this.state.messages].reverse().find((m) => m.by)?.by);
         conversations.add(this);
         for (const [el, key] of [
             [els.newButton, "newConversation"],
@@ -158,6 +161,7 @@ export class Conversation {
             if (this.busy)
                 return;
             this.state = { messages: [], running: null, asks: [] };
+            this.runtime = "";
             this.storageWarning.hidden = true;
             this.save();
             this.renderNote();
@@ -300,9 +304,19 @@ export class Conversation {
     }
     // ---------------------------------------------------------- messages ---
     add(role, msg, extra = {}) {
-        this.state.messages.push({ role, text: msg, at: new Date().toISOString(), ...extra });
+        const named = isRecord(extra.progress?.details) ? text(extra.progress.details.runtime) : "";
+        if (named && named !== this.runtime) {
+            this.runtime = named;
+            this.updateComposer();
+        }
+        const by = role === "user" ? "" : this.runtime;
+        this.state.messages.push({ role, text: msg, at: new Date().toISOString(), ...(by && { by }), ...extra });
         this.save();
         this.renderMessages();
+    }
+    /** The runtime this conversation's turns named, or else `otherwise`. */
+    who(otherwise = w("agent")) {
+        return this.runtime || otherwise;
     }
     nearEnd() {
         const list = this.els.messages;
@@ -334,11 +348,11 @@ export class Conversation {
             if (m.role === "user" || m.progress?.event === "done")
                 this.timeline.reset();
             if (m.exchange) {
-                list.insertBefore(questionHistory(w("agent"), m.exchange), before);
+                list.insertBefore(questionHistory(m.by || w("agent"), m.exchange), before);
                 continue;
             }
             if (m.progress && m.role === "note") {
-                this.timeline.append(list, before, m.progress, w("agent"));
+                this.timeline.append(list, before, m.progress, m.by || w("agent"));
                 continue;
             }
             const allowed = m.allowed;
@@ -346,7 +360,7 @@ export class Conversation {
                 appendDecision(list, before, m.text, m.at, allowed);
                 continue;
             }
-            const names = { user: w("you"), agent: w("agent"), error: w("didntFinish"), note: "" };
+            const names = { user: w("you"), agent: m.by || w("agent"), error: w("didntFinish"), note: "" };
             const who = names[m.role] ?? "";
             list.insertBefore(h("div", { class: "msg " + m.role }, who || m.at ? h("div", { class: "msg-meta" }, m.role === "agent" && icon(icons.assistant), who ? h("span", { text: who }) : null, m.at ? timeEl(m.at) : null, m.progress && eventDetails(m.progress), m.role === "agent" && copyMessage(m.text)) : null, h("div", { class: "msg-text" }, m.role === "agent" ? replyText(m.text) : m.text)), before);
         }
@@ -396,12 +410,12 @@ export class Conversation {
             card.classList.add("ask-card");
             card.dataset.ask = a.id;
             card.tabIndex = -1;
-            const label = w("agent") + " · " + w("questionForYou");
+            const label = this.who() + " · " + w("questionForYou");
             card.setAttribute("aria-label", label);
             card.prepend(h("div", { class: "question-source", text: label }));
             return card;
         }
-        const title = permissionTitle(w("agent"), a.tool);
+        const title = permissionTitle(this.who(), a.tool);
         title.id = `ask-${this.o.key}-${a.id}`;
         const disabled = this.answering.has(a.id);
         return h("div", { class: "ask-card", dataset: { ask: a.id }, role: "group", tabindex: -1, "aria-labelledby": title.id }, title, reviewInput(a.tool, a.input), h("div", { class: "ask-actions" }, h("button", { type: "button", disabled, class: "button primary", text: w("allowOnce"), onclick: () => void this.answerAsk(a, true) }), h("button", { type: "button", disabled, class: "button", text: w("deny"), onclick: () => void this.answerAsk(a, false) })));
@@ -609,7 +623,7 @@ export class Conversation {
         stop.disabled = Boolean(this.state.running?.stopping);
         send.disabled = !this.canSend();
         input.disabled = Boolean(this.o.blocked?.());
-        input.placeholder = w("askAgent", w("agent"));
+        input.placeholder = w("askAgent", this.who());
         newButton.disabled = this.busy;
     }
     setBusy(on) {
@@ -710,7 +724,7 @@ export class Conversation {
                     }
                     if (!running.stopping)
                         this.status(d.kind === "tool" && d.state === "started" ?
-                            progressLabel(d, w("agent")) : w("working"));
+                            progressLabel(d, this.who()) : w("working"));
                     return;
                 }
                 case "activity":
@@ -865,7 +879,7 @@ export class Conversation {
             this.add("agent", w("noAnswer"));
         if (d.durationMs !== undefined)
             this.add("note", "", { progress: {
-                    event: "done", kind: "status", name: w("agent"), state: d.cancelled ? "stopped" : d.ok ? "completed" : "failed",
+                    event: "done", kind: "status", name: this.who(), state: d.cancelled ? "stopped" : d.ok ? "completed" : "failed",
                     details: { duration_ms: d.durationMs },
                 } });
         this.save();

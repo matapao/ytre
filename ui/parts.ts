@@ -54,7 +54,7 @@ export function setupParts(now: () => Parts, changed: (parts: Parts) => void, fi
   };
 
   const driver = (a: Agent, first: boolean): HTMLElement => {
-    const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [w(a.found ? "partAgent" : "partMissing", a.name)],
+    const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [w(a.found ? "partAgent" : a.program ? "partMissing" : "partNoPath", a.name)],
       (on) => ({ agents: { [a.runtime]: on } }));
     if (fixed) return sw;
     const id = "part-" + a.runtime + "-program";

@@ -2,7 +2,7 @@
 
 Starts the drivers ytre coordinates for gen and reports what they do. A driver is an agent runtime on the computer, Claude Code or Codex, run from the program at the path the person gives in Settings. ytre looks for no program anywhere else.
 
-Each turn goes to the first driver, in the person's order, whose program is at its path; a session goes on with the driver that started it ([runtimes.go](runtimes.go)). Callers name gen and never learn which driver answered.
+Each turn goes to the first driver, in the person's order, whose program is at its path; a session goes on with the driver that started it ([runtimes.go](runtimes.go)). An app names gen and never learns which driver answered; the person sees it in their own turns.
 
 It also says which MCP servers a driver the person turned on reaches, from the driver's own config: Claude Code's settings file, or what `codex mcp list --json` prints when run from the path in Settings ([servers.go](servers.go)). It starts nothing else to find out, and the shell copies the keys without showing them. It names the files and folders a driver reads in the folder it works in, which the shell keeps out of an app's folders. No package outside this one names a driver.
 
@@ -14,6 +14,7 @@ It starts the program headless. The prompt goes in on its input, and its events 
 | **ytre's tools** | allowed | approved |
 | **Instructions** | in a file | before the prompt |
 | **Model and session** | as asked | as asked |
+| **Partial messages** | in the person's own turns, to show a tool as it starts | none |
 
 Everything else comes from the person's own config for the driver: its sandbox, its permission mode, its other tools and MCP servers. In the shell's own turns, the chat and Creator, Claude Code's permission questions go to the person through the shell. In an app's turn nobody answers them, so Claude Code refuses what would need an answer. The arguments are in `args` in [headless.go](headless.go).
 
@@ -25,7 +26,7 @@ Everything else comes from the person's own config for the driver: its sandbox, 
 - No window opens on Windows.
 - A model or session is a plain ID, never a flag. On Windows, arguments `cmd.exe` would interpret are refused.
 - An error says what failed, never which driver.
-- What an app sees of a turn is one line at a time. The person sees records made for display, without reasoning, and commands that seem to have credentials are hidden.
+- What an app sees of a turn is one line at a time: what the driver says, or which tool it uses. The person sees records made for display, the first naming the driver, without reasoning, and commands that seem to have credentials are hidden.
 
 **Relies on** the shell for the turn's token, the folder it works in and the person's order, and on the gates for every call the turn makes on ytre's MCP server.
 

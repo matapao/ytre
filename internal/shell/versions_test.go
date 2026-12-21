@@ -281,6 +281,115 @@ func TestUndoneTransactionTakesBackVersions(t *testing.T) {
 
 // A journal an earlier release left is finished, and the history folder
 // stays as it is.
+// An update cut off after it took effect is finished at the next start: what
+// the old folder held that is no app's is set aside, and the old files go.
+func TestCommittedUpdateFinishes(t *testing.T) {
+	e := newShell(t)
+	old := appDir(e.data, "demo") + ".previous"
+	backupWrite(t, filepath.Join(old, ".git", "config"), "[core]")
+	backupWrite(t, filepath.Join(old, "index.html"), "old")
+	backupWrite(t, journal(e.data, "demo"), committedAside)
+	if err := recoverUpdates(e.data); err != nil {
+		t.Fatal(err)
+	}
+	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", ".git", "config"), "[core]")
+	if exists(old) || exists(journal(e.data, "demo")) {
+		t.Fatal("the old folder or the journal stayed")
+	}
+	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
+}
+
+// Old files that can't be removed stop neither the start nor the app: the
+// journal stays, and the app's next update waits for them.
+func TestLeftoversDontStopTheStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder's mode doesn't keep what is in it on Windows")
+	}
+	e := newShell(t)
+	backupWrite(t, filepath.Join(appDir(e.data, "demo")+".previous", "index.html"), "old")
+	held := filepath.Dir(appDir(e.data, "demo"))
+	if err := os.Chmod(held, 0o500); err != nil { //nolint:gosec // G302: a folder nothing can be removed from, as the test needs
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(held, 0o700) }) //nolint:gosec // G302: lets the test's folder go
+	backupWrite(t, journal(e.data, "demo"), committed)
+	if err := recoverUpdates(e.data); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(journal(e.data, "demo")) {
+		t.Fatal("the journal went with old files left")
+	}
+	if err := recoverUpdate(e.data, "demo"); !errors.Is(err, errLeftToRemove) {
+		t.Fatalf("the next update: %v", err)
+	}
+	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
+}
+
+// Of each name set aside, the first and the last stay, also when the one
+// before the last was left read-only, and a name like a kept one's is its own.
+func TestSetAsideKeepsFirstAndLast(t *testing.T) {
+	e := newShell(t)
+	dir, aside := appDir(e.data, "demo"), filepath.Join(revDir(e.data, "demo"), "aside")
+	for i, body := range []string{"first", "second", "third"} {
+		backupWrite(t, filepath.Join(dir, ".cache", "mod", "file"), body)
+		backupWrite(t, filepath.Join(dir, ".cache.last", "file"), body)
+		if i == 1 && runtime.GOOS != "windows" {
+			for _, ro := range []string{filepath.Join(dir, ".cache", "mod"), filepath.Join(dir, ".cache")} {
+				if err := os.Chmod(ro, 0o500); err != nil { //nolint:gosec // G302: what a tool leaves read-only
+					t.Fatal(err)
+				}
+			}
+		}
+		revMu.Lock()
+		err := setAside(e.data, "demo", dir)
+		revMu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	backupCheck(t, filepath.Join(aside, ".cache", "mod", "file"), "first")
+	backupCheck(t, filepath.Join(aside, "last", ".cache", "mod", "file"), "third")
+	backupCheck(t, filepath.Join(aside, ".cache.last", "file"), "first")
+	backupCheck(t, filepath.Join(aside, "last", ".cache.last", "file"), "third")
+	if names := entryNames(t, aside); !slices.Equal(names, []string{".cache", ".cache.last", "last"}) {
+		t.Fatalf("aside holds %v", names)
+	}
+	// What is read-only in it goes with the app, also under a folder that
+	// can't be read or whose name isn't UTF-8.
+	if runtime.GOOS != "windows" {
+		odd := filepath.Join(aside, ".cache", "mod", "ble")
+		if runtime.GOOS == "linux" {
+			odd = filepath.Join(aside, ".cache", "mod", string([]byte{0xe6})+"ble") // not UTF-8, a name macOS refuses
+		}
+		backupWrite(t, filepath.Join(odd, "deep", "file"), "x")
+		for _, ro := range []struct {
+			dir  string
+			mode os.FileMode
+		}{{filepath.Join(odd, "deep"), 0o500}, {odd, 0o500}, {filepath.Join(aside, ".cache", "mod"), 0o500}, {filepath.Join(aside, ".cache"), 0o300}} {
+			if err := os.Chmod(ro.dir, ro.mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	body, headers := e.deleteRequest("demo")
+	if res, b := e.do("DELETE", "/shell/apps/demo", body, headers); res.StatusCode != 204 || exists(revDir(e.data, "demo")) {
+		t.Fatalf("deleting it: %d %s", res.StatusCode, b)
+	}
+}
+
+func entryNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
 func TestJournalFromBefore(t *testing.T) {
 	e := newShell(t)
 	repo := revDir(e.data, "demo")

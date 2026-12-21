@@ -183,17 +183,22 @@
               <label class="switch-row" id="remote-direct-row" hidden>
                 <input type="checkbox" role="switch" id="remote-direct" />
                 <span>
-                  <strong id="remote-direct-label">Directly: devices on this network or your VPN</strong>
+                  <strong id="remote-direct-label">Direct</strong>
                   <span class="muted" id="remote-direct-status"></span>
                 </span>
               </label>
               <label class="switch-row" id="remote-master" hidden>
                 <input type="checkbox" role="switch" id="remote-on" />
                 <span>
-                  <strong id="remote-on-label">Through the @NAME@ hub: devices anywhere</strong>
+                  <strong id="remote-on-label">Hub</strong>
                   <span class="muted" id="remote-status"></span>
                 </span>
               </label>
+              <details class="exact remote-about" id="remote-about" hidden>
+                <summary id="remote-about-title">Details</summary>
+                <p id="remote-about-direct" hidden></p>
+                <p id="remote-about-hub" hidden></p>
+              </details>
               <!-- The devices paired, each with the apps it reaches; and adding one (remote.ts). -->
               <div class="devices-card" id="remote-devices-card" hidden>
                 <div class="devices-head">

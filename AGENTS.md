@@ -24,7 +24,7 @@ go vet ./... && GOOS=windows go vet ./...
 golangci-lint run                  # v2
 go test -race -shuffle=on -count=1 ./...
 go mod tidy -diff
-npm ci --ignore-scripts && npm run check && npm run build && npm test
+pnpm install --frozen-lockfile --ignore-scripts && pnpm run check && pnpm run build && pnpm test
 git diff --exit-code -- internal/shell/page/js
 ```
 
@@ -50,7 +50,7 @@ go build -o "$work/ytre" .
 - Every word of the interface is in `ui/words.ts`, plain, in English and Bokmål.
 - Prefer the Go standard library. Stay within pinned indre, the MCP Go SDK, `x/oauth2`, NATS with JWT
   and nkeys, `x/crypto/acme` and coder/websocket. The NATS server is for tests only. The
-  page has no dependencies, and npm brings only `typescript`, to compile it. What it is served must run on the browsers
+  page has no dependencies, and pnpm brings only `typescript`, to compile it. What it is served must run on the browsers
   in `ui/README.md`. After a change of dependencies, run `python3 -I installers/notices.py`.
 - Name and justify each lint suppression.
 - Never send secrets through pages, prompts, logs or approval cards.

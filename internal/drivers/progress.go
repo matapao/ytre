@@ -12,6 +12,7 @@ import (
 // The shell applies its normal credential redaction before retaining them.
 type reporter struct {
 	emit      func(map[string]any)
+	runtime   string // what Settings call the driver, for the person's own turn
 	subagents subagents
 	tools     map[string]string
 	endpoint  string // ytre's MCP server's address, and its token there: never shown
@@ -119,6 +120,15 @@ func (p *reporter) start(id, name string, in, d fields) {
 	switch name {
 	case "Bash", "command_execution":
 		detail(d, "command", str(in, "command"))
+	case "ToolSearch", "WebSearch":
+		detail(d, "query", str(in, "query"))
+	case "Grep", "Glob":
+		detail(d, "query", str(in, "pattern"))
+		detail(d, "path", str(in, "path"))
+	case "WebFetch":
+		detail(d, "path", str(in, "url"))
+	case "Task", "Agent":
+		detail(d, "note", str(in, "description"))
 	case "Read", "Write", "Edit", "MultiEdit":
 		detail(d, "path", str(in, "file_path"))
 		numbers(d, in, "offset", "limit")
@@ -184,7 +194,11 @@ func (p *reporter) finish(id string, content any, d fields) string {
 		// The owner sees their response in the question card, with its
 		// own ordered receipt. Never duplicate the answer in telemetry.
 		return toolName(name)
-	case "mcp__webapps__read_app", "mcp__webapps__deploy_app", "mcp__webapps__install_app", "mcp__webapps__read_source":
+	case "ToolSearch":
+		return name // the runtime's own tool definitions, which its query names
+	case "mcp__webapps__read_app", "mcp__webapps__deploy_app", "mcp__webapps__install_app", "mcp__webapps__read_source",
+		"mcp__webapps__list_apps", "mcp__webapps__app_history", "mcp__webapps__app_changes", "mcp__webapps__restore_version":
+		// ytre's own answers about the person's apps, as the apps' files are shown.
 		if size <= maxToolText {
 			detail(d, "output", text+parts.String())
 			return toolName(name)
@@ -227,6 +241,9 @@ func (p *reporter) read(runtime string, ev fields) {
 		default:
 			return
 		}
+		if name == "status" && ev["status"] == "requesting" {
+			return // before each request to the model: the turn's own clock says as much
+		}
 		state := "updated"
 		if name == "init" || name == "task_started" {
 			state = "started"
@@ -249,6 +266,9 @@ func (p *reporter) read(runtime string, ev fields) {
 			if s := str(ev, k); displayID(s) {
 				d[k] = s
 			}
+		}
+		if name == "init" && p.runtime != "" {
+			d["runtime"] = p.runtime
 		}
 		if tool := toolName(str(ev, "last_tool_name")); displayID(tool) {
 			d["tool"] = tool
@@ -277,6 +297,22 @@ func (p *reporter) read(runtime string, ev fields) {
 		}
 		numbers(d, ev, "elapsed_time_seconds")
 		p.send("tool", event, id, "updated", toolName(str(ev, "tool_name")), "", d)
+	case "stream_event":
+		// Of the partial messages, only a tool's start, before its input is written.
+		e := object(ev["event"])
+		c := object(e["content_block"])
+		if e["type"] != "content_block_start" || c["type"] != "tool_use" {
+			return
+		}
+		if parent := str(ev, "parent_tool_use_id"); displayID(parent) {
+			d["parent_id"] = parent
+			p.agentTask(parent, "", "", true, d)
+		}
+		name, id := str(c, "name"), str(c, "id")
+		if displayID(id) {
+			p.tools[id] = name
+		}
+		p.send("tool", event, id, "started", toolName(name), "", d)
 	case "assistant", "user":
 		if ev["error"] != nil {
 			p.send("error", event, "", "failed", "", failure(ev, d), d)
@@ -332,6 +368,9 @@ func (p *reporter) codex(event string, ev fields) {
 		d := fields{}
 		if model := str(ev, "model"); displayID(model) {
 			d["model"] = model
+		}
+		if p.runtime != "" {
+			d["runtime"] = p.runtime
 		}
 		p.send("status", event, "", "started", event, "", d)
 	case "turn.failed", "error":

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -150,7 +151,7 @@ func (req *workRequest) turn(app string) (turnSpec, error) {
 			if n.ID == "" {
 				return turnSpec{}, errors.New("a route node needs an id")
 			}
-			node := graphNode{ID: n.ID, Title: n.Title, Description: n.Description, Instructions: n.Context, Exports: n.Exports, Input: n.Input}
+			node := graphNode{ID: n.ID, Title: n.Title, Description: n.Description, Instructions: numbered(n.Context), Exports: n.Exports, Input: n.Input}
 			if n.ID == g.Entry {
 				found = true
 				spec.Instructions = append(spec.Instructions, n.Context...)
@@ -164,7 +165,21 @@ func (req *workRequest) turn(app string) (turnSpec, error) {
 		}
 		spec.Graph = g
 	}
+	spec.Instructions = numbered(spec.Instructions)
 	return spec, nil
+}
+
+// numbered names each context item by its place, so a description can point
+// at one apart from the context a driver adds of its own.
+func numbered(items []string) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = fmt.Sprintf("Context item %d:\n%s", i+1, item)
+	}
+	return out
 }
 
 // A choice returns data to its app. It cannot dispatch the chosen work.

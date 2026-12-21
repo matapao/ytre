@@ -785,9 +785,28 @@ function present(r: Remote): boolean {
   return r.direct !== undefined || r.joined;
 }
 
-function directStatus(r: Remote): string {
+/** The direct switch's line: what it is for, or the warning while it runs unencrypted. */
+function directLine(r: Remote): string {
+  return w(r.direct && !r.directTLS ? "directPlain" : "directWhat");
+}
+
+/** What the direct way means for the connection, in full. */
+function directAbout(r: Remote): string {
   if (r.direct) return w(r.directTLS ? "directOn" : "directLegacy");
-  return w("directOff") + " " + w(r.directTLS === false ? "directUpgrade" : "directOn");
+  return w(r.directTLS === false ? "directUpgrade" : "directOn");
+}
+
+/** The hub switch's line: a change under way, or what it is for. */
+function hubLine(r: Remote): string {
+  if (switchingHub !== undefined) return w(switchingHub ? "remoteJoining" : "remoteDisconnecting");
+  if (r.reconnect) return w("remoteReconnect");
+  if (!r.joined) return w(r.canJoin ? "hubWhat" : "remoteNotJoined");
+  return w(r.on && !r.connected ? "remoteOffline" : "hubWhat");
+}
+
+/** What the hub can read, and how a device pairs through it, in full. */
+function hubAbout(r: Remote): string {
+  return r.sealedRelay ? w("hubSealed") + " " + w(r.wrappedRelay ? "hubWrapped" : "hubFingerprint") : w("hubPlain");
 }
 
 function switchDirect(on: boolean): void {
@@ -837,17 +856,13 @@ function renderMenu(r: Remote): void {
     return;
   }
   const devices = r.devices ?? [];
-  const relay = switchingHub !== undefined ? w(switchingHub ? "remoteJoining" : "remoteDisconnecting")
-    : r.reconnect ? w("remoteReconnect")
-    : !r.on ? w("remoteSwitchedOff") : r.connected ? w("remoteStatusOn") : w("remoteStatusOffline");
   const asking = devices.filter((d) => !d.approved);
   const live = devices.filter((d) => d.approved && d.connected);
   const error = errors.stream || errors.change;
   const parts: (HTMLElement | null)[] = [
-    away ? null : menuSwitch("direct", w("directSwitch"), directStatus(r), r.direct === true, switchDirect),
+    away ? null : menuSwitch("direct", w("directName"), directLine(r), r.direct === true, switchDirect),
     r.joined || r.reconnect
-      ? menuSwitch("on", w(r.sealedRelay ? "remoteSwitchSealed" : "remoteSwitch"), relay.split(": ").pop() ?? "",
-          switchingHub ?? r.on === true, switchHub, switchingHub !== undefined)
+      ? menuSwitch("on", w("hubName"), hubLine(r), switchingHub ?? r.on === true, switchHub, switchingHub !== undefined)
       : null,
     asking.length
       ? h("section", null, h("h3", { text: w("remoteAsking") }),
@@ -926,19 +941,21 @@ function render(r: Remote): void {
   $("remote-direct-row").hidden = away || r.direct === undefined;
   renderAssistants(r);
   $("remote-direct", HTMLInputElement).checked = r.direct === true;
-  $("remote-direct-status").textContent = directStatus(r);
+  $("remote-direct-status").textContent = directLine(r);
   // The hub's switch, there to see either way: greyed until it is set up.
   const usable = r.joined || r.canJoin === true;
   $("remote-master").hidden = r.direct === undefined && !usable;
   $("remote-master").classList.toggle("disabled", !usable);
   $("remote-on", HTMLInputElement).disabled = !usable || switchingHub !== undefined;
   $("remote-on", HTMLInputElement).checked = switchingHub ?? r.on === true;
-  $("remote-on-label").textContent = w(r.sealedRelay ? "remoteSwitchSealed" : "remoteSwitch");
-  $("remote-status").textContent = switchingHub !== undefined ? w(switchingHub ? "remoteJoining" : "remoteDisconnecting")
-    : r.reconnect ? w("remoteReconnect")
-    : !r.joined ? w(r.canJoin ? "remoteCanJoin" : "remoteNotJoined")
-    : !r.on ? w("remoteSwitchedOff") : !r.connected ? w("remoteOffline")
-    : w(r.wrappedRelay ? "remoteConnectedWrapped" : r.sealedRelay ? "remoteConnectedSealed" : "remoteConnected");
+  $("remote-status").textContent = hubLine(r);
+  // The full text of what each way means, folded away under the switches.
+  const aboutDirect = $("remote-about-direct"), aboutHub = $("remote-about-hub");
+  aboutDirect.hidden = $("remote-direct-row").hidden;
+  aboutDirect.replaceChildren(h("strong", { text: w("directName") }), " ", directAbout(r));
+  aboutHub.hidden = !usable;
+  aboutHub.replaceChildren(h("strong", { text: w("hubName") }), " ", hubAbout(r));
+  $("remote-about").hidden = aboutDirect.hidden && aboutHub.hidden;
   const devices = r.devices ?? [];
   $("remote-devices-card").hidden = !present(r);
   $("remote-add", HTMLButtonElement).disabled = !anyWay(r);
@@ -1023,7 +1040,9 @@ async function listen(): Promise<void> {
 export function setupRemote(managing: boolean): void {
   away = managing;
   $("remote-title").textContent = w("remoteTitle");
-  $("remote-direct-label").textContent = w("directSwitch");
+  $("remote-direct-label").textContent = w("directName");
+  $("remote-on-label").textContent = w("hubName");
+  $("remote-about-title").textContent = w("remoteDetails");
   $("remote-devices-title").textContent = w("devicesTitle");
   $("remote-add").textContent = w("remoteAdd");
   $("remote-add").addEventListener("click", addDevice);

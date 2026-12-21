@@ -1159,7 +1159,8 @@ async function start() {
         }) });
     const chatVisible = () => !stopped && assistant.open && document.visibilityState === "visible";
     // Only the owner may see a combined queue across apps.
-    const boxes = !owns() ? null : setupBoxes({ visible: () => !stopped && document.visibilityState === "visible", onPending: setPendingTotal, title: panelTitle, isStopped: () => stopped });
+    const boxes = !owns() ? null : setupBoxes({ visible: () => !stopped && document.visibilityState === "visible", onPending: setPendingTotal, title: panelTitle, isStopped: () => stopped,
+        appName: (id) => { const app = apps.find((a) => a.id === id); return app ? appLabel(app) : id; } });
     const computer = seat
         ? {}
         : {

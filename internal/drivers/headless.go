@@ -88,6 +88,10 @@ func (h Headless) args(files string) ([]string, error) {
 		if h.PermissionTool != "" {
 			args = append(args, "--permission-prompt-tool", h.PermissionTool)
 		}
+		if h.OnProgress != nil {
+			// A tool's input can take minutes to write: the person sees it start.
+			args = append(args, "--include-partial-messages")
+		}
 		if len(h.Instructions) > 0 {
 			instructions := filepath.Join(files, "instructions.md")
 			if err := os.WriteFile(instructions, []byte(strings.Join(h.Instructions, "\n\n")), 0o600); err != nil {
@@ -176,7 +180,7 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 	var last string
 	var progress *reporter
 	if h.OnProgress != nil {
-		progress = &reporter{emit: h.OnProgress, tools: make(map[string]string), endpoint: h.MCPURL, token: h.Token}
+		progress = &reporter{emit: h.OnProgress, runtime: Name(h.Driver.Kind), tools: make(map[string]string), endpoint: h.MCPURL, token: h.Token}
 		h.OnActivity = nil
 	}
 	sc := bufio.NewScanner(out)
@@ -243,7 +247,7 @@ func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 			case "command_execution":
 				say("Running a command")
 			case "mcp_tool_call":
-				say(str(item, "tool"))
+				say("Using " + str(item, "tool"))
 			}
 		case "item.completed":
 			if str(item, "type") == "agent_message" {
@@ -284,7 +288,7 @@ func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 				*last = str(c, "text")
 				say(*last)
 			case "tool_use":
-				say(strings.TrimPrefix(str(c, "name"), "mcp__webapps__"))
+				say("Using " + strings.TrimPrefix(str(c, "name"), "mcp__webapps__"))
 			}
 		}
 	case "result":

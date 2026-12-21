@@ -22,5 +22,5 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 **Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, rooms, sealed rooms, wires, pairing, QR codes, comparing a version's files, what a device's home keeps open and setting up a computer.
 
 ```sh
-npm ci --ignore-scripts && npm run check && npm run build && npm test
+pnpm install --frozen-lockfile --ignore-scripts && pnpm run check && pnpm run build && pnpm test
 ```

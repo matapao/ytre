@@ -44,7 +44,7 @@ export function progressLabel(p: Progress, agent: string): string {
     case "ask_user": return w("questionForYou");
     case "thread.started": return w("stepContext");
     case "turn.started":
-    case "init": return agent;
+    case "init": return isRecord(p.details) && text(p.details.runtime) || agent;
     default: return text(p.name).replaceAll("_", " ") || text(p.event) || w("stepUpdate");
   }
 }
@@ -134,6 +134,14 @@ export class Timeline {
         list.insertBefore(progressRow(p, agent, start.step), before);
         return;
       }
+    }
+    const early = key && p.state === "started" ? this.open.get(key) : undefined;
+    if (early && early.step.name === p.name && !early.row.querySelector("[open], :focus")) {
+      // Claude Code names a tool before its input is written. The full record takes that row.
+      const row = progressRow(p, agent);
+      early.row.replaceWith(row);
+      this.open.set(key, { step: p, row });
+      return;
     }
     const row = list.insertBefore(progressRow(p, agent), before);
     if (key && p.state === "started") this.open.set(key, { step: p, row });
