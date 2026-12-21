@@ -95,6 +95,11 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 		writeJSON(w, 200, map[string]any{"name": rm.s.namer.Name(), "named": true})
 	case r.Method == http.MethodGet && p == "/shell/apps":
 		rm.seatApps(w, d, via)
+	case r.Method == http.MethodGet && p == "/shell/serving":
+		// The whole of it each time: what the home keeps open, and what of
+		// that a page serves now.
+		serve := rm.held(d)
+		writeJSON(w, 200, map[string]any{"serve": serve, "serving": rm.serving(d, serve)})
 	case r.Method == http.MethodGet && p == "/shell/views":
 		rm.s.listViews(w, d.ID, may)
 	case r.Method == http.MethodPost && p == "/shell/views":
@@ -106,6 +111,26 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// held is what d's home keeps open: each app d may serve that is installed
+// and declares operations. A device that may serve none opens none.
+func (rm *remote) held(d *Device) []string {
+	apps := []string{}
+	for _, app := range d.Serve {
+		if a, ok := rm.s.installed(app); ok && d.serves(app) && len(a.operations) != 0 {
+			apps = append(apps, app)
+		}
+	}
+	return apps
+}
+
+// serving is what of held, d's, a page on d serves now. Its home opens again
+// the page of any other, which closed or stopped answering.
+func (rm *remote) serving(d *Device, held []string) []string {
+	return slices.DeleteFunc(slices.Clone(held), func(app string) bool {
+		return rm.s.ops == nil || !rm.s.ops.Holding(app, rm.s.stamp(app, deviceActor(d.ID)))
+	})
 }
 
 // seesView says whether d may show and keep a view: one of apps it reaches,

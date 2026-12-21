@@ -135,3 +135,17 @@ Saving a layout grants no app access.
 
 On a public display, scan the steering QR and compare the six digits before choosing **Allow**.
 The phone controls the display. **Disconnect phones** ends steering.
+
+## Run a device without a person
+
+A computer with no screen can keep web apps open, to answer requests to them while no one is there. On Debian 13,
+install `chromium-headless-shell`, and the files in [installers/device](../installers/device/README.md):
+`ytre-device.service` in `/etc/systemd/system`, `ytre-device-open` in `/usr/libexec`, and `ytre-device.conf` in
+`/usr/lib/sysusers.d`. Then:
+
+1. Run `sudo systemd-sysusers` and `sudo install -d -o ytre-device -g ytre-device -m 0700 /var/lib/ytre-device`.
+2. In **Settings → Other devices**, choose **Add device**, its web apps, those to keep open, and **No one will be at
+   it: approve it now**, with its name.
+3. Run `sudo -u ytre-device sh -c 'umask 077; cat >/var/lib/ytre-device/ticket'`, paste the two lines the window
+   shows, and press Ctrl-D. The link works once, until the time the window gives.
+4. Run `sudo systemctl enable --now ytre-device`.

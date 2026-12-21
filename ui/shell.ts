@@ -22,7 +22,8 @@ import { endpoint, newView, showGuest, showWebView, viewPicture, webView, webVie
 import { SETTINGS, CREATOR, LAYOUTS, MAX_PANES, isWebView, viewKey, hashOf, makeKey, makeOf, sizesFor, viewOf, type Layout, type View } from "./layout.js";
 import { creatorMark, creatorStart } from "./creator.js";
 import { screen, phone } from "./steer.js";
-import { paneLabel, setupStage, standalone, type Stage } from "./stage.js";
+import { heldFrame, paneLabel, setupStage, standalone, type Stage } from "./stage.js";
+import { hold } from "./holding.js";
 import { makeEditor, editorKey, type Editor } from "./editor.js";
 import { setupTour, type Tour } from "./tour.js";
 import { assistantFunctions, type SavedView } from "./assistant.js";
@@ -1013,6 +1014,7 @@ async function start(): Promise<void> {
     $("welcome").hidden = true;
     for (const id of ["to-settings", "to-remote", "to-chat"]) $(id).hidden = !owns();
     if (!seat.edit) $("to-edit").hidden = true;
+    holdServed();
   }
   if (owns()) {
     if (local) setupBrowsers();
@@ -1208,6 +1210,39 @@ async function start(): Promise<void> {
   });
   void loadApps().then(() => pollStatus());
   void boxes?.poll();
+}
+
+/** On a device's home: keeps open the page of each app the device may serve, out of sight (holding.ts). */
+function holdServed(): void {
+  const box = h("div", { class: "holding", hidden: true, "aria-hidden": "true" });
+  document.body.append(box);
+  const slots = new Map<string, HTMLElement>();
+  const strings = (got: unknown, key: string): string[] => {
+    const list = isRecord(got) ? got[key] : undefined;
+    return Array.isArray(list) ? list.filter((v): v is string => typeof v === "string") : [];
+  };
+  hold({
+    open(id) {
+      const app = byID.get(id);
+      if (!app?.url) return false;
+      const slot = h("div", { class: "slot" });
+      slots.set(id, slot);
+      box.append(slot);
+      heldFrame(slot, app);
+      return true;
+    },
+    reload(id) {
+      const app = byID.get(id), slot = slots.get(id);
+      if (app?.url && slot) heldFrame(slot, app);
+    },
+    close(id) {
+      slots.get(id)?.remove();
+      slots.delete(id);
+    },
+  }, async () => {
+    const got = await api("/shell/serving");
+    return { serve: strings(got, "serve"), serving: strings(got, "serving") };
+  });
 }
 
 /** Identify the home first. An unavailable home must never resume a previous profile's session. */

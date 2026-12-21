@@ -186,6 +186,23 @@ async function openOnDevice(slot: HTMLElement, frame: HTMLIFrameElement, room?: 
   failed();
 }
 
+function appFrame(key: string, app?: App): HTMLIFrameElement {
+  return h("iframe", {
+    class: "app-frame", dataset: { app: key },
+    src: app?.url ?? "about:blank",
+    title: app?.name || key,
+    // An app may fill the screen, take a gamepad, play sound, copy to the clipboard and share, as it can in a tab
+    // of its own.
+    allow: "fullscreen; gamepad; autoplay; screen-wake-lock; clipboard-write; web-share",
+  });
+}
+
+/** Opens app's page in slot as the stage of a device's home opens it, for the home to hold (holding.ts). Once more,
+ *  it opens the page again. */
+export function heldFrame(slot: HTMLElement, app: App): void {
+  void openOnDevice(slot, appFrame(app.id, app));
+}
+
 export function setupStage(o: StageOptions): Stage {
   const stage = $("stage");
   let invitation = o.paired ? roomPage(location.hash) : undefined;
@@ -194,7 +211,8 @@ export function setupStage(o: StageOptions): Stage {
   // No credentials or commands cross the window boundary.
   if (o.paired) window.addEventListener("message", event => {
     if (!event.source || typeof event.data !== "string" || !event.data.startsWith("webapps:")) return;
-    for (const frame of stage.querySelectorAll<HTMLIFrameElement>("iframe[data-page]")) {
+    // The stage's frames, and those a device's home holds (heldFrame).
+    for (const frame of document.querySelectorAll<HTMLIFrameElement>("iframe[data-page]")) {
       if (frame.contentWindow === event.source && frame.dataset.page === event.origin) {
         launches.get(frame)?.(event.data);
         return;
@@ -319,14 +337,7 @@ export function setupStage(o: StageOptions): Stage {
     } else if (app?.starter && edit) {
       slot = h("div", { class: "slot starter" }, starterPreview(app.name, () => edit(key)));
     } else {
-      const frame = h("iframe", {
-        class: "app-frame", dataset: { app: key },
-        src: app?.url ?? "about:blank",
-        title: app?.name || key,
-        // An app may fill the screen, take a gamepad, play sound, copy to the clipboard and share, as it can in a tab
-        // of its own.
-        allow: "fullscreen; gamepad; autoplay; screen-wake-lock; clipboard-write; web-share",
-      });
+      const frame = appFrame(key, app);
       slot = h("div", { class: "slot" });
       if (o.paired && app) {
         const room = invitation?.app === key ? invitation.page : undefined;

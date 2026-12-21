@@ -132,6 +132,9 @@ type Device struct {
 	Apps []string `json:"apps,omitempty"`
 	// Edit: it may manage versions, copies and locks, but never start a turn.
 	Edit bool `json:"edit,omitempty"`
+	// Serve: the apps whose operations its pages may serve, each one it
+	// reaches. Its home keeps each one's page open (seat.go).
+	Serve []string `json:"serve,omitempty"`
 	// Manage: it stands in for this computer's own screen (managing.go), and
 	// reaches every app. Only a computer set up from its card gives it.
 	Manage bool `json:"manage,omitempty"`
@@ -158,6 +161,9 @@ type Device struct {
 func (d *Device) reaches(app string) bool {
 	return d.GuestView == "" && (d.All || slices.Contains(d.Apps, app))
 }
+
+// serves says whether the device's pages may serve app's operations.
+func (d *Device) serves(app string) bool { return d.reaches(app) && slices.Contains(d.Serve, app) }
 
 // remoteState is what the person and the devices change: state.json.
 type remoteState struct {
@@ -634,7 +640,7 @@ func (rm *remote) forgetApp(id string) error {
 	rm.switching.Lock()
 	defer rm.switching.Unlock()
 	rm.mu.Lock()
-	if !rm.code.All && slices.Contains(rm.code.Apps, id) {
+	if !rm.code.All && slices.Contains(rm.code.Apps, id) || slices.Contains(rm.code.Serve, id) {
 		rm.code = pairCode{}
 	}
 	// Pending OAuth grants have no chat yet. Used codes stay until expiry
@@ -671,6 +677,7 @@ func (rm *remote) forgetApp(id string) error {
 			continue
 		}
 		d.Apps = slices.DeleteFunc(d.Apps, func(app string) bool { return app == id })
+		d.Serve = slices.DeleteFunc(d.Serve, func(app string) bool { return app == id })
 		delete(d.Keys, id)
 	}
 	for _, a := range rm.assistants {
@@ -918,15 +925,15 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 	words := pageWords(r)
 	switch {
 	case d == nil:
-		devicePage(w, http.StatusUnauthorized, words.scan, "", false)
+		devicePage(w, http.StatusUnauthorized, words.scan, "", "")
 		return
 	case !d.Approved:
 		devicePage(w, http.StatusForbidden, rm.fill(words.waiting, d.Label),
-			`<p class="confirm">`+rm.confirmCode(d.ID)+`</p>`, true)
+			`<p class="confirm">`+rm.confirmCode(d.ID)+`</p>`, waitScript)
 		return
 	}
 	if status := rm.attachStatus(r, d, deviceHome); status != http.StatusOK {
-		devicePage(w, status, words.cantOpen, "", false)
+		devicePage(w, status, words.cantOpen, "", "")
 		return
 	}
 	rm.saw(d)
@@ -978,7 +985,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		rm.mu.Unlock()
 	}
 	if origin == "" {
-		devicePage(w, http.StatusServiceUnavailable, pageWords(r).cantOpen, "", false)
+		devicePage(w, http.StatusServiceUnavailable, pageWords(r).cantOpen, "", "")
 		return
 	}
 	rm.mu.Lock()
@@ -1073,7 +1080,7 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 		d == nil || gone(d) || !d.Approved || d.Revision != ps.revision || d.Direct != via.direct || !d.reaches(app) ||
 		via.proof != "" && !rm.bindAppLocked(via.proof, ps) {
 		rm.mu.Unlock()
-		devicePage(w, http.StatusForbidden, pageWords(r).scan, "", false)
+		devicePage(w, http.StatusForbidden, pageWords(r).scan, "", "")
 		return
 	}
 	if via.proof != "" {
@@ -1172,11 +1179,11 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		// asking home for another pass would loop until the browser gave up.
 		if r.URL.Path == web.Launch {
 			words := pageWords(r)
-			devicePage(w, http.StatusUnauthorized, words.noSession, `<a href="/">`+words.retry+`</a>`, false)
+			devicePage(w, http.StatusUnauthorized, words.noSession, `<a href="/">`+words.retry+`</a>`, "")
 			return
 		}
 		if home == "" || r.Method != http.MethodGet || r.Header.Get("Authorization") != "" || r.Header.Get("Upgrade") != "" {
-			devicePage(w, http.StatusUnauthorized, pageWords(r).scan, "", false)
+			devicePage(w, http.StatusUnauthorized, pageWords(r).scan, "", "")
 			return
 		}
 		//nolint:gosec // G710: home is this computer's own address, which directHost checked, or a random name of the shell's own
@@ -1186,7 +1193,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	}
 	if status := rm.attachStatus(r, d, app); status != http.StatusOK {
 		lease.RUnlock()
-		devicePage(w, status, pageWords(r).cantOpen, "", false)
+		devicePage(w, status, pageWords(r).cantOpen, "", "")
 		return
 	}
 	token := rm.deviceToken(d.ID, app, via.direct)
@@ -1376,11 +1383,18 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		text := words.pairPlain
 		rm.mu.Lock()
 		live := rm.code.accepts(code, via)
+		ready, label := live && rm.code.Approved, rm.code.Label
 		rm.mu.Unlock()
+		if ready {
+			// Approved as the person made it: the page sends it at once, as
+			// no one may be at the device to.
+			devicePage(w, 200, rm.fill(words.pairReady, label), readyForm(words, code), submitScript)
+			return
+		}
 		if live {
 			text = rm.fill(words.pair)
 		}
-		devicePage(w, 200, text, pairForm(words, code), false)
+		devicePage(w, 200, text, pairForm(words, code), "")
 	case http.MethodPost:
 		if !web.OriginIsOrAbsent(r, via.origin) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
@@ -1388,13 +1402,16 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		}
 		code := pairingCode(r.PostFormValue("code"))
 		label := deviceLabel(r.PostFormValue("name"))
-		if label == "" { // asked again, the code still good: it is how both ends will know the device
-			devicePage(w, http.StatusBadRequest, words.needName, pairForm(words, code), false)
+		rm.mu.Lock()
+		named := rm.code.accepts(code, via) && rm.code.Approved // named by the person, as they approved it
+		rm.mu.Unlock()
+		if label == "" && !named { // asked again, the code still good: it is how both ends will know the device
+			devicePage(w, http.StatusBadRequest, words.needName, pairForm(words, code), "")
 			return
 		}
 		id, secret, err := rm.redeem(code, label, via)
 		if err != nil {
-			devicePage(w, http.StatusForbidden, words.badCode, "", false)
+			devicePage(w, http.StatusForbidden, words.badCode, "", "")
 			return
 		}
 		via.issueCookie(w, deviceHome, id, secret)
@@ -1482,6 +1499,13 @@ func oneLine(s string, n int) string {
 	return line
 }
 
+// readyForm sends a code the person approved as they made it: the device has
+// the name they gave it then.
+func readyForm(words deviceWords, code string) string {
+	return `<form method="post" action="` + web.Pair + `"><input type="hidden" name="code" value="` + html.EscapeString(code) + `">` +
+		`<button>` + words.pairButton + `</button></form>`
+}
+
 // pairForm is the form a device pairs with: its name, as the person gives it,
 // and the code.
 func pairForm(words deviceWords, code string) string {
@@ -1492,8 +1516,9 @@ func pairForm(words deviceWords, code string) string {
 }
 
 // redeem uses the code: a new device by the name the person gave it,
-// reaching what the code said, waiting, and its secret at its home. Nothing
-// the browser says of itself is kept.
+// reaching what the code said, waiting unless the person approved it as they
+// made the code, and its secret at its home. Nothing the browser says of
+// itself is kept.
 func (rm *remote) redeem(code, label string, via deviceRoute) (id, secret string, err error) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
@@ -1513,9 +1538,12 @@ func (rm *remote) redeem(code, label string, via deviceRoute) (id, secret string
 	if via.proof != "" {
 		credential = via.proof
 	}
+	if pc.Approved {
+		label = pc.Label // the person named it as they approved it
+	}
 	rm.devices[id] = &Device{ID: id, Revision: 1, Label: label, All: pc.All, Apps: slices.Clone(pc.Apps), Edit: pc.Edit, GuestView: pc.GuestView,
-		Keys: map[string]string{deviceHome: credential}, Added: time.Now(), Direct: via.direct,
-		Manage: pc.manage, Approved: pc.manage} // it showed the password, and no one else could approve it
+		Serve: slices.Clone(pc.Serve), Keys: map[string]string{deviceHome: credential}, Added: time.Now(), Direct: via.direct,
+		Manage: pc.manage, Approved: pc.manage || pc.Approved} // manage: it showed the password, and no one else could approve it
 	if err := rm.saveLocked(); err != nil {
 		delete(rm.devices, id)
 		return "", "", err
@@ -1601,10 +1629,15 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 
 // A guest scope names just one saved View and gives no app access.
 type scope struct {
-	GuestView     string            `json:"guestView,omitempty"`
-	All           bool              `json:"all"`
-	Apps          []string          `json:"apps"`
-	Edit          bool              `json:"edit"`
+	GuestView string   `json:"guestView,omitempty"`
+	All       bool     `json:"all"`
+	Apps      []string `json:"apps"`
+	Edit      bool     `json:"edit"`
+	Serve     []string `json:"serve"`
+	// Approved: the person approves the device as they make the code, for
+	// one with no one at it, by the name they give it here.
+	Approved      bool              `json:"approved,omitempty"`
+	Label         string            `json:"label,omitempty"`
 	Revision      uint64            `json:"revision,omitempty"`
 	Installations map[string]string `json:"installations,omitempty"`
 	manage        bool              // never asked for: the setup alone gives it
@@ -1631,21 +1664,33 @@ func (s *shell) readScope(w http.ResponseWriter, r *http.Request) (scope, bool) 
 		}
 		return sc, true
 	}
+	sc.Label = deviceLabel(sc.Label)
+	if sc.Approved != (sc.Label != "") || sc.Approved && r.Method != http.MethodPost {
+		writeJSON(w, 400, map[string]any{"error": "a device approved now is new, and has a name"})
+		return sc, false
+	}
 	if sc.All {
 		sc.Apps = nil
-		return sc, true
 	}
-	slices.Sort(sc.Apps)
-	sc.Apps = slices.Compact(sc.Apps)
-	for _, app := range sc.Apps {
-		if _, ok := s.installed(app); !ok {
-			writeJSON(w, 404, map[string]any{"error": "no such app: " + app})
-			return sc, false
+	for _, list := range []*[]string{&sc.Apps, &sc.Serve} {
+		slices.Sort(*list)
+		*list = slices.Compact(*list)
+		for _, app := range *list {
+			if _, ok := s.installed(app); !ok {
+				writeJSON(w, 404, map[string]any{"error": "no such app: " + app})
+				return sc, false
+			}
 		}
 	}
-	if len(sc.Apps) == 0 {
+	if !sc.All && len(sc.Apps) == 0 {
 		writeJSON(w, 400, map[string]any{"error": "choose every app, or one at least"})
 		return sc, false
+	}
+	for _, app := range sc.Serve {
+		if !sc.All && !slices.Contains(sc.Apps, app) {
+			writeJSON(w, 400, map[string]any{"error": "a device serves only apps it opens: " + app})
+			return sc, false
+		}
 	}
 	return sc, true
 }
@@ -1729,6 +1774,9 @@ func (rm *remote) setRelay(ctx context.Context, on bool, reconnect string) (stat
 type pairLink struct {
 	Way  string `json:"way"` // direct or relay
 	Link string `json:"link"`
+	// Home: for a device approved as the code was made, its home that way,
+	// which it opens once paired, with no code.
+	Home string `json:"home,omitempty"`
 }
 
 // pairLinks is what a new device is connected with.
@@ -1800,6 +1848,9 @@ func (rm *remote) pairing(sc scope) (*pairLinks, int, error) {
 	out := &pairLinks{Code: pc.code, Until: pc.until, Links: []pairLink{}, Scope: pc.scope}
 	for _, base := range bases {
 		l := pairLink{Way: "direct", Link: base + web.Pair + "?code=" + pc.code}
+		if pc.Approved {
+			l.Home = base + "/"
+		}
 		if base == relay {
 			l.Way = "relay"
 			if conf.Wrap != "" {
@@ -1909,7 +1960,7 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 			if d.Manage {
 				return errors.New("a device that manages this computer reaches every app")
 			}
-			d.All, d.Apps, d.Edit = sc.All, sc.Apps, sc.Edit
+			d.All, d.Apps, d.Edit, d.Serve = sc.All, sc.Apps, sc.Edit, sc.Serve
 			for app := range d.Keys {
 				if app != deviceHome && !d.reaches(app) {
 					delete(d.Keys, app)
@@ -1979,6 +2030,7 @@ func (rm *remote) change(w http.ResponseWriter, id string, revision uint64, f fu
 			if rm.devices[id] != nil {
 				d.Approved = d.Approved && before.Approved
 				d.Edit = d.Edit && before.Edit
+				d.Serve = slices.DeleteFunc(slices.Clone(d.Serve), func(app string) bool { return !before.serves(app) })
 				if !before.All {
 					if d.All {
 						d.Apps = before.Apps
@@ -1998,8 +2050,8 @@ func (rm *remote) change(w http.ResponseWriter, id string, revision uint64, f fu
 // ------------------------------------------------- the device's pages ---
 
 type deviceWords struct {
-	scan, waiting, pair, pairPlain, label, needName, codeLabel, pairButton, badCode, cantOpen string
-	noSession, retry                                                                          string
+	scan, waiting, pair, pairPlain, pairReady, label, needName, codeLabel, pairButton, badCode, cantOpen string
+	noSession, retry                                                                                     string
 }
 
 // fill puts this computer's and the device's names in words, as text.
@@ -2021,6 +2073,7 @@ func pageWords(r *http.Request) deviceWords {
 			waiting:    "Dette er <strong>{device}</strong>. På <strong>{shell}</strong>: skriv inn denne koden for å godkjenne den. Kommer ikke koden fram der, så ikke godkjenn.",
 			pair:       "Koble denne enheten til <strong>{shell}</strong>, med engangskoden derfra.",
 			pairPlain:  "Koble til denne enheten, med engangskoden fra " + product + ".",
+			pairReady:  "Kobler denne enheten til <strong>{shell}</strong> som <strong>{device}</strong>.",
 			label:      "Hva kaller du enheten? Det er navnet den står med i " + product + ".",
 			needName:   "Gi enheten et navn først: det er slik du kjenner den igjen i " + product + ".",
 			codeLabel:  "Engangskode",
@@ -2036,6 +2089,7 @@ func pageWords(r *http.Request) deviceWords {
 		waiting:    "This is <strong>{device}</strong>. On <strong>{shell}</strong>, enter this code to approve it. If it doesn't ask for one there, don't approve it.",
 		pair:       "Connect this device to <strong>{shell}</strong>, with the one-time code from there.",
 		pairPlain:  "Connect this device, with the one-time code from " + product + ".",
+		pairReady:  "Connecting this device to <strong>{shell}</strong> as <strong>{device}</strong>.",
 		label:      "What do you call this device? It's the name " + product + " lists it by.",
 		needName:   "Give this device a name first: it's how you'll know it in " + product + ".",
 		codeLabel:  "One-time code",
@@ -2047,15 +2101,22 @@ func pageWords(r *http.Request) deviceWords {
 	}
 }
 
+// The device's pages' scripts, at most one a page: waitScript asks again
+// the moment the person decides (web.Wait); submitScript sends the page's
+// form once it is read.
+const (
+	waitScript   = `new EventSource("` + web.Wait + `").onmessage = () => location.reload();`
+	submitScript = `addEventListener("DOMContentLoaded", () => document.forms[0].submit());`
+)
+
 // devicePage is one of the device's own pages: fixed words, and more, the
-// shell's own markup; wait: the page asks again the moment the person
-// decides (web.Wait), its one script.
-func devicePage(w http.ResponseWriter, status int, text, more string, wait bool) {
+// shell's own markup, and script, one of the scripts above or none.
+func devicePage(w http.ResponseWriter, status int, text, more, script string) {
 	// Keep the ancestor restriction set by deviceHeaders or the app launch.
 	nonce, head := "", ""
-	if wait {
+	if script != "" {
 		nonce = randID()
-		head = `<script nonce="` + nonce + `">new EventSource("` + web.Wait + `").onmessage = () => location.reload();</script>`
+		head = `<script nonce="` + nonce + `">` + script + `</script>`
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

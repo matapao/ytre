@@ -704,6 +704,31 @@ func (s *session) served() []string {
 	return slices.DeleteFunc(slices.Clone(s.serving), func(n string) bool { return a.ops[n] == nil || !s.who.Grant.MayServe(a.id, n) })
 }
 
+// Holding says whether a page of app whose stamp is from is connected now and
+// serves at least one of app's operations.
+func (p *Pages) Holding(app, from string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	a := p.apps[app]
+	if a == nil {
+		return false
+	}
+	for _, s := range p.byID {
+		if s.who.App != app || s.who.From != from {
+			continue
+		}
+		s.mu.Lock()
+		held := s.conn != nil && !s.ended && slices.ContainsFunc(s.serving, func(n string) bool {
+			return a.ops[n] != nil && s.who.Grant.MayServe(app, n)
+		})
+		s.mu.Unlock()
+		if held {
+			return true
+		}
+	}
+	return false
+}
+
 // holders are the sessions that hold app's operation, the one that said so
 // last first, and those that are away after those that aren't.
 func (p *Pages) holders(app, name string) []*session {

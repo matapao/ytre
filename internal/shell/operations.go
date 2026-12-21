@@ -58,10 +58,13 @@ func (s *shell) stamp(app, who string) string {
 // actor is who made the request r: a device, or a page or the person here.
 func actor(r *http.Request) string {
 	if d, _ := r.Context().Value(deviceKey{}).(*Device); d != nil {
-		return "device\x00" + d.ID
+		return deviceActor(d.ID)
 	}
 	return "here\x00" + callerOf(r)
 }
+
+// deviceActor is the device id as an actor.
+func deviceActor(id string) string { return "device\x00" + id }
 
 // stateNow is app's document as it is now, as a state event.
 func (s *shell) stateNow(app string) []byte {
@@ -129,8 +132,13 @@ func (s *shell) operationsSocket(w http.ResponseWriter, r *http.Request) {
 			return operations.Identity{}, false
 		}
 		sum := sha256.Sum256([]byte(app + "\x00" + token))
-		// The app's page, here or on a device that reaches the app, has the app's own grant.
-		return operations.Identity{App: app, Grant: operations.AppGrant(app), From: who, Key: string(sum[:]), Current: current}, true
+		// The app's page has the app's own grant: here, and on a device that
+		// reaches the app, but there it serves only if the device may.
+		grant := operations.AppGrant(app)
+		if d != nil && !d.serves(app) {
+			grant.Serve = nil
+		}
+		return operations.Identity{App: app, Grant: grant, From: who, Key: string(sum[:]), Current: current}, true
 	}
 	if key, ok := r.Context().Value(roomDeviceKey{}).([32]byte); ok {
 		// Through the device's channel: a stream, bound to the device.

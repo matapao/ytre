@@ -1,0 +1,34 @@
+#!/bin/sh
+# Before each start of ytre-device.service, as the device's user: writes the page the browser opens, open.html, in
+# the device's folder, the one argument. The first time, the folder has the file ticket, which the person put there,
+# with two lines: the pre-approved link, which pairs the device once, and the device's home. The page forwards to the
+# link, and the ticket is removed. Every later start forwards to the home.
+set -eu
+umask 077
+dir=$1
+check() {
+	case $1 in
+	https://*) ;;
+	*)
+		echo "ytre-device-open: the ticket takes two https addresses, the link and then the home" >&2
+		exit 1
+		;;
+	esac
+}
+target=''
+if [ -f "$dir/ticket" ]; then
+	home=''
+	{ read -r target && read -r home; } <"$dir/ticket" || true
+	check "$target"
+	check "$home"
+	printf '%s\n' "$home" >"$dir/home"
+	rm -f "$dir/ticket"
+elif [ -f "$dir/home" ]; then
+	read -r target <"$dir/home" || true
+fi
+check "$target"
+# The address as an attribute: &, <, > and " escaped.
+escaped=$(printf '%s' "$target" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g')
+printf '<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=%s">\n' \
+	"$escaped" >"$dir/open.html.new"
+mv "$dir/open.html.new" "$dir/open.html"

@@ -2734,6 +2734,40 @@ body.resizing .app-frame {
   font-weight: 600;
 }
 
+/* What its pages keep open, and approving a device with no one at it: choices of their own, as Edit is. */
+.scope-serve,
+.scope-ready {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.scope-serve > span {
+  padding: 0 12px;
+}
+
+.scope-serve .scope-apps {
+  margin-left: 12px;
+}
+
+.scope-ready .scope-edit {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.scope-ready input[type="text"] {
+  min-height: 44px;
+  margin-left: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
 .scope legend {
   margin-bottom: 6px;
   padding: 0;
@@ -2818,6 +2852,15 @@ body.resizing .app-frame {
 
 .remote-code > .remote-device-actions {
   flex-flow: row wrap;
+}
+
+/* The two lines a device with no one at it takes: whole, to copy. */
+.remote-ready {
+  flex: 1 1 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font: 13px/1.5 ui-monospace, monospace;
 }
 
 .remote-letters {

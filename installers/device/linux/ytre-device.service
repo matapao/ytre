@@ -1,0 +1,32 @@
+# A device without a person: a browser with no screen, which keeps open the page of each app the device may serve.
+# It runs as a user of its own (ytre-device.conf), and keeps its profile, and so its device key, in its own folder,
+# which no one else reads. ytre-device-open writes the page it opens before each start: nothing on its command line
+# comes from the pairing link.
+[Unit]
+Description=Browser of a device without a person
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=ytre-device
+Group=ytre-device
+StateDirectory=ytre-device
+StateDirectoryMode=0700
+UMask=0077
+ExecStartPre=/usr/libexec/ytre-device-open /var/lib/ytre-device
+ExecStart=/usr/bin/chromium-headless-shell --user-data-dir=/var/lib/ytre-device/profile --no-first-run --no-default-browser-check --disable-background-networking --disable-component-update --disable-sync --disable-default-apps --disable-breakpad file:///var/lib/ytre-device/open.html
+# Started again when it ends, at most a day after it started, as a renderer that dies leaves the browser running,
+# and when it takes more memory than this.
+Restart=always
+RestartSec=5
+RuntimeMaxSec=1d
+MemoryHigh=768M
+MemoryMax=1G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

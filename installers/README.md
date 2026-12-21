@@ -10,6 +10,7 @@ A build takes its names and icons from a [distribution](../distributions/webapps
 | [launcher](launcher/README.md) | the program a person opens, which starts the program that serves and opens its window |
 | [macos](macos), [windows](windows), [linux](linux), [icon](icon) | what each system's installer is made of |
 | [msix](msix) | the Windows package for the Microsoft Store, made by [pack.py](msix/pack.py) on any system, and its test |
+| [device](device/README.md) | a device without a person: the service manager's files for its browser, and the runtime check |
 | [raspberrypi](raspberrypi) | the card, as layers for Raspberry Pi's own image tool, run in a container by [make.sh](raspberrypi/make.sh) |
 | [smoke.sh](smoke.sh) | installs, updates and removes one on this system |
 | [stage.py](stage.py) | one clean copy of an app for every target |

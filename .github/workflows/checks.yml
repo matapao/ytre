@@ -79,3 +79,34 @@ jobs:
         if: runner.os != 'Windows' || runner.arch != 'ARM64' # the race detector has no windows/arm64 build
       - run: go test -shuffle=on -count=1 ./...
         if: runner.os == 'Windows' && runner.arch == 'ARM64'
+
+  runtime:
+    name: Runtime check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    # Debian 13's own package of the browser a device without a person runs (installers/device), as a user of its own
+    # with its sandbox on, which needs the namespaces a container's default filters keep from it.
+    container:
+      image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+      options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined
+    steps:
+      - name: The browser, and its user
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates chromium-headless-shell
+          useradd --create-home device
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: The device unit, and the runtime check in that browser
+        run: |
+          runuser -u device -- env "PATH=$PATH" HOME=/home/device GOTOOLCHAIN=local \
+            YTRE_RUNTIME_BROWSER=/usr/bin/chromium-headless-shell go test -count=1 -v ./installers/device/
