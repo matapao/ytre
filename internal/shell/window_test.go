@@ -118,7 +118,7 @@ printf '%s' "$1" > "$HOME/tab"
 	// running when startWindow decides it handed off to a running browser.
 	const failed = "#!/dev/null\n"
 	for file, script := range map[string]string{name: opener, "browser": failed} {
-		if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0700); err != nil { //nolint:gosec // executable stand-ins for the browser and system opener
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0700); err != nil { //nolint:gosec // executable fakes for the browser and system opener
 			t.Fatal(err)
 		}
 	}

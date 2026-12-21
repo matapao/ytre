@@ -97,7 +97,7 @@ func validateOffline(data string, app AppInfo, base []byte) error {
 	s := &shell{g: g, data: data}
 	for _, other := range s.Apps() {
 		if other.ID != app.ID && other.Graph != nil && s.validApp(other, metaOf(data, other.ID)) {
-			if err := s.placeApp(other); err != nil {
+			if err := s.addGraph(other); err != nil {
 				return err
 			}
 		}
@@ -175,7 +175,7 @@ func (p installation) install(data, src string) (AppInfo, error) {
 			return app, err
 		}
 		if p.live != nil {
-			err = p.live.placeApp(app)
+			err = p.live.addGraph(app)
 			p.live.published(id, rev, err)
 		}
 		return app, err

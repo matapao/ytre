@@ -31,7 +31,7 @@ func TestOwnerProgress(t *testing.T) {
 			"status message tool tool plan tool tool message"},
 	} {
 		t.Run(tc.runtime, func(t *testing.T) {
-			d := standIn(t, tc.runtime, "echo PRIVATE >&2\n/bin/cat <<'JSON'\n"+tc.stream+"\nJSON")
+			d := fakeDriver(t, tc.runtime, "echo PRIVATE >&2\n/bin/cat <<'JSON'\n"+tc.stream+"\nJSON")
 			var events []fields
 			var kinds, activity []string
 			var session string

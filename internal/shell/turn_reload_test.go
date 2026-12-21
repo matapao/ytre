@@ -35,7 +35,7 @@ func TestTurnKeepsOriginalToolGeneration(t *testing.T) {
 
 func TestMakerInvalidGraphWithdrawsOnlyLiveTools(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("uses a stand-in shell script")
+		t.Skip("uses a fake shell script")
 	}
 	e := newShell(t)
 	const invalid = `{"id":"demo","name":"Demo","graph":{"clients":{"api":{"kind":"http","base_url":"http://example.invalid"}}}}`
@@ -119,7 +119,7 @@ func TestTurnReportsTheReviewedArguments(t *testing.T) {
 		t.Fatal("demo missing")
 	}
 	app.Graph = mustFile(t, `{"clients":{"api":{"kind":"http","base_url":"`+api.URL+`"}},"nodes":{"demo_send":{"description":"Save","behind":{"client":"api","call":{"method":"POST","path":"/save","rename":{"text":"api_key"}}}}}}`)
-	if err := e.s.placeApp(app); err != nil {
+	if err := e.s.addGraph(app); err != nil {
 		t.Fatal(err)
 	}
 	tr, cs := demoTurn(t, e)

@@ -26,7 +26,7 @@ import (
 type browserConnKey struct{}
 
 func browserConn(ctx context.Context, c net.Conn) context.Context {
-	if v, ok := c.(*reach.Visit); ok {
+	if v, ok := c.(*reach.Conn); ok {
 		return context.WithValue(ctx, browserConnKey{}, v.TCPConn)
 	}
 	return ctx

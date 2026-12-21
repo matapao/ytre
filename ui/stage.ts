@@ -1,4 +1,4 @@
-// The stage: one app (or an app's maker) filling the page, or apps side by
+// The stage: one app (or an app's editor) filling the page, or apps side by
 // side with thin lines between, which drag. Browser tabs keep their own
 // navigation. Installed windows share navigation across all panes.
 
@@ -17,8 +17,8 @@ interface StageOptions {
   home: () => void;
   /** Update this history entry without navigating or replacing the focused divider. */
   resized: (v: Panes) => void;
-  /** An app's maker, kept while the page is. */
-  maker: (app: string) => HTMLElement;
+  /** An app's editor, kept while the page is. */
+  editor: (app: string) => HTMLElement;
   /** Paired devices reopen an app through their home for a fresh pass. */
   paired?: boolean;
   /** Only the owner's shell supplies its new-app pane. */
@@ -45,7 +45,7 @@ export interface Stage {
   show: (v: Panes) => void;
   hide: () => void;
   fullscreen: (active: boolean) => void;
-  /** Remove every frame of an app that was replaced, including its maker. */
+  /** Remove every frame of an app that was replaced, including its editor. */
   forget: (app: string) => void;
   /** Loads an app's pane anew: it changed under it. */
   reload: (app: string) => void;
@@ -315,7 +315,7 @@ export function setupStage(o: StageOptions): Stage {
     } else if (isWebView(key)) {
       slot = h("div", { class: "slot" }, o.webView?.(key));
     } else if (made) {
-      slot = h("div", { class: "slot" }, o.maker(made));
+      slot = h("div", { class: "slot" }, o.editor(made));
     } else if (app?.starter && edit) {
       slot = h("div", { class: "slot starter" }, starterPreview(app.name, () => edit(key)));
     } else {
@@ -474,7 +474,7 @@ export function setupStage(o: StageOptions): Stage {
       cancelDrag?.();
       if (nav && !history.state?.fromHome) history.replaceState({ fromHome: true }, "");
       if (view?.panes.join() !== v.panes.join()) tools.close();
-      // When Creator becomes a maker, keep the other pane's orientation.
+      // When Creator becomes an editor, keep the other pane's orientation.
       if (v.panes.length !== 2 || view?.panes.length !== 2 || !v.panes.some((key) => slots.has(key))) {
         manualColumns = false;
         for (const slot of slots.values()) slot.classList.remove("turned");

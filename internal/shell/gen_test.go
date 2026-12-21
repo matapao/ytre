@@ -15,10 +15,10 @@ import (
 // Every call to gen reaches a driver through internal/drivers, in the
 // person's order (§10): the first that is on and has its program, or the one
 // that issued the thread it goes on in. A caller names no driver, and a turn's
-// nested asks stay on its driver. The stand-ins count every start.
+// nested asks stay on its driver. The fakes count every start.
 func TestGenInThePersonsOrder(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("stand-ins are shell scripts")
+		t.Skip("fakes are shell scripts")
 	}
 	const script = `#!/bin/sh
 set -eu
@@ -101,7 +101,7 @@ func TestTurnWritesOnlyInTheDataFolder(t *testing.T) {
 	d := newOpenData(t)
 	e := newShell(t)
 	e.addSource("Traffic", d.URL+"/api")
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	for _, spec := range []string{ownerChat, `{"app":"demo","prompt":"Look","folder":"none"}`} {

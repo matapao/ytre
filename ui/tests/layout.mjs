@@ -44,7 +44,7 @@ test("each page of the settings has an address, and an unknown one opens the fir
   }
 });
 
-test("Creator rejects app or maker aliases, conflicting routes and invalid splits", () => {
+test("Creator rejects app or editor aliases, conflicting routes and invalid splits", () => {
   for (const route of [
     "app=:create", "make=:create", "create=demo", "create&app=demo", "create&settings",
     "split=cols&p=:create,:create", "split=cols&p=:make=:create,game", "split=cols&p=:create,shell",

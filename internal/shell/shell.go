@@ -231,7 +231,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		if !s.validApp(app, metaOf(data, app.ID)) {
 			continue
 		}
-		if err := s.placeApp(app); err != nil {
+		if err := s.addGraph(app); err != nil {
 			s.note(graphFailed(app.ID, err))
 		}
 	}
@@ -381,12 +381,12 @@ func readApp(dir string) (AppInfo, error) {
 	return app, nil
 }
 
-// placeApp adds what an app's graph declares: its clients (named
+// addGraph adds what an app's graph declares: its clients (named
 // <app>.manifest.<name>) and nodes. They are what an app may connect at all: services
 // it reaches, never a program it starts here, and every call through the
 // gates (no zone of their own); what they discover waits in the outbox, as
 // the app asks for it, and in the inbox.
-func (s *shell) placeApp(app AppInfo) error {
+func (s *shell) addGraph(app AppInfo) error {
 	if err := s.updateGraph(app, true); err != nil {
 		return err
 	}

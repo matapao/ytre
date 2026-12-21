@@ -359,7 +359,7 @@ func TestSetup(t *testing.T) {
 // takeLink uses a pairing link as the device's browser does.
 func (e *setupEnv) takeLink(link *url.URL) *Device {
 	e.t.Helper()
-	id, secret, err := e.s.remote.redeem(link.Query().Get("code"), "Telefon", way{origin: "https://" + link.Host, direct: true})
+	id, secret, err := e.s.remote.redeem(link.Query().Get("code"), "Telefon", deviceRoute{origin: "https://" + link.Host, direct: true})
 	if err != nil || secret == "" {
 		e.t.Fatal(err)
 	}
@@ -525,7 +525,7 @@ func TestManagingDevice(t *testing.T) {
 		req := httptest.NewRequestWithContext(t.Context(), method, "https://x.local"+p, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+rm.homeToken(d))
 		w := httptest.NewRecorder()
-		rm.seat(w, req, d, way{origin: "https://x.local", direct: true})
+		rm.seat(w, req, d, deviceRoute{origin: "https://x.local", direct: true})
 		return w
 	}
 	if w := ask(manager, "PUT", "/shell/name", `{"name":"Stua"}`); w.Code != 200 || e.s.namer.Name() != "Stua" {

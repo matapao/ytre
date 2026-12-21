@@ -219,7 +219,7 @@ func dialCatalogue(ctx context.Context, network, address string) (net.Conn, erro
 		return nil, err
 	}
 	if ip := net.ParseIP(host); strings.EqualFold(host, "localhost") || ip.IsLoopback() {
-		return reach.Computer.Dial(ctx, network, address)
+		return reach.Loopback.Dial(ctx, network, address)
 	}
 	return reach.Public.Dial(ctx, network, address)
 }

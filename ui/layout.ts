@@ -1,5 +1,5 @@
 // What the page shows, as its address says it: the icons (with the chat open
-// over them, or not), one app, an app's maker, the settings, or apps side by
+// over them, or not), one app, an app's editor, the settings, or apps side by
 // side. Every view is an address (its fragment), so the browser's Back,
 // Forward, bookmarks, new tabs and windows work on it; nothing here touches
 // the DOM.
@@ -14,7 +14,7 @@ export const isWebView = (key: string): boolean => /^:view=t?[a-f0-9]{32}$/.test
 
 const MAKE = ":make=";
 export const makeKey = (app: string): string => MAKE + app;
-/** The app a pane makes, or "" when it is no maker. */
+/** The app a pane makes, or "" when it is no editor. */
 export const makeOf = (key: string): string => (key.startsWith(MAKE) ? key.slice(MAKE.length) : "");
 
 /** How a split is laid out: side by side, stacked, a grid, or one large beside a column. */
@@ -62,7 +62,7 @@ export type View =
   /** The icons; chat: with the chat open over them. */
   | { kind: "home"; chat?: boolean }
   | { kind: "settings"; page: (typeof SETTINGS)[number] }
-  /** One pane or more, each an app ID, a maker (makeKey), or CREATOR. */
+  /** One pane or more, each an app ID, an editor (makeKey), or CREATOR. */
   | { kind: "panes"; layout: Layout; panes: string[]; sizes: number[] };
 
 /** The view an address's fragment names. */

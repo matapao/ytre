@@ -53,7 +53,7 @@ func (s *shell) viewsLocked() ([]savedView, error) {
 }
 
 // viewApps are the apps a saved view shows, as its fragment names them, and
-// whether it shows one being made (a maker's pane).
+// whether it shows one being made (an editor pane).
 func viewApps(view string) (apps []string, making bool) {
 	if len(view) > 1006 || strings.Contains(view, "&&") || strings.HasSuffix(view, "&") || strings.HasPrefix(view, "&") {
 		return nil, false

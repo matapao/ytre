@@ -27,7 +27,7 @@ const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
 const { openAdd } = await import("/shell/js/catalogue.js");
-const { makerKey } = await import("/shell/js/maker.js");
+const { editorKey } = await import("/shell/js/editor.js");
 const { openStorage } = await import("/shell/js/storage.js");
 const { Conversation, conversationDom, holdInConversations } = await import("/shell/js/chat.js");
 const { actionFields } = await import("/shell/js/work.js");
@@ -1403,7 +1403,7 @@ async function assistantPanel() {
   const drawer = query("#chat-drawer");
   await until(() => drawer.matches(":modal"), "Assistant did not open");
   check(document.activeElement === query("#chat-input") && drawer.querySelector(".conv .composer") &&
-    !drawer.querySelector('[href="#create"], .creator-start, .maker'), "Assistant and Creator mixed");
+    !drawer.querySelector('[href="#create"], .creator-start, .app-editor'), "Assistant and Creator mixed");
   const rect = drawer.getBoundingClientRect();
   check(innerWidth - rect.right <= 20 && (innerWidth <= 660 || rect.left > 70), "Assistant left the right edge");
   const form = query("#work-form");
@@ -1529,38 +1529,38 @@ async function blankStarter() {
   await until(() => query(".starter .preview-empty button"), "reopened draft showed an empty page");
   check(!query(".app-frame") && query(".preview-empty").textContent.includes(w("draftHint")), "draft without explanation");
   query(".starter button").click();
-  await until(() => query(".maker .preview-empty") && query(".maker-frame").hidden, "draft did not open in Creator");
-  check(query(".maker-tab[aria-selected=true]").textContent === w("conversation") &&
-    !query(".maker .messages").textContent.includes("current") && query("#messages").textContent.includes("current"), "mixed chat histories");
-  query('.maker-tab[id$="-files"]').click();
+  await until(() => query(".app-editor .preview-empty") && query(".editor-frame").hidden, "draft did not open in Creator");
+  check(query(".editor-tab[aria-selected=true]").textContent === w("conversation") &&
+    !query(".app-editor .messages").textContent.includes("current") && query("#messages").textContent.includes("current"), "mixed chat histories");
+  query('.editor-tab[id$="-files"]').click();
   const editor = query(".panel-files textarea");
   await until(() => editor.value === "<body></body>", "no starter file");
   const bodyText = "<h1>Hello</h1>" + " ".repeat(20000);
   editor.value = bodyText;
   editor.dispatchEvent(new Event("input"));
-  query('.maker-tab[id$="-chat"]').click();
-  query('.maker-tab[id$="-files"]').click();
+  query('.editor-tab[id$="-chat"]').click();
+  query('.editor-tab[id$="-files"]').click();
   check(editor.value === bodyText, "draft lost when switching tabs");
   query(".panel-files .primary").click();
   await until(() => query(".panel-files [role=status]").textContent === w("fileConflict"), "stale save not reported");
   const sent = requests.find((r) => r.path === "/shell/apps/b/source");
   check(sent.headers["X-WebApps-Installation"] === "second" && sent.body.fingerprint === "starter" &&
     sent.body.edits.files[0].text === bodyText && editor.value === bodyText, "stale save lost text or identity");
-  query('.maker-tab[id$="-chat"]').click();
+  query('.editor-tab[id$="-chat"]').click();
   delete apps[1].starter;
   window.dispatchEvent(new Event("focus"));
-  await until(() => !query(".preview-empty") && !query(".maker-frame").hidden, "draft hid a saved page");
+  await until(() => !query(".preview-empty") && !query(".editor-frame").hidden, "draft hid a saved page");
   // Back at the starter the page before it is gone, not hidden, and what comes after is loaded once.
-  const loaded = query(".maker-frame");
+  const loaded = query(".editor-frame");
   apps[1].starter = true;
   window.dispatchEvent(new Event("focus"));
-  await until(() => query(".maker .preview-empty"), "starter's preview missing");
-  check(query(".maker-frame").hidden && query(".maker-frame") !== loaded && !query(".maker-frame").src, "the page before the starter stayed in its frame");
+  await until(() => query(".app-editor .preview-empty"), "starter's preview missing");
+  check(query(".editor-frame").hidden && query(".editor-frame") !== loaded && !query(".editor-frame").src, "the page before the starter stayed in its frame");
   delete apps[1].starter;
   window.dispatchEvent(new Event("focus"));
-  await until(() => !query(".maker .preview-empty") && query(".maker-frame").src, "the page after the starter isn't shown");
-  check(Number(new URL(query(".maker-frame").src).searchParams.get("v")) === Number(new URL(loaded.src).searchParams.get("v")) + 1, "the page was loaded more than once");
-  query(".maker .close-pane").click();
+  await until(() => !query(".app-editor .preview-empty") && query(".editor-frame").src, "the page after the starter isn't shown");
+  check(Number(new URL(query(".editor-frame").src).searchParams.get("v")) === Number(new URL(loaded.src).searchParams.get("v")) + 1, "the page was loaded more than once");
+  query(".app-editor .close-pane").click();
   await until(() => document.activeElement === query("#to-creator"), "Creator did not return focus");
 }
 
@@ -1594,8 +1594,8 @@ async function creatorSplit() {
   query("#make-cancel").click();
   check(!query("#make-dialog").open && panes() === ":create,b" && game.contentDocument === page, "cancelling left the split");
   query('.creator-start .creator-edit[data-edit="b"]').click();
-  await until(() => query("#stage .maker .maker-frame"), "Creator did not open the editor");
-  check(panes() === ":make=b,b" && !query(".creator-start") && new URL(query(".maker-frame").src).searchParams.has("second") &&
+  await until(() => query("#stage .app-editor .editor-frame"), "Creator did not open the editor");
+  check(panes() === ":make=b,b" && !query(".creator-start") && new URL(query(".editor-frame").src).searchParams.has("second") &&
     query("#stage .app-frame") === game && game.contentDocument === page, "editing replaced or reloaded the running app");
   apps = installed;
   location.hash = "";
@@ -1659,7 +1659,7 @@ async function freshHome() {
   refresh();
   await until(() => query('[data-app="a"]'), "app missing");
   await back("make=a", ".panel-files");
-  const tab = (name) => query('.maker-tab[id*="tab-' + name + '"]');
+  const tab = (name) => query('.editor-tab[id*="tab-' + name + '"]');
   check(!shows("#" + tab("chat").id) && tab("files").getAttribute("aria-selected") === "true", "Creator opened on a conversation without an agent");
   tab("files").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
   check(document.activeElement === tab("history"), "the keys went to a hidden tab");
@@ -1674,7 +1674,7 @@ async function freshHome() {
   query("#part-claude-code").click();
   await until(() => parts.agents.length && query("#part-claude-code").checked && !query("#part-claude-code").disabled, "agent stayed off");
   check(query("#parts-error").hidden, "an old error stayed");
-  await back("make=a", ".maker-tabs");
+  await back("make=a", ".editor-tabs");
   check(shows("#" + tab("chat").id), "the conversation stayed hidden with an agent on");
   await back("", "#to-chat");
   check(query("#to-chat").title === w("chat"), "the assistant kept the other name");
@@ -1697,13 +1697,13 @@ async function noCreator() {
   check(!query("#mode-bar").hidden && !query("#pick-creator"), "non-owner received Creator");
   location.hash = "split=cols&p=a,:create";
   await until(() => location.hash === "#app=a" && query("#stage .app-frame"), "non-owner retained a Creator route");
-  check(!query("#stage .creator-start, #stage .maker") && document.querySelectorAll("#stage iframe").length === 1,
+  check(!query("#stage .creator-start, #stage .app-editor") && document.querySelectorAll("#stage iframe").length === 1,
     "non-owner opened Creator by address");
 }
 
 async function deleteApp() {
   const target = { ...app("c", role === "legacy" ? undefined : "third"), name: "Locked C", locked: true };
-  const key = makerKey(target.id, target.installation);
+  const key = editorKey(target.id, target.installation);
   const tile = () => query('#app-grid [data-app="c"]');
   const remove = () => tile()?.parentElement.querySelector("button.delete-app");
   const sent = () => requests.filter(r => r.path === "/shell/apps/c" && r.method === "DELETE");
@@ -1783,24 +1783,24 @@ async function layoutOrReplacement() {
     query("#to-edit").click();
     await noCreator();
     location.hash = "make=a";
-    await until(() => query(".maker-frame"), "device could not open the editor");
+    await until(() => query(".editor-frame"), "device could not open the editor");
     check(!query(".panel-files, #open-work, .work-target, #work-feed"), "device gained owner actions");
     edit = false;
     window.dispatchEvent(new Event("focus"));
-    await until(() => query("#to-edit").hidden && !query(".maker-frame") && !query("#home").hidden, "editor survived revocation");
+    await until(() => query("#to-edit").hidden && !query(".editor-frame") && !query("#home").hidden, "editor survived revocation");
   } else {
     await blankStarter();
     await creatorSplit();
-    const key = makerKey("a", "first");
-    check(key === prefix + "make-a:first", "maker storage belongs to another profile");
+    const key = editorKey("a", "first");
+    check(key === prefix + "make-a:first", "editor storage belongs to another profile");
     sessionStorage.setItem(key, JSON.stringify({ messages: [{ role: "user", text: "old message" }] }));
     await deleteApp();
     location.hash = "make=a";
-    await until(() => query(".maker .messages")?.textContent.includes("old message"), "maker not loaded");
-    query('.maker-tab[id$="-history"]').click();
+    await until(() => query(".app-editor .messages")?.textContent.includes("old message"), "editor not loaded");
+    query('.editor-tab[id$="-history"]').click();
     await until(() => query(".version"), "no versions");
     query(".version:last-child button").click();
-    query('.maker-tab[id$="-history"]').click();
+    query('.editor-tab[id$="-history"]').click();
     query(".version:first-child button").click();
     await until(() => query(".changes-head")?.textContent.includes("latest"), "no latest changes");
     for (const request of requests.filter(({ path }) => path.startsWith("/shell/apps/a/revisions")))
@@ -1808,15 +1808,15 @@ async function layoutOrReplacement() {
     older.resolve({ ok: true, text: async () => '{"files":[]}' });
     await nextTask();
     check(query(".changes-head").textContent.includes("latest"), "stale changes replaced current selection");
-    const old = query(".maker-frame");
+    const old = query(".editor-frame");
     apps[0] = app("a", "replacement");
     window.dispatchEvent(new Event("focus"));
-    await until(() => query(".maker-frame")?.src.includes("replacement"), "frame retained previous URL");
-    check(!old.isConnected && !sessionStorage.getItem(key) && !query(".maker .messages").textContent.includes("old message"),
-      "previous installation's maker retained");
+    await until(() => query(".editor-frame")?.src.includes("replacement"), "frame retained previous URL");
+    check(!old.isConnected && !sessionStorage.getItem(key) && !query(".app-editor .messages").textContent.includes("old message"),
+      "previous installation's editor retained");
     apps[0] = { ...apps[0], url: "/frame?new-origin" };
     window.dispatchEvent(new Event("focus"));
-    await until(() => query(".maker-frame")?.src.includes("new-origin"), "frame retained previous origin");
+    await until(() => query(".editor-frame")?.src.includes("new-origin"), "frame retained previous origin");
   }
 }
 

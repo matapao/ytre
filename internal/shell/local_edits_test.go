@@ -16,7 +16,7 @@ const (
 
 func editClient(t *testing.T, transport *mcp.StreamableClientTransport) *mcp.ClientSession {
 	t.Helper()
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil).Connect(t.Context(), transport, nil)
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "fake", Version: "1"}, nil).Connect(t.Context(), transport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,15 +24,15 @@ func editClient(t *testing.T, transport *mcp.StreamableClientTransport) *mcp.Cli
 	return cs
 }
 
-// The stand-in writes no app files. All edits go through the real turn's MCP server.
+// The fake writes no app files. All edits go through the real turn's MCP server.
 func (e *shellEnv) editTurn(spec string) (*mcp.ClientSession, func(string) map[string]any) {
 	t := e.t
 	t.Helper()
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	e.told = out
 	ch := e.startTurn(spec)
 	waitFile(t, filepath.Join(out, "ready"))
-	return editClient(t, standInTransport(t, out)), func(answer string) map[string]any {
+	return editClient(t, fakeDriverTransport(t, out)), func(answer string) map[string]any {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(out, "go"), []byte(answer+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -270,7 +270,7 @@ func TestLocalEditsMaker(t *testing.T) {
 				t.Fatal("published while the maker was still working")
 			}
 			if result != "success" {
-				answer, want := `"`, "<p>demo</p>" // malformed completion event from the stand-in
+				answer, want := `"`, "<p>demo</p>" // malformed completion event from the fake
 				if result == "conflict" {
 					answer, want = "Made", "a direct edit"
 					backupWrite(t, filepath.Join(appDir(e.data, "demo"), "index.html"), want)

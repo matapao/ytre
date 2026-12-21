@@ -81,13 +81,13 @@ func TestQuestionValidation(t *testing.T) {
 
 func TestQuestionTurn(t *testing.T) {
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	ch := e.startTurn(ownerChat)
 	if next(t, ch, "turn").data["callReceipts"] != true {
 		t.Fatal("missing owner call receipt capability")
 	}
 	waitFile(t, filepath.Join(out, "ready"))
-	cs := editClient(t, standInTransport(t, out))
+	cs := editClient(t, fakeDriverTransport(t, out))
 	result := make(chan *mcp.CallToolResult, 1)
 	go func() {
 		r, _ := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "ask_user", Arguments: map[string]any{

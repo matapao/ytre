@@ -53,17 +53,17 @@ var (
 const MaxMessage = maxHead + 1 + maxBody
 
 const (
-	maxHead     = 8 << 10
-	maxBody     = 1 << 20
-	maxKept     = 1024      // numbered messages waiting to be acknowledged
-	maxKeptSize = 16 << 20  // and their bytes
-	maxAllKept  = 256 << 20 // and those of every session together
-	chunk       = 64 << 10  // stream bytes in one message
-	window      = 256 << 10
-	maxSessions = 256
-	appSessions = 64
-	maxPageOps  = 64 // calls a page has waiting for it at once
-	maxDeadline = int64(time.Hour / time.Millisecond)
+	maxHead        = 8 << 10
+	maxBody        = 1 << 20
+	maxUnacked     = 1024      // numbered messages waiting to be acknowledged
+	maxUnackedSize = 16 << 20  // and their bytes
+	maxAllUnacked  = 256 << 20 // and those of every session together
+	chunk          = 64 << 10  // stream bytes in one message
+	window         = 256 << 10
+	maxSessions    = 256
+	appSessions    = 64
+	maxPageOps     = 64 // calls a page has waiting for it at once
+	maxDeadline    = int64(time.Hour / time.Millisecond)
 )
 
 // The times a session lives by.
@@ -94,13 +94,13 @@ func (id Identity) current() bool { return id.Current == nil || id.Current() }
 
 // Pages serves the pages' connections to their app's operations.
 type Pages struct {
-	state  func(app string) []byte
-	mu     sync.Mutex
-	apps   map[string]*appOps
-	byID   map[string]*session
-	closed bool
-	kept   atomic.Int64  // bytes every session keeps until acknowledged
-	serves atomic.Uint64 // counts serve messages, so the latest holder goes first
+	state   func(app string) []byte
+	mu      sync.Mutex
+	apps    map[string]*appOps
+	byID    map[string]*session
+	closed  bool
+	unacked atomic.Int64  // bytes every session keeps until acknowledged
+	serves  atomic.Uint64 // counts serve messages, so the latest holder goes first
 
 	grace    time.Duration // a session away this long ends
 	takeWait time.Duration // a page that doesn't take an offer is passed over
@@ -249,7 +249,7 @@ func decode(b []byte) (head, []byte, error) {
 	return h, body, nil
 }
 
-type kept struct {
+type unacked struct {
 	n uint64
 	b []byte
 }
@@ -265,11 +265,11 @@ type session struct {
 	conn      Conn
 	gen       int // which connection is current
 	lost      *time.Timer
-	sent      uint64 // numbered messages made
-	got       uint64 // numbered messages received
-	acked     uint64 // what the page has acknowledged
-	ackedOut  uint64 // the last acknowledgment sent
-	out       []kept // sent and not acknowledged
+	sent      uint64    // numbered messages made
+	got       uint64    // numbered messages received
+	acked     uint64    // what the page has acknowledged
+	ackedOut  uint64    // the last acknowledgment sent
+	out       []unacked // sent and not acknowledged
 	outSize   int
 	written   int // of out, on the current connection
 	control   [][]byte
@@ -420,7 +420,7 @@ func (s *session) ackLocked(n uint64) {
 	s.outSize -= freed
 	s.out = s.out[drop:]
 	s.written = max(0, s.written-drop)
-	s.p.kept.Add(-int64(freed))
+	s.p.unacked.Add(-int64(freed))
 	s.acked = max(s.acked, n)
 }
 
@@ -435,10 +435,10 @@ func (s *session) send(h head, body []byte) {
 	s.sent++
 	h.N = s.sent
 	b := encode(h, body)
-	s.out = append(s.out, kept{n: h.N, b: b})
+	s.out = append(s.out, unacked{n: h.N, b: b})
 	s.outSize += len(b)
-	all := s.p.kept.Add(int64(len(b)))
-	over := len(s.out) > maxKept || s.outSize > maxKeptSize || all > maxAllKept
+	all := s.p.unacked.Add(int64(len(b)))
+	over := len(s.out) > maxUnacked || s.outSize > maxUnackedSize || all > maxAllUnacked
 	s.ringLocked()
 	s.mu.Unlock()
 	if over {
@@ -595,7 +595,7 @@ func (s *session) end() {
 		o.fail()
 	}
 	s.serving = nil
-	s.p.kept.Add(-int64(s.outSize))
+	s.p.unacked.Add(-int64(s.outSize))
 	s.out, s.outSize = nil, 0
 	conn := s.conn
 	s.mu.Unlock()

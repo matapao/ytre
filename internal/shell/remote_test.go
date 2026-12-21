@@ -42,12 +42,12 @@ const (
 	pubName    = "pub.example.test"                                       // the public app "other"
 )
 
-func grantDemoDevice(rm *remote) way {
+func grantDemoDevice(rm *remote) deviceRoute {
 	rm.names["demo"] = remoteName
 	digest := sha256.Sum256([]byte("fixture"))
 	rm.devices["phone"] = &Device{ID: "phone", Keys: map[string]string{"demo": hex.EncodeToString(digest[:])},
 		Approved: true, Added: time.Now(), savedSeen: time.Now(), Apps: []string{"demo", "other"}, Revision: 1}
-	return way{origin: "https://" + remoteName}
+	return deviceRoute{origin: "https://" + remoteName}
 }
 
 func TestDeviceAppDispatch(t *testing.T) {
@@ -56,21 +56,21 @@ func TestDeviceAppDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wy := grantDemoDevice(rm)
+	via := grantDemoDevice(rm)
 	const api = "/shell/apps/demo/state"
 	for _, test := range []struct {
 		path, token, origin, forwarded string
 		status                         int
 	}{
 		{"/apps/%64emo/", "", "", "/apps/demo/", 204},
-		{roomsModule, "other", wy.origin, roomsModule, 204},
-		{roomsPath, "", wy.origin, roomsPath, 204},
+		{roomsModule, "other", via.origin, roomsModule, 204},
+		{roomsPath, "", via.origin, roomsPath, 204},
 		{roomsPath, "", "https://" + pubName, "", 403},
-		{api, "", wy.origin, "", 401},
-		{api, "other", wy.origin, "", 401},
-		{api, "demo", wy.origin, api, 204},
+		{api, "", via.origin, "", 401},
+		{api, "other", via.origin, "", 401},
+		{api, "demo", via.origin, api, 204},
 	} {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, wy.origin+test.path, nil)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, via.origin+test.path, nil)
 		r.Header.Set("Cookie", deviceCookie+"=phone.fixture")
 		if test.origin != "" {
 			r.Header.Set("Origin", test.origin)
@@ -100,7 +100,7 @@ func TestDeviceAppDispatch(t *testing.T) {
 				t.Error("room lost its device before the socket closed")
 			}
 			w.WriteHeader(204)
-		}), "demo", wy)
+		}), "demo", via)
 		if w.Code != test.status || len(rm.conns) != 0 {
 			t.Errorf("%s: status %d, want %d, tracked sockets %d", test.path, w.Code, test.status, len(rm.conns))
 		}
@@ -108,7 +108,7 @@ func TestDeviceAppDispatch(t *testing.T) {
 }
 
 // An app has a cookie of its own. If the browser loses that cookie, home
-// can still issue passes, so following the old redirect would never end.
+// can still issue entry tokens, so following the old redirect would never end.
 func TestDeviceAppLaunch(t *testing.T) {
 	r := newRemote(t)
 	code, _ := r.code()
@@ -158,7 +158,7 @@ func TestRepairedBrowserConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wy := grantDemoDevice(rm)
+	via := grantDemoDevice(rm)
 	rm.names[deviceHome] = deviceName
 	d := rm.devices["phone"]
 	d.Keys[deviceHome] = d.Keys["demo"]
@@ -167,7 +167,7 @@ func TestRepairedBrowserConnection(t *testing.T) {
 	rm.conns[c] = "previous"
 	ctx := context.WithValue(t.Context(), connKey{}, c)
 	for _, home := range []bool{true, false} {
-		target := wy.origin + launchPath
+		target := via.origin + launchPath
 		if home {
 			target = "https://" + deviceName + "/"
 		}
@@ -175,9 +175,9 @@ func TestRepairedBrowserConnection(t *testing.T) {
 		req.Header.Set("Cookie", deviceCookie+"=phone.fixture")
 		w := httptest.NewRecorder()
 		if home {
-			rm.serveHome(w, req, way{origin: "https://" + deviceName})
+			rm.serveHome(w, req, deviceRoute{origin: "https://" + deviceName})
 		} else {
-			rm.serveApp(w, req, http.NotFoundHandler(), "demo", wy)
+			rm.serveApp(w, req, http.NotFoundHandler(), "demo", via)
 		}
 		if w.Code != 421 || w.Header().Get("Location") != "" || rm.conns[c] != "previous" {
 			t.Fatal("a reused connection must not switch devices or start another sign-in")
@@ -188,7 +188,7 @@ func TestRepairedBrowserConnection(t *testing.T) {
 func (e *shellEnv) writeOnDevice(method, path, body string, withdraw bool, want int) string {
 	e.t.Helper()
 	rm := e.s.remote
-	wy := way{origin: "https://" + remoteName}
+	via := deviceRoute{origin: "https://" + remoteName}
 	input := revokeBody{strings.NewReader(body), func() {
 		if withdraw {
 			rm.mu.Lock()
@@ -197,15 +197,15 @@ func (e *shellEnv) writeOnDevice(method, path, body string, withdraw bool, want 
 			withdraw = false
 		}
 	}}
-	r := httptest.NewRequestWithContext(e.t.Context(), method, wy.origin+path, input)
+	r := httptest.NewRequestWithContext(e.t.Context(), method, via.origin+path, input)
 	r.Header.Set("Cookie", deviceCookie+"=phone.fixture")
-	r.Header.Set("Origin", wy.origin)
+	r.Header.Set("Origin", via.origin)
 	r.Header.Set("Authorization", "Bearer "+rm.deviceToken("phone", "demo", false))
 	if method == "PUT" {
 		r.Header.Set("If-Match", documentETag([]byte("null")))
 	}
 	w := httptest.NewRecorder()
-	rm.serveApp(w, r, e.h, "demo", wy)
+	rm.serveApp(w, r, e.h, "demo", via)
 	if w.Code != want {
 		e.t.Errorf("%s returned %d, want %d", path, w.Code, want)
 	}
@@ -1448,7 +1448,7 @@ func TestRemoteForgetInstallation(t *testing.T) {
 	rm.devices["selected"] = &Device{ID: "selected", Revision: 1, Approved: true, Apps: []string{"demo", "other"}, Added: time.Now()}
 	rm.devices["pending"] = &Device{ID: "pending", Revision: 1, Apps: []string{"demo"}, Added: time.Now()}
 	rm.devices["all"] = &Device{ID: "all", Revision: 1, All: true, Approved: true, Keys: map[string]string{"demo": "old"}, Added: time.Now()}
-	rm.passes["old"] = pass{device: "all", app: "demo"}
+	rm.entryTokens["old"] = entryToken{device: "all", app: "demo"}
 	rm.ports["demo"] = 47888
 	rm.names["demo"] = remoteName
 	err := rm.saveLocked()
@@ -1460,7 +1460,7 @@ func TestRemoteForgetInstallation(t *testing.T) {
 	if err := rm.forgetApp("demo"); err != nil {
 		t.Fatal(err)
 	}
-	if rm.codeLive(code.code) || len(rm.passes) != 0 {
+	if rm.codeLive(code.code) || len(rm.entryTokens) != 0 {
 		t.Fatal("old pairing or app pass still live")
 	}
 	fresh, err := openRemote(e.s)

@@ -360,7 +360,7 @@ func webAppsAt(ctx context.Context, addr string) bool {
 	if err != nil {
 		return false
 	}
-	t := reach.Computer.Transport()
+	t := reach.Loopback.Transport()
 	defer t.CloseIdleConnections()
 	res, err := reach.Client(t, time.Second).Do(req)
 	if err != nil {

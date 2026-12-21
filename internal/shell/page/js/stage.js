@@ -1,4 +1,4 @@
-// The stage: one app (or an app's maker) filling the page, or apps side by
+// The stage: one app (or an app's editor) filling the page, or apps side by
 // side with thin lines between, which drag. Browser tabs keep their own
 // navigation. Installed windows share navigation across all panes.
 import { requireHomeWorker } from "./api.js";
@@ -303,7 +303,7 @@ export function setupStage(o) {
             slot = h("div", { class: "slot" }, o.webView?.(key));
         }
         else if (made) {
-            slot = h("div", { class: "slot" }, o.maker(made));
+            slot = h("div", { class: "slot" }, o.editor(made));
         }
         else if (app?.starter && edit) {
             slot = h("div", { class: "slot starter" }, starterPreview(app.name, () => edit(key)));
@@ -489,7 +489,7 @@ export function setupStage(o) {
                 history.replaceState({ fromHome: true }, "");
             if (view?.panes.join() !== v.panes.join())
                 tools.close();
-            // When Creator becomes a maker, keep the other pane's orientation.
+            // When Creator becomes an editor, keep the other pane's orientation.
             if (v.panes.length !== 2 || view?.panes.length !== 2 || !v.panes.some((key) => slots.has(key))) {
                 manualColumns = false;
                 for (const slot of slots.values())

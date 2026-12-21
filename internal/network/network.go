@@ -25,14 +25,14 @@ import (
 const Address = "10.42.0.1"
 
 // The connections as NetworkManager lists them. The hotspot is never saved:
-// the shell makes it again each time it is needed. The fence is the system's
+// the shell makes it again each time it is needed. The firewall is the system's
 // own unit for setting up: while it is on, those on the hotspot reach the
 // setup page alone, and every name leads there.
 const (
 	homeName    = "ytre-wifi"
 	tryName     = "ytre-wifi-new"
 	hotspotName = "ytre-hotspot"
-	fence       = "ytre-fence.service"
+	firewall    = "ytre-fence.service"
 )
 
 // tries is how often a network that isn't seen is looked for. Just after the
@@ -411,12 +411,12 @@ func (m *Manager) up(ctx context.Context, conn string) error {
 }
 
 // Unshare takes this computer's own network away: the network before its
-// fence, so that no one on it is let further as it closes.
+// firewall, so that no one on it is let further as it closes.
 func (m *Manager) Unshare(ctx context.Context) error {
 	if err := m.forget(ctx, hotspotName, ""); err != nil {
 		return err
 	}
-	_, err := m.run(ctx, "", "systemctl", "stop", fence)
+	_, err := m.run(ctx, "", "systemctl", "stop", firewall)
 	return err
 }
 
@@ -455,7 +455,7 @@ func (m *Manager) Share(ctx context.Context, h Hotspot) error {
 		return err
 	}
 	if h.Setup {
-		if _, err := m.run(ctx, "", "systemctl", "start", fence); err != nil {
+		if _, err := m.run(ctx, "", "systemctl", "start", firewall); err != nil {
 			return err
 		}
 	}

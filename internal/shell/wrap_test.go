@@ -155,15 +155,15 @@ func TestWrappedKeysByApproval(t *testing.T) {
 	rm.names[deviceHome] = "habcdefghijklmnopqrstuvwxyz.p.example.test"
 	rm.names["demo"] = "aabcdefghijklmnopqrstuvwxyz.p.example.test"
 	rm.off = false
-	home := way{origin: "https://" + rm.names[deviceHome], proof: "key:first"}
-	app := way{origin: "https://" + rm.names["demo"], proof: "key:app"}
-	pair := func(wy way) *Device {
+	home := deviceRoute{origin: "https://" + rm.names[deviceHome], proof: "key:first"}
+	app := deviceRoute{origin: "https://" + rm.names["demo"], proof: "key:app"}
+	pair := func(via deviceRoute) *Device {
 		t.Helper()
 		code := rm.newCode(scope{All: true}).wrapped
 		if code == "" {
 			t.Fatal("no pairing code")
 		}
-		id, _, err := rm.redeem(code, "test", wy)
+		id, _, err := rm.redeem(code, "test", via)
 		checkHubOperation(t, err)
 		rm.mu.Lock()
 		defer rm.mu.Unlock()
@@ -174,12 +174,12 @@ func TestWrappedKeysByApproval(t *testing.T) {
 	if _, _, err := rm.redeem(rm.newCode(scope{All: true}).wrapped, "duplicate", home); err == nil {
 		t.Fatal("the same Home key claimed a second approval")
 	}
-	otherHome := way{origin: home.origin, proof: "key:second"}
+	otherHome := deviceRoute{origin: home.origin, proof: "key:second"}
 	second := pair(otherHome)
-	enter := func(d *Device, wy, child way, want int) string {
+	enter := func(d *Device, via, child deviceRoute, want int) string {
 		t.Helper()
 		w := httptest.NewRecorder()
-		rm.open(w, httptest.NewRequestWithContext(t.Context(), "GET", "/", nil), d, "demo", wy)
+		rm.open(w, httptest.NewRequestWithContext(t.Context(), "GET", "/", nil), d, "demo", via)
 		u, err := url.Parse(w.Header().Get("Location"))
 		checkHubOperation(t, err)
 		f, err := url.ParseQuery(u.Fragment)
@@ -201,7 +201,7 @@ func TestWrappedKeysByApproval(t *testing.T) {
 	if one == enter(second, otherHome, app, 403) {
 		t.Fatal("both approvals used the same app binding")
 	}
-	otherApp := way{origin: app.origin, proof: "key:app2"}
+	otherApp := deviceRoute{origin: app.origin, proof: "key:app2"}
 	enter(second, otherHome, otherApp, 303)
 	if v := rm.wrappedDevice("demo", otherApp); v == nil || v.ID != second.ID {
 		t.Fatal("second approval not isolated")

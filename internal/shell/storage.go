@@ -51,10 +51,10 @@ var (
 	errNotHere = errors.New("not all of it is in the folder yet: if it's in a cloud, let it finish syncing and try again")
 )
 
-// folderPlace is a folder on this computer, which nothing outside it is reached through.
-type folderPlace struct{ root *os.Root }
+// localFolder is a folder on this computer, which nothing outside it is reached through.
+type localFolder struct{ root *os.Root }
 
-func openFolder(dir string) (*folderPlace, error) {
+func openFolder(dir string) (*localFolder, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("a folder is a whole path, from the top")
 	}
@@ -66,10 +66,10 @@ func openFolder(dir string) (*folderPlace, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &folderPlace{root: root}, nil
+	return &localFolder{root: root}, nil
 }
 
-func (f *folderPlace) has(name string) bool {
+func (f *localFolder) has(name string) bool {
 	_, err := f.root.Stat(name)
 	return err == nil
 }
@@ -82,7 +82,7 @@ func blob(sum string) string { return "files/" + sum[:2] + "/" + sum }
 // one that isn't is written again. Its age is what keeps it while a snapshot
 // that lists it may still be syncing from another computer: reused, it is as
 // new as the snapshot (renewed at most twice a grace period).
-func (f *folderPlace) reuse(sum string) (bool, error) {
+func (f *localFolder) reuse(sum string) (bool, error) {
 	file, err := treeFile(f.root, blob(sum))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -104,7 +104,7 @@ func (f *folderPlace) reuse(sum string) (bool, error) {
 }
 
 // put stores what r reads, by its SHA-256, unless a whole copy is there.
-func (f *folderPlace) put(r io.Reader) (string, error) {
+func (f *localFolder) put(r io.Reader) (string, error) {
 	if err := f.root.MkdirAll("files", 0o700); err != nil {
 		return "", err
 	}
@@ -140,14 +140,14 @@ func (f *folderPlace) put(r io.Reader) (string, error) {
 
 // store is put for what is known by its SHA-256 already: r is read only when
 // no whole copy is there, which most files have from the last time.
-func (f *folderPlace) store(sum string, r io.Reader) (string, error) {
+func (f *localFolder) store(sum string, r io.Reader) (string, error) {
 	if whole, err := f.reuse(sum); err != nil || whole {
 		return sum, err
 	}
 	return f.put(r)
 }
 
-func (f *folderPlace) read(name string) ([]byte, error) {
+func (f *localFolder) read(name string) ([]byte, error) {
 	file, err := treeFile(f.root, path.Clean(name))
 	if err != nil {
 		return nil, err
@@ -156,7 +156,7 @@ func (f *folderPlace) read(name string) ([]byte, error) {
 	return readLimit(file, maxBackupIndex)
 }
 
-func (f *folderPlace) list(dir string) ([]fs.DirEntry, error) {
+func (f *localFolder) list(dir string) ([]fs.DirEntry, error) {
 	list, err := fs.ReadDir(f.root.FS(), dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -164,10 +164,10 @@ func (f *folderPlace) list(dir string) ([]fs.DirEntry, error) {
 	return list, err
 }
 
-func (f *folderPlace) remove(name string) error { return f.root.Remove(name) }
-func (f *folderPlace) close() error             { return f.root.Close() }
+func (f *localFolder) remove(name string) error { return f.root.Remove(name) }
+func (f *localFolder) close() error             { return f.root.Close() }
 
-func (f *folderPlace) write(name string, b []byte) error {
+func (f *localFolder) write(name string, b []byte) error {
 	if err := f.root.MkdirAll(path.Dir(name), 0o700); err != nil {
 		return err
 	}
@@ -423,7 +423,7 @@ type snapshotLimit struct {
 // add stores every file below dir, by its path below dir, but those a dot
 // starts and what is in folders so named: .git, which says where the app's
 // versions are on this computer, and others that are never an app's.
-func (st *snapshotLimit) add(p *folderPlace, dir string, into map[string]string) error {
+func (st *snapshotLimit) add(p *localFolder, dir string, into map[string]string) error {
 	root, err := confinedRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) && filepath.Base(filepath.Dir(dir)) == "folders" {
 		return nil
@@ -454,7 +454,7 @@ func (st *snapshotLimit) add(p *folderPlace, dir string, into map[string]string)
 
 // addFile reads the file once to know it, and again only to store it when
 // the place doesn't hold it already.
-func (st *snapshotLimit) addFile(p *folderPlace, root *os.Root, rel string, into map[string]string) error {
+func (st *snapshotLimit) addFile(p *localFolder, root *os.Root, rel string, into map[string]string) error {
 	f, err := treeFile(root, rel)
 	if err != nil {
 		return err
@@ -492,7 +492,7 @@ func (st *snapshotLimit) addFile(p *folderPlace, root *os.Root, rel string, into
 // tidy removes what this computer kept beyond the newest, and then the files
 // nothing lists any more that are old enough not to be another computer's,
 // still on its way.
-func (st *storage) tidy(p *folderPlace, list []fs.DirEntry, lineage string) error {
+func (st *storage) tidy(p *localFolder, list []fs.DirEntry, lineage string) error {
 	mine := 1 // the one just kept
 	removed := false
 	for _, e := range list {
@@ -562,7 +562,7 @@ func (st *storage) tidy(p *folderPlace, list []fs.DirEntry, lineage string) erro
 }
 
 // keptList is every time the app was kept in the place, the newest first.
-func keptList(p *folderPlace) ([]fs.DirEntry, error) {
+func keptList(p *localFolder) ([]fs.DirEntry, error) {
 	all, err := p.list("kept")
 	if err != nil {
 		return nil, err
@@ -572,7 +572,7 @@ func keptList(p *folderPlace) ([]fs.DirEntry, error) {
 	return list, nil
 }
 
-func readKept(p *folderPlace, name string) (keptApp, error) {
+func readKept(p *localFolder, name string) (keptApp, error) {
 	var k keptApp
 	b, err := p.read("kept/" + name)
 	if err == nil {
@@ -810,7 +810,7 @@ func inside(parent, child string) (bool, error) {
 	}
 }
 
-func (st *storage) destination(dir, id string) (*folderPlace, error) {
+func (st *storage) destination(dir, id string) (*localFolder, error) {
 	if !appID.MatchString(id) {
 		return nil, fs.ErrInvalid
 	}
@@ -841,7 +841,7 @@ func (st *storage) destination(dir, id string) (*folderPlace, error) {
 }
 
 // A link to another app's backup must not let pruning reach that app.
-func (parent *folderPlace) subfolder(name string) (*folderPlace, error) {
+func (parent *localFolder) subfolder(name string) (*localFolder, error) {
 	if err := parent.root.Mkdir(name, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
@@ -858,5 +858,5 @@ func (parent *folderPlace) subfolder(name string) (*folderPlace, error) {
 		_ = root.Close()
 		return nil, errors.New("the backup folder changed")
 	}
-	return &folderPlace{root: root}, nil
+	return &localFolder{root: root}, nil
 }

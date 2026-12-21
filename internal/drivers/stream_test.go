@@ -6,7 +6,7 @@ import (
 )
 
 func TestPrivateRuntimeDiagnostics(t *testing.T) {
-	probe := standIn(t, "codex", "echo fixture-out\necho fixture-err >&2\nexit 1")
+	probe := fakeDriver(t, "codex", "echo fixture-out\necho fixture-err >&2\nexit 1")
 	rt, _ := Lookup("codex")
 	if out, err := rt.Output(t.Context(), probe.Program); out != "" || err == nil || strings.Contains(err.Error(), "fixture-") {
 		t.Fatal("failed probe exposed diagnostics")
@@ -20,7 +20,7 @@ echo '{"type":"turn.failed","error":{"message":"fixture-error"}}'`},
 		{"claude-code", `echo '{"type":"assistant","error":"bad","message":{"content":[{"type":"text","text":"fixture-error"}]}}'`},
 	} {
 		var activity string
-		h := Headless{Driver: standIn(t, tc.kind, tc.script), Dir: t.TempDir(), Files: t.TempDir(), OnActivity: func(s string) { activity += s }}
+		h := Headless{Driver: fakeDriver(t, tc.kind, tc.script), Dir: t.TempDir(), Files: t.TempDir(), OnActivity: func(s string) { activity += s }}
 		r := h.Run(t.Context())
 		if r.OK || r.Err == "" || strings.Contains(activity+r.Text+r.Err, "fixture-") {
 			t.Fatalf("driver diagnostic escaped: %q, %+v", activity, r)
@@ -52,7 +52,7 @@ func TestRuntimeCompletion(t *testing.T) {
 		{"conflict", success + "\n" + `echo '{"type":"turn.failed"}'`, "turn failed"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got := (Headless{Driver: standIn(t, "codex", test.script), Dir: t.TempDir(), Files: t.TempDir()}).run(t.Context(), 128)
+			got := (Headless{Driver: fakeDriver(t, "codex", test.script), Dir: t.TempDir(), Files: t.TempDir()}).run(t.Context(), 128)
 			if got.OK != (test.wantErr == "") || !strings.Contains(got.Err, test.wantErr) || strings.Contains(got.Err, "Codex") {
 				t.Fatalf("%+v", got)
 			}

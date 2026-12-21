@@ -2,7 +2,7 @@ package shell
 
 // An app's revisions: its folder (apps/<id>) is the work tree of a git
 // repository kept beside it (revisions/<id>), on this computer alone and never
-// served. Each install, each turn of the app's maker that changed it and each
+// served. Each install, each turn in the app's editor that changed it and each
 // going back is a commit, so every version is kept and what changed is a diff
 // of its files. A copy of an app has its history and all, under an id of its
 // own. The person can lock an app: then no system changes it, and it is not

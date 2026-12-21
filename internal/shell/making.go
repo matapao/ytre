@@ -199,7 +199,7 @@ func (s *shell) reloadApp(id string) error {
 	app, ok := s.verifiedApp(id)
 	err := errors.New("the app is missing, invalid or changed while locked")
 	if ok {
-		err = s.placeApp(app)
+		err = s.addGraph(app)
 	}
 	if err == nil {
 		return nil

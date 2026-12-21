@@ -33,4 +33,4 @@ Everything else comes from the person's own config for the driver: its sandbox, 
 - promise a sandbox: a driver's built-in tools run as the person's account on the computer, under the limits the driver itself and the person's config for it set;
 - check how a driver started.
 
-**Proved by** `headless_test.go` (arguments, token, input, files), `pick_test.go` (the order), `stream_test.go` (completion, errors), `progress_test.go`, `subagents_test.go`, `command_privacy_test.go` and `command_windows_test.go`. A stand-in plays the driver. Signed-in drivers are tried by hand.
+**Proved by** `headless_test.go` (arguments, token, input, files), `pick_test.go` (the order), `stream_test.go` (completion, errors), `progress_test.go`, `subagents_test.go`, `command_privacy_test.go` and `command_windows_test.go`. A fake plays the driver. Signed-in drivers are tried by hand.

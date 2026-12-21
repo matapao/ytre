@@ -19,7 +19,7 @@ func TestNetworkReviewDeploy(t *testing.T) {
 	for _, test := range []string{"allow", "create", "deny", "forged", "replace", "cancel", "maker"} {
 		t.Run(test, func(t *testing.T) {
 			e := newShell(t)
-			out := standIn(t, e)
+			out := fakeDriver(t, e)
 			spec := ownerChat
 			if test == "maker" {
 				spec = demoMaker
@@ -27,7 +27,7 @@ func TestNetworkReviewDeploy(t *testing.T) {
 			ch := e.startTurn(strings.TrimSuffix(spec, "}") + `,"reviewNetwork":true}`)
 			turnID := next(t, ch, "turn").data["turn"]
 			waitFile(t, filepath.Join(out, "ready"))
-			cs := editClient(t, standInTransport(t, out))
+			cs := editClient(t, fakeDriverTransport(t, out))
 			finish := func() {
 				if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
 					t.Fatal(err)

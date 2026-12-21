@@ -179,7 +179,7 @@ func TestConfirmHubReplacement(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	t.Cleanup(func() { stop(); <-rm.done })
 	checkHubOperation(t, rm.start(ctx, e.h))
-	port := rm.frontFor(deviceHome)
+	port := rm.listenerFor(deviceHome)
 	state, _ := e.s.remoteView()
 	id, _ := state["reconnect"].(string)
 	if id == "" || state["canJoin"] != true || state["on"] != false || rm.nc != nil || port == 0 {
@@ -230,7 +230,7 @@ func TestConfirmHubReplacement(t *testing.T) {
 	}
 	state, _ = e.s.remoteView()
 	if state["connected"] != true || state["wrappedRelay"] != true || state["reconnect"] != nil ||
-		state["direct"] != true || rm.frontFor(deviceHome) != port {
+		state["direct"] != true || rm.listenerFor(deviceHome) != port {
 		t.Fatal("did not activate the replacement")
 	}
 	saved, err = openRemote(e.s)

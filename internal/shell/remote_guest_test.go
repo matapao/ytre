@@ -15,7 +15,7 @@ import (
 func (rm *remote) codeLive(code string) bool {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	return rm.code.accepts(code, way{origin: "https://home.example.test"})
+	return rm.code.accepts(code, deviceRoute{origin: "https://home.example.test"})
 }
 
 func guestFixture(t *testing.T, e *shellEnv, title string) string {

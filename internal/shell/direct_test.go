@@ -81,11 +81,11 @@ func localDirect(t *testing.T, rm *remote) {
 	_ = free.Close()
 }
 
-// fronts is how many direct listeners listen.
-func (d *directEnv) fronts() int {
+// listeners is how many direct listeners listen.
+func (d *directEnv) listeners() int {
 	d.s.remote.switching.Lock()
 	defer d.s.remote.switching.Unlock()
-	return len(d.s.remote.fronts)
+	return len(d.s.remote.listeners)
 }
 
 // port is the direct port key (an app, or deviceHome) was given, 0 for none.
@@ -154,7 +154,7 @@ func TestDirectDevice(t *testing.T) {
 		t.Fatalf("the relay on, joined to no hub: %d", res.StatusCode)
 	}
 	if res, _ := d.do("POST", "/shell/remote/code", `{"all":true}`, nil); res.StatusCode != 409 {
-		t.Fatalf("a code with no way on: %d", res.StatusCode)
+		t.Fatalf("a code with no route on: %d", res.StatusCode)
 	}
 	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":true}`, d.as("demo", nil)); res.StatusCode != 404 {
 		t.Fatalf("an app turning direct on: %d", res.StatusCode)
@@ -163,8 +163,8 @@ func TestDirectDevice(t *testing.T) {
 		t.Fatalf("direct on: %d", res.StatusCode)
 	}
 	homePort := d.port(deviceHome)
-	if !d.view().Direct || !d.view().DirectTLS || homePort < d.s.remote.directFirst || d.port("demo") != 0 || d.fronts() != 1 {
-		t.Fatalf("the home's port %d, demo's %d, %d listening", homePort, d.port("demo"), d.fronts())
+	if !d.view().Direct || !d.view().DirectTLS || homePort < d.s.remote.directFirst || d.port("demo") != 0 || d.listeners() != 1 {
+		t.Fatalf("the home's port %d, demo's %d, %d listening", homePort, d.port("demo"), d.listeners())
 	}
 	home, host := "https://127.0.0.1:"+strconv.Itoa(homePort), "127.0.0.1:"+strconv.Itoa(homePort)
 
@@ -330,7 +330,7 @@ func TestDirectDevice(t *testing.T) {
 	// no device there.
 	req, _ := http.NewRequestWithContext(t.Context(), "GET", "https://x.test/", nil)
 	req.AddCookie(&http.Cookie{Name: deviceCookie, Value: appCookie.Value, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	if d.s.remote.deviceOf(req, "demo", way{origin: "https://x.test"}) != nil {
+	if d.s.remote.deviceOf(req, "demo", deviceRoute{origin: "https://x.test"}) != nil {
 		t.Fatal("a direct device's cookie through the relay")
 	}
 
@@ -345,10 +345,10 @@ func TestDirectDevice(t *testing.T) {
 		t.Fatalf("direct off: %d", res.StatusCode)
 	}
 	requireRoomClosed(t, ws)
-	if n := d.fronts(); n != 0 {
+	if n := d.listeners(); n != 0 {
 		t.Fatalf("%d still listening, direct off", n)
 	}
-	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":true}`, nil); res.StatusCode != 204 || d.port("demo") != port || d.port(deviceHome) != homePort || d.fronts() != 2 {
+	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":true}`, nil); res.StatusCode != 204 || d.port("demo") != port || d.port(deviceHome) != homePort || d.listeners() != 2 {
 		t.Fatalf("direct on again: %d, ports %d %d", res.StatusCode, d.port(deviceHome), d.port("demo"))
 	}
 	if res, err := d.get("GET", base, "/apps/demo/", "", nil); err != nil || res.StatusCode != 200 {
@@ -397,15 +397,15 @@ func TestDirectInstallation(t *testing.T) {
 		t.Fatalf("direct on: %d", res.StatusCode)
 	}
 	rm := d.s.remote
-	old := rm.frontFor("demo")
+	old := rm.listenerFor("demo")
 	if old == 0 {
 		t.Fatal("missing initial address")
 	}
 	replaceFromFile(t, d.shellEnv, "demo")
-	if d.port("demo") != 0 || d.fronts() != 1 {
+	if d.port("demo") != 0 || d.listeners() != 1 {
 		t.Fatal("old listener stayed open")
 	}
-	if fresh := rm.frontFor("demo"); fresh == 0 || fresh == old {
+	if fresh := rm.listenerFor("demo"); fresh == 0 || fresh == old {
 		t.Fatalf("new app reused port %d", old)
 	}
 }
@@ -424,7 +424,7 @@ func TestRemoteCancellation(t *testing.T) {
 	rm.mu.Unlock()
 
 	d.stop()
-	if rm.frontFor("demo") != 0 {
+	if rm.listenerFor("demo") != 0 {
 		t.Error("opened a listener after cancellation")
 	}
 	<-rm.done
@@ -437,7 +437,7 @@ func TestRemoteCancellation(t *testing.T) {
 	if rm.expire != nil || rm.retry != nil {
 		t.Error("timer rearmed after shutdown")
 	}
-	if d.fronts() != 0 || rm.frontFor("demo") != 0 {
+	if d.listeners() != 0 || rm.listenerFor("demo") != 0 {
 		t.Error("opened a listener after shutdown")
 	}
 }
@@ -495,7 +495,7 @@ func TestDirectUpgrade(t *testing.T) {
 	rm.mu.Lock()
 	rm.devices["relay"] = &Device{ID: "relay", Revision: 1, Added: time.Now(), Approved: true}
 	rm.mu.Unlock()
-	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":false}`, nil); res.StatusCode != 204 || d.fronts() != 0 {
+	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":false}`, nil); res.StatusCode != 204 || d.listeners() != 0 {
 		t.Fatal("legacy service did not stop")
 	}
 	off, err := openRemote(d.s)
@@ -510,7 +510,7 @@ func TestDirectUpgrade(t *testing.T) {
 		t.Fatal("upgrade did not retire exactly the HTTP devices")
 	}
 	fresh := rm.newCode(scope{All: true})
-	if _, _, err := rm.redeem(fresh.code, "Late request", way{origin: addr, direct: true}); err == nil || !rm.codeLive(fresh.code) {
+	if _, _, err := rm.redeem(fresh.code, "Late request", deviceRoute{origin: addr, direct: true}); err == nil || !rm.codeLive(fresh.code) {
 		t.Fatal("a request on the retired transport consumed a new code")
 	}
 	if got, err := d.get("GET", addr, "/", "", nil); err == nil && got.StatusCode != 400 {
@@ -521,7 +521,7 @@ func TestDirectUpgrade(t *testing.T) {
 func TestDirectPortUnavailable(t *testing.T) {
 	d := newDirect(t)
 	d.s.remote.directFirst = 65536 // exhaust the port range without binding a real port
-	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":true}`, nil); res.StatusCode != 500 || d.fronts() != 0 || d.view().Direct {
+	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":true}`, nil); res.StatusCode != 500 || d.listeners() != 0 || d.view().Direct {
 		t.Fatal("reported direct access without a listener")
 	}
 }
@@ -536,7 +536,7 @@ func TestDirectRootDamaged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "root-key.pem"), []byte("invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":true}`, nil); res.StatusCode != 500 || d.fronts() != 0 || d.view().Direct {
+	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":true}`, nil); res.StatusCode != 500 || d.listeners() != 0 || d.view().Direct {
 		t.Fatal("enabled Wi-Fi with damaged credentials")
 	}
 }

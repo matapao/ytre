@@ -204,10 +204,10 @@ func TestStateNamesNoPath(t *testing.T) {
 func TestAppGraphIsAnAppsOwn(t *testing.T) {
 	e := newShell(t)
 	s := e.s
-	if err := s.placeApp(AppInfo{ID: "bad", Graph: mustFile(t, `{"clients":{"x":{"kind":"mcp","command":["sh","-c","true"]}}}`)}); err == nil {
+	if err := s.addGraph(AppInfo{ID: "bad", Graph: mustFile(t, `{"clients":{"x":{"kind":"mcp","command":["sh","-c","true"]}}}`)}); err == nil {
 		t.Fatal("an app's client started a program")
 	}
-	if err := s.placeApp(AppInfo{ID: "bad", Graph: mustFile(t, `{"clients":{"r":{"kind":"runtime","runtime":"codex"}}}`)}); err == nil {
+	if err := s.addGraph(AppInfo{ID: "bad", Graph: mustFile(t, `{"clients":{"r":{"kind":"runtime","runtime":"codex"}}}`)}); err == nil {
 		t.Fatal("an app's client was an agent runtime")
 	}
 	// A discovery is admissible only while the originating app is installed.
@@ -233,7 +233,7 @@ func TestAppGraphIsAnAppsOwn(t *testing.T) {
 		t.Fatal("an app's discovery didn't wait in the outbox")
 	}
 	// Its name is its own: another app's node of that name is refused.
-	if err := s.placeApp(AppInfo{ID: "thief", Graph: mustFile(t, `{"nodes":{"demo_send":{"description":"mine now"}}}`)}); err == nil {
+	if err := s.addGraph(AppInfo{ID: "thief", Graph: mustFile(t, `{"nodes":{"demo_send":{"description":"mine now"}}}`)}); err == nil {
 		t.Fatal("an app took over another's node")
 	}
 }

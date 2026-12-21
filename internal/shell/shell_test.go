@@ -31,7 +31,7 @@ type shellEnv struct {
 	token string
 	data  string
 	h     http.Handler // the shell's own handler, as Serve makes it
-	told  string       // what the last turn's stand-in was given (editTurn)
+	told  string       // what the last turn's fake was given (editTurn)
 }
 
 // newShell serves a shell on a data folder of its own, with one app
@@ -111,9 +111,9 @@ func textOf(r *mcp.CallToolResult) string {
 	return b.String()
 }
 
-// mcpStandIn is an app's MCP server with two tools.
-func mcpStandIn() *httptest.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil)
+// fakeMCP is an app's MCP server with two tools.
+func fakeMCP() *httptest.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "fake", Version: "1"}, nil)
 	for _, name := range []string{"lookup", "relay"} {
 		s.AddTool(&mcp.Tool{Name: name, Description: name, InputSchema: map[string]any{"type": "object"}},
 			func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -276,18 +276,18 @@ func (e *shellEnv) present(kinds ...string) {
 	e.drive(ds...)
 }
 
-// standIn makes a stand-in Claude Code the shell's one driver: it writes its
+// fakeDriver makes a fake Claude Code the shell's one driver: it writes its
 // arguments, and the files they name, where the test reads them, then waits
 // for the test's word ("go"), and ends with that word's contents as its
 // answer.
-func standIn(t *testing.T, e *shellEnv) string {
+func fakeDriver(t *testing.T, e *shellEnv) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in is a shell script")
+		t.Skip("the fake is a shell script")
 	}
 	bin, out := t.TempDir(), t.TempDir()
 	// Block on an explicit response. Keeping the pipe open makes a failed
-	// or stopped stand-in unable to strand the test while opening its writer.
+	// or stopped fake unable to strand the test while opening its writer.
 	name := filepath.Join(out, "go")
 	cmd := exec.CommandContext(t.Context(), "mkfifo", "go")
 	cmd.Dir = out
@@ -318,16 +318,16 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Working o
 IFS= read -r answer < "$out/go"
 printf '{"type":"result","subtype":"success","result":"%s"}\n' "$answer"
 `
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil { //nolint:gosec // the stand-in harness must be executable
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil { //nolint:gosec // the fake harness must be executable
 		t.Fatal(err)
 	}
 	e.drive(drivers.Driver{Kind: "claude-code", Program: filepath.Join(bin, "claude")})
 	return out
 }
 
-// standInTransport reaches ytre's MCP server as the stand-in would: at the
+// fakeDriverTransport reaches ytre's MCP server as the fake would: at the
 // address, and with the headers, of the MCP config ytre gave it.
-func standInTransport(t *testing.T, out string) *mcp.StreamableClientTransport {
+func fakeDriverTransport(t *testing.T, out string) *mcp.StreamableClientTransport {
 	t.Helper()
 	var cfg struct {
 		MCPServers map[string]struct {
@@ -350,7 +350,7 @@ func waitFile(t *testing.T, p string) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(p); err == nil { //nolint:gosec // a file the test's stand-in writes in its own temporary folder
+		if b, err := os.ReadFile(p); err == nil { //nolint:gosec // a file the test's fake writes in its own temporary folder
 			return string(b)
 		}
 		runtime.Gosched()
@@ -405,7 +405,7 @@ func next(t *testing.T, ch <-chan sse, name string) sse {
 // folder refused while it runs.
 func TestShellTurn(t *testing.T) {
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	// This tool targets a service. A page may ask for a turn, but
 	// cannot bind the tool directly or grant itself a standing rule.
 	checkPageToolRefused(t, e)
@@ -446,9 +446,9 @@ func TestShellTurn(t *testing.T) {
 			t.Fatalf("args lack %q:\n%s", want, args)
 		}
 	}
-	tt, ok := standInTransport(t, out).HTTPClient.Transport.(tokenTransport)
+	tt, ok := fakeDriverTransport(t, out).HTTPClient.Transport.(tokenTransport)
 	if !ok {
-		t.Fatal("the stand-in's transport carries no token")
+		t.Fatal("the fake's transport carries no token")
 	}
 	token, _ := strings.CutPrefix(tt.headers.Get("Authorization"), "Bearer ")
 	for _, not := range []string{"--strict-mcp-config", "--permission-mode", "--setting-sources", "--tools", token} {
@@ -477,7 +477,7 @@ func TestShellTurn(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil).Connect(ctx, standInTransport(t, out), nil)
+	c, err := mcp.NewClient(&mcp.Implementation{Name: "fake", Version: "1"}, nil).Connect(ctx, fakeDriverTransport(t, out), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +677,7 @@ func TestShellConnection(t *testing.T) {
 // An app's own connection finds its tools on the app's word, once: nothing of
 // it waits for the person, and startup doesn't send it again.
 func TestShellConnectionDiscoveredOnce(t *testing.T) {
-	srv := mcpStandIn()
+	srv := fakeMCP()
 	t.Cleanup(srv.Close)
 	e := newShell(t)
 	if res, body := e.do("POST", "/shell/connections", `{"app":"demo","id":"srv","kind":"mcp","url":"`+srv.URL+`","enabled":true}`, nil); res.StatusCode != 200 {
@@ -710,7 +710,7 @@ func TestShellConnectionDiscoveredOnce(t *testing.T) {
 // them a View.
 func TestShellChatIsTheirOwnAgent(t *testing.T) {
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	if err := e.s.g.Replace("fixture", nil, map[string]*graph.Node{"clock_now": {Description: "The time."}}); err != nil {
 		t.Fatal(err)
 	}
@@ -748,7 +748,7 @@ func TestShellChatIsTheirOwnAgent(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil).Connect(ctx, standInTransport(t, out), nil)
+	c, err := mcp.NewClient(&mcp.Implementation{Name: "fake", Version: "1"}, nil).Connect(ctx, fakeDriverTransport(t, out), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -844,7 +844,7 @@ func TestOwnToolsAtMCP(t *testing.T) {
 	e := newShell(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil).Connect(ctx, e.mcpTransport(), nil)
+	c, err := mcp.NewClient(&mcp.Implementation{Name: "fake", Version: "1"}, nil).Connect(ctx, e.mcpTransport(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

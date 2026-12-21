@@ -18,8 +18,8 @@ const MAX_HEAD = 8 << 10;
 const MAX_BODY = 1 << 20;
 const CHUNK = 64 << 10; // stream bytes in one message
 const WINDOW = 256 << 10; // stream bytes sent ahead of what was read
-const MAX_KEPT = 1024; // messages sent and not yet acknowledged
-const MAX_KEPT_SIZE = 16 << 20;
+const MAX_UNACKED = 1024; // messages sent and not yet acknowledged
+const MAX_UNACKED_SIZE = 16 << 20;
 const MAX_CALLS = 64; // calls open at once, made and answered each
 const MEMO = 256; // results remembered by their idempotency key
 const KEY = "idempotencyKey";
@@ -483,7 +483,7 @@ class Link {
 
   send(h: Head, body?: Uint8Array): void {
     if (this.ended) throw fail("unavailable", "The connection to the app's operations ended.");
-    if (this.#out.length >= MAX_KEPT || this.#outSize > MAX_KEPT_SIZE) throw fail("busy", "Too many messages are waiting.");
+    if (this.#out.length >= MAX_UNACKED || this.#outSize > MAX_UNACKED_SIZE) throw fail("busy", "Too many messages are waiting.");
     const b = frame({ ...h, n: ++this.#sent }, body);
     this.#out.push({ n: this.#sent, b });
     this.#outSize += b.length;

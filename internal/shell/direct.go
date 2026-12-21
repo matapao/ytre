@@ -107,8 +107,8 @@ func (rm *remote) directLinks(port int, wifi *ownRoot) []string {
 	return append(private, shared...)
 }
 
-// directFront is the listener of the devices' home, or of one app.
-type directFront struct {
+// directListener is the listener of the devices' home, or of one app.
+type directListener struct {
 	port int
 	hs   *http.Server
 }
@@ -131,7 +131,7 @@ func (rm *remote) openDirect() (*ownRoot, error) {
 	if err != nil {
 		return nil, err
 	}
-	rm.fronts[deviceHome] = f
+	rm.listeners[deviceHome] = f
 	return wifi, nil
 }
 
@@ -141,7 +141,7 @@ func (rm *remote) setDirect(on bool) error {
 	wifi := rm.wifi
 	if !on {
 		wifi = nil
-	} else if rm.fronts[deviceHome] == nil {
+	} else if rm.listeners[deviceHome] == nil {
 		var err error
 		wifi, err = rm.openDirect()
 		if err != nil {
@@ -200,14 +200,14 @@ func (rm *remote) syncDirect() {
 			delete(want, key)
 		}
 	}
-	for key, f := range rm.fronts {
+	for key, f := range rm.listeners {
 		if !want[key] {
 			_ = f.hs.Close()
-			delete(rm.fronts, key)
+			delete(rm.listeners, key)
 		}
 	}
 	for key := range want {
-		if rm.fronts[key] != nil {
+		if rm.listeners[key] != nil {
 			continue
 		}
 		f, err := rm.listenDirect(key, rm.wifi)
@@ -215,7 +215,7 @@ func (rm *remote) syncDirect() {
 			slog.Warn("direct", "err", err)
 			continue
 		}
-		rm.fronts[key] = f
+		rm.listeners[key] = f
 	}
 	rm.mu.Lock()
 	if err := rm.saveLocked(); err != nil { // the ports given, and the person's view
@@ -224,15 +224,15 @@ func (rm *remote) syncDirect() {
 	rm.mu.Unlock()
 }
 
-// frontFor is the port key (an app, or deviceHome) listens on, listening now
+// listenerFor is the port key (an app, or deviceHome) listens on, listening now
 // if it doesn't yet: 0 while direct is off, or if it can't.
-func (rm *remote) frontFor(key string) int {
+func (rm *remote) listenerFor(key string) int {
 	rm.switching.Lock()
 	defer rm.switching.Unlock()
 	if rm.next == nil || rm.ctx.Err() != nil {
 		return 0
 	}
-	if f := rm.fronts[key]; f != nil {
+	if f := rm.listeners[key]; f != nil {
 		return f.port
 	}
 	rm.mu.Lock()
@@ -246,7 +246,7 @@ func (rm *remote) frontFor(key string) int {
 		slog.Warn("direct", "err", err)
 		return 0
 	}
-	rm.fronts[key] = f
+	rm.listeners[key] = f
 	rm.mu.Lock()
 	if err := rm.saveLocked(); err != nil { // the port given
 		slog.Warn("direct", "err", err)
@@ -257,16 +257,16 @@ func (rm *remote) frontFor(key string) int {
 
 // stopDirect closes every listener. switching is held.
 func (rm *remote) stopDirect() {
-	for key, f := range rm.fronts {
+	for key, f := range rm.listeners {
 		_ = f.hs.Close()
-		delete(rm.fronts, key)
+		delete(rm.listeners, key)
 	}
 }
 
 // listenDirect listens for key (an app, or deviceHome): on the port it had,
 // so its links still work, else on the first free one from directFirstPort
 // up, which it keeps.
-func (rm *remote) listenDirect(key string, wifi *ownRoot) (*directFront, error) {
+func (rm *remote) listenDirect(key string, wifi *ownRoot) (*directListener, error) {
 	rm.mu.Lock()
 	port, taken := rm.ports[key], map[int]bool{}
 	for _, p := range rm.retired {
@@ -322,7 +322,7 @@ func (rm *remote) listenDirect(key string, wifi *ownRoot) (*directFront, error) 
 			slog.Warn("direct", "err", err)
 		}
 	})
-	return &directFront{port: port, hs: hs}, nil
+	return &directListener{port: port, hs: hs}, nil
 }
 
 // directHandler serves key (an app, or the devices' home) at port, to a
@@ -345,16 +345,16 @@ func (rm *remote) directHandler(key string, port int, wifi *ownRoot) http.Handle
 		rm.mu.Lock()
 		on := rm.direct && rm.wifi == wifi && rm.ports[key] == port
 		rm.mu.Unlock()
-		wy := way{origin: scheme + strings.ToLower(r.Host), direct: true}
+		via := deviceRoute{origin: scheme + strings.ToLower(r.Host), direct: true}
 		switch _, installed := rm.s.verifiedApp(key); {
 		case !on:
 			http.NotFound(w, r)
 		case key == deviceHome:
-			rm.serveHome(w, r, wy)
+			rm.serveHome(w, r, via)
 		case !installed:
 			http.NotFound(w, r)
 		default:
-			rm.serveApp(w, r, rm.next, key, wy)
+			rm.serveApp(w, r, rm.next, key, via)
 		}
 	})
 }

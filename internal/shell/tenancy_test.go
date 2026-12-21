@@ -412,7 +412,7 @@ func TestBusyAppSharesTurnHistory(t *testing.T) {
 }
 
 func TestConnectorDiscoveryAtCapacity(t *testing.T) {
-	srv := mcpStandIn()
+	srv := fakeMCP()
 	t.Cleanup(srv.Close)
 	e := newShell(t)
 	g, gs, r := e.s.g, e.s.srv, e.s.registry

@@ -12,16 +12,16 @@ import (
 // fake stands in for NetworkManager: one Wi-Fi device and one by cable, the
 // connections added to it, and the passwords that open the networks near it.
 type fake struct {
-	t      *testing.T
-	near   map[string]string // name -> its key or password, "" for an open one
-	conns  []map[string]string
-	on     string // the uuid of the connection the Wi-Fi device is on
-	calls  []string
-	stdin  []string
-	n      int
-	noWifi bool
-	fenced bool // those on the hotspot reach the setup page alone
-	unseen int  // how many times a network isn't seen, though it is there
+	t          *testing.T
+	near       map[string]string // name -> its key or password, "" for an open one
+	conns      []map[string]string
+	on         string // the uuid of the connection the Wi-Fi device is on
+	calls      []string
+	stdin      []string
+	n          int
+	noWifi     bool
+	firewalled bool // those on the hotspot reach the setup page alone
+	unseen     int  // how many times a network isn't seen, though it is there
 }
 
 func (f *fake) find(by, value string) map[string]string {
@@ -43,9 +43,9 @@ func (f *fake) run(_ context.Context, stdin, program string, args ...string) (st
 	}
 	if program == "systemctl" {
 		if args[0] == "stop" && f.find("id", hotspotName) != nil {
-			f.t.Error("the fence went before the hotspot")
+			f.t.Error("the firewall went before the hotspot")
 		}
-		f.fenced = args[0] == "start"
+		f.firewalled = args[0] == "start"
 		return "", nil
 	}
 	switch joined := strings.Join(args, " "); {
@@ -96,8 +96,8 @@ func (f *fake) run(_ context.Context, stdin, program string, args ...string) (st
 			return "", errors.New("Error: unknown connection")
 		}
 		if c["mode"] != "ap" {
-			if f.fenced {
-				f.t.Error("joined a network behind the hotspot's fence")
+			if f.firewalled {
+				f.t.Error("joined a network behind the hotspot's firewall")
 			}
 			want, near := f.near[c["ssid"]]
 			if f.unseen > 0 {
@@ -231,11 +231,11 @@ func TestShare(t *testing.T) {
 	if len(f.conns) != 1 || f.conns[0]["saved"] != "no" || len(f.conns[0]["psk"]) != 64 {
 		t.Fatalf("%v", f.conns)
 	}
-	if f.fenced {
-		t.Fatal("a hotspot with a password is fenced")
+	if f.firewalled {
+		t.Fatal("a hotspot with a password is firewalled")
 	}
-	if err := m.Share(ctx, Hotspot{Name: "WebApps", Setup: true}); err != nil || f.conns[0]["psk"] != "" || !f.fenced {
-		t.Fatalf("open: %v, fenced %v, %v", f.conns, f.fenced, err)
+	if err := m.Share(ctx, Hotspot{Name: "WebApps", Setup: true}); err != nil || f.conns[0]["psk"] != "" || !f.firewalled {
+		t.Fatalf("open: %v, firewalled %v, %v", f.conns, f.firewalled, err)
 	}
 	if err := m.Join(ctx, Home{Name: "Home", Password: "the password", Security: WPA2}); err != nil || len(f.conns) != 1 {
 		t.Fatalf("from the hotspot: %v, %v", f.conns, err)
@@ -243,14 +243,14 @@ func TestShare(t *testing.T) {
 	if err := m.Share(ctx, Hotspot{Name: "WebApps", Setup: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Rejoin(ctx); err != nil || f.fenced || len(f.conns) != 1 {
-		t.Fatalf("back from the hotspot: %v, fenced %v, %v", f.conns, f.fenced, err)
+	if err := m.Rejoin(ctx); err != nil || f.firewalled || len(f.conns) != 1 {
+		t.Fatalf("back from the hotspot: %v, firewalled %v, %v", f.conns, f.firewalled, err)
 	}
 	if err := m.Forget(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Unshare(ctx); err != nil || len(f.conns) != 0 || f.fenced {
-		t.Fatalf("%v, fenced %v, %v", f.conns, f.fenced, err)
+	if err := m.Unshare(ctx); err != nil || len(f.conns) != 0 || f.firewalled {
+		t.Fatalf("%v, firewalled %v, %v", f.conns, f.firewalled, err)
 	}
 	for _, bad := range []Hotspot{{Name: "WebApps", Password: "short"}, {Name: "WebApps"}, {Password: "for the hotspot"}} {
 		if m.Share(ctx, bad) == nil {

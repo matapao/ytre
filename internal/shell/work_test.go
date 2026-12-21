@@ -21,7 +21,7 @@ import (
 func TestWorkAdmission(t *testing.T) {
 	e := newShell(t)
 	// Even if a rejection regresses, this test must never start a real runtime.
-	if err := os.WriteFile(filepath.Join(standIn(t, e), "go"), []byte("unexpected\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(fakeDriver(t, e), "go"), []byte("unexpected\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	headers := e.as("demo", nil)
@@ -99,7 +99,7 @@ func finishWork(t *testing.T, out string, ch <-chan sse, answer string) map[stri
 
 func TestWorkQuestion(t *testing.T) {
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	var req workRequest
 	if err := json.Unmarshal([]byte(`{"description":"review","folder":"notes","route":{"entry":"task","mostAsks":1,
 		"nodes":[{"id":"task","exports":["review"]},{"id":"review","context":["role"],"answer":true}]}}`), &req); err != nil {
@@ -116,7 +116,7 @@ func TestWorkQuestion(t *testing.T) {
 		return e.s.turns.askNode(t.Context(), tr, &graph.Origin{App: "demo", Turn: tr.ID},
 			spec.Graph.Nodes[1], map[string]any{"question": "What time?"})
 	}
-	// Supply a second reply so a regression cannot leave the stand-in blocked.
+	// Supply a second reply so a regression cannot leave the fake blocked.
 	for range 2 {
 		if err := os.WriteFile(filepath.Join(out, "go"), []byte("At noon\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -141,7 +141,7 @@ func TestWorkQuestion(t *testing.T) {
 
 func TestWorkTurn(t *testing.T) {
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	ch := e.startWork(`{"description":"private task","context":["private detail"],"folder":"notes","keep":true,
 		"label":"A\u202etask\nprivate", "destination":"https://example.invalid/private?key=private",
 		"files":[{"path":"doc/picture.png","type":"image/png"}],"actions":[{"name":"mark"}],
@@ -213,7 +213,7 @@ func TestWorkTurn(t *testing.T) {
 func TestWorkChoice(t *testing.T) {
 	const body = `{"description":"Route this","choice":{"options":[{"id":"a","title":"Notes"},{"id":"b","title":"Inbox"}]}}`
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	ch := e.startWork(body)
 	id, _ := next(t, ch, "turn").data["turn"].(string)
 	waitFile(t, filepath.Join(out, "ready"))
@@ -243,7 +243,7 @@ func TestWorkChoice(t *testing.T) {
 
 func TestWorkChoiceStopped(t *testing.T) {
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	ch := e.startWork(`{"description":"Choose","choice":{"options":[{"id":"a","title":"Notes"}]}}`)
 	id := next(t, ch, "turn").data["turn"]
 	waitFile(t, filepath.Join(out, "ready"))
@@ -282,7 +282,7 @@ func TestExistingWorkFolderSettings(t *testing.T) {
 
 func TestWorkChatPrivate(t *testing.T) {
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	const path = "/shell/turns"
 	const body = `{"app":"demo","installation":"","folder":"work-chat","prompt":"private question","functions":[{"name":"mark"}],"keep":true}`
 	headers := e.as("demo", nil)
@@ -320,7 +320,7 @@ func TestWorkChatPrivate(t *testing.T) {
 	if !strings.Contains(waitFile(t, filepath.Join(out, "instructions")), "Use only the supplied app actions") {
 		t.Fatal("missing work chat constraints")
 	}
-	cs := editClient(t, standInTransport(t, out))
+	cs := editClient(t, fakeDriverTransport(t, out))
 	list, err := cs.ListTools(t.Context(), nil)
 	if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "mark" {
 		t.Fatalf("unexpected work tools: %v %v", list, err)

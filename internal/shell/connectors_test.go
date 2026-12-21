@@ -15,7 +15,7 @@ import (
 	"github.com/matapao/ytre/internal/graph"
 )
 
-// agentsReach makes the shell read stand-ins for the person's Claude Code and
+// agentsReach makes the shell read fakes for the person's Claude Code and
 // Codex: an MCP server at srv for each, as both keep them, beside ones the
 // shell can't call.
 func (e *shellEnv) agentsReach(t *testing.T, srv string) {
@@ -23,9 +23,9 @@ func (e *shellEnv) agentsReach(t *testing.T, srv string) {
 	file := filepath.Join(t.TempDir(), ".claude.json")
 	cfg := map[string]any{
 		"mcpServers": map[string]any{
-			"standin": map[string]any{"type": "http", "url": srv, "headers": map[string]string{"X-Key": "claude-secret"}},
-			"local":   map[string]any{"type": "stdio", "command": "some-server"},
-			"old":     map[string]any{"type": "sse", "url": "https://old.example.test/sse"},
+			"fake":  map[string]any{"type": "http", "url": srv, "headers": map[string]string{"X-Key": "claude-secret"}},
+			"local": map[string]any{"type": "stdio", "command": "some-server"},
+			"old":   map[string]any{"type": "sse", "url": "https://old.example.test/sse"},
 		},
 		"projects": map[string]any{"/work/site": map[string]any{"mcpServers": map[string]any{
 			"plain": map[string]any{"type": "http", "url": "http://example.test/mcp"},
@@ -67,7 +67,7 @@ func (e *shellEnv) connectors(t *testing.T) ([]connView, []appUse) {
 // key copied by the shell, its tools found; an app uses it only once the
 // person lets it, and what it sends then waits for them.
 func TestConnectorsFromAgents(t *testing.T) {
-	srv := mcpStandIn()
+	srv := fakeMCP()
 	t.Cleanup(srv.Close)
 	e := newShell(t)
 	e.agentsReach(t, srv.URL)
@@ -79,7 +79,7 @@ func TestConnectorsFromAgents(t *testing.T) {
 		Found []agentServer `json:"found"`
 	}
 	_ = json.Unmarshal([]byte(body), &got)
-	want := map[string]string{"claude-code/standin": "", "claude-code/local": "command", "claude-code/old": "sse",
+	want := map[string]string{"claude-code/fake": "", "claude-code/local": "command", "claude-code/old": "sse",
 		"claude-code/plain": "address", "codex/books": "", "codex/files": "command"}
 	if len(got.Found) != len(want) {
 		t.Fatalf("found: %s", body)
@@ -99,20 +99,20 @@ func TestConnectorsFromAgents(t *testing.T) {
 	discovered := make(chan struct{}, 1)
 	e.s.srv.OnDecision(func(item gates.BoxItem) {
 		e.s.heard(item)
-		if item.Node == "standin" && item.Box == "inbox" {
+		if item.Node == "fake" && item.Box == "inbox" {
 			discovered <- struct{}{}
 		}
 	})
-	res, body = e.do("POST", "/shell/connectors", `{"from":"claude-code","name":"standin"}`, nil)
+	res, body = e.do("POST", "/shell/connectors", `{"from":"claude-code","name":"fake"}`, nil)
 	if res.StatusCode != 200 || strings.Contains(body, "claude-secret") {
 		t.Fatalf("add: %d %s", res.StatusCode, body)
 	}
 	var v connView
 	_ = json.Unmarshal([]byte(body), &v)
-	if v.App != yours || v.ID != "standin" || v.From != "claude-code" || !v.Enabled || !slices.Equal(v.Headers, []string{"X-Key"}) {
+	if v.App != yours || v.ID != "fake" || v.From != "claude-code" || !v.Enabled || !slices.Equal(v.Headers, []string{"X-Key"}) {
 		t.Fatalf("added: %+v", v)
 	}
-	if _, body := e.do("GET", "/shell/connectors/found", "", nil); !strings.Contains(body, `"name":"standin","url":"`+srv.URL+`","usable":true,"added":true`) {
+	if _, body := e.do("GET", "/shell/connectors/found", "", nil); !strings.Contains(body, `"name":"fake","url":"`+srv.URL+`","usable":true,"added":true`) {
 		t.Fatalf("found after: %s", body)
 	}
 	// Its tools come in with no one asked: the person added it.
@@ -134,10 +134,10 @@ func TestConnectorsFromAgents(t *testing.T) {
 		t.Fatal("a turn of the app was given the person's own connector")
 	}
 	// Apps the shell doesn't have aren't let.
-	if res, _ := e.do("POST", "/shell/connectors/_you/standin/apps", `{"apps":["nope"]}`, nil); res.StatusCode != 400 {
+	if res, _ := e.do("POST", "/shell/connectors/_you/fake/apps", `{"apps":["nope"]}`, nil); res.StatusCode != 400 {
 		t.Fatalf("an app not installed: %d", res.StatusCode)
 	}
-	if res, body := e.do("POST", "/shell/connectors/_you/standin/apps", fmt.Sprintf(`{"apps":["demo","demo"],"revision":%d}`, v.Revision), nil); res.StatusCode != 200 || !strings.Contains(body, `"apps":["demo"]`) {
+	if res, body := e.do("POST", "/shell/connectors/_you/fake/apps", fmt.Sprintf(`{"apps":["demo","demo"],"revision":%d}`, v.Revision), nil); res.StatusCode != 200 || !strings.Contains(body, `"apps":["demo"]`) {
 		t.Fatalf("let demo: %d %s", res.StatusCode, body)
 	}
 	if e.s.turns.othersTool(n, "demo") || !e.s.turns.othersTool(n, "other") {
@@ -149,7 +149,7 @@ func TestConnectorsFromAgents(t *testing.T) {
 	}
 	_, apps := e.connectors(t)
 	for _, a := range apps {
-		if a.ID == "demo" && (!slices.Equal(a.Uses, []string{yours + ".standin"}) || len(a.Services) != 1) {
+		if a.ID == "demo" && (!slices.Equal(a.Uses, []string{yours + ".fake"}) || len(a.Services) != 1) {
 			t.Fatalf("what demo uses: %+v", a)
 		}
 	}
@@ -163,17 +163,17 @@ func TestConnectorsFromAgents(t *testing.T) {
 	if len(mine.Connections) != 0 || len(mine.Shared) != 1 || mine.Shared[0].App != yours || mine.Shared[0].Apps != nil {
 		t.Fatalf("the app's connections: %s", body)
 	}
-	if res, _ := e.do("POST", "/shell/connections/_you/standin/disable", "", e.as("demo", nil)); res.StatusCode == 200 {
+	if res, _ := e.do("POST", "/shell/connections/_you/fake/disable", "", e.as("demo", nil)); res.StatusCode == 200 {
 		t.Fatal("an app changed the person's connector")
 	}
 	if res, _ := e.do("GET", "/shell/connectors", "", e.as("demo", nil)); res.StatusCode != 404 {
 		t.Fatalf("an app read the connectors: %d", res.StatusCode)
 	}
 	// Taken back, and removed.
-	if res, _ := e.do("POST", "/shell/connectors/_you/standin/apps", fmt.Sprintf(`{"apps":[],"expected":["demo"],"revision":%d}`, v.Revision+1), nil); res.StatusCode != 200 || !e.s.turns.othersTool(n, "demo") {
+	if res, _ := e.do("POST", "/shell/connectors/_you/fake/apps", fmt.Sprintf(`{"apps":[],"expected":["demo"],"revision":%d}`, v.Revision+1), nil); res.StatusCode != 200 || !e.s.turns.othersTool(n, "demo") {
 		t.Fatal("taking it back")
 	}
-	if res, _ := e.do("POST", "/shell/connectors/_you/standin/remove", fmt.Sprintf(`{"revision":%d}`, v.Revision+2), nil); res.StatusCode != 200 || e.s.g.Node(tool) != nil {
+	if res, _ := e.do("POST", "/shell/connectors/_you/fake/remove", fmt.Sprintf(`{"revision":%d}`, v.Revision+2), nil); res.StatusCode != 200 || e.s.g.Node(tool) != nil {
 		t.Fatalf("remove: %d", res.StatusCode)
 	}
 }
@@ -182,7 +182,7 @@ func TestConnectorsFromAgents(t *testing.T) {
 // app's to remove, but the person turns it off; addresses the shell doesn't
 // call are refused.
 func TestConnectorsByAddress(t *testing.T) {
-	srv := mcpStandIn()
+	srv := fakeMCP()
 	t.Cleanup(srv.Close)
 	e := newShell(t)
 	res, body := e.do("POST", "/shell/connectors", `{"title":"My books","url":"`+srv.URL+`","key":"k-1"}`, nil)
@@ -263,7 +263,7 @@ func TestConnectorTools(t *testing.T) {
 }
 
 func TestAgentConnectorAddressAndChanges(t *testing.T) {
-	srv := mcpStandIn()
+	srv := fakeMCP()
 	t.Cleanup(srv.Close)
 	e := newShell(t)
 	address := srv.URL + "/private-fixture?path=hidden-fixture"
@@ -277,14 +277,14 @@ func TestAgentConnectorAddressAndChanges(t *testing.T) {
 		return body
 	}
 	check("GET", "/shell/connectors/found", "", 200)
-	body := check("POST", "/shell/connectors", `{"from":"claude-code","name":"standin"}`, 200)
+	body := check("POST", "/shell/connectors", `{"from":"claude-code","name":"fake"}`, 200)
 	var v connView
 	if json.Unmarshal([]byte(body), &v) != nil || v.URL != srv.URL+"/…" {
 		t.Fatal("import did not shorten the destination")
 	}
 	check("GET", "/shell/connectors", "", 200)
 	check("GET", "/shell/connections?app=_you", "", 200)
-	const path = "/shell/connectors/_you/standin/"
+	const path = "/shell/connectors/_you/fake/"
 	check("POST", path+"disable", fmt.Sprintf(`{"revision":%d}`, v.Revision), 200)
 	for _, action := range []string{"key", "enable", "disable", "rediscover", "signin", "signout", "remove"} {
 		check("POST", path+action, fmt.Sprintf(`{"revision":%d,"key":"changed"}`, v.Revision), 409)
@@ -295,7 +295,7 @@ func TestAgentConnectorAddressAndChanges(t *testing.T) {
 	check("POST", path+"key", fmt.Sprintf(`{"revision":%d,"key":"fixture"}`, v.Revision+1), 200)
 	e.s.registry.mu.Lock()
 	defer e.s.registry.mu.Unlock()
-	c := e.s.registry.conns["_you.standin"]
+	c := e.s.registry.conns["_you.fake"]
 	if c == nil || c.URL != address || c.Enabled || c.Headers["Authorization"] != "Bearer fixture" {
 		t.Fatal("registry changed destination or applied a stale edit")
 	}

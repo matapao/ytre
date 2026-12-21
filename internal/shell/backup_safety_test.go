@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func backupFixture(t *testing.T) (*shellEnv, *folderPlace) {
+func backupFixture(t *testing.T) (*shellEnv, *localFolder) {
 	t.Helper()
 	e := newShell(t)
 	e.s.storage.delay = time.Hour

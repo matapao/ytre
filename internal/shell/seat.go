@@ -6,7 +6,7 @@ package shell
 // alone. A guest has just one read-only View and no app access.
 // One the person lets change apps (Device.Edit) also takes those apps
 // back to a version, locks them and copies them. A device never starts a turn:
-// no assistant, no maker, no agent runtime of this computer's at all. The devices, the
+// no assistant, no editor, no agent runtime of this computer's at all. The devices, the
 // settings and the computer's name are this computer's alone, and a device's that manages it (managing.go).
 // The page leaves out what a device can't do, and the server refuses it all the same.
 
@@ -33,7 +33,7 @@ func (rm *remote) homeToken(d *Device) string {
 
 // seat serves the device d at its home, reached one way: the shell's page,
 // and what the page asks of the shell as a device may.
-func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, wy way) {
+func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via deviceRoute) {
 	// Its own page frames the opening of an app here, on the way to the app's
 	// own address.
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
@@ -42,7 +42,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, wy way
 	guest := d.GuestView != ""
 	if guest {
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-		if !wy.secure() || !originMatchesOrAbsent(r, wy.origin) {
+		if !via.secure() || !originMatchesOrAbsent(r, via.origin) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
@@ -71,7 +71,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, wy way
 		http.Error(w, "only the page here asks this", http.StatusUnauthorized)
 		return
 	}
-	if !guest && !originMatchesOrAbsent(r, wy.origin) {
+	if !guest && !originMatchesOrAbsent(r, via.origin) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
@@ -93,7 +93,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, wy way
 	case r.Method == http.MethodGet && p == "/shell/name":
 		writeJSON(w, 200, map[string]any{"name": rm.s.namer.Name(), "named": true})
 	case r.Method == http.MethodGet && p == "/shell/apps":
-		rm.seatApps(w, d, wy)
+		rm.seatApps(w, d, via)
 	case r.Method == http.MethodGet && p == "/shell/views":
 		rm.s.listViews(w, d.ID, may)
 	case r.Method == http.MethodPost && p == "/shell/views":
@@ -139,7 +139,7 @@ type seatApp struct {
 
 // seatApps answers the apps d reaches; with what the shell keeps of each
 // (locks, copies) when it may change them.
-func (rm *remote) seatApps(w http.ResponseWriter, d *Device, wy way) {
+func (rm *remote) seatApps(w http.ResponseWriter, d *Device, via deviceRoute) {
 	revMu.RLock()
 	rm.mu.Lock()
 	current := rm.devices[d.ID]
@@ -160,7 +160,7 @@ func (rm *remote) seatApps(w http.ResponseWriter, d *Device, wy way) {
 		if !rm.s.validApp(a, m) {
 			continue
 		}
-		sa := seatApp{ID: a.ID, Name: a.Name, Version: a.Version, URL: wy.origin + openPath + a.ID,
+		sa := seatApp{ID: a.ID, Name: a.Name, Version: a.Version, URL: via.origin + openPath + a.ID,
 			Installation: m.Installation, Build: rm.s.appAccess(a.ID).build}
 		if d.Edit {
 			sa.Locked, sa.Maker = m.Locked, m.Maker
@@ -169,7 +169,7 @@ func (rm *remote) seatApps(w http.ResponseWriter, d *Device, wy way) {
 			sa.CopyOf = from
 		}
 		if a.Icon != "" {
-			sa.Icon = wy.origin + iconPath + a.ID
+			sa.Icon = via.origin + iconPath + a.ID
 		}
 		apps = append(apps, sa)
 	}

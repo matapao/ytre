@@ -49,8 +49,8 @@ const MAX_HEAD = 8 << 10;
 const MAX_BODY = 1 << 20;
 const CHUNK = 64 << 10; // stream bytes in one message
 const WINDOW = 256 << 10; // stream bytes sent ahead of what was read
-const MAX_KEPT = 1024; // messages sent and not yet acknowledged
-const MAX_KEPT_SIZE = 16 << 20;
+const MAX_UNACKED = 1024; // messages sent and not yet acknowledged
+const MAX_UNACKED_SIZE = 16 << 20;
 const MAX_CALLS = 64; // calls open at once, made and answered each
 const MEMO = 256; // results remembered by their idempotency key
 const KEY = "idempotencyKey";
@@ -508,7 +508,7 @@ class Link {
         var _a;
         if (this.ended)
             throw fail("unavailable", "The connection to the app's operations ended.");
-        if (__classPrivateFieldGet(this, _Link_out, "f").length >= MAX_KEPT || __classPrivateFieldGet(this, _Link_outSize, "f") > MAX_KEPT_SIZE)
+        if (__classPrivateFieldGet(this, _Link_out, "f").length >= MAX_UNACKED || __classPrivateFieldGet(this, _Link_outSize, "f") > MAX_UNACKED_SIZE)
             throw fail("busy", "Too many messages are waiting.");
         const b = frame(Object.assign(Object.assign({}, h), { n: __classPrivateFieldSet(this, _Link_sent, (_a = __classPrivateFieldGet(this, _Link_sent, "f"), ++_a), "f") }), body);
         __classPrivateFieldGet(this, _Link_out, "f").push({ n: __classPrivateFieldGet(this, _Link_sent, "f"), b });

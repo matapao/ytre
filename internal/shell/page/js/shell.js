@@ -1,5 +1,5 @@
 // The shell's page: its icons (home), and tiles of apps saved together, with
-// the assistant over them when it is open; one app or an app's maker filling
+// the assistant over them when it is open; one app or an app's editor filling
 // the page, or apps side by side; and
 // the settings, each at an address of its own (layout.ts), so the browser's
 // history, tabs, windows and bookmarks do the rest. Installed windows have
@@ -22,7 +22,7 @@ import { SETTINGS, CREATOR, LAYOUTS, MAX_PANES, isWebView, viewKey, hashOf, make
 import { creatorMark, creatorStart } from "./creator.js";
 import { screen, phone } from "./steer.js";
 import { paneLabel, setupStage, standalone } from "./stage.js";
-import { makeMaker, makerKey } from "./maker.js";
+import { makeEditor, editorKey } from "./editor.js";
 import { setupTour } from "./tour.js";
 import { assistantFunctions } from "./assistant.js";
 import { openStorage } from "./storage.js";
@@ -64,7 +64,7 @@ let seat = null;
 /** Whether the settings, the requests and adding apps are here: on the computer, and on a device that manages it. */
 const owns = () => !publicMode && (seat === null || seat.manage);
 /** Whether this page may make and change apps, with the person's own agent runtime. */
-// The device home has no maker. Individual apps can run their own tasks there.
+// The device home has no editor. Individual apps can run their own tasks there.
 const canEdit = () => !publicMode && seat === null;
 /** The parts the person has on, as they were here last until the shell tells them with the apps. */
 let parts = partsIn({ parts: prefs.get("parts") });
@@ -225,13 +225,13 @@ function route() {
         stage?.show(v);
         for (const k of v.panes)
             if (makeOf(k))
-                makers.get(makeOf(k))?.shown();
+                editors.get(makeOf(k))?.shown();
         if (chooser && previous.includes(CREATOR) && previous.join() !== v.panes.join())
             refreshChooser();
         const entered = v.panes.find((k) => !previous.includes(k) && (k === CREATOR || makeOf(k)));
         if (entered) {
-            const pane = entered === CREATOR ? chooser?.el : makers.get(makeOf(entered))?.el;
-            pane?.querySelector(".creator-new, .maker-tab[aria-selected=true]")?.focus({ preventScroll: true });
+            const pane = entered === CREATOR ? chooser?.el : editors.get(makeOf(entered))?.el;
+            pane?.querySelector(".creator-new, .editor-tab[aria-selected=true]")?.focus({ preventScroll: true });
         }
     }
     else {
@@ -854,8 +854,8 @@ async function makeApp() {
         if (!id || from !== location.hash || !appOf(id))
             return;
         if (sources.length) {
-            makerFor(id);
-            makers.get(id)?.draft(sourceLines(sources));
+            editorFor(id);
+            editors.get(id)?.draft(sourceLines(sources));
         }
         if (view.kind === "panes")
             changePane(CREATOR, makeKey(id));
@@ -870,13 +870,13 @@ async function makeApp() {
         start.disabled = false;
     }
 }
-const makers = new Map();
-/** An app's maker, made the first time it shows and kept while the page is. */
-function makerFor(id) {
-    let m = makers.get(id);
+const editors = new Map();
+/** An app's editor, made the first time it shows and kept while the page is. */
+function editorFor(id) {
+    let m = editors.get(id);
     if (!m) {
         const installation = appOf(id)?.installation ?? "";
-        m = makeMaker(id, {
+        m = makeEditor(id, {
             agent: canEdit(),
             ask: canAsk,
             app: () => appOf(id),
@@ -893,14 +893,14 @@ function makerFor(id) {
                     storage: () => openStorage(id, appOf(id)?.name ?? id, installation, (copied) => {
                         if (!copied) {
                             stage?.reload(id);
-                            makers.get(id)?.changed();
+                            editors.get(id)?.changed();
                         }
                         void loadApps();
                     }),
                     share: () => sharePackage(id),
                 }),
         });
-        makers.set(id, m);
+        editors.set(id, m);
     }
     return m.el;
 }
@@ -936,9 +936,9 @@ async function loadApps() {
             if (!seat.edit) {
                 if (mode === "edit")
                     setMode("none");
-                for (const maker of makers.values())
-                    maker.dispose();
-                makers.clear();
+                for (const editor of editors.values())
+                    editor.dispose();
+                editors.clear();
             }
         }
         previewUpdates(indexed);
@@ -946,10 +946,10 @@ async function loadApps() {
             if (sameInstallation(old, indexed.get(old.id)))
                 continue;
             stage?.forget(old.id);
-            makers.get(old.id)?.dispose();
-            makers.delete(old.id);
+            editors.get(old.id)?.dispose();
+            editors.delete(old.id);
             picked = picked.filter((id) => id !== old.id);
-            forgetConversation(makerKey(old.id, old.installation));
+            forgetConversation(editorKey(old.id, old.installation));
         }
         apps = next;
         byID = indexed;
@@ -1148,7 +1148,7 @@ async function start() {
         e.preventDefault();
         void saveName();
     });
-    stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), maker: makerFor, paired: !!seat,
+    stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), editor: editorFor, paired: !!seat,
         ...(canEdit() && {
             creator: creatorFor, webView: openDocument, viewTitle,
             openCreator: (app) => go({ kind: "panes", layout: "cols", panes: [app, CREATOR], sizes: [50, 50] }),
@@ -1538,7 +1538,7 @@ async function startPublic() {
     $("apps-title").textContent = w("apps");
     $("views-title").textContent = w("views");
     $("apps-none").textContent = w("appsNone");
-    stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), maker: () => h("div", {}) });
+    stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), editor: () => h("div", {}) });
     apps = listIn(got, "apps");
     byID = indexApps(apps);
     appsLoaded = true;

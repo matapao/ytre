@@ -22,7 +22,7 @@ func hasReach(app AppInfo) bool {
 }
 
 // Only a reviewed publication can change the network settings of an
-// installation. The live app directory is writable by its maker.
+// installation. The live app directory is writable by its editor's turns.
 func reachDigest(app AppInfo, installation string) (string, error) {
 	if !hasReach(app) {
 		return offlineReach, nil
@@ -66,7 +66,7 @@ func approveReach(data string, app AppInfo) error {
 }
 
 // Bootstrap existing installations once, before turns or connections run.
-// A later revision of a raw maker edit is never evidence of approval.
+// A later revision of a raw edit in the editor is never evidence of approval.
 func (s *shell) initReach() error {
 	marker := filepath.Join(s.data, "reach-v1")
 	if _, err := os.Lstat(marker); !errors.Is(err, fs.ErrNotExist) {
@@ -77,7 +77,7 @@ func (s *shell) initReach() error {
 		return err
 	}
 	// Mark even offline and unverified entries. Losing the marker must
-	// not turn later maker edits into a legacy install. Without a prior
+	// not turn later edits in the editor into a legacy install. Without a prior
 	// installation record there is nothing to migrate.
 	for id, m := range all {
 		if !appID.MatchString(id) || m.Kind == "" || m.Reach != "" {

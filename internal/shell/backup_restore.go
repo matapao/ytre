@@ -59,7 +59,7 @@ type restored struct {
 
 // Validate the index and the full set of paths before staging any content.
 // Review and restore share this check, even though review reads just app.json.
-func (k keptApp) validate(p *folderPlace, id string) error {
+func (k keptApp) validate(p *localFolder, id string) error {
 	if k.App != id || len(k.Files) == 0 || len(k.Files)+len(k.Folders) > maxAppEntries {
 		return errors.New("the snapshot does not belong to this app or is too large")
 	}
@@ -234,7 +234,7 @@ func (st *storage) publishBackup(app AppInfo, k keptApp, folder string, foreign 
 
 // unpack only receives validated paths. The caller owns the private staging
 // directory and removes it on all exits.
-func unpack(p *folderPlace, files map[string]string, to string, budget *int64) error {
+func unpack(p *localFolder, files map[string]string, to string, budget *int64) error {
 	if err := os.MkdirAll(to, 0o700); err != nil {
 		return err
 	}

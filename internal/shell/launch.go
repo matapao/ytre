@@ -211,11 +211,11 @@ type launcher struct {
 // upload on a different connection, including after an HTTP redirect.
 func launcherClient() *http.Client {
 	var once sync.Once
-	t := reach.Computer.Transport()
+	t := reach.Loopback.Transport()
 	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		var conn net.Conn
 		err := errWrongShell
-		once.Do(func() { conn, err = reach.Computer.Dial(ctx, network, addr) })
+		once.Do(func() { conn, err = reach.Loopback.Dial(ctx, network, addr) })
 		return conn, err
 	}
 	return reach.Client(t, time.Minute)

@@ -148,7 +148,7 @@ func TestCopiesAndLocks(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil).Connect(ctx, e.mcpTransport(), nil)
+	c, err := mcp.NewClient(&mcp.Implementation{Name: "fake", Version: "1"}, nil).Connect(ctx, e.mcpTransport(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestStarterIsOnlyForOwnerAndExactFiles(t *testing.T) {
 // own turns make an app.
 func TestMakerTurn(t *testing.T) {
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	if res, _ := e.do("POST", "/shell/turns", `{"app":"demo","prompt":"x","make":"demo"}`, nil); res.StatusCode != 400 {
 		t.Fatalf("an app's own turn made an app: %d", res.StatusCode)
 	}

@@ -31,7 +31,7 @@ type wrappedRelay struct {
 	channel.Server
 	key  *ecdsa.PrivateKey
 	pin  string
-	apps map[string]pass // short-lived app proofs, held under remote.mu
+	apps map[string]entryToken // short-lived entry tokens, held under remote.mu
 }
 
 func (rm *remote) channelID() string {
@@ -95,17 +95,17 @@ func (wr *wrappedRelay) fragment(host string, values url.Values) string {
 	return "/#" + values.Encode()
 }
 
-// A Home key belongs to exactly one pairing. A pass authorizes a fresh
+// A Home key belongs to exactly one pairing. An entry token authorizes a fresh
 // worker key for one installation and revision, for at most five minutes.
 // Only Home can renew it. Neither side saves app signing authority to disk.
-func (rm *remote) bindAppLocked(proof string, grant pass) bool {
+func (rm *remote) bindAppLocked(proof string, grant entryToken) bool {
 	now := time.Now()
 	if old, ok := rm.wrapped.apps[proof]; ok && now.Before(old.until) &&
 		(old.device != grant.device || old.app != grant.app) {
 		return false
 	}
 	if rm.wrapped.apps == nil {
-		rm.wrapped.apps = make(map[string]pass)
+		rm.wrapped.apps = make(map[string]entryToken)
 	}
 	for k, v := range rm.wrapped.apps {
 		if !now.Before(v.until) || v.device == grant.device && v.app == grant.app {
@@ -126,20 +126,20 @@ func (rm *remote) homeProofLocked(proof string) *Device {
 	return nil
 }
 
-func (rm *remote) wrappedDevice(key string, wy way) *Device {
+func (rm *remote) wrappedDevice(key string, via deviceRoute) *Device {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	if wy.proof == "" || rm.off || rm.conf.Wrap == "" || wy.origin != "https://"+rm.names[key] {
+	if via.proof == "" || rm.off || rm.conf.Wrap == "" || via.origin != "https://"+rm.names[key] {
 		return nil
 	}
 	var d *Device
 	if key == deviceHome {
-		d = rm.homeProofLocked(wy.proof)
+		d = rm.homeProofLocked(via.proof)
 		if d == nil {
 			return nil
 		}
 	} else {
-		p, ok := rm.wrapped.apps[wy.proof]
+		p, ok := rm.wrapped.apps[via.proof]
 		d = rm.devices[p.device]
 		if !ok || p.app != key || !time.Now().Before(p.until) || d == nil || d.Direct ||
 			gone(d) || !d.Approved || p.revision != d.Revision || !d.reaches(key) {
@@ -182,7 +182,7 @@ func (rm *remote) serveWrapped(w http.ResponseWriter, r *http.Request, name stri
 	conn := http.NewResponseController(w)
 	defer func() { _ = conn.SetWriteDeadline(time.Time{}) }() // the connection's next request has its own
 	rm.wrapped.Serve(w, r, key, func(device, data []byte, send func([]byte) error) error {
-		wy := way{origin: origin, proof: "key:" + hashOf(name+"\x00"+pin+"\x00"+origin+"\x00"+string(device))}
+		via := deviceRoute{origin: origin, proof: "key:" + hashOf(name+"\x00"+pin+"\x00"+origin+"\x00"+string(device))}
 		q, err := wrappedRequest(r, host, device, data)
 		if err != nil {
 			return err
@@ -192,17 +192,17 @@ func (rm *remote) serveWrapped(w http.ResponseWriter, r *http.Request, name stri
 			if q.Method == http.MethodGet && q.RequestURI == "/.webapps/worker" {
 				// Only an approved Home may ask the pinned shell which
 				// worker to install. Keep the digest inside the channel.
-				if d := rm.wrappedDevice(deviceHome, wy); d != nil && d.Approved {
+				if d := rm.wrappedDevice(deviceHome, via); d != nil && d.Approved {
 					out.Header().Set("X-WebApps-Worker", pagehost.WorkerHash())
 					out.WriteHeader(http.StatusNoContent)
 				} else {
 					out.WriteHeader(http.StatusUnauthorized)
 				}
 			} else {
-				rm.serveHome(out, q, wy)
+				rm.serveHome(out, q, via)
 			}
 		} else if a, ok := rm.s.verifiedApp(app); ok {
-			rm.serveApp(out, q, rm.next, a.ID, wy)
+			rm.serveApp(out, q, rm.next, a.ID, via)
 		} else {
 			http.NotFound(out, q)
 		}

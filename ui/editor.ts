@@ -1,4 +1,4 @@
-// An app's maker, a pane of the stage like any app: the app as it is now fills it, and on its right a panel
+// An app's editor, a pane of the stage like any app: the app as it is now fills it, and on its right a panel
 // holds the conversation with the person's own agent runtime, which works in the app's own folder, what a version
 // changed in the app's files, and the app's versions, each to go back to. Every turn that changed the app is
 // a version (the shell's revisions); the app reloads as one ends. ytre shapes nothing of the app: what it
@@ -32,7 +32,7 @@ interface FileChange {
   patch?: string;
 }
 
-interface MakerOptions {
+interface EditorOptions {
   /** Devices may manage versions, but never start or resume a turn. */
   agent: boolean;
   /** Whether an agent runtime is on, to talk with. Without one the person edits the files themselves. */
@@ -53,7 +53,7 @@ interface MakerOptions {
   share?: () => Promise<void>;
 }
 
-export interface Maker {
+export interface Editor {
   el: HTMLElement;
   dispose: () => void;
   /** It came on screen, or its app changed. */
@@ -127,15 +127,15 @@ function diffEl(patch: string): HTMLElement {
   return pre;
 }
 
-let makers = 0;
+let editors = 0;
 
-export function makerKey(id: string, installation = ""): string {
+export function editorKey(id: string, installation = ""): string {
   return profileKey("make-" + id + (installation ? ":" + installation : ""));
 }
 
-export function makeMaker(id: string, o: MakerOptions): Maker {
-  const n = ++makers;
-  const uid = (part: string): string => `maker-${n}-${part}`;
+export function makeEditor(id: string, o: EditorOptions): Editor {
+  const n = ++editors;
+  const uid = (part: string): string => `editor-${n}-${part}`;
   const app = (): App => o.app() ?? { id, name: id, url: "about:blank" };
   const installation = app().installation ?? "";
   const locked = (): boolean => Boolean(app().locked);
@@ -147,8 +147,8 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
 
   // ------------------------------------------------------------ the app ---
 
-  let frame = h("iframe", { class: "maker-frame" });
-  const frameBox = h("div", { class: "maker-frame-box" }, frame);
+  let frame = h("iframe", { class: "editor-frame" });
+  const frameBox = h("div", { class: "editor-frame-box" }, frame);
   let loads = 0;
   const reload = (): void => {
     if (frame.hidden) return;
@@ -159,7 +159,7 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
     if (frame.hidden === !!app().starter) return;
     if (app().starter) {
       // An empty frame in its place: Chrome doesn't draw a page loaded as a frame that had one is shown again.
-      const empty = h("iframe", { class: "maker-frame", title: frame.title, hidden: true });
+      const empty = h("iframe", { class: "editor-frame", title: frame.title, hidden: true });
       frame.replaceWith(empty);
       frame = empty;
       frameBox.append(starterPreview(app().name, undefined, o.ask()));
@@ -194,8 +194,8 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
         h("span", { class: "visually-hidden", text: w(wd.word) })),
     );
   }
-  const side = h("aside", { class: "maker-side", id: uid("side"), "aria-label": w("panel") });
-  const panelButton = h("button", { class: "icon-button maker-toggle", type: "button",
+  const side = h("aside", { class: "editor-side", id: uid("side"), "aria-label": w("panel") });
+  const panelButton = h("button", { class: "icon-button editor-toggle", type: "button",
     "aria-controls": side.id, "aria-expanded": "true", title: w("panel") },
     h("span", { class: "wide-toggle" }, icon(icons.panel), h("span", { class: "visually-hidden", text: w("panel") })),
     h("span", { class: "narrow-toggle" }, icon(icons.preview), w("preview")));
@@ -209,22 +209,22 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
   });
   const bar = h(
     "div",
-    { class: "maker-bar", role: "group", "aria-label": w("previewOf", app().name) },
+    { class: "editor-bar", role: "group", "aria-label": w("previewOf", app().name) },
     closePaneButton(o.close),
-    o.agent && h("button", { class: "maker-projects", type: "button", title: w("openCreator"), "aria-label": w("openCreator"),
+    o.agent && h("button", { class: "editor-projects", type: "button", title: w("openCreator"), "aria-label": w("openCreator"),
       onclick: o.projects }, creatorMark(), h("span", { text: w("creator") })),
-    h("span", { class: "maker-bar-gap" }),
+    h("span", { class: "editor-bar-gap" }),
     widths,
     h("button", { class: "icon-button", type: "button", title: w("reload"), "aria-label": w("reload"), onclick: () => frame.hidden ? void o.appsChanged() : reload() }, icon(icons.reload)),
-    h("span", { class: "maker-bar-gap" }),
+    h("span", { class: "editor-bar-gap" }),
     panelButton,
   );
-  const view = h("div", { class: "maker-view" }, bar, frameBox);
+  const view = h("div", { class: "editor-view" }, bar, frameBox);
 
   // ---------------------------------------------------------- the panel ---
 
-  const title = h("h2", { class: "maker-title", id: uid("title") });
-  const sub = h("p", { class: "maker-sub muted small" });
+  const title = h("h2", { class: "editor-title", id: uid("title") });
+  const sub = h("p", { class: "editor-sub muted small" });
   const lockButton = h("button", { class: "button", type: "button" });
   const copyButton = h("button", { class: "button", type: "button" });
   const storage = o.storage;
@@ -241,14 +241,14 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
         });
       } }, icon(icons.share))
     : null;
-  const head = h("header", { class: "maker-head" }, h("div", { class: "maker-names" }, title, sub), h("div", { class: "maker-actions" }, lockButton, copyButton, storageButton, shareButton), headError);
+  const head = h("header", { class: "editor-head" }, h("div", { class: "editor-names" }, title, sub), h("div", { class: "editor-actions" }, lockButton, copyButton, storageButton, shareButton), headError);
 
   const tabButtons = new Map<Tab, HTMLButtonElement>();
   const panels = new Map<Tab, HTMLElement>();
-  const tablist = h("div", { class: "maker-tabs", role: "tablist", "aria-labelledby": title.id });
+  const tablist = h("div", { class: "editor-tabs", role: "tablist", "aria-labelledby": title.id });
   const tabs = TABS.filter((t) => o.agent || (t.key !== "chat" && t.key !== "files"));
   for (const t of tabs) {
-    const b = h("button", { class: "maker-tab", type: "button", role: "tab", id: uid("tab-" + t.key), "aria-controls": uid("panel-" + t.key), text: w(t.word) });
+    const b = h("button", { class: "editor-tab", type: "button", role: "tab", id: uid("tab-" + t.key), "aria-controls": uid("panel-" + t.key), text: w(t.word) });
     b.addEventListener("click", () => showTab(t.key));
     b.addEventListener("keydown", (e) => {
       const here = tabs.filter((x) => !tabButtons.get(x.key)?.hidden);
@@ -266,7 +266,7 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
     });
     tabButtons.set(t.key, b);
     tablist.append(b);
-    panels.set(t.key, h("div", { class: "maker-panel panel-" + t.key, role: "tabpanel", id: uid("panel-" + t.key), "aria-labelledby": b.id, tabindex: t.key === "chat" ? null : "0" }));
+    panels.set(t.key, h("div", { class: "editor-panel panel-" + t.key, role: "tabpanel", id: uid("panel-" + t.key), "aria-labelledby": b.id, tabindex: t.key === "chat" ? null : "0" }));
   }
 
   function showTab(t: Tab): void {
@@ -293,7 +293,7 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
   if (o.agent) {
     const conv = conversationDom(uid("conv"));
     conversation = new Conversation(conv.els, {
-      key: makerKey(id, installation),
+      key: editorKey(id, installation),
       body: { make: id, installation },
       isStopped: o.isStopped,
       blocked,
@@ -475,7 +475,7 @@ export function makeMaker(id: string, o: MakerOptions): Maker {
   }
 
   side.append(head, tablist, ...panels.values());
-  const el = h("section", { class: "maker", "aria-labelledby": title.id }, view, side);
+  const el = h("section", { class: "app-editor", "aria-labelledby": title.id }, view, side);
   tellSize(el, "w350", "w430", "w640", "w720", "w860", "h560");
   renderHead();
   showTab(tab);

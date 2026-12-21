@@ -1,5 +1,5 @@
 // A conversation with the person's own Claude Code or Codex, as they set it up, kept in sessionStorage, each
-// message a turn (POST /shell/turns, read as a stream): the assistant's, and each app's maker's. Claude Code's own
+// message a turn (POST /shell/turns, read as a stream): the assistant's, and each app's editor's. Claude Code's own
 // permission questions come as calls of the turn's "permission" function, asked here and answered with the
 // person's word; the page's own functions (what the assistant may do in this window) are answered by the page.
 import { w } from "./words.js";
@@ -142,7 +142,7 @@ export class Conversation {
         };
         showWidth(false);
         expand.onclick = () => {
-            const panel = expand.closest(".chat-drawer, .maker-side");
+            const panel = expand.closest(".chat-drawer, .editor-side");
             const follow = this.nearEnd();
             showWidth(!!panel?.classList.toggle("wide"));
             if (follow)
@@ -208,7 +208,7 @@ export class Conversation {
         this.autosize(); // a draft put there before it showed
         this.updateComposer();
     }
-    /** A maker for a retired installation must never resume or save another message. */
+    /** An editor for a retired installation must never resume or save another message. */
     dispose() {
         conversations.delete(this);
         this.reader?.abort();

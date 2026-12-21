@@ -626,7 +626,7 @@ func askedNode(t *testing.T) graphNode {
 // made there, even when that folder is the turn's scratch one.
 func TestAskedAgentWorksInTheTurnsFolder(t *testing.T) {
 	e := newShell(t)
-	out := standIn(t, e)
+	out := fakeDriver(t, e)
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

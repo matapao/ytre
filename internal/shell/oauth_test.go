@@ -23,7 +23,7 @@ import (
 	"github.com/matapao/indre/x/reach"
 )
 
-// provider is a stand-in OAuth provider and the API behind it: its sign-in
+// provider is a fake OAuth provider and the API behind it: its sign-in
 // page sends the browser straight back with a code, its token address hands
 // out tokens, and its API answers with the Authorization it was given.
 type provider struct {
@@ -44,7 +44,7 @@ func newProvider(t *testing.T) *provider {
 		p.mu.Lock()
 		p.challenge = q.Get("code_challenge")
 		p.mu.Unlock()
-		http.Redirect(w, r, q.Get("redirect_uri")+"?code=the-code&state="+url.QueryEscape(q.Get("state")), http.StatusFound) //nolint:gosec // the stand-in provider sends the test's browser back where it asked
+		http.Redirect(w, r, q.Get("redirect_uri")+"?code=the-code&state="+url.QueryEscape(q.Get("state")), http.StatusFound) //nolint:gosec // the fake provider sends the test's browser back where it asked
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -389,7 +389,7 @@ func TestTokenRequestsUseSeparateConnections(t *testing.T) {
 	provider.StartTLS()
 	old := authTransport
 	authTransport = func() *http.Transport {
-		t := reach.Computer.Transport()
+		t := reach.Loopback.Transport()
 		t.TLSClientConfig.RootCAs = x509.NewCertPool()
 		t.TLSClientConfig.RootCAs.AddCert(provider.Certificate())
 		return t

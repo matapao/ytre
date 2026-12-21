@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// standIn is a driver of kind whose program is a shell script, at a path in
+// fakeDriver is a driver of kind whose program is a shell script, at a path in
 // a folder of the test's own.
-func standIn(t *testing.T, kind, script string) Driver {
+func fakeDriver(t *testing.T, kind, script string) Driver {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a shell script to stand in for the driver")
@@ -79,7 +79,7 @@ func TestTokenNeverInArguments(t *testing.T) {
 	for _, kind := range Kinds() {
 		t.Run(kind, func(t *testing.T) {
 			out, files := t.TempDir(), t.TempDir()
-			d := standIn(t, kind, `printf '%s\n' "$@" > "`+out+`/args"
+			d := fakeDriver(t, kind, `printf '%s\n' "$@" > "`+out+`/args"
 printf '%s' "$`+TokenVariable+`" > "`+out+`/token"
 printf '%s' "$SHELL_OWN_VALUE" > "`+out+`/own"
 prev=""

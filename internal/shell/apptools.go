@@ -1,7 +1,7 @@
 package shell
 
 // The shell's own tools, over MCP, for whatever system the person lets use
-// them: the shell's chat, an app's maker, and anything that speaks MCP and has
+// them: the shell's chat, an app's editor, and anything that speaks MCP and has
 // the shell added as a server (/mcp), Claude Code and Codex among them. None
 // of it needs AI. With them a system reads what an app's page can use, and puts
 // an app it made among the person's apps, where its icon shows on the shell's

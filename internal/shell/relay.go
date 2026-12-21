@@ -637,7 +637,7 @@ func (rm *remote) relayHandler(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 		if key == deviceHome {
-			rm.serveHome(w, r, way{origin: "https://" + name})
+			rm.serveHome(w, r, deviceRoute{origin: "https://" + name})
 			return
 		}
 		app, ok := rm.s.verifiedApp(key)
@@ -645,6 +645,6 @@ func (rm *remote) relayHandler(next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		rm.serveApp(w, r, next, app.ID, way{origin: "https://" + name})
+		rm.serveApp(w, r, next, app.ID, deviceRoute{origin: "https://" + name})
 	})
 }

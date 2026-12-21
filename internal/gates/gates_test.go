@@ -1,6 +1,6 @@
 package gates
 
-// Tests for the outbox → process → inbox path. Every upstream here is a mock
+// Tests for the outbox → process → inbox path. Every upstream here is a fake
 // started by the test: a REST service, an MCP server and a local command,
 // each recording exactly what it received, so the tests can compare what an
 // approver was shown with what was actually sent, and check that nothing
@@ -62,7 +62,7 @@ func (r *recorder) count(path string) int {
 
 // ------------------------------------------------------------ fixtures ---
 
-func restMock(rec *recorder) *httptest.Server {
+func fakeREST(rec *recorder) *httptest.Server {
 	mux := http.NewServeMux()
 	record := func(r *http.Request) string {
 		b, _ := io.ReadAll(r.Body)
@@ -75,7 +75,7 @@ func restMock(rec *recorder) *httptest.Server {
 	}
 	mux.HandleFunc("GET /orders/{id}", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
-		_, _ = fmt.Fprintf(w, `{"id":%q,"status":"shipped","note":"%s-%s"}`, r.PathValue("id"), marker, r.PathValue("id")) //nolint:gosec // the stand-in service echoes the order id the test sent it, as JSON
+		_, _ = fmt.Fprintf(w, `{"id":%q,"status":"shipped","note":"%s-%s"}`, r.PathValue("id"), marker, r.PathValue("id")) //nolint:gosec // the fake service echoes the order id the test sent it, as JSON
 	})
 	mux.HandleFunc("POST /refunds", func(w http.ResponseWriter, r *http.Request) {
 		body := record(r)
@@ -112,8 +112,8 @@ func restMock(rec *recorder) *httptest.Server {
 	return httptest.NewServer(mux)
 }
 
-func mcpMock(rec *recorder) *httptest.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "mock-up", Version: "1"}, nil)
+func fakeMCP(rec *recorder) *httptest.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "fake", Version: "1"}, nil)
 	s.AddTool(&mcp.Tool{Name: "lookup", Description: "look up", InputSchema: map[string]any{"type": "object"}},
 		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args, err := DecodeArguments(req.Params.Arguments)
@@ -161,14 +161,14 @@ type env struct {
 func newEnv(t *testing.T, askIn string, rulesFile string) *env {
 	t.Helper()
 	e := &env{t: t, rest: &recorder{}, up: &recorder{}}
-	rs := restMock(e.rest)
-	ms := mcpMock(e.up)
+	rs := fakeREST(e.rest)
+	ms := fakeMCP(e.up)
 	t.Cleanup(rs.Close)
 	t.Cleanup(ms.Close)
 	return e.serve(askIn, rulesFile, rs.URL, ms.URL)
 }
 
-// restart starts a new shell against the same mock services.
+// restart starts a new shell against the same fake services.
 func (e *env) restart(askIn, rulesFile string) *env {
 	n := &env{t: e.t, rest: e.rest, up: e.up}
 	return n.serve(askIn, rulesFile, e.restURL, e.mcpURL)
@@ -1305,14 +1305,14 @@ func TestCallChains(t *testing.T) {
 // process the way a graph starts "codex mcp-server" or "claude mcp serve".
 func TestMain(m *testing.M) {
 	if os.Getenv("WEBAPPS_SHELL_TEST_STDIO") == "1" {
-		s := mcp.NewServer(&mcp.Implementation{Name: "stdio-mock", Version: "1"}, nil)
+		s := mcp.NewServer(&mcp.Implementation{Name: "stdio-fake", Version: "1"}, nil)
 		s.AddTool(&mcp.Tool{Name: "work", Description: "Do a piece of work from a prompt.", InputSchema: map[string]any{"type": "object"}},
 			func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				args, err := DecodeArguments(req.Params.Arguments)
 				if err != nil {
 					return nil, err
 				}
-				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("worked on: %v (%s)", args["prompt"], os.Getenv("MOCK_KEY"))}}}, nil
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("worked on: %v (%s)", args["prompt"], os.Getenv("FAKE_KEY"))}}}, nil
 			})
 		_ = s.Run(context.Background(), &mcp.StdioTransport{})
 		return
@@ -1327,7 +1327,7 @@ func TestStdioServerBehindANode(t *testing.T) {
 	t.Setenv("SECRET_FOR_TEST", "k-123")
 	raw, _ := json.Marshal(map[string]any{"name": "stdio",
 		"clients": map[string]any{"harness": map[string]any{"kind": "mcp", "title": "Local harness", "command": []string{self, "-test.run=^$"},
-			"headers": map[string]any{"MOCK_KEY": "${SECRET_FOR_TEST}"}}},
+			"headers": map[string]any{"FAKE_KEY": "${SECRET_FOR_TEST}"}}},
 		"nodes": map[string]any{"harness": map[string]any{"description": "Harness tools.", "behind": map[string]any{"client": "harness", "discover": map[string]any{}}}}})
 	g, err := graph.Load("", raw)
 	if err != nil {

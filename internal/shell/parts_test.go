@@ -136,7 +136,7 @@ func TestAgentsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Even if a refusal regresses, this test must never start a real runtime.
-	if err := os.WriteFile(filepath.Join(standIn(t, e), "go"), []byte("unexpected\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(fakeDriver(t, e), "go"), []byte("unexpected\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e.s.agents = agentSetups{

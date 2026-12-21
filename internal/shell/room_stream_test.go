@@ -18,10 +18,10 @@ import (
 func TestDeviceRoomStream(t *testing.T) {
 	e := newShell(t)
 	rm := e.s.remote
-	wy := grantDemoDevice(rm)
+	via := grantDemoDevice(rm)
 	rm.conf.Wrap = zone
-	wy.proof = "key:verified"
-	rm.bindAppLocked(wy.proof, pass{device: "phone", app: "demo", revision: 1})
+	via.proof = "key:verified"
+	rm.bindAppLocked(via.proof, entryToken{device: "phone", app: "demo", revision: 1})
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != roomsPath {
@@ -36,9 +36,9 @@ func TestDeviceRoomStream(t *testing.T) {
 			return
 		}
 		r.Host = remoteName
-		r.Header.Set("Origin", wy.origin)
+		r.Header.Set("Origin", via.origin)
 		r = r.WithContext(withRoomDevice(r.Context(), []byte("verified")))
-		rm.serveApp(w, r, e.h, "demo", wy)
+		rm.serveApp(w, r, e.h, "demo", via)
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -56,7 +56,7 @@ func TestDeviceRoomStream(t *testing.T) {
 	}
 
 	cmd := exec.CommandContext(ctx, "node", "testdata/room-stream.mjs")
-	cmd.Stdin = strings.NewReader(srv.URL + "\n" + wy.origin)
+	cmd.Stdin = strings.NewReader(srv.URL + "\n" + via.origin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
