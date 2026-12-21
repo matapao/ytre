@@ -20,9 +20,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/cloudevents/sdk-go/v2/event"
 	"github.com/coder/websocket"
 
+	"github.com/matapao/indre/event"
 	"github.com/matapao/indre/group"
 	"github.com/matapao/indre/port"
 	"github.com/matapao/ytre/internal/jsonutil"
@@ -341,11 +341,11 @@ type joinData struct {
 // command decodes the whole options object before using any of its fields.
 // Opening a room and making a link also work without options.
 func (c *client) command(e event.Event, dst any) bool {
-	b := bytes.TrimSpace(e.Data())
-	if len(b) == 0 && (e.Type() == TypeOpen || e.Type() == TypeLink) {
+	b := bytes.TrimSpace(e.Data)
+	if len(b) == 0 && (e.Type == TypeOpen || e.Type == TypeLink) {
 		return true
 	}
-	if e.DataBase64 || jsonutil.DecodeObject(b, dst) != nil {
+	if e.DataBase64 != nil || jsonutil.DecodeObject(b, dst) != nil {
 		c.fail(e, "invalid", "room options must be a valid JSON object")
 		return false
 	}
@@ -354,7 +354,7 @@ func (c *client) command(e event.Event, dst any) bool {
 
 func (c *client) handle(e event.Event) {
 	m := c.m
-	if e.Type() == TypeQR {
+	if e.Type == TypeQR {
 		c.fail(e, "unsupported", "a page draws its own QR codes")
 		return
 	}
@@ -363,15 +363,15 @@ func (c *client) handle(e event.Event) {
 	if m.closed || m.apps[c.app] != c.group {
 		return
 	}
-	if c.origin == "" && e.Type() != TypeJoin {
+	if c.origin == "" && e.Type != TypeJoin {
 		// A capability admits a member, even a leader, to this room only.
-		member := e.Type() == TypeSend || e.Type() == TypeState || e.Type() == TypeLeave || e.Type() == TypeTime
+		member := e.Type == TypeSend || e.Type == TypeState || e.Type == TypeLeave || e.Type == TypeTime
 		if c.me == nil || !member {
 			c.fail(e, "forbidden", "a room capability permits member messages only")
 			return
 		}
 	}
-	switch e.Type() {
+	switch e.Type {
 	case TypeOpen:
 		c.openLocked(e)
 	case TypeJoin:
@@ -396,9 +396,9 @@ func (c *client) handle(e event.Event) {
 		}
 		out := newEvent(c.roomSource(), TypeState, nil)
 		if state != nil {
-			_ = out.SetData(event.ApplicationJSON, state)
+			_ = out.SetData(state)
 		}
-		out.SetExtension(extFrom, c.me.n)
+		_ = out.SetExtension(extFrom, c.me.n)
 		if !m.fanout(c.room.clients(), eventFrame(out), false) {
 			c.fail(e, "limit", "room traffic limit")
 			return
@@ -433,7 +433,7 @@ func (c *client) handle(e event.Event) {
 	case TypeTime:
 		c.sendEvent(c.answer(e, TypeTime, map[string]int64{"time": time.Now().UnixMilli()}))
 	default:
-		c.fail(e, "unknown-type", "no such type: "+e.Type())
+		c.fail(e, "unknown-type", "no such type: "+e.Type)
 	}
 }
 
@@ -719,7 +719,7 @@ func (m *Manager) notifyLocked(targets []*client, e event.Event) {
 	for _, c := range targets {
 		if !m.fanout([]*client{c}, f, false) {
 			c.refresh = true
-		} else if e.Type() == TypeMembers {
+		} else if e.Type == TypeMembers {
 			c.refresh = false
 		}
 	}

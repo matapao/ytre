@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudevents/sdk-go/v2/event"
 	"github.com/coder/websocket"
 
+	"github.com/matapao/indre/event"
 	"github.com/matapao/indre/group"
 	"github.com/matapao/indre/port"
 )
@@ -256,8 +256,8 @@ func (c *client) receive(typ websocket.MessageType, msg []byte) (websocket.Statu
 
 func (c *client) answer(to event.Event, typ string, data any) event.Event {
 	e := newEvent(c.source, typ, data)
-	if to.ID() != "" {
-		e.SetExtension(extReplyTo, to.ID())
+	if to.ID != "" {
+		_ = e.SetExtension(extReplyTo, to.ID)
 	}
 	return e
 }

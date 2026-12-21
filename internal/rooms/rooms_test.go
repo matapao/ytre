@@ -826,8 +826,8 @@ func TestRoomAddressIsLossless(t *testing.T) {
 	const attrs = `"specversion":"1.0","type":"webapps.room.send","id":"one","source":"/"`
 	for _, field := range []string{
 		`"to":null`, `"to":""`, `"to":1.5`, `"channel":null`, `"channel":1.5`, `"channel":"1.5"`,
-		`"to":"1","to":"all"`, `"TO":"1","to":"all"`, `"to":"1","t\u006f":"leader"`,
-		`"channel":1,"Channel":"2"`, `"channel":"1","channel":2`,
+		`"to":"1","to":"all"`, `"TO":"1","to":"all"`, `"to":"1","t\u006f":"leader"`, `"TO":"leader"`,
+		`"channel":1,"Channel":"2"`, `"channel":"1","channel":2`, `"to":{"n":1}`, `"channel":256`,
 	} {
 		_, err := readEvent([]byte(`{` + field + `,` + attrs + `}`))
 		if err == nil {
@@ -836,10 +836,10 @@ func TestRoomAddressIsLossless(t *testing.T) {
 	}
 	const data = `{"to":"leader","TO":"all","channel":0.5,"id":9007199254740993}`
 	for fields, want := range map[string]string{
-		"": "", `"to":2,"channel":0,`: "2", `"TO":"le\u0061der","channel":"255",`: "leader",
+		"": "", `"to":2,"channel":0,`: "2", `"t\u006f":"le\u0061der","channel":"255",`: "leader",
 	} {
 		e, err := readEvent([]byte(`{` + attrs + `,` + fields + `"data":` + data + `}`))
-		if err != nil || toOf(e) != want || string(e.Data()) != data {
+		if err != nil || toOf(e) != want || string(e.Data) != data {
 			t.Errorf("changed address or app data for %s: %v", fields, err)
 		}
 	}

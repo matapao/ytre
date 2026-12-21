@@ -9,14 +9,15 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 **Promises**
 
 - The room stamps who sent a message. A page can't speak as another member.
+- A message is read strictly, and the app's data passes on unchanged. An address that is null, empty or not what it says is refused, and never becomes everyone.
 - Joining or resuming gives the whole room: its members, their states and who leads. A change in membership is sent as the whole list, so a page that missed one is right again after the next.
 - A reader that is 32 messages behind misses droppable ones. One that is 512 behind, or takes nothing for 10 seconds, is closed, and can resume within its grace.
 - A member who is away keeps the place for 90 seconds. A leader who is away for 2.5 hands the lead on.
 - Rooms, members, sockets, tickets, message sizes, traffic and wrong codes all have limits ([rooms.go](rooms.go)), for each app and for all of them together. A room ends after 24 hours, or 20 minutes with nobody in it.
 - Nothing is written to disk, and nothing is kept past the room.
 
-**Relies on** the shell for which app and installation a socket belongs to, checked again as it connects, and on indre's `group` for recipients, the sender's identity and the traffic limits.
+**Relies on** the shell for which app and installation a socket belongs to, checked again as it connects, on indre's `event` to read and write CloudEvents, and on its `group` for recipients, the sender's identity and the traffic limits.
 
 **Doesn't** know an app, what its roles and messages mean, or what is in a sealed message. It doesn't deliver later: who isn't there doesn't get it.
 
-**Proved by** `rooms_test.go` (joining, leading, limits, slow readers, order), `queue_test.go`, `stream_test.go` (a stream stays with the app and page that opened it), and the page's side in `ui/tests/browser.mjs` and `ui/tests/sealed.mjs`.
+**Proved by** `rooms_test.go` (joining, leading, limits, slow readers, order, addresses read without loss), `queue_test.go`, `stream_test.go` (a stream stays with the app and page that opened it), and the page's side in `ui/tests/browser.mjs` and `ui/tests/sealed.mjs`.

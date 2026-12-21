@@ -49,7 +49,7 @@ go build -o "$work/ytre" .
   `notices.txt` among them.
 - Every word of the interface is in `ui/words.ts`, plain, in English and Bokmål.
 - Prefer the Go standard library. Stay within pinned indre, the MCP Go SDK, `x/oauth2`, go-git, NATS with
-  JWT and nkeys, `x/crypto/acme`, coder/websocket and the CloudEvents Go SDK. The NATS server is for tests only. The
+  JWT and nkeys, `x/crypto/acme` and coder/websocket. The NATS server is for tests only. The
   page has no dependencies, and npm brings only `typescript`, to compile it. What it is served must run on the browsers
   in `ui/README.md`. After a change of dependencies, run `python3 -I installers/notices.py`.
 - Name and justify each lint suppression.

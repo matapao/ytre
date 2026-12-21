@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/cloudevents/sdk-go/v2/event"
+	"github.com/matapao/indre/event"
 )
 
 // StateChanged is the type of the event a change to an app's state is.
@@ -16,16 +16,11 @@ const StateChanged = "webapps.state.changed"
 // folder's name), with from, the opaque stamp of who made it, when known.
 // Pages render from state, whoever acted.
 func StateEvent(app, subject, from string, data any) []byte {
-	e := event.New()
-	e.SetID(rand.Text())
-	e.SetSource("/apps/" + app)
-	e.SetType(StateChanged)
-	e.SetSubject(subject)
-	e.SetTime(time.Now().UTC())
+	e := event.Event{ID: rand.Text(), Source: "/apps/" + app, Type: StateChanged, Subject: subject, Time: time.Now()}
 	if from != "" {
-		e.SetExtension("from", from)
+		_ = e.SetExtension("from", from)
 	}
-	_ = e.SetData(event.ApplicationJSON, data)
+	_ = e.SetData(data)
 	b, _ := json.Marshal(e)
 	return b
 }
