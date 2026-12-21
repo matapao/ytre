@@ -247,7 +247,7 @@ func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 			case "command_execution":
 				say("Running a command")
 			case "mcp_tool_call":
-				say(str(item, "tool"))
+				say("Using " + str(item, "tool"))
 			}
 		case "item.completed":
 			if str(item, "type") == "agent_message" {
@@ -288,7 +288,7 @@ func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 				*last = str(c, "text")
 				say(*last)
 			case "tool_use":
-				say(strings.TrimPrefix(str(c, "name"), "mcp__webapps__"))
+				say("Using " + strings.TrimPrefix(str(c, "name"), "mcp__webapps__"))
 			}
 		}
 	case "result":

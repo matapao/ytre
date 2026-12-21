@@ -26,7 +26,7 @@ Everything else comes from the person's own config for the driver: its sandbox, 
 - No window opens on Windows.
 - A model or session is a plain ID, never a flag. On Windows, arguments `cmd.exe` would interpret are refused.
 - An error says what failed, never which driver.
-- What an app sees of a turn is one line at a time. The person sees records made for display, the first naming the driver, without reasoning, and commands that seem to have credentials are hidden.
+- What an app sees of a turn is one line at a time: what the driver says, or which tool it uses. The person sees records made for display, the first naming the driver, without reasoning, and commands that seem to have credentials are hidden.
 
 **Relies on** the shell for the turn's token, the folder it works in and the person's order, and on the gates for every call the turn makes on ytre's MCP server.
 

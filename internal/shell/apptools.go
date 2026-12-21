@@ -164,14 +164,15 @@ Actions and optional work
   Register once per page. Names use lowercase letters, digits and underscores and start with a letter. Inputs are strings.
   Return only the data needed for that step. Never offer an approval, evaluation of arbitrary code, credentials or raw storage.
 - GET /shell/work returns {available}. Only for work the person chose to send to {product}, POST /shell/work with
-  {"description":text, "context"?:[text], "label"?:text, "destination"?:text, "folder"?:folder ("none" for temporary),
-   "thread"?:earlier session in this folder, "resources"?:[tool names], "actions"?:[{"name","description","input":JSON Schema}],
+  {"description":text, "context"?:[text, which the driver reads as "Context item 1:", "Context item 2:" and so on],
+   "label"?:text, "destination"?:text, "folder"?:folder ("none" for temporary), "thread"?:earlier session in this folder,
+   "resources"?:[tool names], "actions"?:[{"name","description","input":JSON Schema}],
    "operations"?:[names of its declared operations],
    "keep"?:true to continue when the page closes}. The shell binds the app, and the person's Settings choose the driver. "work-chat" is reserved.
   This returns a Server-Sent Events stream. Requests to services still go through the outbox and inbox.
-  Events: turn {turn}, session {session}, activity {text}, tool {name}, call {id, name, arguments}: a function the
-  page answers with POST /shell/turns/answer {"id", "result"} or {"id", "error"}; done {ok, text, error?, session?,
-  cancelled?}.
+  Events: turn {turn}, session {session}, activity {text: a line the driver says, or "Using" and a tool's name},
+  tool {name}, call {id, name, arguments}: a function the page answers with POST /shell/turns/answer {"id", "result"}
+  or {"id", "error"}; done {ok, text, error?, session?, cancelled?}.
 - GET /shell/turns?app=<id>: its turns. GET /shell/turns?turn=<turn>&after=<event id>: one's stream again.
   POST /shell/turns/stop {"turn"}.
 
