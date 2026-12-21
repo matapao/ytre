@@ -92,7 +92,7 @@ function showClaim(s) {
         e.preventDefault();
         button.disabled = true;
         failed.hidden = true;
-        void send("/setup/claim", s, { now: now() }, password.value.trim()).then(({ status, answer }) => {
+        void send("/setup/claim", s, { now: now() }, password.value).then(({ status, answer }) => {
             if (status !== 200 || !isRecord(answer)) {
                 throw new Error(status === 403 ? w("setupClaimWrong") : status === 429 ? w("setupClaimWait") : isRecord(answer) ? text(answer.error) : "");
             }

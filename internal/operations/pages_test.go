@@ -481,6 +481,49 @@ func TestStreams(t *testing.T) {
 	}
 }
 
+// A call's streams end with it. A holder that answers without ending its
+// output still answers, with what it sent; the input the caller still sends
+// reaches no one, and the holder hears it end.
+func TestStreamsEndWithTheCall(t *testing.T) {
+	h := newHost(t)
+	holder := h.open(t, "notes/a")
+	caller := h.open(t, "notes/b")
+	holder.serve("copy")
+	caller.send(head{Op: "call", ID: "p1", Name: "notes.copy", Version: version, Streams: []string{"in", "out"}}, request("notes.copy", "k"))
+	o := holder.expect("offer")
+	holder.send(head{Op: "take", ID: o.h.ID}, nil)
+	holder.expect("run")
+	caller.send(head{Op: "data", ID: "p1", Stream: "in"}, []byte("first"))
+	if m := holder.expect("data"); string(m.body) != "first" {
+		t.Fatalf("%+v %s", m.h, m.body)
+	}
+	holder.send(head{Op: "data", ID: o.h.ID, Stream: "out"}, []byte("partly"))
+	holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{"copied":false}`))
+	var out []byte
+	for {
+		m := caller.next()
+		if m.h.Op == "data" {
+			out = append(out, m.body...)
+		}
+		if m.h.Op == "result" {
+			if string(out) != "partly" || string(m.body) != `{"copied":false}` {
+				t.Fatalf("%q %s", out, m.body)
+			}
+			break
+		}
+	}
+	caller.send(head{Op: "data", ID: "p1", Stream: "in"}, []byte("late"))
+	for {
+		m := holder.next()
+		if m.h.Op == "data" {
+			t.Fatalf("input after the call: %s", m.body)
+		}
+		if m.h.Op == "end" && m.h.Stream == "in" {
+			break
+		}
+	}
+}
+
 func TestState(t *testing.T) {
 	h := newHost(t)
 	h.mu.Lock()

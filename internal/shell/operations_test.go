@@ -128,7 +128,7 @@ func installNotes(t *testing.T, e *shellEnv) {
 	src := t.TempDir()
 	app := `{"id":"notes","name":"Notes","version":"1.0.0","operations":[
 		{"name":"add","description":"Adds a note.","inputSchema":{"type":"object","properties":{"text":{"type":"string"},"idempotencyKey":{"type":"string"}},"required":["text","idempotencyKey"]},
-		 "outputSchema":{"type":"object","properties":{"count":{"type":"integer"}}}}]}`
+		 "outputSchema":{"type":"object","properties":{"count":{"type":"integer"}}},"annotations":{"destructiveHint":false,"openWorldHint":false}}]}`
 	for name, body := range map[string]string{"app.json": app, "index.html": "<p>notes</p>"} {
 		if err := os.WriteFile(filepath.Join(src, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)

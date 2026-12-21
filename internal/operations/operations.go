@@ -37,12 +37,16 @@ type Annotations struct {
 }
 
 // Waits says whether a call to op from outside its app's pages waits for the
-// person: op says it deletes or overwrites (destructiveHint, unless it only
-// reads), or that it reaches outside the person's devices (openWorldHint).
-// An operation that says neither is called as granted.
+// person. One that changes something waits unless it says it neither deletes
+// or overwrites (destructiveHint false) nor reaches outside the person's
+// devices (openWorldHint false): a hint left out means both, as in MCP. One
+// that only reads (readOnlyHint) waits when it says it reaches outside.
 func (op *Operation) Waits() bool {
 	a := op.Annotations
-	return a != nil && (op.Effect() == "destructive write" || a.OpenWorldHint != nil && *a.OpenWorldHint)
+	if op.Effect() == "read" {
+		return a.OpenWorldHint != nil && *a.OpenWorldHint
+	}
+	return a == nil || a.DestructiveHint == nil || *a.DestructiveHint || a.OpenWorldHint == nil || *a.OpenWorldHint
 }
 
 // Effect is what a call to op does, as the person is shown it: read, write

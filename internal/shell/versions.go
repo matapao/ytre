@@ -217,7 +217,7 @@ func writeLog(file string, lines []logLine) error {
 	return writeAtomic(file, b.Bytes())
 }
 
-// appendLog adds l at the end of the app's log.
+// appendLog adds l at the end of the app's log, after its last whole line.
 func appendLog(data, id string, l logLine) error {
 	line, err := json.Marshal(l)
 	if err != nil {
@@ -226,11 +226,14 @@ func appendLog(data, id string, l logLine) error {
 	if err := os.MkdirAll(revDir(data, id), 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(logFile(data, id), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(logFile(data, id), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(append(line, '\n'))
+	end, err := wholeLines(f)
+	if err == nil {
+		_, err = f.WriteAt(append(line, '\n'), end)
+	}
 	if err == nil {
 		err = f.Sync()
 	}
@@ -238,6 +241,35 @@ func appendLog(data, id string, l logLine) error {
 		err = cerr
 	}
 	return err
+}
+
+// wholeLines is where the last whole line of the log in f ends. A line an
+// interrupted write left without its end, no version as readLogFile reads
+// it, is cut off, so the next line starts on a line of its own.
+func wholeLines(f *os.File) (int64, error) {
+	st, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	size := st.Size()
+	if size == 0 {
+		return 0, nil
+	}
+	if size > maxLog {
+		return 0, fmt.Errorf("%s is too long", f.Name())
+	}
+	b := make([]byte, size)
+	if _, err := f.ReadAt(b[size-1:], size-1); err != nil {
+		return 0, err
+	}
+	if b[size-1] == '\n' {
+		return size, nil
+	}
+	if _, err := f.ReadAt(b, 0); err != nil {
+		return 0, err
+	}
+	end := int64(bytes.LastIndexByte(b, '\n') + 1)
+	return end, f.Truncate(end)
 }
 
 // logOf is the app's versions, its history from before made versions first.

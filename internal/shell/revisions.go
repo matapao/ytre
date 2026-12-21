@@ -450,7 +450,16 @@ func rewriteManifest(dir, id, name string) error {
 }
 
 // copyTree copies a folder's regular files and folders to dst, which it makes.
-func copyTree(src, dst string) error {
+func copyTree(src, dst string) error { return copyFiles(src, dst, nil) }
+
+// copyPage copies the folder an app is installed from to dst, which it makes,
+// without what a name that starts with a dot holds: a package is read the
+// same way, a version leaves it out, and nothing dotted is served.
+func copyPage(src, dst string) error { return copyFiles(src, dst, dotted) }
+
+// copyFiles copies src's regular files and folders to dst, which it makes,
+// but for those whose path leave says to.
+func copyFiles(src, dst string, leave func(string) bool) error {
 	root, err := confinedRoot(src)
 	if err != nil {
 		return err
@@ -467,6 +476,12 @@ func copyTree(src, dst string) error {
 	return fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if leave != nil && rel != "." && leave(rel) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if d.IsDir() {
 			return out.MkdirAll(filepath.FromSlash(rel), 0700)

@@ -19,7 +19,7 @@ Everything else comes from the person's own config for the driver: its sandbox, 
 
 **Promises**
 
-- A turn starts only a program at an absolute path the person gave, of a file that is there.
+- A turn starts only a program at an absolute path the person gave, of a file that is there. It runs with that program's folder first on its PATH, so a driver npm installed finds the node beside it, however ytre was opened.
 - The turn's token is never on the command line. The run's files are in ytre's data folder, and go with the run.
 - Stopping a turn ends everything it started: its process group, or on Windows its Job Object.
 - No window opens on Windows.
@@ -35,4 +35,4 @@ Everything else comes from the person's own config for the driver: its sandbox, 
 - promise a sandbox: a driver's built-in tools run as the person's account on the computer, under the limits the driver itself and the person's config for it set;
 - check how a driver started.
 
-**Proved by** `headless_test.go` (arguments, token, input, files), `pick_test.go` (the order), `servers_test.go` (what a driver reaches), [kinds_test.go](../../kinds_test.go) at the root (no driver named outside this package), `stream_test.go` (completion, errors), `progress_test.go`, `subagents_test.go`, `command_privacy_test.go` and `command_windows_test.go`. A fake plays the driver. Signed-in drivers are tried by hand.
+**Proved by** `headless_test.go` (arguments, token, input, files), `pick_test.go` (the order), `servers_test.go` (what a driver reaches), [kinds_test.go](../../kinds_test.go) at the root (no driver named outside this package), `stream_test.go` (completion, errors), `progress_test.go`, `subagents_test.go`, `command_test.go` (the program's folder on PATH), `command_privacy_test.go` and `command_windows_test.go`. A fake plays the driver. Signed-in drivers are tried by hand.

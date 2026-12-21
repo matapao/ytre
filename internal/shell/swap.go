@@ -237,9 +237,15 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 // forgetBlobs removes what only a history that went, as a whole, named.
 func forgetBlobs(data string, had []bool) {
 	if len(had) == 4 && had[3] {
-		if err := collectBlobs(data); err != nil {
-			slog.Warn("versions: blobs no version names stay", "err", err)
-		}
+		tidyBlobs(data)
+	}
+}
+
+// tidyBlobs is collectBlobs where a history it can't read must stop nothing
+// else: every blob stays then, and why is logged.
+func tidyBlobs(data string) {
+	if err := collectBlobs(data); err != nil {
+		slog.Warn("versions: blobs no version names stay", "err", err)
 	}
 }
 

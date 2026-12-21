@@ -257,7 +257,7 @@ func TestWorkChoiceStopped(t *testing.T) {
 
 func TestExistingWorkFolderSettings(t *testing.T) {
 	e := newShell(t)
-	for _, name := range []string{".git", ".claude", ".codex", ".agents", ".mcp.json"} {
+	for _, name := range []string{".git", "HEAD", ".claude", ".codex", ".agents", ".mcp.json"} {
 		dir, err := e.s.workFolder("demo", "task"+name)
 		if err != nil {
 			t.Fatal(err)

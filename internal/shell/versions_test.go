@@ -41,7 +41,8 @@ func sum(s string) string {
 
 // A version is a manifest of each file's path, SHA-256 and size, named by its
 // own SHA-256; each file is kept once, whichever app has it; the log grows by
-// a line and reads a line cut short as no version.
+// a line and reads a line cut short as no version, which the next version's
+// line takes the place of.
 func TestVersionsByContent(t *testing.T) {
 	e := newShell(t)
 	lines, err := readLog(e.data, "demo")
@@ -84,6 +85,11 @@ func TestVersionsByContent(t *testing.T) {
 	_ = f.Close()
 	if head(e.data, "demo") != rev {
 		t.Fatal("a line cut short counts")
+	}
+	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "after.html"), "<p>after</p>")
+	third, err := commitApp(e.data, "demo", "After a line cut short")
+	if all, rerr := readLog(e.data, "demo"); err != nil || rerr != nil || len(all) != 3 || all[2].Version != third {
+		t.Fatalf("the version after a line cut short: %v %v %+v", err, rerr, all)
 	}
 	if _, err := changes(e.data, "demo", lines[0].Version[:63]+"x", true); !errors.Is(err, errNoVersion) {
 		t.Fatalf("a name that isn't a version: %v", err)
@@ -301,6 +307,25 @@ func TestBlobsGoWithTheirApp(t *testing.T) {
 		if err := putFiles(e.data, l.Version, t.TempDir()); err != nil {
 			t.Fatalf("the copy's version %s: %v", l.Message, err)
 		}
+	}
+}
+
+// A history that can't be read stops nothing else, the start included, and
+// every blob stays.
+func TestUnreadableHistoryKeepsBlobs(t *testing.T) {
+	e := newShell(t)
+	backupWrite(t, filepath.Join(blobDir(e.data), sum("no one's")), "no one's")
+	before := blobs(t, e.data)
+	backupWrite(t, filepath.Join(e.data, "revisions", "other", "log"), "not a version\n")
+	tidyBlobs(e.data)
+	if got := blobs(t, e.data); !slices.Equal(got, before) {
+		t.Fatalf("blobs went with a history unread: %d, then %d", len(before), len(got))
+	}
+	if err := os.Remove(filepath.Join(e.data, "revisions", "other", "log")); err != nil {
+		t.Fatal(err)
+	}
+	if tidyBlobs(e.data); slices.Contains(blobs(t, e.data), sum("no one's")) {
+		t.Fatal("a blob no version names stayed")
 	}
 }
 

@@ -573,6 +573,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	switch {
 	case spec.Make != "":
 		dir = appDir(ts.s.data, spec.Make)
+		err = driverMayStart(dir)
 	case spec.Folder == "none" || spec.ownerChat:
 		dir, err = os.MkdirTemp(ts.s.runs(), "turn-")
 		if temp := dir; err == nil {

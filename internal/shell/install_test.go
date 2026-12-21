@@ -583,6 +583,35 @@ func TestDeployRejectsMalformedFilesBeforeCreation(t *testing.T) {
 }
 
 // A turn lasts at most 3 hours: then it ends, whatever its driver is doing.
+// An app installed from a folder leaves out what a name that starts with a
+// dot holds, as one from a package does, so a driver started in it for
+// Creator reads none of it. Creator starts none where a driver or the Git it
+// runs would read more than files.
+func TestInstallLeavesOutDotted(t *testing.T) {
+	e := newShell(t)
+	manifest, err := readAppFile(appDir(e.data, "demo"), "app.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := appFolder(t, map[string]string{"app.json": strings.Replace(string(manifest), "1.0.0", "1.1.0", 1), "index.html": "<p>demo 2</p>"})
+	for name, body := range map[string]string{".claude/settings.json": "{}", ".mcp.json": "{}", "assets/.git/config": "[core]", "assets/a.css": "p{}"} {
+		backupWrite(t, filepath.Join(src, filepath.FromSlash(name)), body)
+	}
+	if _, err := installFolder(e.data, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	if e.exists("apps", "demo", ".claude") || e.exists("apps", "demo", ".mcp.json") || e.exists("apps", "demo", "assets", ".git") || !e.exists("apps", "demo", "assets", "a.css") {
+		t.Fatal("what an installed app keeps")
+	}
+	if err := driverMayStart(appDir(e.data, "demo")); err != nil {
+		t.Fatal(err)
+	}
+	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "HEAD"), "ref: refs/heads/main\n")
+	if err := driverMayStart(appDir(e.data, "demo")); err == nil {
+		t.Fatal("a driver for Creator in what Git reads as a repository")
+	}
+}
+
 func TestTurnLife(t *testing.T) {
 	e := newShell(t)
 	out := fakeDriver(t, e)

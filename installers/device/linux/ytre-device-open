@@ -1,8 +1,10 @@
 #!/bin/sh
 # Before each start of ytre-device.service, as the device's user: writes the page the browser opens, open.html, in
-# the device's folder, the one argument. The first time, the folder has the file ticket, which the person put there,
-# with two lines: the pre-approved link, which pairs the device once, and the device's home. The page forwards to the
-# link, and the ticket is removed. Every later start forwards to the home.
+# the device's folder, the one argument. At first the folder has the file ticket, which the person put there, with two
+# lines: the pre-approved link, which pairs the device once, and the device's home. While the link may still pair, the
+# page forwards to it, so a start that failed is tried again; a device that paired already is sent on to its home. A
+# link pairs within minutes of being made, so an hour after the ticket was put there it is removed, and every later
+# start forwards to the home.
 set -eu
 umask 077
 dir=$1
@@ -22,7 +24,10 @@ if [ -f "$dir/ticket" ]; then
 	check "$target"
 	check "$home"
 	printf '%s\n' "$home" >"$dir/home"
-	rm -f "$dir/ticket"
+	if [ -n "$(find "$dir/ticket" -mmin +60)" ]; then
+		rm -f "$dir/ticket"
+		target=$home
+	fi
 elif [ -f "$dir/home" ]; then
 	read -r target <"$dir/home" || true
 fi

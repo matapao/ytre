@@ -456,6 +456,10 @@ func TestSetupAlone(t *testing.T) {
 	if got := e.choose(f); got != 202 {
 		t.Fatal(got)
 	}
+	// The hotspot it opened is the one a QR code joins, though it never opens it again.
+	if e.u.look(t.Context()); e.u.open == nil || e.u.open.Password != f.Password || e.u.open.Setup {
+		t.Fatalf("%+v", e.u.open)
+	}
 	e.net.on.Hotspot = false
 	e.u.look(t.Context())
 	if !e.net.on.Hotspot || e.net.shared.Setup || e.net.shared.Password != f.Password || len(e.net.calls) != 0 {

@@ -35,23 +35,30 @@ func TestGrantSubjects(t *testing.T) {
 	}
 }
 
-// A call from outside the app's pages waits for the person when the
-// operation says it deletes or overwrites, or reaches outside; the hints
-// say nothing more.
+// A call from outside the app's pages to an operation that changes something
+// waits for the person unless the operation says it neither deletes or
+// overwrites nor reaches outside, a hint left out meaning both, as in MCP; a
+// call to one that only reads waits when it says it reaches outside.
 func TestWaits(t *testing.T) {
 	for annotations, want := range map[string]struct {
 		waits  bool
 		effect string
 	}{
-		``:                                     {false, "write"},
-		`,"annotations":{}`:                    {false, "write"},
+		``:                                     {true, "write"},
+		`,"annotations":{}`:                    {true, "write"},
 		`,"annotations":{"readOnlyHint":true}`: {false, "read"},
-		`,"annotations":{"destructiveHint":true}`:                      {true, "destructive write"},
-		`,"annotations":{"destructiveHint":false}`:                     {false, "write"},
-		`,"annotations":{"readOnlyHint":true,"destructiveHint":true}`:  {false, "read"},
-		`,"annotations":{"openWorldHint":true}`:                        {true, "write"},
-		`,"annotations":{"readOnlyHint":true,"openWorldHint":true}`:    {true, "read"},
-		`,"annotations":{"openWorldHint":false,"idempotentHint":true}`: {false, "write"},
+		`,"annotations":{"destructiveHint":true}`:                                              {true, "destructive write"},
+		`,"annotations":{"destructiveHint":false}`:                                             {true, "write"},
+		`,"annotations":{"openWorldHint":false}`:                                               {true, "write"},
+		`,"annotations":{"destructiveHint":false,"openWorldHint":false}`:                       {false, "write"},
+		`,"annotations":{"destructiveHint":true,"openWorldHint":false}`:                        {true, "destructive write"},
+		`,"annotations":{"destructiveHint":false,"openWorldHint":true}`:                        {true, "write"},
+		`,"annotations":{"readOnlyHint":true,"destructiveHint":true}`:                          {false, "read"},
+		`,"annotations":{"openWorldHint":true}`:                                                {true, "write"},
+		`,"annotations":{"readOnlyHint":true,"openWorldHint":true}`:                            {true, "read"},
+		`,"annotations":{"readOnlyHint":true,"openWorldHint":false}`:                           {false, "read"},
+		`,"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}`:  {false, "write"},
+		`,"annotations":{"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}`: {false, "write"},
 	} {
 		ops, err := Parse(json.RawMessage(`[{"name":"go","description":"Goes.","inputSchema":{"type":"object","properties":{"idempotencyKey":{"type":"string"}},"required":["idempotencyKey"]},"outputSchema":{"type":"object"}` + annotations + `}]`))
 		if err != nil {

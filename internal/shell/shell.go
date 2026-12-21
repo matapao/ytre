@@ -626,14 +626,22 @@ func (s *shell) workFolder(app, name string) (string, error) {
 	if err != nil || app == "shell" {
 		return dir, err
 	}
+	return dir, driverMayStart(dir)
+}
+
+// driverMayStart refuses dir as the folder a driver starts in when, in it or
+// the folder it is in, there is what a driver or the Git it runs would take
+// as settings rather than files: a repository (.git, or the HEAD a bare one
+// has, whose config can name programs to run) or a driver's own settings.
+func driverMayStart(dir string) error {
 	for _, base := range []string{dir, filepath.Dir(dir)} {
-		for _, setting := range append([]string{".git"}, drivers.SettingNames()...) {
-			if _, err := os.Lstat(filepath.Join(base, setting)); !errors.Is(err, fs.ErrNotExist) {
-				return "", fs.ErrPermission
+		for _, name := range append([]string{".git", "HEAD"}, drivers.SettingNames()...) {
+			if _, err := os.Lstat(filepath.Join(base, name)); !errors.Is(err, fs.ErrNotExist) {
+				return fs.ErrPermission
 			}
 		}
 	}
-	return dir, nil
+	return nil
 }
 
 func folderPath(r *http.Request) string {

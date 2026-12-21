@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // unit is a systemd unit's settings, each key's values in order.
@@ -91,9 +92,11 @@ func TestDeviceUnit(t *testing.T) {
 	}
 }
 
-// ytre-device-open forwards to the pre-approved link once, from the ticket,
-// which it then removes, and to the device's home from then on, only ever
-// to https addresses, from a page only the device's user reads.
+// ytre-device-open forwards to the pre-approved link from the ticket while
+// that may still pair, so a start that failed is tried again, removes the
+// ticket an hour after it was put there, and forwards to the device's home
+// from then on, only ever to https addresses, from a page only the device's
+// user reads.
 func TestDeviceOpenPage(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a Linux device's script")
@@ -135,12 +138,22 @@ func TestDeviceOpenPage(t *testing.T) {
 		t.Fatal("a ticket with no home")
 	}
 	write("ticket", "https://home.example/.webapps/pair?code=ABCDEFGH&x=<\"a\">\nhttps://home.example/")
-	page, ok := run()
-	if !ok || !strings.Contains(page, `content="0;url=https://home.example/.webapps/pair?code=ABCDEFGH&amp;x=&lt;&quot;a&quot;&gt;"`) || !gone("ticket") {
-		t.Fatalf("the first start: %v %s", ok, page)
+	link := `content="0;url=https://home.example/.webapps/pair?code=ABCDEFGH&amp;x=&lt;&quot;a&quot;&gt;"`
+	for _, start := range []string{"the first start", "a start again soon after"} {
+		if page, ok := run(); !ok || !strings.Contains(page, link) || gone("ticket") {
+			t.Fatalf("%s: %v %s", start, ok, page)
+		}
 	}
 	if info, err := os.Stat(filepath.Join(dir, "open.html")); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the page is the device user's alone: %v %v", info.Mode(), err)
+	}
+	hourAgo := time.Now().Add(-61 * time.Minute)
+	if err := os.Chtimes(filepath.Join(dir, "ticket"), hourAgo, hourAgo); err != nil {
+		t.Fatal(err)
+	}
+	page, ok := run()
+	if !ok || !strings.Contains(page, `content="0;url=https://home.example/"`) || strings.Contains(page, "code=") || !gone("ticket") {
+		t.Fatalf("an hour on: %v %s", ok, page)
 	}
 	page, ok = run()
 	if !ok || !strings.Contains(page, `content="0;url=https://home.example/"`) || strings.Contains(page, "code=") {

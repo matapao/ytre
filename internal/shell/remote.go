@@ -1385,6 +1385,12 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		live := rm.code.accepts(code, via)
 		ready, label := live && rm.code.Approved, rm.code.Label
 		rm.mu.Unlock()
+		if d := rm.deviceOf(r, deviceHome, via); !live && d != nil && d.Approved {
+			// Paired already, as a device with no one at it that opens its
+			// link again as it starts: its home.
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
 		if ready {
 			// Approved as the person made it: the page sends it at once, as
 			// no one may be at the device to.

@@ -376,11 +376,14 @@ func (u *setup) apply(ctx context.Context, f setupForm) {
 		st.Password = f.Password
 	}
 	var err error
+	var open *network.Hotspot // the hotspot left open, which a QR code joins
 	switch {
 	case f.Wifi != "":
 		err = u.net.Join(ctx, u.home(f))
 	case f.Alone:
-		if err = u.net.Share(ctx, network.Hotspot{Name: st.Hotspot, Password: st.Password}); err == nil {
+		h := network.Hotspot{Name: st.Hotspot, Password: st.Password}
+		if err = u.net.Share(ctx, h); err == nil {
+			open = &h
 			err = u.net.Forget(ctx)
 		}
 	default: // the cable alone
@@ -398,7 +401,7 @@ func (u *setup) apply(ctx context.Context, f setupForm) {
 		}
 	}
 	u.mu.Lock()
-	u.joining, u.problem, u.tried, u.open = "", "", "", nil
+	u.joining, u.problem, u.tried, u.open = "", "", "", open
 	if err != nil {
 		u.tried = f.Wifi
 		switch {

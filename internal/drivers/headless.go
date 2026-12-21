@@ -141,7 +141,7 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 		return Result{Err: "The driver can't start: " + err.Error()}
 	}
 	cmd.Stdin = strings.NewReader(h.input())
-	cmd.Env = withToken(os.Environ(), h.Token)
+	cmd.Env = withToken(cmd.Env, h.Token)
 	return h.events(ctx, cmd, maxEvent, cancel)
 }
 

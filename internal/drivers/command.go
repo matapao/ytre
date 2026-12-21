@@ -3,9 +3,11 @@ package drivers
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -23,8 +25,9 @@ var plainID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/+\[\]-]{0,199}$`)
 
 // Command is a runtime's official command, run as it is in dir: what cmd.exe
 // would read refused when it is a .cmd or .bat, as is a network folder, where
-// cmd.exe won't start (it starts in the Windows folder instead); and stopping
-// it ends the whole process tree.
+// cmd.exe won't start (it starts in the Windows folder instead); with the
+// program's own folder first on its PATH; and stopping it ends the whole
+// process tree.
 func Command(ctx context.Context, dir, prog string, args ...string) (*exec.Cmd, error) {
 	switch strings.ToLower(filepath.Ext(prog)) {
 	case ".cmd", ".bat":
@@ -41,9 +44,29 @@ func Command(ctx context.Context, dir, prog string, args ...string) (*exec.Cmd, 
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.CommandContext(ctx, prog, args...) //nolint:gosec // the driver's program at the path the person gave in Settings
 	cmd.Dir = dir
+	cmd.Env = onPath(os.Environ(), filepath.Dir(prog))
 	prepareRuntime(ctx, cmd)
 	cmd.WaitDelay = 5 * time.Second
 	return cmd, nil
+}
+
+// onPath is env with dir first on its PATH. A runtime npm installed starts
+// node, which is beside it, by its name: opened from the Dock or a desktop
+// menu, this program's own PATH has only the system's folders.
+func onPath(env []string, dir string) []string {
+	out := make([]string, 0, len(env)+1)
+	path := dir
+	for _, line := range env {
+		key, value, _ := strings.Cut(line, "=")
+		if key == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
+			if value != "" {
+				path = dir + string(os.PathListSeparator) + value
+			}
+			continue
+		}
+		out = append(out, line)
+	}
+	return append(out, "PATH="+path)
 }
 
 // Start starts cmd, made by Command, where stopping it ends what it starts:

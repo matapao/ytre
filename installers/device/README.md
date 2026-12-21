@@ -19,8 +19,10 @@ to set one up.
 - The browser is `/usr/bin/chromium-headless-shell`, from Debian's package. It runs as the user `ytre-device`, never
   as root, with its sandbox on, and keeps its profile, the device key with it, in `/var/lib/ytre-device`, which only
   that user reads.
-- No pairing link is on a command line. The first start opens a page only that user reads, which forwards to the link
-  in the file `ticket`, and the ticket is removed. Every later start opens the device's home.
+- No pairing link is on a command line. While the file `ticket` may still pair, each start opens a page only that user
+  reads, which forwards to the link in it, so a start that failed is tried again, and a device that paired already is
+  sent on to its home. An hour after the ticket was put there it is removed, and every later start opens the device's
+  home.
 - systemd starts it again when it ends, a day after it started, and when it takes more than 1 GB.
 - A browser qualifies by passing the runtime check on each system a distribution ships it for: Debian 13's
   `chromium-headless-shell` on amd64 and arm64.
@@ -31,6 +33,7 @@ to set one up.
 - add the computer's own root, which a direct HTTPS link needs. A link through the hub needs none.
 - outlast other devices. It ends 30 days after it paired, and pairs again with a new link.
 
-**Proved by** `device_test.go`, which reads the unit and runs `ytre-device-open` in a temporary folder, and
+**Proved by** `device_test.go`, which reads the unit and runs `ytre-device-open` in a temporary folder,
+[holding_test.go](../../internal/shell/holding_test.go) (a paired device sent home from its link), and
 `runtime_test.go`, the runtime check. That runs where `YTRE_RUNTIME_BROWSER` names a browser by its absolute path, as
 the Checks workflow does with Debian 13's `chromium-headless-shell` on amd64 and arm64.

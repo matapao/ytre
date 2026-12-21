@@ -170,6 +170,14 @@ func TestDeviceWithoutAPerson(t *testing.T) {
 	if st == 303 || devices != 1 {
 		t.Fatalf("the code again: %d, %d devices", st, devices)
 	}
+	// Its link, opened again as it starts, sends it home; another browser
+	// with the link gets nothing it sends at once.
+	if st, _, h := r.home("GET", web.Pair+"?code="+code, "", nil); st != 303 || h.Get("Location") != "/" {
+		t.Fatalf("its link again: %d %v", st, h)
+	}
+	if st, page, _ := r.another().home("GET", web.Pair+"?code="+code, "", nil); st != 200 || strings.Contains(page, "submit()") {
+		t.Fatalf("its link in another browser: %d %s", st, page)
+	}
 
 	// Its home keeps notes open, and hears when notes's page serves.
 	if serve, serving := r.serving(); !slices.Equal(serve, []string{"notes"}) || len(serving) != 0 {

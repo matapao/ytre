@@ -771,6 +771,9 @@ func (p *Pages) holders(app, name string) []*session {
 
 var errNotTaken = errors.New("not taken")
 
+// errCallOver ends a call's stream that its call outlived.
+var errCallOver = errors.New("the call is over")
+
 // failure is how a call failed, in the page's codes.
 type failure struct{ code, text string }
 
@@ -878,6 +881,16 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 		out = s.inbound(id + ".out")
 	}
 	s.mu.Unlock()
+	// Once the call is over its streams are: copying stops, whatever either
+	// end still sends.
+	defer func() {
+		if in != nil {
+			in.fail()
+		}
+		if out != nil {
+			out.fail(errCallOver)
+		}
+	}()
 	s.send(h, r.body)
 	if in != nil {
 		go func() {
@@ -897,6 +910,11 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 	select {
 	case b := <-o.answer:
 		// The output ends before the answer: all of it, as the page sent it.
+		// The page's messages come in order, so nothing more of it is on its
+		// way, though the page sent no end.
+		if out != nil {
+			out.finish("")
+		}
 		select {
 		case <-copied:
 		case <-ctx.Done():
@@ -942,9 +960,11 @@ func (s *session) pageCalls(h head, body []byte) bool {
 	}
 	s.calls[h.ID] = &pageCall{cancel: cancel}
 	r := &delivery{from: s.who.From, body: body}
+	var in *inbound
 	var out *outbound
 	if wantIn {
-		r.in = s.inbound(h.ID + ".in")
+		in = s.inbound(h.ID + ".in")
+		r.in = in
 	}
 	if wantOut {
 		out = s.outbound(h.ID + ".out")
@@ -966,6 +986,9 @@ func (s *session) pageCalls(h head, body []byte) bool {
 			err = &failure{"refused", "this page may not call it"}
 		} else {
 			res, err = s.p.offer(ctx, app, op, r)
+		}
+		if in != nil {
+			in.fail(errCallOver) // what the page still streams is for no one
 		}
 		if out != nil {
 			out.close(nil)
