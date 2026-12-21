@@ -8,7 +8,7 @@ import { lang, privacy, product, site, terms, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
-import { appLabel, byId as $, h, icon } from "./dom.js";
+import { appLabel, byId as $, cardApp, h, icon } from "./dom.js";
 import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
@@ -1160,7 +1160,7 @@ async function start() {
     const chatVisible = () => !stopped && assistant.open && document.visibilityState === "visible";
     // Only the owner may see a combined queue across apps.
     const boxes = !owns() ? null : setupBoxes({ visible: () => !stopped && document.visibilityState === "visible", onPending: setPendingTotal, title: panelTitle, isStopped: () => stopped,
-        appName: (id) => { const app = apps.find((a) => a.id === id); return app ? appLabel(app) : id; } });
+        appName: (id) => cardApp(id, apps.find((a) => a.id === id)?.name) });
     const computer = seat
         ? {}
         : {
