@@ -37,6 +37,7 @@ import (
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/matapao/ytre/internal/network"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // hostNetwork is what the setup asks of the computer's network.
@@ -579,20 +580,20 @@ func (u *setup) setupHandler() http.Handler {
 		// Any other address is the page itself: a phone that looks for the
 		// internet on the hotspot is shown it.
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		web.OwnFiles(w.Header())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(namedPages["setup.html"])
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		web.NoSniff(w.Header())
+		web.NoReferrer(w.Header())
 		u.mu.Lock()
 		u.used = time.Now()
 		u.mu.Unlock()
 		// On the hotspot for setting up every name leads here. Otherwise this
 		// computer answers to its own, so no other site can pose as it.
 		h := u.overHotspot(r)
-		if (h == nil || !h.Setup) && !ownHost(r.Host) || !originMatchesOrAbsent(r, "http://"+r.Host) {
+		if (h == nil || !h.Setup) && !ownHost(r.Host) || !web.OriginIsOrAbsent(r, "http://"+r.Host) {
 			http.Error(w, "not this computer's name", http.StatusForbidden)
 			return
 		}

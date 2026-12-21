@@ -21,6 +21,7 @@ import (
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/web"
 )
 
 type browserConnKey struct{}
@@ -79,7 +80,7 @@ func (s *shell) localBrowser(next http.Handler) http.Handler {
 			if r.Method == "GET" && r.RequestURI == "/" && r.Host == "localhost:"+strings.TrimPrefix(s.addr, "127.0.0.1:") && s.directBrowserConn(r) {
 				w.Header().Set("Location", "http://"+s.addr+"/")
 				w.Header().Set("Cache-Control", "no-store")
-				w.Header().Set("Referrer-Policy", "no-referrer")
+				web.NoReferrer(w.Header())
 				w.WriteHeader(http.StatusTemporaryRedirect)
 				return
 			}
@@ -87,12 +88,9 @@ func (s *shell) localBrowser(next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-		site := r.Header.Values("Sec-Fetch-Site")
+		web.SameOriginOnly(w.Header())
 		if !s.directBrowserConn(r) || r.Host != s.addr || r.Method != "POST" || r.RequestURI != "/shell/browser" ||
-			!slices.Equal(r.Header.Values("Origin"), []string{"http://" + s.addr}) ||
-			!slices.Equal(r.Header.Values("X-WebApps-Browser"), []string{"1"}) ||
-			site != nil && !slices.Equal(site, []string{"same-origin"}) {
+			!web.FromOwnScript(r, "http://"+s.addr) {
 			http.NotFound(w, r)
 			return
 		}

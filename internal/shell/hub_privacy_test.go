@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // A hub administrator can read every subject, including enrollment replies.
@@ -100,7 +101,7 @@ func (r *remoteEnv) pairSealed(t *testing.T, secrets map[string]string) {
 	checkHubOperation(t, err)
 	root, err := x509.ParseCertificate(der)
 	checkHubOperation(t, err)
-	if !root.Equal(r.s.remote.own.root) || fragment.Get("n") != "https://"+r.homeHost+pairPath+"?code="+code {
+	if !root.Equal(r.s.remote.own.root) || fragment.Get("n") != "https://"+r.homeHost+web.Pair+"?code="+code {
 		t.Fatal("wrong root or pairing link")
 	}
 	if status, _, _ := r.at(u.Host, "GET", u.RequestURI(), "", nil); status != 200 {
@@ -239,7 +240,7 @@ func (r *remoteEnv) publicRoom(t *testing.T, marker string) string {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "testdata/room-privacy.mjs")
-	args, err := json.Marshal([]string{"ws" + strings.TrimPrefix(ws.URL, "http") + roomsPath, origin + "/apps/other/", marker})
+	args, err := json.Marshal([]string{"ws" + strings.TrimPrefix(ws.URL, "http") + web.Rooms, origin + "/apps/other/", marker})
 	checkHubOperation(t, err)
 	cmd.Stdin = bytes.NewReader(args)
 	b, err := cmd.Output()

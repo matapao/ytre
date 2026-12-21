@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"github.com/matapao/ytre/internal/web"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -117,7 +118,7 @@ func TestRemoteGuestView(t *testing.T) {
 			t.Fatalf("unverified caller: %d", st)
 		}
 	}
-	for _, p := range []string{openPath + "demo", iconPath + "demo", "/shell/remote", "/shell/apps", "/shell/views", "/shell/name", "/shell/apps/demo/state", "/apps/demo/", "/shell/connections", "/shell/turns", "/shell/work", "/boxes", roomsPath, "/shell/webviews/" + other, "/shell/webviews/convert"} {
+	for _, p := range []string{web.Open + "demo", web.Icon + "demo", "/shell/remote", "/shell/apps", "/shell/views", "/shell/name", "/shell/apps/demo/state", "/apps/demo/", "/shell/connections", "/shell/turns", "/shell/work", "/boxes", web.Rooms, "/shell/webviews/" + other, "/shell/webviews/convert"} {
 		if st, _, _ := r.home("GET", p, "", auth); st != 404 {
 			t.Errorf("guest GET %s: %d", p, st)
 		}
@@ -188,7 +189,7 @@ func TestRemoteGuestHTTPS(t *testing.T) {
 	pair := func(base, code string) int {
 		t.Helper()
 		form := url.Values{"code": {code}, "name": {"Guest"}}.Encode()
-		got, err := d.get("POST", base, pairPath, form, map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": base})
+		got, err := d.get("POST", base, web.Pair, form, map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": base})
 		if err != nil {
 			t.Fatal(err)
 		}

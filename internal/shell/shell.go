@@ -41,6 +41,7 @@ import (
 	"github.com/matapao/ytre/internal/resources"
 	"github.com/matapao/ytre/internal/rooms"
 	pagestream "github.com/matapao/ytre/internal/stream"
+	"github.com/matapao/ytre/internal/web"
 )
 
 //go:embed all:page
@@ -661,20 +662,16 @@ func (s *shell) Routes(mux *http.ServeMux) {
 		label := sha256.Sum256([]byte("browser storage\x00" + s.storage.owner))
 		w.Header().Set("X-WebApps-Profile", hex.EncodeToString(label[:16]))
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		web.SameOriginOnly(w.Header())
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("GET "+roomsPath, s.roomsSocket)
-	mux.HandleFunc("POST "+roomsPath, s.roomsSocket)
-	mux.HandleFunc("GET "+wiresPath, s.wireSocket)
-	mux.HandleFunc("GET "+wiresModule, pageModule("wires.js"))
-	mux.HandleFunc("GET "+resourcesModule, pageModule("resources.js"))
-	mux.HandleFunc("GET "+actionsModule, pageModule("actions.js"))
-	mux.HandleFunc("GET "+roomsModule, pageModule("rooms.js"))
-	mux.HandleFunc("GET "+qrModule, pageModule("qr.js"))
-	mux.HandleFunc("GET "+operationsPath, s.operationsSocket)
-	mux.HandleFunc("POST "+operationsPath, s.operationsSocket)
-	mux.HandleFunc("GET "+operationsModule, pageModule("operations.js"))
+	mux.HandleFunc("GET "+web.Rooms, s.roomsSocket)
+	mux.HandleFunc("POST "+web.Rooms, s.roomsSocket)
+	mux.HandleFunc("GET "+web.Wires, s.wireSocket)
+	mux.HandleFunc("GET "+web.Operations, s.operationsSocket)
+	mux.HandleFunc("POST "+web.Operations, s.operationsSocket)
+	modules, _ := fs.Sub(pageFiles, "page/js")
+	web.ServeModules(mux, modules)
 	s.makingRoutes(mux)
 	s.storageRoutes(mux)
 	s.catalogueRoutes(mux)

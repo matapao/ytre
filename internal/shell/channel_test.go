@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
+	"github.com/matapao/ytre/internal/web"
 	"github.com/nats-io/nats.go"
 )
 
@@ -130,10 +131,10 @@ func TestChannelTransport(t *testing.T) {
 			t.Fatalf("%s %s: got %d, want %d", method, path, res.StatusCode, want)
 		}
 	}
-	const path = "/.webapps/channel"
+	const path = web.Channel
 	check("OPTIONS", path, 204, http.Header{"Origin": {origin}, "Access-Control-Request-Method": {"POST"}, "Access-Control-Request-Headers": {"content-type"}})
 	check("GET", asMetaPath, 200, nil)
-	for _, p := range []string{"/", pairPath, waitPath, "/shell/seat", "/shell/apps", "/shell/tools", "/apps/demo/", "/shell/steer", roomsPath, assistantPath + "fake", "/%6dcp", "/mcp?x=y", "/oauth/%74oken", path} {
+	for _, p := range []string{"/", web.Pair, web.Wait, "/shell/seat", "/shell/apps", "/shell/tools", "/apps/demo/", "/shell/steer", web.Rooms, assistantPath + "fake", "/%6dcp", "/mcp?x=y", "/oauth/%74oken", path} {
 		check("GET", p, 404, nil)
 	}
 	for _, header := range []http.Header{

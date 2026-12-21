@@ -1,8 +1,6 @@
 package shell
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -10,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // signInText is the sign-in page for AI chats in one language. Where is the
@@ -116,18 +115,14 @@ const signInStyle = `body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1d1
 // showSignIn writes the page: no script, its one style by hash, posting only
 // to itself and going on only to the chat's address; never in a frame.
 func showSignIn(w http.ResponseWriter, r *http.Request, status int, back string, page chatSignIn) {
-	sum := sha256.Sum256([]byte(signInStyle))
-	formAction := "'self'"
+	var postsTo []string
 	if u, err := url.Parse(back); err == nil && u.Host != "" {
-		formAction += " " + u.Scheme + "://" + u.Host // the redirect after the post goes there
+		postsTo = append(postsTo, u.Scheme+"://"+u.Host) // the redirect after the post goes there
 	}
 	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+
-		"'; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
-	// Keep the Origin on the browser's form POST without disclosing
-	// the authorization request in a referrer.
-	h.Set("Referrer-Policy", "strict-origin")
-	h.Set("X-Frame-Options", "DENY")
+	// The browser's form POST keeps its Origin, and no referrer discloses
+	// the authorization request.
+	web.SignInPage(h, signInStyle, postsTo...)
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	page.Words, page.Style = signInWords(r), template.CSS(signInStyle)

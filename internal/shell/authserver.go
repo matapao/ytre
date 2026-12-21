@@ -49,6 +49,7 @@ import (
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/web"
 )
 
 const (
@@ -148,7 +149,7 @@ func resourceOf(name string) string { return issuerOf(name) + oauthResource }
 // host in any case, as the specification asks of a server.
 func sameResource(r, name string) bool {
 	issuer, ok := strings.CutSuffix(r, oauthResource)
-	return ok && sameOrigin(issuer, issuerOf(name))
+	return ok && web.SameOrigin(issuer, issuerOf(name))
 }
 
 // scopeOK: none asked (this server's one), or only this server's one.
@@ -373,10 +374,7 @@ func (rm *remote) serveOAuth(w http.ResponseWriter, r *http.Request, name string
 // client in a browser may read these answers too: they carry nothing a cookie
 // gives, so any origin may.
 func methodAllowed(w http.ResponseWriter, r *http.Request, method string) bool {
-	h := w.Header()
-	h.Set("Access-Control-Allow-Origin", "*")
-	h.Set("Access-Control-Allow-Methods", method+", OPTIONS")
-	h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization, MCP-Protocol-Version")
+	web.AnyOrigin(w.Header(), method)
 	switch r.Method {
 	case method:
 		return true
@@ -539,12 +537,7 @@ func (rm *remote) authorizeRequest(w http.ResponseWriter, r *http.Request, name 
 // while a connection is open there. The post must come from the page itself.
 func (rm *remote) authorizeAnswer(w http.ResponseWriter, r *http.Request, name string) {
 	iss, words := issuerOf(name), signInWords(r)
-	// Fetch Metadata may stand in for a missing Origin. Neither may
-	// contradict the other, nor may either have multiple values.
-	origins, sites := r.Header.Values("Origin"), r.Header.Values("Sec-Fetch-Site")
-	if len(origins)+len(sites) == 0 ||
-		len(origins) > 0 && !slices.Equal(origins, []string{iss}) ||
-		len(sites) > 0 && !slices.Equal(sites, []string{"same-origin"}) {
+	if !web.PostedFrom(r, iss) {
 		showSignIn(w, r, 403, "", chatSignIn{Problem: words.NotFromPage})
 		return
 	}

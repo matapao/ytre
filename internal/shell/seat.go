@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"github.com/matapao/ytre/internal/web"
 	"net/http"
 	"path"
 	"slices"
@@ -36,13 +37,13 @@ func (rm *remote) homeToken(d *Device) string {
 func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via deviceRoute) {
 	// Its own page frames the opening of an app here, on the way to the app's
 	// own address.
-	w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+	web.FramedBy(w.Header())
 	p := path.Clean("/" + r.URL.Path)
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
 	guest := d.GuestView != ""
 	if guest {
-		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-		if !via.secure() || !originMatchesOrAbsent(r, via.origin) {
+		web.SameOriginOnly(w.Header())
+		if !via.secure() || !web.OriginIsOrAbsent(r, via.origin) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
@@ -56,7 +57,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 		rm.asPerson(w, r, false)
 		return
 	case get && p == "/shell/seat":
-		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		web.SameOriginOnly(w.Header())
 		info := map[string]any{"seat": "device", "label": d.Label, "edit": d.Edit, "manage": d.Manage, "token": rm.homeToken(d)}
 		if guest {
 			info["guestView"], info["edit"] = d.GuestView, false
@@ -71,7 +72,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 		http.Error(w, "only the page here asks this", http.StatusUnauthorized)
 		return
 	}
-	if !guest && !originMatchesOrAbsent(r, via.origin) {
+	if !guest && !web.OriginIsOrAbsent(r, via.origin) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
@@ -123,7 +124,7 @@ func seesView(d *Device, view string) bool {
 }
 
 // seatApp is an app as a device's page has it: its icon at the device's
-// home, and its address there, which opens it (openPath).
+// home, and its address there, which opens it (web.Open).
 type seatApp struct {
 	ID           string `json:"id"`
 	Installation string `json:"installation"`
@@ -160,7 +161,7 @@ func (rm *remote) seatApps(w http.ResponseWriter, d *Device, via deviceRoute) {
 		if !rm.s.validApp(a, m) {
 			continue
 		}
-		sa := seatApp{ID: a.ID, Name: a.Name, Version: a.Version, URL: via.origin + openPath + a.ID,
+		sa := seatApp{ID: a.ID, Name: a.Name, Version: a.Version, URL: via.origin + web.Open + a.ID,
 			Installation: m.Installation, Build: rm.s.appAccess(a.ID).build}
 		if d.Edit {
 			sa.Locked, sa.Maker = m.Locked, m.Maker
@@ -169,7 +170,7 @@ func (rm *remote) seatApps(w http.ResponseWriter, d *Device, via deviceRoute) {
 			sa.CopyOf = from
 		}
 		if a.Icon != "" {
-			sa.Icon = via.origin + iconPath + a.ID
+			sa.Icon = via.origin + web.Icon + a.ID
 		}
 		apps = append(apps, sa)
 	}

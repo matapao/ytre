@@ -14,13 +14,7 @@ import (
 	"github.com/matapao/indre/port"
 	"github.com/matapao/indre/wire"
 	"github.com/matapao/ytre/internal/gates"
-)
-
-const (
-	wiresPath       = "/.webapps/wires"
-	wiresModule     = "/.webapps/wires.js"
-	resourcesModule = "/.webapps/resources.js"
-	actionsModule   = "/.webapps/actions.js"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // Only the local app's own origin and token together can bind live subjects.
@@ -31,9 +25,8 @@ func (s *shell) wireSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app, known := s.origin(r)
-	origins := r.Header.Values("Origin")
 	if !known || app == "" || r.Context().Value(pageOriginKey{}) != nil || r.URL.RawQuery != "" ||
-		len(origins) != 1 || !sameOrigin(origins[0], "http://"+r.Host) || !sameOrigin(origins[0], s.appOrigin(app)) {
+		!web.OriginIs(r, "http://"+r.Host) || !web.OriginIs(r, s.appOrigin(app)) {
 		http.Error(w, "local app only", http.StatusForbidden)
 		return
 	}
@@ -100,7 +93,7 @@ func (s *shell) bindWires(ctx context.Context, ws *websocket.Conn, host, app str
 	defer lease.RUnlock()
 	settings := metaOf(s.data, app)
 	origin, token := s.appAddress(app, settings)
-	if !sameOrigin("http://"+host, origin) || subtle.ConstantTimeCompare([]byte(binding.Token), []byte(token)) != 1 {
+	if !web.SameOrigin("http://"+host, origin) || subtle.ConstantTimeCompare([]byte(binding.Token), []byte(token)) != 1 {
 		return nil, nil
 	}
 	if info, ok := s.installed(app); !ok || !s.validApp(info, settings) {

@@ -11,6 +11,7 @@ import (
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/resources"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // Page grants are exact method/address pairs. Ambiguity must never select
@@ -190,8 +191,7 @@ func (s *shell) reach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Responses are fetched as data. They must never run as an app or shell page.
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	web.Data(w.Header())
 	w.Header().Set("Content-Disposition", "attachment")
 	w.WriteHeader(res.StatusCode)
 	// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter

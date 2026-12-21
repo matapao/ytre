@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // publicApp is an app on the public home: its icon and where it opens.
@@ -165,7 +166,7 @@ func (rm *remote) serveText(w http.ResponseWriter, r *http.Request, file string)
 	}
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	web.Text(h)
 	h.Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
 }
@@ -190,15 +191,15 @@ func pagePath(r *http.Request) string {
 }
 
 func appPageFile(app, p string) bool {
-	return p == "/apps/"+app || strings.HasPrefix(p, "/apps/"+app+"/") || roomsFile(p)
+	return p == "/apps/"+app || strings.HasPrefix(p, "/apps/"+app+"/") || web.RoomsClient(p)
 }
 
 // public serves the public home or an app on its own public name.
 func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handler, name, app string, home bool) {
 	h := w.Header()
-	h.Set("Strict-Transport-Security", "max-age=31536000")
-	h.Set("Referrer-Policy", "same-origin")
-	h.Set("X-Content-Type-Options", "nosniff")
+	web.HTTPSOnly(h)
+	web.SameOriginReferrer(h)
+	web.NoSniff(h)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "only files here", http.StatusMethodNotAllowed)
 		return
@@ -220,10 +221,10 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 		}
 	}
 	switch {
-	case !home && p == roomsPath, home && r.Method == http.MethodGet && p == "/shell/steer":
+	case !home && p == web.Rooms, home && r.Method == http.MethodGet && p == "/shell/steer":
 		page = "https://" + name
 		// Only app rooms accept a client without an Origin, for invite-only joins.
-		if !originMatchesOrAbsent(r, page) || home && r.Header.Get("Origin") != page {
+		if !web.OriginIsOrAbsent(r, page) || home && !web.OriginIs(r, page) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
@@ -257,7 +258,7 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 			return
 		}
 	case home && p == "/shell/public":
-		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		web.Unframed(h)
 		h.Set("Cache-Control", "no-cache")
 		writeJSON(w, 200, map[string]any{"name": rm.s.namer.Name(), "apps": rm.publicApps(), "installers": rm.publicInstallers()})
 		return
@@ -268,7 +269,7 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 		rm.serveText(w, r, p[1:]+".html")
 		return
 	case home && homeFile(p):
-		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		web.Unframed(h)
 		local = rm.s.addr
 	case home:
 		rm.serveInstaller(w, r, name)
@@ -278,13 +279,13 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 		return
 	case !home && appPageFile(app, p):
 		// Opened from the home, in its frame, or on its own.
-		fa := "'self'"
+		var framers []string
 		if conf, _ := rm.confNow(); conf.Home != "" {
 			origin := "https://" + conf.Home
 			h.Set("WebApps-Home", origin)
-			fa += " " + origin
+			framers = append(framers, origin)
 		}
-		h.Set("Content-Security-Policy", "frame-ancestors "+fa)
+		web.FramedBy(h, framers...)
 	default:
 		http.NotFound(w, r)
 		return
@@ -297,7 +298,7 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 	q.Header.Del("Cookie")
 	q.Header.Del("Authorization")
 	q.Header.Del("Origin")
-	if page != "" && r.Header.Get("Origin") != "" { // only a verified page
+	if page != "" && web.FromPage(r) { // only a verified page
 		q.Header.Set("Origin", "http://"+local)
 	}
 	next.ServeHTTP(w, q)

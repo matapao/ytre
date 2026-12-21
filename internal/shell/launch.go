@@ -28,6 +28,7 @@ import (
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // Launchers prove possession of this profile's token. The open page
@@ -86,7 +87,7 @@ func (s *shell) launch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app, ok := s.origin(r)
-	if !ok || app != "" || !strings.EqualFold(r.Host, s.addr) || !originMatchesOrAbsent(r, "http://"+r.Host) {
+	if !ok || app != "" || !strings.EqualFold(r.Host, s.addr) || !web.OriginIsOrAbsent(r, "http://"+r.Host) {
 		http.NotFound(w, r)
 		return
 	}

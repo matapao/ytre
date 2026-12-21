@@ -16,6 +16,7 @@ read only as far as you need.
 | --- | --- |
 | [ui](ui/README.md) | The interface in the browser, and what an app’s page may load from it |
 | [internal/shell](internal/shell/README.md) | Serves the apps, keeps what each was granted, and shows what waits for the person |
+| [internal/web](internal/web/README.md) | What the shell tells a browser, and checks of what a browser sends |
 | [internal/gates](internal/gates/README.md) | Holds every call that leaves the computer until it is decided |
 | [internal/graph](internal/graph/README.md) | The names that can be called, and the services behind them |
 | [internal/resources](internal/resources/README.md) | The instances an app has asked for, such as a session of its own at a connector |

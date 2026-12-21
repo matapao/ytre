@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/matapao/ytre/internal/web"
 	"io"
 	"io/fs"
 	"net/http"
@@ -188,17 +189,14 @@ func (s *shell) serveAppFile(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 	if sandboxed(app, "/apps/"+id+"/"+rel) {
-		h := w.Header()
-		fa := "'self'"
+		var framers []string
 		if home, _ := r.Context().Value(framerKey{}).(string); home != "" {
-			fa += " " + home
+			framers = append(framers, home)
 		}
-		h.Set("Content-Security-Policy", "sandbox allow-scripts allow-pointer-lock; frame-ancestors "+fa)
-		h.Set("Access-Control-Allow-Origin", "*")
-		h.Set("Cross-Origin-Resource-Policy", "cross-origin")
+		web.SandboxedFile(w.Header(), framers...)
 	}
 	s.appPolicy(w.Header(), r, id)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	web.NoSniff(w.Header())
 	var content io.ReadSeeker = f
 	if metaOf(s.data, id).Locked {
 		b, err := io.ReadAll(f)

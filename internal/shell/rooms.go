@@ -9,18 +9,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"github.com/matapao/ytre/internal/web"
 	"net/http"
 	"strings"
 )
-
-const (
-	roomsPath   = "/.webapps/rooms"    // a page's socket
-	roomsModule = "/.webapps/rooms.js" // its client, which the page imports
-	qrModule    = "/.webapps/qr.js"    // what it draws a link's QR code with
-)
-
-// roomsFile is a module of the rooms' client, which public pages load too.
-func roomsFile(p string) bool { return p == roomsModule || p == qrModule }
 
 // pageOriginKey is the origin a page that reached the shell through the
 // gateway has: its links are of it.
@@ -41,7 +33,7 @@ func (s *shell) roomsSocket(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !originMatchesOrAbsent(r, "http://"+r.Host) {
+	if !web.OriginIsOrAbsent(r, "http://"+r.Host) {
 		http.Error(w, "the app's own page alone", http.StatusForbidden)
 		return
 	}
@@ -50,7 +42,7 @@ func (s *shell) roomsSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var page string
-	if r.Header.Get("Origin") != "" {
+	if web.FromPage(r) {
 		page, _ = r.Context().Value(pageOriginKey{}).(string)
 		if page == "" {
 			page = "http://" + strings.ToLower(r.Host)
@@ -82,22 +74,4 @@ func (s *shell) roomsSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.rooms.ServeCurrent(w, r, app, page, current)
-}
-
-// pageModule serves a client the shell's page has for any app's page.
-func pageModule(file string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		b, err := pageFiles.ReadFile("page/js/" + file)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		h := w.Header()
-		h.Set("Content-Type", "text/javascript; charset=utf-8")
-		h.Set("Cache-Control", "no-cache")
-		h.Set("X-Content-Type-Options", "nosniff")
-		// The response is a fixed, embedded script. The request supplies no bytes.
-		// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
-		_, _ = w.Write(b)
-	}
 }

@@ -27,6 +27,7 @@ import (
 
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/operations"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // directEnv is a shell joined to no hub, its apps' direct listeners on
@@ -179,7 +180,7 @@ func TestDirectDevice(t *testing.T) {
 		Links                        []struct{ Way, Link, QR string }
 	}
 	if res.StatusCode != 200 || json.Unmarshal([]byte(b), &c) != nil || len(c.Links) != 1 || c.Links[0].Way != "direct" ||
-		c.Links[0].Link != home+pairPath+"?code="+c.Code {
+		c.Links[0].Link != home+web.Pair+"?code="+c.Code {
 		t.Fatalf("a code: %d %s", res.StatusCode, b)
 	}
 
@@ -218,17 +219,17 @@ func TestDirectDevice(t *testing.T) {
 
 	// No name, no device: the person names it, and the code is still good.
 	noName := url.Values{"code": {c.Code}, "name": {"   "}}.Encode()
-	if res, err := d.get("POST", home, pairPath, noName, map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": home}); err != nil || res.StatusCode != 400 {
+	if res, err := d.get("POST", home, web.Pair, noName, map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": home}); err != nil || res.StatusCode != 400 {
 		t.Fatalf("paired with no name: %v %v", res, err)
 	}
 	// Paired from another site's page: nothing.
 	form := url.Values{"code": {c.Code}, "name": {"Phone"}}.Encode()
 	ct := map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://evil.example"}
-	if res, err := d.get("POST", home, pairPath, form, ct); err != nil || res.StatusCode != 403 {
+	if res, err := d.get("POST", home, web.Pair, form, ct); err != nil || res.StatusCode != 403 {
 		t.Fatalf("paired from another page: %v %v", res, err)
 	}
 	ct["Origin"] = home
-	paired, err := d.get("POST", home, pairPath, form, ct)
+	paired, err := d.get("POST", home, web.Pair, form, ct)
 	if err != nil || paired.StatusCode != 303 {
 		t.Fatalf("pairing: %v %v", paired, err)
 	}
@@ -254,25 +255,25 @@ func TestDirectDevice(t *testing.T) {
 	if res, err := d.get("GET", home, "/", "", nil); err != nil || res.StatusCode != 200 {
 		t.Fatalf("its home: %v %v", res, err)
 	}
-	if res, err := d.get("GET", home, openPath+"other", "", nil); err != nil || res.StatusCode != 303 || res.Header.Get("Location") != "/" {
+	if res, err := d.get("GET", home, web.Open+"other", "", nil); err != nil || res.StatusCode != 303 || res.Header.Get("Location") != "/" {
 		t.Fatalf("an app it may not open: %v %v", res, err)
 	}
-	opened, err := d.get("GET", home, openPath+"demo", "", nil)
+	opened, err := d.get("GET", home, web.Open+"demo", "", nil)
 	port := d.port("demo")
 	base := "https://127.0.0.1:" + strconv.Itoa(port)
-	pass, ok := strings.CutPrefix(opened.Header.Get("Location"), base+enterPath+"?pass=")
+	pass, ok := strings.CutPrefix(opened.Header.Get("Location"), base+web.Enter+"?pass=")
 	if err != nil || opened.StatusCode != 303 || !ok || port == homePort || port == 0 {
 		t.Fatalf("opening demo: %v %v, its port %d", opened, err, port)
 	}
 	// At the app's port without its cookie: home, for a pass.
-	if res, err := d.get("GET", base, "/", "", nil); err != nil || res.StatusCode != 303 || res.Header.Get("Location") != home+openPath+"demo" {
+	if res, err := d.get("GET", base, "/", "", nil); err != nil || res.StatusCode != 303 || res.Header.Get("Location") != home+web.Open+"demo" {
 		t.Fatalf("demo before its pass: %v %v", res, err)
 	}
-	entered, err := d.get("GET", base, enterPath+"?pass="+pass, "", nil)
+	entered, err := d.get("GET", base, web.Enter+"?pass="+pass, "", nil)
 	if err != nil || entered.StatusCode != 303 {
 		t.Fatalf("its pass: %v %v", entered, err)
 	}
-	if again, err := d.get("GET", base, enterPath+"?pass="+pass, "", nil); err != nil || again.StatusCode != 403 {
+	if again, err := d.get("GET", base, web.Enter+"?pass="+pass, "", nil); err != nil || again.StatusCode != 403 {
 		t.Fatalf("its pass again: %v %v", again, err)
 	}
 	var appCookie *http.Cookie
@@ -298,7 +299,7 @@ func TestDirectDevice(t *testing.T) {
 	// Its page's operations, at the app's own port: no hub on the way.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	ws, opened2, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(base, "https")+operationsPath, &websocket.DialOptions{
+	ws, opened2, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(base, "https")+web.Operations, &websocket.DialOptions{
 		HTTPClient: d.device, Subprotocols: []string{operations.Protocol}, HTTPHeader: http.Header{"Origin": {base}}})
 	if opened2 != nil && opened2.Body != nil {
 		_ = opened2.Body.Close()
@@ -336,7 +337,7 @@ func TestDirectDevice(t *testing.T) {
 
 	device := *d.device
 	device.Timeout = 0
-	ws, status := roomsAt(t, &device, "ws"+strings.TrimPrefix(base, "http")+roomsPath, base)
+	ws, status := roomsAt(t, &device, "ws"+strings.TrimPrefix(base, "http")+web.Rooms, base)
 	if status != 101 {
 		t.Fatalf("direct room: %d", status)
 	}
@@ -488,7 +489,7 @@ func TestDirectUpgrade(t *testing.T) {
 	addr := "http://127.0.0.1:" + strconv.Itoa(d.port(deviceHome))
 	code := rm.newCode(scope{All: true})
 	form := url.Values{"code": {code.code}, "name": {"Phone"}}.Encode()
-	res, err := d.get("POST", addr, pairPath, form, map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": addr})
+	res, err := d.get("POST", addr, web.Pair, form, map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": addr})
 	if err != nil || res.StatusCode != 303 || len(res.cookies) != 1 || res.cookies[0].Name != identity.This.Cookie || res.cookies[0].Secure {
 		t.Fatal("existing HTTP pairing unavailable")
 	}

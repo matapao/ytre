@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/matapao/ytre/internal/rooms"
+	"github.com/matapao/ytre/internal/web"
 )
 
 func TestPublicSteering(t *testing.T) {
@@ -46,7 +47,7 @@ func TestPublicSteering(t *testing.T) {
 	if st != http.StatusSwitchingProtocols {
 		t.Fatalf("phone handshake: %d", st)
 	}
-	game, st := roomsAt(t, &visitor, "wss://"+pubName+roomsPath, app)
+	game, st := roomsAt(t, &visitor, "wss://"+pubName+web.Rooms, app)
 	if st != http.StatusSwitchingProtocols {
 		t.Fatalf("app handshake: %d", st)
 	}

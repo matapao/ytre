@@ -25,6 +25,7 @@ import (
 	"sync"
 
 	"github.com/matapao/ytre/internal/gates"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // Keep the original URLs of profiles already opened in a browser. New
@@ -122,21 +123,6 @@ func (s *shell) appOrigin(id string) string {
 
 // A serialized origin uses ASCII. EqualFold alone also accepts Unicode
 // equivalents of some ASCII letters, such as the long s.
-func sameOrigin(got, expected string) bool {
-	for i := range len(got) {
-		if got[i] >= 0x80 {
-			return false
-		}
-	}
-	return strings.EqualFold(got, expected)
-}
-
-// Check the entire header before any proxy rewrites the origin.
-func originMatchesOrAbsent(r *http.Request, expected string) bool {
-	values, sent := r.Header["Origin"]
-	return !sent || len(values) == 1 && sameOrigin(values[0], expected)
-}
-
 // caller is who a request of the API is from: "" for the person, on the
 // shell's own origin with its token, or the app on its own origin with its
 // own token; ok is false for anyone else, and for a page of another origin.
@@ -152,7 +138,7 @@ func (s *shell) caller(r *http.Request) (string, bool) {
 	if subtle.ConstantTimeCompare([]byte(gates.Bearer(r)), []byte(want)) != 1 {
 		return "", false
 	}
-	if !originMatchesOrAbsent(r, "http://"+r.Host) {
+	if !web.OriginIsOrAbsent(r, "http://"+r.Host) {
 		return "", false
 	}
 	if app != "" && (!s.deviceCurrent(r, app) || !s.activeApp(app)) {
@@ -209,11 +195,6 @@ func forApp(value string, h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// The installed app's static SDK modules are separate from the wire socket.
-func installedModule(p string) bool {
-	return p == actionsModule || p == resourcesModule || p == wiresModule || p == operationsModule
-}
-
 // hosts serves each origin its own: the shell's everything but the apps'
 // pages; an app's its own page, the API under /shell/ (but the shell's page
 // there, which its route refuses), /boxes and its rooms, never another app's page, the
@@ -238,7 +219,7 @@ func (s *shell) hosts(next http.Handler) http.Handler {
 		case app == "" && under("/apps"):
 			http.NotFound(w, r)
 		case app != "" && !under("/apps/"+app) && !under("/shell") && !under("/boxes") &&
-			!livePath(p) && !roomsFile(p) && !installedModule(p):
+			!livePath(p) && !web.RoomsClient(p) && !web.InstalledModule(p):
 			http.NotFound(w, r)
 		default:
 			// A worker has the policy of its own response. Cover shell
@@ -261,20 +242,8 @@ func (s *shell) appPolicy(h http.Header, r *http.Request, app string) {
 	} else if r.Context().Value(deviceKey{}) == nil {
 		return // the public player serves files and rooms alone
 	}
-	// Keep inline apps and their self-contained game frames, including
-	// in-memory modules, workers and WebAssembly. Some browsers need the
-	// socket origin explicitly even when it is the page's own.
-	const policy = "default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; " +
-		"script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' data: blob:; style-src 'self' 'unsafe-inline' data: blob:; " +
-		"img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; " +
-		"worker-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' data: blob: ws"
-	csp := h.Get("Content-Security-Policy")
-	if csp != "" {
-		csp += "; "
-	}
-	h.Set("Content-Security-Policy", csp+policy+strings.TrimPrefix(page, "http"))
-	h.Set("Referrer-Policy", "same-origin")
-	h.Set("X-DNS-Prefetch-Control", "off")
+	// Keep inline apps and their self-contained game frames.
+	web.App(h, page)
 }
 
 func (s *shell) appHost(id string) string {

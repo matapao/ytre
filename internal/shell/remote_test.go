@@ -29,6 +29,7 @@ import (
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/pairpage"
+	"github.com/matapao/ytre/internal/web"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
 )
@@ -63,9 +64,9 @@ func TestDeviceAppDispatch(t *testing.T) {
 		status                         int
 	}{
 		{"/apps/%64emo/", "", "", "/apps/demo/", 204},
-		{roomsModule, "other", via.origin, roomsModule, 204},
-		{roomsPath, "", via.origin, roomsPath, 204},
-		{roomsPath, "", "https://" + pubName, "", 403},
+		{web.RoomsModule, "other", via.origin, web.RoomsModule, 204},
+		{web.Rooms, "", via.origin, web.Rooms, 204},
+		{web.Rooms, "", "https://" + pubName, "", 403},
 		{api, "", via.origin, "", 401},
 		{api, "other", via.origin, "", 401},
 		{api, "demo", via.origin, api, 204},
@@ -78,7 +79,7 @@ func TestDeviceAppDispatch(t *testing.T) {
 		if test.token != "" {
 			r.Header.Set("Authorization", "Bearer "+rm.deviceToken("phone", test.token, false))
 		}
-		if test.forwarded == roomsPath {
+		if test.forwarded == web.Rooms {
 			c, peer := net.Pipe()
 			t.Cleanup(func() {
 				_ = c.Close()
@@ -96,7 +97,7 @@ func TestDeviceAppDispatch(t *testing.T) {
 			if q.URL.EscapedPath() != test.forwarded || q.Header.Get("Authorization") != auth || q.Header.Get("Cookie") != "" {
 				t.Errorf("%s: wrong path or credentials at the local handler", test.path)
 			}
-			if test.forwarded == roomsPath && rm.live["phone"] != 1 {
+			if test.forwarded == web.Rooms && rm.live["phone"] != 1 {
 				t.Error("room lost its device before the socket closed")
 			}
 			w.WriteHeader(204)
@@ -116,17 +117,17 @@ func TestDeviceAppLaunch(t *testing.T) {
 		t.Fatal("pair")
 	}
 	r.approve()
-	st, _, head := r.home("HEAD", openPath+"demo", "", nil)
-	if st != 303 || head.Get("Location") != "https://"+remoteName+launchPath || head.Get("Set-Cookie") != "" {
+	st, _, head := r.home("HEAD", web.Open+"demo", "", nil)
+	if st != 303 || head.Get("Location") != "https://"+remoteName+web.Launch || head.Get("Set-Cookie") != "" {
 		t.Fatal("connection check should only point at the app address")
 	}
-	if st, b, h := r.get("HEAD", launchPath, "", nil); st != 204 || b != "" || h.Get("Set-Cookie") != "" || h.Get("Location") != "" {
+	if st, b, h := r.get("HEAD", web.Launch, "", nil); st != 204 || b != "" || h.Get("Set-Cookie") != "" || h.Get("Location") != "" {
 		t.Fatal("connection check issued credentials")
 	}
-	if st, _, h := r.home("HEAD", openPath+"other", "", nil); st != 404 || h.Get("Location") != "" {
+	if st, _, h := r.home("HEAD", web.Open+"other", "", nil); st != 404 || h.Get("Location") != "" {
 		t.Fatal("connection check disclosed another app")
 	}
-	st, _, opened := r.home("GET", openPath+"demo", "", nil)
+	st, _, opened := r.home("GET", web.Open+"demo", "", nil)
 	link, err := url.Parse(opened.Get("Location"))
 	if st != 303 || err != nil || link.Host != remoteName || opened.Get("Content-Security-Policy") != "frame-ancestors 'self'" {
 		t.Fatal("home could not frame its app launch")
@@ -167,7 +168,7 @@ func TestRepairedBrowserConnection(t *testing.T) {
 	rm.conns[c] = "previous"
 	ctx := context.WithValue(t.Context(), connKey{}, c)
 	for _, home := range []bool{true, false} {
-		target := via.origin + launchPath
+		target := via.origin + web.Launch
 		if home {
 			target = "https://" + deviceName + "/"
 		}
@@ -501,7 +502,7 @@ func (r *remoteEnv) code() (code, link string) {
 
 func (r *remoteEnv) pair(code string) int {
 	r.t.Helper()
-	st, _, _ := r.home("POST", pairPath, url.Values{"code": {code}, "name": {"Tablet"}}.Encode(),
+	st, _, _ := r.home("POST", web.Pair, url.Values{"code": {code}, "name": {"Tablet"}}.Encode(),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://" + r.homeHost})
 	return st
 }
@@ -510,9 +511,9 @@ func (r *remoteEnv) pair(code string) int {
 // name, which it returns ("" if the home gave none).
 func (r *remoteEnv) open(app string) string {
 	r.t.Helper()
-	st, _, h := r.home("GET", openPath+app, "", nil)
+	st, _, h := r.home("GET", web.Open+app, "", nil)
 	u, err := url.Parse(h.Get("Location"))
-	if st != 303 || err != nil || u.Scheme != "https" || u.Path != enterPath {
+	if st != 303 || err != nil || u.Scheme != "https" || u.Path != web.Enter {
 		return ""
 	}
 	if st, _, _ := r.at(u.Host, "GET", u.RequestURI(), "", nil); st != 303 {
@@ -549,7 +550,7 @@ func (r *remoteEnv) seatApps() []string {
 	}
 	ids := []string{}
 	for _, a := range got.Apps {
-		if a.URL != "https://"+r.homeHost+openPath+a.ID {
+		if a.URL != "https://"+r.homeHost+web.Open+a.ID {
 			r.t.Fatalf("%s opens at %s", a.ID, a.URL)
 		}
 		ids = append(ids, a.ID)
@@ -588,33 +589,33 @@ func TestRemoteDevice(t *testing.T) {
 		t.Fatalf("an app making a code: %d", res.StatusCode)
 	}
 	code, link := r.code()
-	if link != "https://"+deviceName+pairPath+"?code="+code {
+	if link != "https://"+deviceName+web.Pair+"?code="+code {
 		t.Fatalf("link %s", link)
 	}
 	// Its pages keep the Origin a form's POST sends (no-referrer makes it null).
-	if _, _, h := r.home("GET", pairPath, "", nil); h.Get("Referrer-Policy") != "same-origin" {
+	if _, _, h := r.home("GET", web.Pair, "", nil); h.Get("Referrer-Policy") != "same-origin" {
 		t.Fatalf("referrer policy %q", h.Get("Referrer-Policy"))
 	}
 	// Without the live code, the page doesn't name this computer.
 	for _, q := range []string{"", "?code=AAAAAAAA"} {
-		if st, b, _ := r.home("GET", pairPath+q, "", nil); st != 200 || strings.Contains(b, "<strong>") ||
+		if st, b, _ := r.home("GET", web.Pair+q, "", nil); st != 200 || strings.Contains(b, "<strong>") ||
 			!strings.Contains(b, "Connect this device, with") {
 			t.Fatalf("the page without the code%s: %d %s", q, st, b)
 		}
 	}
 	// The link shows the code; only the person's tap uses it. It says what it
 	// connects to: this computer, by its name.
-	if st, b, _ := r.home("GET", pairPath+"?code="+code, "", map[string]string{"Accept-Language": "nb-NO"}); st != 200 || !strings.Contains(b, `value="`+code+`"`) ||
+	if st, b, _ := r.home("GET", web.Pair+"?code="+code, "", map[string]string{"Accept-Language": "nb-NO"}); st != 200 || !strings.Contains(b, `value="`+code+`"`) ||
 		!strings.Contains(b, "Koble til") || !strings.Contains(b, "<strong>"+html.EscapeString(r.s.namer.Name())+"</strong>") {
 		t.Fatalf("the code's page: %d %s", st, b)
 	}
 	// Pairing is at the home alone.
-	if st, _, _ := r.get("POST", pairPath, url.Values{"code": {code}, "name": {"x"}}.Encode(),
+	if st, _, _ := r.get("POST", web.Pair, url.Values{"code": {code}, "name": {"x"}}.Encode(),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://" + remoteName}); st != 401 {
 		t.Fatalf("pairing at an app's name: %d", st)
 	}
 	// The device names itself as the person calls it.
-	if st, _, _ := r.home("POST", pairPath, url.Values{"code": {code}, "name": {"  Kari's   <b>tablet</b> "}}.Encode(),
+	if st, _, _ := r.home("POST", web.Pair, url.Values{"code": {code}, "name": {"  Kari's   <b>tablet</b> "}}.Encode(),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://" + deviceName}); st != 303 {
 		t.Fatalf("pairing: %d", st)
 	}
@@ -662,7 +663,7 @@ func TestRemoteDevice(t *testing.T) {
 	if st, _, _ := r.home("GET", "/", "", nil); st != 403 {
 		t.Fatalf("approved by a wrong code: %d", st)
 	}
-	if st, _, _ := r.home("GET", openPath+"demo", "", nil); st != 403 {
+	if st, _, _ := r.home("GET", web.Open+"demo", "", nil); st != 403 {
 		t.Fatalf("opening an app, waiting: %d", st)
 	}
 	if res, _ := r.do("POST", "/shell/remote/devices/"+dev.ID+"/approve", `{"revision":1,"code":"`+strings.ReplaceAll(confirm, " ", "")+`"}`, nil); res.StatusCode != 204 {
@@ -678,28 +679,28 @@ func TestRemoteDevice(t *testing.T) {
 	if got := r.seatApps(); !slices.Equal(got, []string{"demo"}) {
 		t.Fatalf("its apps: %v", got)
 	}
-	if st, _, h := r.home("GET", openPath+"other", "", nil); st != 303 || h.Get("Location") != "/" {
+	if st, _, h := r.home("GET", web.Open+"other", "", nil); st != 303 || h.Get("Location") != "/" {
 		t.Fatalf("opening an app it may not: %d %v", st, h)
 	}
 	// At the app's name without its cookie there: home, for a pass.
-	if st, _, h := r.get("GET", "/", "", nil); st != 303 || h.Get("Location") != "https://"+deviceName+openPath+"demo" {
+	if st, _, h := r.get("GET", "/", "", nil); st != 303 || h.Get("Location") != "https://"+deviceName+web.Open+"demo" {
 		t.Fatalf("the app before its pass: %d %v", st, h)
 	}
 	for _, bad := range []string{"", "?pass=", "?pass=nope"} {
-		if st, _, _ := r.get("GET", enterPath+bad, "", nil); st != 403 {
+		if st, _, _ := r.get("GET", web.Enter+bad, "", nil); st != 403 {
 			t.Fatalf("a pass %q: %d", bad, st)
 		}
 	}
 	// A pass is for its app alone, once.
-	_, _, h := r.home("GET", openPath+"demo", "", nil)
-	pass := h.Get("Location")[len("https://"+remoteName+enterPath):]
-	if st, _, _ := r.at(pubName, "GET", enterPath+pass, "", nil); st == 303 {
+	_, _, h := r.home("GET", web.Open+"demo", "", nil)
+	pass := h.Get("Location")[len("https://"+remoteName+web.Enter):]
+	if st, _, _ := r.at(pubName, "GET", web.Enter+pass, "", nil); st == 303 {
 		t.Fatalf("its pass at another name: %d", st)
 	}
-	if st, _, _ := r.get("GET", enterPath+pass, "", nil); st != 303 {
+	if st, _, _ := r.get("GET", web.Enter+pass, "", nil); st != 303 {
 		t.Fatalf("its pass: %d", st)
 	}
-	if st, _, _ := r.get("GET", enterPath+pass, "", nil); st != 403 {
+	if st, _, _ := r.get("GET", web.Enter+pass, "", nil); st != 403 {
 		t.Fatalf("its pass again: %d", st)
 	}
 
@@ -717,7 +718,7 @@ func TestRemoteDevice(t *testing.T) {
 		checkAppPolicy(t, h, "https://"+remoteName, "frame-ancestors 'self' https://"+deviceName)
 	}
 	// Browser imports send the app cookie, but cannot set an Authorization header.
-	for _, module := range []string{actionsModule, resourcesModule, wiresModule} {
+	for _, module := range []string{web.ActionsModule, web.ResourcesModule, web.WiresModule} {
 		for _, method := range []string{"GET", "HEAD"} {
 			status, body, headers := r.get(method, module, "", map[string]string{"Origin": "https://" + remoteName})
 			if status != 200 || !strings.HasPrefix(headers.Get("Content-Type"), "text/javascript") || (body != "") != (method == "GET") {
@@ -726,18 +727,18 @@ func TestRemoteDevice(t *testing.T) {
 			checkAppPolicy(t, headers, "https://"+remoteName, "frame-ancestors 'self' https://"+deviceName)
 		}
 	}
-	if st, _, _ := r.get("GET", actionsModule, "", map[string]string{"Origin": "https://" + deviceName}); st != 403 {
+	if st, _, _ := r.get("GET", web.ActionsModule, "", map[string]string{"Origin": "https://" + deviceName}); st != 403 {
 		t.Fatalf("another origin imported the app module: %d", st)
 	}
-	if st, _, _ := r.get("POST", actionsModule, "", nil); st != 401 {
+	if st, _, _ := r.get("POST", web.ActionsModule, "", nil); st != 401 {
 		t.Fatalf("module write bypassed authentication: %d", st)
 	}
-	for _, p := range []string{wiresPath, actionsModule + "/extra", "/.webapps/%61ctions.js", "/.webapps/unknown.js"} {
+	for _, p := range []string{web.Wires, web.ActionsModule + "/extra", "/.webapps/%61ctions.js", "/.webapps/unknown.js"} {
 		if st, _, _ := r.get("GET", p, "", nil); st != 401 {
 			t.Fatalf("treated %s as an app module: %d", p, st)
 		}
 	}
-	if st, _, _ := r.get("GET", wiresPath, "", token); st != 403 {
+	if st, _, _ := r.get("GET", web.Wires, "", token); st != 403 {
 		t.Fatalf("device reached a local wire: %d", st)
 	}
 	st, _, h = r.get("GET", "/shell/apps/demo/state", "", token)
@@ -859,7 +860,7 @@ func TestRemoteCodes(t *testing.T) {
 		t.Fatal("a code after a newer one")
 	}
 	for _, bad := range []string{"https://evil.example", ""} {
-		st, _, _ := r.home("POST", pairPath, url.Values{"code": {code}, "name": {"Tablet"}}.Encode(),
+		st, _, _ := r.home("POST", web.Pair, url.Values{"code": {code}, "name": {"Tablet"}}.Encode(),
 			map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": bad})
 		if st != 403 {
 			t.Fatalf("pairing Origin %q: %d", bad, st)
@@ -972,10 +973,10 @@ func TestRemotePush(t *testing.T) {
 	}
 	until(t, person, `"approved":false`)
 	_, page, _ := r.home("GET", "/", "", nil)
-	if !strings.Contains(page, `new EventSource("`+waitPath+`")`) {
+	if !strings.Contains(page, `new EventSource("`+web.Wait+`")`) {
 		t.Fatalf("the waiting page: %s", page)
 	}
-	device := stream(t, r.device, "https://"+deviceName+waitPath, nil)
+	device := stream(t, r.device, "https://"+deviceName+web.Wait, nil)
 	id := r.approve()
 	if d := device(); d != "decided" {
 		t.Fatalf("the waiting device heard %q", d)
@@ -1049,7 +1050,7 @@ func TestRemotePendingExpires(t *testing.T) {
 	}
 	person := stream(t, http.DefaultClient, r.base+"/shell/remote/events", map[string]string{"Authorization": "Bearer " + r.token})
 	until(t, person, `"approved":false`)
-	device := stream(t, r.device, "https://"+deviceName+waitPath, nil)
+	device := stream(t, r.device, "https://"+deviceName+web.Wait, nil)
 	r.s.remote.mu.Lock()
 	var id string
 	for k, d := range r.s.remote.devices {
@@ -1120,7 +1121,7 @@ func TestRemotePublic(t *testing.T) {
 		h.Get("Content-Security-Policy") != "frame-ancestors 'self' https://"+homeName {
 		t.Fatalf("the app's page: %d %s %v", st, b, h)
 	}
-	for _, p := range []string{"/apps/demo/", "/shell/apps", "/shell/apps/other/state", "/shell/turns", "/" + pairPath[1:]} {
+	for _, p := range []string{"/apps/demo/", "/shell/apps", "/shell/apps/other/state", "/shell/turns", "/" + web.Pair[1:]} {
 		if st, _, _ := r.fetch("GET", pubName, p); st != 404 {
 			t.Fatalf("the public app served %s: %d", p, st)
 		}
@@ -1201,12 +1202,12 @@ func TestRemoteRandomName(t *testing.T) {
 	if host, ok := transport.HostOf(home, zone); !ok || host != "h1testhost" || home == deviceName {
 		t.Fatalf("not a random name of this shell: %q", home)
 	}
-	if st, _, _ := r.at(home, "POST", pairPath, url.Values{"code": {c.Code}, "name": {"Tablet"}}.Encode(),
+	if st, _, _ := r.at(home, "POST", web.Pair, url.Values{"code": {c.Code}, "name": {"Tablet"}}.Encode(),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://" + home}); st != 303 {
 		t.Fatalf("pairing at %s: %d", home, st)
 	}
 	r.approve()
-	st, _, h := r.at(home, "GET", openPath+"other", "", nil)
+	st, _, h := r.at(home, "GET", web.Open+"other", "", nil)
 	loc, _ := url.Parse(h.Get("Location"))
 	name := loc.Host
 	if host, ok := transport.HostOf(name, zone); st != 303 || !ok || host != "h1testhost" || strings.Contains(name, "other") || name == home {

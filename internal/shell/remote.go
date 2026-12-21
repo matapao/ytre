@@ -48,6 +48,7 @@ import (
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/web"
 )
 
 const (
@@ -57,12 +58,6 @@ const (
 	deviceLife     = 30 * 24 * time.Hour
 	pendingLife    = 10 * time.Minute // a device not approved by then goes, and pairs again
 	hubCA          = "hub-ca.pem"     // the hub's own CA, when join was given one
-	pairPath       = "/.webapps/pair"
-	waitPath       = "/.webapps/wait"   // a waiting device hears here the moment it is decided
-	openPath       = "/.webapps/open/"  // + an app: its home gives a device a pass to it
-	iconPath       = "/.webapps/icon/"  // + an app: its icon, on its home
-	enterPath      = "/.webapps/enter"  // the app's own address takes the pass
-	launchPath     = "/.webapps/launch" // verify the app cookie before issuing a page token
 	entryTokenLife = time.Minute
 	deviceHome     = ":home"          // a device's home, where apps are: no app is named so
 	keepAlive      = 25 * time.Second // a stream's comment, so no proxy on the way takes it for idle
@@ -901,9 +896,9 @@ func (via deviceRoute) issueCookie(w http.ResponseWriter, key, id, secret string
 // deviceHeaders are those of every answer to a device.
 func deviceHeaders(w http.ResponseWriter) {
 	h := w.Header()
-	h.Set("Referrer-Policy", "same-origin") // not no-referrer: with it a form's POST says Origin: null
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+	web.SameOriginReferrer(h)
+	web.NoSniff(h)
+	web.Unframed(h)
 	h.Set("Cache-Control", "no-store")
 }
 
@@ -911,12 +906,12 @@ func deviceHeaders(w http.ResponseWriter) {
 // and once approved, the apps it reaches, each to open.
 func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRoute) {
 	deviceHeaders(w)
-	if r.URL.Path == pairPath {
+	if r.URL.Path == web.Pair {
 		rm.pair(w, r, via)
 		return
 	}
 	d := rm.deviceOf(r, deviceHome, via)
-	if r.URL.Path == waitPath {
+	if r.URL.Path == web.Wait {
 		rm.wait(w, r, d)
 		return
 	}
@@ -939,11 +934,11 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 		rm.seat(w, r, d, via)
 		return
 	}
-	if app, ok := strings.CutPrefix(r.URL.Path, openPath); ok {
+	if app, ok := strings.CutPrefix(r.URL.Path, web.Open); ok {
 		rm.open(w, r, d, app, via)
 		return
 	}
-	if app, ok := strings.CutPrefix(r.URL.Path, iconPath); ok {
+	if app, ok := strings.CutPrefix(r.URL.Path, web.Icon); ok {
 		rm.icon(w, r, d, app)
 		return
 	}
@@ -953,7 +948,7 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 // open gives the device a pass to app, at the app's own address: its port
 // here, or its random name, given now if it has none.
 func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked string, via deviceRoute) {
-	w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+	web.FramedBy(w.Header())
 	a, ok := rm.s.verifiedApp(asked)
 	if !ok || !d.reaches(a.ID) {
 		if r.Method == http.MethodHead {
@@ -1000,7 +995,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	target := launchPath
+	target := web.Launch
 	if r.Method != http.MethodHead {
 		now := time.Now()
 		for k, ps := range rm.entryTokens {
@@ -1013,7 +1008,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		if via.proof != "" {
 			target = rm.wrapped.fragment(rm.conn, url.Values{"p": {p}, "o": {via.origin}, "b": {hashOf(d.ID + "\x00" + origin)}})
 		} else {
-			target = enterPath + "?pass=" + p
+			target = web.Enter + "?pass=" + p
 		}
 	}
 	rm.mu.Unlock()
@@ -1053,9 +1048,7 @@ func (rm *remote) icon(w http.ResponseWriter, r *http.Request, d *Device, app st
 type pictureOnly struct{ noStore }
 
 func (p pictureOnly) set() {
-	h := p.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
-	h.Set("X-Content-Type-Options", "nosniff")
+	web.Picture(p.Header())
 }
 
 func (p pictureOnly) WriteHeader(code int) {
@@ -1085,7 +1078,7 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 	}
 	if via.proof != "" {
 		rm.mu.Unlock()
-		http.Redirect(w, r, launchPath, http.StatusSeeOther)
+		http.Redirect(w, r, web.Launch, http.StatusSeeOther)
 		return
 	}
 	if d.Keys == nil {
@@ -1105,7 +1098,7 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 		return
 	}
 	via.issueCookie(w, app, id, secret)
-	http.Redirect(w, r, launchPath, http.StatusSeeOther)
+	http.Redirect(w, r, web.Launch, http.StatusSeeOther)
 }
 
 // homeOf is the device's home's address, the way via reached this computer,
@@ -1147,14 +1140,14 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	// Home frames the whole handoff, including any error during launch.
 	home := rm.homeOf(r.Host, via)
 	if home != "" {
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self' "+home)
+		web.FramedBy(w.Header(), home)
 	}
-	if r.URL.Path == enterPath {
-		w.Header().Set("Referrer-Policy", "no-referrer")
+	if r.URL.Path == web.Enter {
+		web.NoReferrer(w.Header())
 		rm.enter(w, r, app, via)
 		return
 	}
-	if r.Method == http.MethodHead && r.URL.Path == launchPath {
+	if r.Method == http.MethodHead && r.URL.Path == web.Launch {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -1177,7 +1170,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		lease.RUnlock()
 		// We just issued a cookie. If it did not come back, automatically
 		// asking home for another pass would loop until the browser gave up.
-		if r.URL.Path == launchPath {
+		if r.URL.Path == web.Launch {
 			words := pageWords(r)
 			devicePage(w, http.StatusUnauthorized, words.noSession, `<a href="/">`+words.retry+`</a>`, false)
 			return
@@ -1188,7 +1181,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		}
 		//nolint:gosec // G710: home is this computer's own address, which directHost checked, or a random name of the shell's own
 		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
-		http.Redirect(w, r, home+openPath+app, http.StatusSeeOther)
+		http.Redirect(w, r, home+web.Open+app, http.StatusSeeOther)
 		return
 	}
 	if status := rm.attachStatus(r, d, app); status != http.StatusOK {
@@ -1199,7 +1192,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	token := rm.deviceToken(d.ID, app, via.direct)
 	lease.RUnlock()
 	rm.saw(d)
-	if r.URL.Path == "/" || r.URL.Path == launchPath {
+	if r.URL.Path == "/" || r.URL.Path == web.Launch {
 		// The app's page, as the shell opens it, with the device's token.
 		http.Redirect(w, r, "/apps/"+app+"/#token="+token, http.StatusFound)
 		return
@@ -1209,21 +1202,21 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	// socket, which a browser opens with no token, from its page alone.
 	p := pagePath(r)
 	// Static imports carry the app's cookie but cannot set a bearer header.
-	module := installedModule(p) && r.URL.EscapedPath() == p && (r.Method == http.MethodGet || r.Method == http.MethodHead)
-	page := appPageFile(app, p) || p == roomsPath || p == operationsPath || module
+	module := web.InstalledModule(p) && r.URL.EscapedPath() == p && (r.Method == http.MethodGet || r.Method == http.MethodHead)
+	page := appPageFile(app, p) || p == web.Rooms || p == web.Operations || module
 	if !page && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 		http.Error(w, "only the app's page asks this", http.StatusUnauthorized)
 		return
 	}
 	// Its tasks too: what an app's page does on a device is its maker's to
 	// choose, as on this computer. The device's own home starts none (seat).
-	if !originMatchesOrAbsent(r, via.origin) {
+	if !web.OriginIsOrAbsent(r, via.origin) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
 	// As the app's own page asks, from this computer: every check after
 	// this is the one its page gets.
-	if (p == roomsPath || p == operationsPath) && r.ProtoMajor == 1 {
+	if (p == web.Rooms || p == web.Operations) && r.ProtoMajor == 1 {
 		// HTTP hands the connection to the socket. Keep it revocable until the reader returns.
 		if c, ok := r.Context().Value(connKey{}).(net.Conn); ok {
 			defer rm.detach(c)
@@ -1231,7 +1224,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	}
 	ctx := gates.FromDevice(context.WithValue(r.Context(), deviceKey{}, d), d.ID)
 	ctx = context.WithValue(ctx, pageOriginKey{}, strings.ToLower(via.origin))
-	if p == operationsPath {
+	if p == web.Operations {
 		ctx = context.WithValue(ctx, pageTokenKey{}, token) // its first message carries it
 	}
 	q := r.Clone(context.WithValue(ctx, framerKey{}, home))
@@ -1243,7 +1236,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	} else {
 		q.Header.Set("Authorization", "Bearer "+appToken)
 	}
-	if r.Header.Get("Origin") != "" {
+	if web.FromPage(r) {
 		q.Header.Set("Origin", local)
 	}
 	next.ServeHTTP(noStore{w}, q)
@@ -1389,7 +1382,7 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		}
 		devicePage(w, 200, text, pairForm(words, code), false)
 	case http.MethodPost:
-		if !originMatchesOrAbsent(r, via.origin) {
+		if !web.OriginIsOrAbsent(r, via.origin) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
@@ -1492,7 +1485,7 @@ func oneLine(s string, n int) string {
 // pairForm is the form a device pairs with: its name, as the person gives it,
 // and the code.
 func pairForm(words deviceWords, code string) string {
-	return `<form method="post" action="` + pairPath + `">` +
+	return `<form method="post" action="` + web.Pair + `">` +
 		`<label>` + words.label + ` <input name="name" maxlength="40" autocomplete="off" required></label>` +
 		`<label>` + words.codeLabel + ` <input name="code" class="code" autocomplete="one-time-code" autocapitalize="characters" maxlength="8" value="` + html.EscapeString(code) + `"></label>` +
 		`<button>` + words.pairButton + `</button></form>`
@@ -1806,7 +1799,7 @@ func (rm *remote) pairing(sc scope) (*pairLinks, int, error) {
 	}
 	out := &pairLinks{Code: pc.code, Until: pc.until, Links: []pairLink{}, Scope: pc.scope}
 	for _, base := range bases {
-		l := pairLink{Way: "direct", Link: base + pairPath + "?code=" + pc.code}
+		l := pairLink{Way: "direct", Link: base + web.Pair + "?code=" + pc.code}
 		if base == relay {
 			l.Way = "relay"
 			if conf.Wrap != "" {
@@ -2056,18 +2049,17 @@ func pageWords(r *http.Request) deviceWords {
 
 // devicePage is one of the device's own pages: fixed words, and more, the
 // shell's own markup; wait: the page asks again the moment the person
-// decides (waitPath), its one script.
+// decides (web.Wait), its one script.
 func devicePage(w http.ResponseWriter, status int, text, more string, wait bool) {
 	// Keep the ancestor restriction set by deviceHeaders or the app launch.
-	csp, head := "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "+w.Header().Get("Content-Security-Policy"), ""
+	nonce, head := "", ""
 	if wait {
-		nonce := randID()
-		csp += "; script-src 'nonce-" + nonce + "'; connect-src 'self'"
-		head = `<script nonce="` + nonce + `">new EventSource("` + waitPath + `").onmessage = () => location.reload();</script>`
+		nonce = randID()
+		head = `<script nonce="` + nonce + `">new EventSource("` + web.Wait + `").onmessage = () => location.reload();</script>`
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", csp)
+	web.DevicePage(w.Header(), nonce)
 	w.WriteHeader(status)
 	// The fragments come from this file. fill and pairForm escape all supplied text.
 	// nosemgrep: go.lang.security.audit.xss.no-fprintf-to-responsewriter.no-fprintf-to-responsewriter

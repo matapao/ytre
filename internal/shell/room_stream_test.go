@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"github.com/matapao/ytre/internal/web"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -24,7 +25,7 @@ func TestDeviceRoomStream(t *testing.T) {
 	rm.bindAppLocked(via.proof, entryToken{device: "phone", app: "demo", revision: 1})
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != roomsPath {
+		if r.URL.Path != web.Rooms {
 			http.NotFound(w, r)
 			return
 		}
@@ -50,7 +51,7 @@ func TestDeviceRoomStream(t *testing.T) {
 	for _, method := range []string{"GET", "POST"} {
 		headers := map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin("demo"), "http://"),
 			"Accept": "application/octet-stream", "Content-Type": "application/octet-stream"}
-		if res, _ := e.do(method, roomsPath, "", headers); res.StatusCode < 400 {
+		if res, _ := e.do(method, web.Rooms, "", headers); res.StatusCode < 400 {
 			t.Fatalf("unwrapped request started a device stream: %d", res.StatusCode)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/ytre/internal/pairpage"
 	"github.com/matapao/ytre/internal/rooms"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // Every request here goes to the same listener. Old fixed names pass through,
@@ -57,7 +58,7 @@ func TestMixedRelayMigration(t *testing.T) {
 		}
 		c := *r.device
 		c.Timeout = 0
-		ws, st := roomsAt(t, &c, "wss://"+name+roomsPath, "https://"+name)
+		ws, st := roomsAt(t, &c, "wss://"+name+web.Rooms, "https://"+name)
 		if st != 101 {
 			t.Fatalf("public socket: %d", st)
 		}
@@ -71,7 +72,7 @@ func TestMixedRelayMigration(t *testing.T) {
 	}
 	c := *private.device
 	c.Timeout = 0
-	ws, _ := roomsAt(t, &c, "wss://"+otherPublic+roomsPath, "https://"+otherPublic)
+	ws, _ := roomsAt(t, &c, "wss://"+otherPublic+web.Rooms, "https://"+otherPublic)
 	say(t, ws, rooms.TypeJoin, map[string]string{"room": left.Room, "owner": left.Owner}, rooms.TypeError)
 	_, address := legacy.addAssistant("Legacy")
 	cs := legacy.chat(address)

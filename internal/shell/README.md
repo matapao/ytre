@@ -43,7 +43,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - Without a hub, everything here works on the computer and on its own network.
 - A new profile has apps and **Add a web app**, and nothing else is on.
 
-**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [drivers](../drivers/README.md) for turns, [rooms](../rooms/README.md), [operations](../operations/README.md), [resources](../resources/README.md), [channel](../channel/README.md), [network](../network/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
+**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [drivers](../drivers/README.md) for turns, [rooms](../rooms/README.md), [operations](../operations/README.md), [resources](../resources/README.md), [channel](../channel/README.md), [web](../web/README.md) for what it tells a browser and checks of what it sends, [network](../network/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
 
 **Doesn't**
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/matapao/ytre/internal/pagehost"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // A wrapped profile has no gateway-ended device names, public apps or
@@ -98,7 +99,7 @@ func (rm *remote) serveChannel(w http.ResponseWriter, r *http.Request, name stri
 		http.NotFound(w, r)
 		return
 	}
-	if r.URL.Path == "/.webapps/channel" {
+	if r.URL.Path == web.Channel {
 		if r.Method != http.MethodPost && r.Method != http.MethodOptions {
 			http.NotFound(w, r)
 			return
@@ -106,7 +107,7 @@ func (rm *remote) serveChannel(w http.ResponseWriter, r *http.Request, name stri
 		rm.serveWrapped(w, r, name)
 		return
 	}
-	if !chatEndpoint(r.URL.Path, r.Method) || !originMatchesOrAbsent(r, issuerOf(name)) {
+	if !chatEndpoint(r.URL.Path, r.Method) || !web.OriginIsOrAbsent(r, issuerOf(name)) {
 		http.NotFound(w, r)
 		return
 	}

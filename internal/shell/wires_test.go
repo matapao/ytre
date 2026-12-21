@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/matapao/indre/mount"
 	"github.com/matapao/indre/wire"
+	"github.com/matapao/ytre/internal/web"
 )
 
 func dialWires(t *testing.T, e *shellEnv, app string, origins ...string) *websocket.Conn {
@@ -25,7 +26,7 @@ func dialWires(t *testing.T, e *shellEnv, app string, origins ...string) *websoc
 	for _, origin := range origins {
 		h.Add("Origin", origin)
 	}
-	ws, res, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(e.base, "http")+wiresPath, &websocket.DialOptions{
+	ws, res, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(e.base, "http")+web.Wires, &websocket.DialOptions{
 		Host: strings.TrimPrefix(e.s.appOrigin(app), "http://"), Subprotocols: []string{wire.Protocol}, HTTPHeader: h,
 	})
 	if res != nil && res.Body != nil {
@@ -120,7 +121,7 @@ func TestWireIsolation(t *testing.T) {
 	}
 	// The device proxy rewrites the original host, origin and remote
 	// address to local values. It must still never serve this endpoint.
-	r := httptest.NewRequestWithContext(context.WithValue(t.Context(), pageOriginKey{}, "https://device.invalid"), "GET", o+wiresPath, nil)
+	r := httptest.NewRequestWithContext(context.WithValue(t.Context(), pageOriginKey{}, "https://device.invalid"), "GET", o+web.Wires, nil)
 	r.RemoteAddr = "127.0.0.1:1"
 	r.Header.Set("Origin", o)
 	rec := httptest.NewRecorder()
@@ -184,7 +185,7 @@ func TestWireClient(t *testing.T) {
 		e.h.ServeHTTP(w, r)
 	}))
 	defer proxy.Close()
-	config, _ := json.Marshal([]string{"ws" + strings.TrimPrefix(proxy.URL, "http") + wiresPath, origin, e.s.appToken("demo")})
+	config, _ := json.Marshal([]string{"ws" + strings.TrimPrefix(proxy.URL, "http") + web.Wires, origin, e.s.appToken("demo")})
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "testdata/wire-client.mjs")

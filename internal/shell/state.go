@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/matapao/ytre/internal/web"
 	"io"
 	"net/http"
 	"os"
@@ -56,7 +57,7 @@ func (s *appState) get(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("ETag", rev)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	web.NoSniff(w.Header())
 	// State is served only as JSON.
 	// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 	_, _ = w.Write(b)

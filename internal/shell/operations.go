@@ -19,16 +19,12 @@ import (
 
 	"github.com/matapao/ytre/internal/operations"
 	pagestream "github.com/matapao/ytre/internal/stream"
-)
-
-const (
-	operationsPath   = "/.webapps/operations"    // a page's connection
-	operationsModule = "/.webapps/operations.js" // its client
+	"github.com/matapao/ytre/internal/web"
 )
 
 // livePath is a connection a page keeps open: the shell never holds an
 // app's lease while it lasts.
-func livePath(p string) bool { return p == roomsPath || p == wiresPath || p == operationsPath }
+func livePath(p string) bool { return p == web.Rooms || p == web.Wires || p == web.Operations }
 
 // pageTokenKey is the token a page on a device has, which serveApp found:
 // the page's first message carries it in place of the app's own.
@@ -95,7 +91,7 @@ func (s *shell) operationsSocket(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !originMatchesOrAbsent(r, "http://"+r.Host) {
+	if !web.OriginIsOrAbsent(r, "http://"+r.Host) {
 		http.Error(w, "the app's own page alone", http.StatusForbidden)
 		return
 	}

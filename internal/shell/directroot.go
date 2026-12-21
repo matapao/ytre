@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/matapao/ytre/internal/network"
+	"github.com/matapao/ytre/internal/web"
 )
 
 func localName(name string) bool {
@@ -134,7 +135,7 @@ func (o *ownRoot) directName(local net.Addr, sni string) string {
 	switch {
 	case sni == "" && here:
 		return ip.String()
-	case sameOrigin(sni, o.scope) && (here || o.anywhere):
+	case web.SameOrigin(sni, o.scope) && (here || o.anywhere):
 		return o.scope
 	}
 	return ""

@@ -36,6 +36,7 @@ import (
 
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/web"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 )
@@ -623,7 +624,7 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 		}
 		r.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		web.NoReferrer(w.Header())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if why != "" {
 			// The reason is a local error message escaped for HTML.

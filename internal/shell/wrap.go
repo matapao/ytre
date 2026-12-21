@@ -25,6 +25,7 @@ import (
 	"github.com/matapao/ytre/internal/channel"
 	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/matapao/ytre/internal/pagehost"
+	"github.com/matapao/ytre/internal/web"
 )
 
 type wrappedRelay struct {
@@ -164,8 +165,7 @@ func (rm *remote) serveWrapped(w http.ResponseWriter, r *http.Request, name stri
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Vary", "Origin")
-	w.Header().Set("Access-Control-Allow-Origin", origin)
+	web.AllowOrigin(w.Header(), origin)
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodOptions {
 		if r.Header.Get("Access-Control-Request-Method") != http.MethodPost ||
@@ -189,7 +189,7 @@ func (rm *remote) serveWrapped(w http.ResponseWriter, r *http.Request, name stri
 		}
 		out := &wrappedResponse{header: make(http.Header), send: send, limit: conn.SetWriteDeadline}
 		if app == deviceHome {
-			if q.Method == http.MethodGet && q.RequestURI == "/.webapps/worker" {
+			if q.Method == http.MethodGet && q.RequestURI == web.Worker {
 				// Only an approved Home may ask the pinned shell which
 				// worker to install. Keep the digest inside the channel.
 				if d := rm.wrappedDevice(deviceHome, via); d != nil && d.Approved {
@@ -300,7 +300,7 @@ func (w *wrappedResponse) WriteHeader(code int) {
 	}
 	w.started = true
 	headers := map[string]string{}
-	for _, k := range []string{"Content-Type", "Content-Security-Policy", "Content-Disposition", "Content-Range", "Accept-Ranges", "Referrer-Policy", "X-Content-Type-Options", "X-DNS-Prefetch-Control", "Cross-Origin-Resource-Policy", "Location", "X-WebApps-Shell", "X-WebApps-Page", "X-WebApps-Worker", "ETag", "Last-Modified", "Date", "Permissions-Policy", "Retry-After"} {
+	for _, k := range web.Relayed {
 		if v := w.header.Get(k); v != "" {
 			headers[k] = v
 		}

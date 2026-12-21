@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/matapao/ytre/internal/pagehost"
+	"github.com/matapao/ytre/internal/web"
 )
 
 func TestWrappedRequestBoundary(t *testing.T) {
@@ -80,7 +81,7 @@ func TestWrappedDevice(t *testing.T) {
 		f.Get("n") != rm.conn || f.Get("k") != rm.wrapped.pin || f.Get("c") == "" || f.Get("c") == direct {
 		t.Fatal("bad page link")
 	}
-	upstream := issuerOf(rm.conn) + "/.webapps/channel"
+	upstream := issuerOf(rm.conn) + web.Channel
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		data, err := io.ReadAll(req.Body)
 		if err != nil || req.Method != "POST" || bytes.Contains(data, []byte("private-marker")) || bytes.Contains(data, []byte("demo/state")) {
@@ -188,7 +189,7 @@ func TestWrappedKeysByApproval(t *testing.T) {
 			t.Fatal("missing launch binding")
 		}
 		w = httptest.NewRecorder()
-		rm.enter(w, httptest.NewRequestWithContext(t.Context(), "GET", enterPath+"?pass="+f.Get("p"), nil), "demo", child)
+		rm.enter(w, httptest.NewRequestWithContext(t.Context(), "GET", web.Enter+"?pass="+f.Get("p"), nil), "demo", child)
 		if w.Code != want {
 			t.Fatalf("enter got %d, want %d", w.Code, want)
 		}

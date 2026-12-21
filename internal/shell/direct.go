@@ -19,6 +19,7 @@ import (
 
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // directFirstPort is where the home's and apps' ports start, each kept once given. An identity's is always a number.
@@ -335,7 +336,7 @@ func (rm *remote) directHandler(key string, port int, wifi *ownRoot) http.Handle
 		} else if r.TLS != nil {
 			local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 			name := wifi.directName(local, r.TLS.ServerName)
-			valid = name != "" && sameOrigin(r.Host, net.JoinHostPort(name, strconv.Itoa(port)))
+			valid = name != "" && web.SameOrigin(r.Host, net.JoinHostPort(name, strconv.Itoa(port)))
 			scheme = "https://"
 		}
 		if !valid || !strings.HasPrefix(r.RequestURI, "/") || strings.HasPrefix(r.RequestURI, "//") {

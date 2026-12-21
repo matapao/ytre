@@ -30,6 +30,7 @@ import (
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/pagehost"
+	"github.com/matapao/ytre/internal/web"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats.go"
 	"golang.org/x/crypto/acme"
@@ -635,7 +636,7 @@ func (rm *remote) relayHandler(next http.Handler) http.Handler {
 			http.Error(w, "misdirected", http.StatusMisdirectedRequest)
 			return
 		}
-		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		web.HTTPSOnly(w.Header())
 		if key == deviceHome {
 			rm.serveHome(w, r, deviceRoute{origin: "https://" + name})
 			return

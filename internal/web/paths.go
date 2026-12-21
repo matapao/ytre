@@ -1,0 +1,69 @@
+package web
+
+import (
+	"io/fs"
+	"net/http"
+)
+
+// What every origin ytre serves has under /.webapps/: the modules any app's
+// page imports, its connections, and a device's way to pair and open an app.
+const (
+	Rooms            = "/.webapps/rooms"         // a page's rooms
+	RoomsModule      = "/.webapps/rooms.js"      // their client, which the page imports
+	QRModule         = "/.webapps/qr.js"         // what it draws a link's QR code with
+	Operations       = "/.webapps/operations"    // a page's operations
+	OperationsModule = "/.webapps/operations.js" // their client
+	Wires            = "/.webapps/wires"         // an installed app's wires
+	WiresModule      = "/.webapps/wires.js"
+	ResourcesModule  = "/.webapps/resources.js"
+	ActionsModule    = "/.webapps/actions.js"
+	Channel          = "/.webapps/channel" // a paired browser's channel through the hub
+	Worker           = "/.webapps/worker"  // which worker the page host installs, by its digest
+	Pair             = "/.webapps/pair"
+	Wait             = "/.webapps/wait"   // a waiting device hears here the moment it is decided
+	Open             = "/.webapps/open/"  // + an app: its home gives a device a pass to it
+	Icon             = "/.webapps/icon/"  // + an app: its icon, on its home
+	Enter            = "/.webapps/enter"  // the app's own address takes the pass
+	Launch           = "/.webapps/launch" // the app's cookie is checked before a page token is given
+)
+
+// modules are the files of each module.
+var modules = map[string]string{
+	RoomsModule: "rooms.js", QRModule: "qr.js", OperationsModule: "operations.js",
+	WiresModule: "wires.js", ResourcesModule: "resources.js", ActionsModule: "actions.js",
+}
+
+// RoomsClient says whether p is a module of the rooms' client, which public
+// pages load too.
+func RoomsClient(p string) bool { return p == RoomsModule || p == QRModule }
+
+// InstalledModule says whether p is a module of an installed app's page,
+// apart from its sockets.
+func InstalledModule(p string) bool {
+	return p == ActionsModule || p == ResourcesModule || p == WiresModule || p == OperationsModule
+}
+
+// ServeModules serves each module on mux from files, which has each by its
+// file's name.
+func ServeModules(mux *http.ServeMux, files fs.FS) {
+	for p, file := range modules {
+		mux.HandleFunc("GET "+p, module(files, file))
+	}
+}
+
+func module(files fs.FS, file string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		b, err := fs.ReadFile(files, file)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Type", "text/javascript; charset=utf-8")
+		h.Set("Cache-Control", "no-cache")
+		NoSniff(h)
+		// The response is a fixed, embedded script. The request supplies no bytes.
+		// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
+		_, _ = w.Write(b)
+	}
+}

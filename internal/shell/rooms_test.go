@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/matapao/ytre/internal/rooms"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // roomsAt opens a page's rooms socket at url, its Origin origin, through
@@ -99,7 +100,7 @@ func client(t *testing.T, c *http.Client, url string) {
 	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
 	want := "export async function connect"
-	if strings.HasSuffix(url, qrModule) {
+	if strings.HasSuffix(url, web.QRModule) {
 		want = "export function qrImage"
 	}
 	if res.StatusCode != 200 || !strings.Contains(string(b), want) ||
@@ -124,17 +125,17 @@ func TestRooms(t *testing.T) {
 	r := newRemote(t)
 	local := localRoomClient(t, r.shellEnv)
 	demo := r.s.appOrigin("demo")
-	socket := "ws://" + strings.TrimPrefix(demo, "http://") + roomsPath
+	socket := "ws://" + strings.TrimPrefix(demo, "http://") + web.Rooms
 
 	// Here: the app's own page alone.
 	if _, st := roomsAt(t, local, socket, r.s.appOrigin("other")); st != 403 {
 		t.Fatalf("another app's page: %d", st)
 	}
-	if _, st := roomsAt(t, local, "ws"+strings.TrimPrefix(r.base, "http")+roomsPath, r.base); st != 404 {
+	if _, st := roomsAt(t, local, "ws"+strings.TrimPrefix(r.base, "http")+web.Rooms, r.base); st != 404 {
 		t.Fatalf("the shell's own page: %d", st)
 	}
-	client(t, local, demo+roomsModule)
-	client(t, local, demo+qrModule)
+	client(t, local, demo+web.RoomsModule)
+	client(t, local, demo+web.QRModule)
 	screen, _ := roomsAt(t, local, socket, demo)
 	opened := say(t, screen, rooms.TypeOpen, map[string]any{"code": true}, rooms.TypeOpened)
 	say(t, screen, rooms.TypeJoin, map[string]any{"room": opened.Room, "owner": opened.Owner, "observer": true}, rooms.TypeWelcome)
@@ -142,7 +143,7 @@ func TestRooms(t *testing.T) {
 	// A device: once approved, from the app's page on it alone.
 	device := *r.device
 	device.Timeout = 0 // the socket's context ends it
-	wss := "wss://" + remoteName + roomsPath
+	wss := "wss://" + remoteName + web.Rooms
 	if _, st := roomsAt(t, &device, wss, "https://"+remoteName); st != 401 {
 		t.Fatalf("no device: %d", st)
 	}
@@ -159,8 +160,8 @@ func TestRooms(t *testing.T) {
 			t.Fatalf("a device's socket from %q: %d", o, st)
 		}
 	}
-	client(t, &device, "https://"+remoteName+roomsModule)
-	client(t, &device, "https://"+remoteName+qrModule)
+	client(t, &device, "https://"+remoteName+web.RoomsModule)
+	client(t, &device, "https://"+remoteName+web.QRModule)
 	pad, _ := roomsAt(t, &device, wss, "https://"+remoteName)
 	say(t, pad, rooms.TypeJoin, map[string]any{"code": opened.Code, "role": "pad"}, rooms.TypeWelcome)
 	hear(t, screen, rooms.TypeMembers)
@@ -173,18 +174,18 @@ func TestRooms(t *testing.T) {
 	}
 	requireRoomClosed(t, pad)
 	// The public app: its page on its public name, and nothing else.
-	pubWS := "wss://" + pubName + roomsPath
+	pubWS := "wss://" + pubName + web.Rooms
 	for _, o := range []string{"https://evil.example", "", "https://" + homeName} {
 		if _, st := roomsAt(t, &device, pubWS, o); st != 403 {
 			t.Fatalf("a public socket from %q: %d", o, st)
 		}
 	}
-	if _, st := roomsAt(t, &device, "wss://"+homeName+roomsPath, "https://"+homeName); st != 404 {
+	if _, st := roomsAt(t, &device, "wss://"+homeName+web.Rooms, "https://"+homeName); st != 404 {
 		t.Fatalf("the home's socket: %d", st)
 	}
-	client(t, &device, "https://"+pubName+roomsModule)
-	client(t, &device, "https://"+pubName+qrModule)
-	for _, p := range []string{roomsModule, qrModule} {
+	client(t, &device, "https://"+pubName+web.RoomsModule)
+	client(t, &device, "https://"+pubName+web.QRModule)
+	for _, p := range []string{web.RoomsModule, web.QRModule} {
 		if st, _, _ := r.fetch("GET", homeName, p); st != 404 {
 			t.Fatalf("the home's client %s: %d", p, st)
 		}
@@ -205,7 +206,7 @@ func TestRoomAdmissionDuringReplacement(t *testing.T) {
 	open := func() (*websocket.Conn, int) {
 		t.Helper()
 		origin := e.s.appOrigin("demo")
-		return roomsAt(t, local, "ws"+strings.TrimPrefix(origin, "http")+roomsPath, origin)
+		return roomsAt(t, local, "ws"+strings.TrimPrefix(origin, "http")+web.Rooms, origin)
 	}
 	before, status := open()
 	if status != http.StatusSwitchingProtocols {
@@ -251,9 +252,9 @@ func TestRoomCapabilities(t *testing.T) {
 	device.Timeout = 0
 	local := localRoomClient(t, r.shellEnv)
 	origin := r.s.appOrigin("demo")
-	socket := "ws" + strings.TrimPrefix(origin, "http") + roomsPath
-	const remote = "wss://" + remoteName + roomsPath
-	const public = "wss://" + pubName + roomsPath
+	socket := "ws" + strings.TrimPrefix(origin, "http") + web.Rooms
+	const remote = "wss://" + remoteName + web.Rooms
+	const public = "wss://" + pubName + web.Rooms
 	if _, status := roomsAt(t, &device, remote); status != http.StatusUnauthorized {
 		t.Fatalf("private address without a device: %d", status)
 	}
@@ -331,7 +332,7 @@ func TestRoomsRejectChangedApp(t *testing.T) {
 	origin := e.s.appOrigin("demo")
 	headers := map[string]string{"Host": strings.TrimPrefix(origin, "http://")}
 	for range 2 {
-		if res, _ := e.do("GET", roomsPath, "", headers); res.StatusCode != http.StatusConflict {
+		if res, _ := e.do("GET", web.Rooms, "", headers); res.StatusCode != http.StatusConflict {
 			t.Fatalf("changed app reached the socket handshake: %d", res.StatusCode)
 		}
 		headers["Origin"] = origin
@@ -399,7 +400,7 @@ func TestExpiredDeviceLeavesRoomsAndViews(t *testing.T) {
 	}
 	device := *r.device
 	device.Timeout = 0
-	ws, st := roomsAt(t, &device, "wss://"+remoteName+roomsPath, "https://"+remoteName)
+	ws, st := roomsAt(t, &device, "wss://"+remoteName+web.Rooms, "https://"+remoteName)
 	if st != 101 {
 		t.Fatalf("open socket: %d", st)
 	}
@@ -434,7 +435,7 @@ func TestDeviceSocketShutdown(t *testing.T) {
 			}
 			device := *r.device
 			device.Timeout = 0
-			ws, st := roomsAt(t, &device, "wss://"+remoteName+roomsPath, "https://"+remoteName)
+			ws, st := roomsAt(t, &device, "wss://"+remoteName+web.Rooms, "https://"+remoteName)
 			if st != 101 {
 				t.Fatalf("open socket: %d", st)
 			}
@@ -472,7 +473,7 @@ func TestPublicRoomRelayShutdown(t *testing.T) {
 	r := newRemote(t)
 	visitor := *r.device
 	visitor.Timeout = 0
-	ws, st := roomsAt(t, &visitor, "wss://"+pubName+roomsPath, "https://"+pubName)
+	ws, st := roomsAt(t, &visitor, "wss://"+pubName+web.Rooms, "https://"+pubName)
 	if st != http.StatusSwitchingProtocols {
 		t.Fatalf("room handshake: %d", st)
 	}

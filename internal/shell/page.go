@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // namedPages are the page's files that say what the shell is called: each
@@ -29,7 +30,7 @@ func servePage(prefix string, files http.Handler) http.Handler {
 	files = http.StripPrefix(strings.TrimSuffix(prefix, "/"), files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		web.Unframed(w.Header())
 		file := strings.TrimPrefix(r.URL.Path, prefix)
 		switch file {
 		case "":

@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/matapao/ytre/internal/operations"
+	"github.com/matapao/ytre/internal/web"
 )
 
 // opPage is an app's page on its operations connection, as operations.js
@@ -45,7 +46,7 @@ func opDial(t *testing.T, e *shellEnv, app, origin string) (*websocket.Conn, int
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	url := "ws://" + strings.TrimPrefix(e.s.appOrigin(app), "http://") + operationsPath
+	url := "ws://" + strings.TrimPrefix(e.s.appOrigin(app), "http://") + web.Operations
 	ws, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: localRoomClient(t, e),
 		Subprotocols: []string{operations.Protocol}, HTTPHeader: http.Header{"Origin": {origin}}})
 	if res != nil && res.Body != nil {
@@ -151,7 +152,7 @@ func TestOperations(t *testing.T) {
 	notes := e.s.appOrigin("notes")
 
 	// The client is served on the app's origin.
-	req, _ := http.NewRequestWithContext(t.Context(), "GET", notes+operationsModule, nil)
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", notes+web.OperationsModule, nil)
 	res, err := localRoomClient(t, e).Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +239,7 @@ func TestOperationsOnDevice(t *testing.T) {
 	dial := func(origin string) (*websocket.Conn, int) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		ws, res, err := websocket.Dial(ctx, "wss://"+remoteName+operationsPath, &websocket.DialOptions{HTTPClient: &device,
+		ws, res, err := websocket.Dial(ctx, "wss://"+remoteName+web.Operations, &websocket.DialOptions{HTTPClient: &device,
 			Subprotocols: []string{operations.Protocol}, HTTPHeader: http.Header{"Origin": {origin}}})
 		if res != nil && res.Body != nil {
 			_ = res.Body.Close()

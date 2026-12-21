@@ -35,6 +35,7 @@ import (
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/textutil"
+	"github.com/matapao/ytre/internal/web"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -101,10 +102,10 @@ func (rm *remote) assistantOf(r *http.Request) *Assistant {
 // OAuth token (authserver.go), and that OAuth's own addresses; nothing else.
 func (rm *remote) serveAssistant(w http.ResponseWriter, r *http.Request, name string) {
 	h := w.Header()
-	h.Set("Strict-Transport-Security", "max-age=31536000")
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	web.HTTPSOnly(h)
+	web.NoReferrer(h)
+	web.NoSniff(h)
+	web.Inert(h)
 	h.Set("Cache-Control", "no-store")
 	if host, _, _ := strings.Cut(r.Host, ":"); !strings.EqualFold(host, name) {
 		http.Error(w, "misdirected", http.StatusMisdirectedRequest)
@@ -112,7 +113,7 @@ func (rm *remote) serveAssistant(w http.ResponseWriter, r *http.Request, name st
 	}
 	// Streamable HTTP requires a 403 for an invalid Origin even before
 	// authentication. The OAuth discovery and sign-in routes are separate.
-	if (r.URL.Path == oauthResource || strings.HasPrefix(r.URL.Path, assistantPath)) && !originMatchesOrAbsent(r, issuerOf(name)) {
+	if (r.URL.Path == oauthResource || strings.HasPrefix(r.URL.Path, assistantPath)) && !web.OriginIsOrAbsent(r, issuerOf(name)) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
