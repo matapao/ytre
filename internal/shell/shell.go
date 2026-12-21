@@ -738,24 +738,42 @@ func setAside(data, id, dir string) error {
 
 // removeTree removes p, making its folders writable first if it must: a tool
 // may leave them read-only, as Go's module cache does. Removing a file needs
-// only its folder to be. The folders are changed through a root at p, so no
-// link takes a change outside it.
+// only its folder to be. The folders are changed through a root at p's
+// parent, so no link takes a change outside it.
 func removeTree(p string) error {
 	if os.RemoveAll(p) == nil {
 		return nil
 	}
-	if info, err := os.Lstat(p); err == nil && info.IsDir() {
-		if root, err := os.OpenRoot(p); err == nil {
-			_ = fs.WalkDir(root.FS(), ".", func(q string, d fs.DirEntry, err error) error {
-				if err == nil && d.IsDir() {
-					_ = root.Chmod(q, 0o700)
-				}
-				return nil
-			})
-			_ = root.Close()
-		}
+	if parent, err := os.OpenRoot(filepath.Dir(p)); err == nil {
+		makeWritable(parent, filepath.Base(p))
+		_ = parent.Close()
 	}
 	return os.RemoveAll(p)
+}
+
+// makeWritable makes the folder name in root writable, and then each folder
+// in it.
+func makeWritable(root *os.Root, name string) {
+	if info, err := root.Lstat(name); err != nil || !info.IsDir() {
+		return
+	}
+	_ = root.Chmod(name, 0o700)
+	sub, err := root.OpenRoot(name)
+	if err != nil {
+		return
+	}
+	defer func() { _ = sub.Close() }()
+	f, err := sub.Open(".")
+	if err != nil {
+		return
+	}
+	entries, _ := f.ReadDir(-1)
+	_ = f.Close()
+	for _, e := range entries {
+		if e.IsDir() {
+			makeWritable(sub, e.Name())
+		}
+	}
 }
 
 // writable makes the folder name in dir writable, through a root at dir.

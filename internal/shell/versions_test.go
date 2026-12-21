@@ -354,10 +354,21 @@ func TestSetAsideKeepsFirstAndLast(t *testing.T) {
 	if names := entryNames(t, aside); !slices.Equal(names, []string{".cache", ".cache.last", "last"}) {
 		t.Fatalf("aside holds %v", names)
 	}
-	// What is read-only in it goes with the app.
+	// What is read-only in it goes with the app, also under a folder that
+	// can't be read or whose name isn't UTF-8.
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(filepath.Join(aside, ".cache", "mod"), 0o500); err != nil { //nolint:gosec // G302: what a tool leaves read-only
-			t.Fatal(err)
+		odd := filepath.Join(aside, ".cache", "mod", "ble")
+		if runtime.GOOS == "linux" {
+			odd = filepath.Join(aside, ".cache", "mod", string([]byte{0xe6})+"ble") // not UTF-8, a name macOS refuses
+		}
+		backupWrite(t, filepath.Join(odd, "deep", "file"), "x")
+		for _, ro := range []struct {
+			dir  string
+			mode os.FileMode
+		}{{filepath.Join(odd, "deep"), 0o500}, {odd, 0o500}, {filepath.Join(aside, ".cache", "mod"), 0o500}, {filepath.Join(aside, ".cache"), 0o300}} {
+			if err := os.Chmod(ro.dir, ro.mode); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	body, headers := e.deleteRequest("demo")
