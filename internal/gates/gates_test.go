@@ -1245,8 +1245,8 @@ func TestExactAnswerRule(t *testing.T) {
 }
 
 func TestDecisionLog(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "decisions.jsonl") // before the server, so it is removed after the server ends
 	e := newEnv(t, "outbox", "")
-	file := filepath.Join(t.TempDir(), "decisions.jsonl")
 	if err := e.app.boxes.KeepLog(file); err != nil {
 		t.Fatal(err)
 	}

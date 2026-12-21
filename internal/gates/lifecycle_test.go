@@ -208,8 +208,9 @@ func TestDecodeSettlement(t *testing.T) {
 }
 
 func TestApprovalAttributionAndLogFailure(t *testing.T) {
-	s, mux, n, _ := localMux(t)
+	// The folder first: its cleanup then runs after the server's, which waits for what still writes the log.
 	dir := t.TempDir()
+	s, mux, n, _ := localMux(t)
 	log := filepath.Join(dir, "decisions")
 	if err := s.KeepLog(log); err != nil {
 		t.Fatal(err)

@@ -129,8 +129,8 @@ func TestBorrowedToolWaitsForThePerson(t *testing.T) {
 // A turn that is stopped takes the calls it has held with it: none of them
 // can be approved after, and another turn's are left alone.
 func TestStoppedTurnCancelsItsCalls(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log") // before the server, so it is removed after the server ends
 	s, mux, n, count := localMux(t)
-	log := filepath.Join(t.TempDir(), "log")
 	if err := s.KeepLog(log); err != nil {
 		t.Fatal(err)
 	}
