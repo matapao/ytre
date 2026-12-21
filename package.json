@@ -12,8 +12,8 @@
     "test": "node --test ui/tests/*.mjs"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.19",
-    "@babel/preset-env": "^7.29.17",
+    "@babel/core": "^8.1.7",
+    "@babel/preset-env": "^8.1.5",
     "@noble/ciphers": "^2.5.0",
     "acorn": "^8.19.2",
     "esbuild": "^0.28.2",
