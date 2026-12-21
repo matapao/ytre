@@ -189,7 +189,7 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 		return fail(err)
 	}
 	if err := finishUpdate(data, id, next); err != nil {
-		slog.Warn("an update took effect and its old files are left to remove", "app", id, "err", err)
+		slog.Warn(errLeftToRemove.Error(), "app", id, "err", err)
 	}
 	forgetBlobs(data, had)
 	return nil
@@ -201,6 +201,10 @@ const (
 	committed      = "committed"
 	committedAside = "committed, set aside"
 )
+
+// errLeftToRemove: an update took effect, and its old files are not all gone.
+// Its app works, and its next update waits until they are.
+var errLeftToRemove = errors.New("an update took effect, and its old files are left to remove")
 
 // finishUpdate finishes a committed update, and can be run again.
 func finishUpdate(data, id, state string) error {
@@ -255,7 +259,10 @@ func recoverUpdate(data, id string) error {
 	case "deleted":
 		return finishDeletion(data, id)
 	case committed, committedAside:
-		return finishUpdate(data, id, string(b))
+		if err := finishUpdate(data, id, string(b)); err != nil {
+			return fmt.Errorf("%w: %w", errLeftToRemove, err)
+		}
+		return nil
 	}
 	var cp checkpoint
 	legacy := len(b) > 0 && b[0] == '['
@@ -307,7 +314,9 @@ func recoverUpdates(data string) error {
 	}
 	for _, e := range entries {
 		if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && appID.MatchString(id) {
-			if err := recoverUpdate(data, id); err != nil {
+			if err := recoverUpdate(data, id); errors.Is(err, errLeftToRemove) {
+				slog.Warn("an app's update took effect and its old files are left", "app", id, "err", err)
+			} else if err != nil {
 				return err
 			}
 		}

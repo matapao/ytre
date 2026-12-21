@@ -299,6 +299,32 @@ func TestCommittedUpdateFinishes(t *testing.T) {
 	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
 }
 
+// Old files that can't be removed stop neither the start nor the app: the
+// journal stays, and the app's next update waits for them.
+func TestLeftoversDontStopTheStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder's mode doesn't keep what is in it on Windows")
+	}
+	e := newShell(t)
+	held := filepath.Join(appDir(e.data, "demo")+".previous", "held")
+	backupWrite(t, filepath.Join(held, "file"), "old")
+	if err := os.Chmod(held, 0o500); err != nil { //nolint:gosec // G302: a folder whose file can't be removed, as the test needs
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(held, 0o700) }) //nolint:gosec // G302: lets the test's folder go
+	backupWrite(t, journal(e.data, "demo"), committed)
+	if err := recoverUpdates(e.data); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(journal(e.data, "demo")) {
+		t.Fatal("the journal went with old files left")
+	}
+	if err := recoverUpdate(e.data, "demo"); !errors.Is(err, errLeftToRemove) {
+		t.Fatalf("the next update: %v", err)
+	}
+	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
+}
+
 func TestJournalFromBefore(t *testing.T) {
 	e := newShell(t)
 	repo := revDir(e.data, "demo")

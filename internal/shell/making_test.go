@@ -307,8 +307,8 @@ func TestMakerSetsAsideSettings(t *testing.T) {
 			t.Fatalf("%s wasn't set aside", name)
 		}
 	}
-	// What the driver writes there is set aside at the next turn too, beside
-	// what was set aside first.
+	// What the driver writes there is set aside at the next turn too, as the
+	// last of its name, beside the first.
 	backupWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"later":true}`)
 	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -325,7 +325,7 @@ func TestMakerSetsAsideSettings(t *testing.T) {
 	if err != nil || string(kept) != `{"hooks":{}}` || e.exists("apps", "demo", ".claude") {
 		t.Fatalf("set aside: %s %v", kept, err)
 	}
-	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", ".claude.2", "settings.json"), `{"later":true}`)
+	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", ".claude.last", "settings.json"), `{"later":true}`)
 	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
