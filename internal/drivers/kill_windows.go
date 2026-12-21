@@ -25,6 +25,7 @@ var (
 	createJobObject  = kernel32.NewProc("CreateJobObjectW")
 	setJobLimits     = kernel32.NewProc("SetInformationJobObject")
 	assignProcessJob = kernel32.NewProc("AssignProcessToJobObject")
+	terminateJob     = kernel32.NewProc("TerminateJobObject")
 )
 
 const (
@@ -32,6 +33,7 @@ const (
 	killOnJobClose    = 0x2000 // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	processSetQuota   = 0x0100
 	processTerminate  = 0x0001
+	stoppedExit       = 1 // the exit code of a stopped process, as Process.Kill gives
 )
 
 // jobLimits is JOBOBJECT_EXTENDED_LIMIT_INFORMATION.
@@ -113,8 +115,9 @@ func newJob(pid uint32) (syscall.Handle, error) {
 	return h, nil
 }
 
-// end closes the run's job, which ends every process in it; without one,
-// it ends the runtime alone.
+// end ends every process in the run's job, each with a failed exit (closing
+// the job alone would end them with exit code 0), and closes it; without a
+// job, it ends the runtime alone.
 func (j *job) end(cmd *exec.Cmd) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -123,7 +126,11 @@ func (j *job) end(cmd *exec.Cmd) error {
 	}
 	j.closed = true
 	if j.handle != 0 {
-		return syscall.CloseHandle(j.handle)
+		r, _, err := terminateJob.Call(uintptr(j.handle), stoppedExit)
+		if closed := syscall.CloseHandle(j.handle); r != 0 {
+			return closed
+		}
+		return err
 	}
 	if cmd.Process != nil {
 		return cmd.Process.Kill()

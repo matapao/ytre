@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,10 +42,11 @@ func TestPartsByDefault(t *testing.T) {
 		}
 	}
 	// The person's order stays; a driver named twice, or one ytre doesn't know, doesn't; nor does a path that isn't a full one.
-	if err := os.WriteFile(filepath.Join(data, partsFile), []byte(`{"agents":["codex","other","claude-code","codex"],"paths":{"codex":"/bin/codex","claude-code":"claude","other":"/bin/other"}}`), 0o600); err != nil {
+	codex, other := fullPath(t, "codex"), fullPath(t, "other")
+	if err := os.WriteFile(filepath.Join(data, partsFile), []byte(`{"agents":["codex","other","claude-code","codex"],"paths":{"codex":`+quoted(codex)+`,"claude-code":"claude","other":`+quoted(other)+`}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if p := readParts(data); strings.Join(p.Agents, " ") != "codex claude-code" || len(p.Paths) != 1 || p.Paths["codex"] != "/bin/codex" {
+	if p := readParts(data); strings.Join(p.Agents, " ") != "codex claude-code" || len(p.Paths) != 1 || p.Paths["codex"] != codex {
 		t.Fatalf("kept: %+v", p)
 	}
 	for _, kept := range []string{"", "{", `{"creator":true,"agents":"codex"}`, `{"creator":false,"agents":["other"]}`} {
@@ -79,8 +81,9 @@ func TestChooseParts(t *testing.T) {
 	if res, _ := e.do("GET", "/shell/runtimes", "", app()); res.StatusCode != 404 {
 		t.Fatalf("an app read the drivers: %d", res.StatusCode)
 	}
+	codex := quoted(fullPath(t, "codex"))
 	for _, bad := range []string{`{"agents":{"other":true}}`, `{"agents":["codex"]}`, `[]`, `{"paths":{"codex":"codex"}}`,
-		`{"paths":{"other":"/bin/other"}}`, `{"paths":{"codex":"/bin/co\ndex"}}`, `{"first":"other"}`} {
+		`{"paths":{"other":` + quoted(fullPath(t, "other")) + `}}`, `{"paths":{"codex":` + quoted(fullPath(t, "co\ndex")) + `}}`, `{"first":"other"}`} {
 		if res, _ := e.do("PUT", "/shell/parts", bad, nil); res.StatusCode != 400 {
 			t.Errorf("%s: %d", bad, res.StatusCode)
 		}
@@ -89,10 +92,10 @@ func TestChooseParts(t *testing.T) {
 	for _, step := range []struct{ change, want string }{
 		{`{"creator":false}`, `{"creator":false,"agents":["claude-code","codex"]}`},
 		{`{"first":"codex"}`, `{"creator":false,"agents":["codex","claude-code"]}`},
-		{`{"paths":{"codex":" /bin/codex "}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":"/bin/codex"}}`},
-		{`{"agents":{"claude-code":false}}`, `{"creator":false,"agents":["codex"],"paths":{"codex":"/bin/codex"}}`},
-		{`{"agents":{"claude-code":true}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":"/bin/codex"}}`},
-		{`{"agents":{"codex":true}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":"/bin/codex"}}`},
+		{`{"paths":{"codex":` + quoted(" "+fullPath(t, "codex")+" ") + `}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":` + codex + `}}`},
+		{`{"agents":{"claude-code":false}}`, `{"creator":false,"agents":["codex"],"paths":{"codex":` + codex + `}}`},
+		{`{"agents":{"claude-code":true}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":` + codex + `}}`},
+		{`{"agents":{"codex":true}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":` + codex + `}}`},
 		{`{"paths":{"codex":""}}`, `{"creator":false,"agents":["codex","claude-code"]}`},
 		{`{"agents":{"codex":false,"claude-code":false}}`, `{"creator":false,"agents":[]}`},
 		{`{"first":"codex"}`, ``},
@@ -191,4 +194,21 @@ func TestAgentOffWhileItWorks(t *testing.T) {
 	if res, _ := e.do("PUT", "/shell/parts", `{"agents":{"codex":false}}`, nil); res.StatusCode != 200 || len(readParts(e.data).Agents) != 0 {
 		t.Fatal("it stays on after its work")
 	}
+}
+
+// fullPath is a full path to a program on the system the test runs on: one
+// on Unix isn't full on Windows, which needs a drive.
+func fullPath(t *testing.T, name string) string {
+	t.Helper()
+	full, err := filepath.Abs(filepath.Join(string(filepath.Separator), "bin", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return full
+}
+
+// quoted is s as a JSON string, as a Windows path needs its \ escaped.
+func quoted(s string) string {
+	b, _ := json.Marshal(s) // a string always marshals
+	return string(b)
 }
