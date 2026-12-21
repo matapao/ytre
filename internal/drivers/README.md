@@ -14,6 +14,7 @@ It starts the program headless. The prompt goes in on its input, and its events 
 | **ytre's tools** | allowed | approved |
 | **Instructions** | in a file | before the prompt |
 | **Model and session** | as asked | as asked |
+| **Partial messages** | in the person's own turns, to show a tool as it starts | none |
 
 Everything else comes from the person's own config for the driver: its sandbox, its permission mode, its other tools and MCP servers. In the shell's own turns, the chat and Creator, Claude Code's permission questions go to the person through the shell. In an app's turn nobody answers them, so Claude Code refuses what would need an answer. The arguments are in `args` in [headless.go](headless.go).
 

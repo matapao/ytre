@@ -25,7 +25,8 @@ func fakeDriver(t *testing.T, kind, script string) Driver {
 
 // Each driver's official command, as §5 sets it: ytre's MCP server with the
 // turn's token outside the arguments, its tools allowed, the permission tool,
-// instructions, model and session; nothing else. No argument has quotes or
+// instructions, model and session, and for the person's own turns Claude
+// Code's partial messages; nothing else. No argument has quotes or
 // many lines, so any launcher passes them on unchanged.
 func TestHeadlessArguments(t *testing.T) {
 	files := t.TempDir()
@@ -51,6 +52,11 @@ func TestHeadlessArguments(t *testing.T) {
 	if text, _ := os.ReadFile(filepath.Join(files, "instructions.md")); string(text) != "Be brief.\n\nSay done." { //nolint:gosec // the test's own temporary folder
 		t.Fatalf("instructions: %q", text)
 	}
+	h.OnProgress = func(map[string]any) {}
+	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 10, "--include-partial-messages")) {
+		t.Fatalf("claude, the person's own turn: %q", args)
+	}
+	h.OnProgress = nil
 
 	h.Driver.Kind = "codex"
 	args, _ = h.args(files)

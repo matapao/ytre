@@ -135,6 +135,14 @@ export class Timeline {
                 return;
             }
         }
+        const early = key && p.state === "started" ? this.open.get(key) : undefined;
+        if (early && early.step.name === p.name && !early.row.querySelector("[open], :focus")) {
+            // Claude Code names a tool before its input is written. The full record takes that row.
+            const row = progressRow(p, agent);
+            early.row.replaceWith(row);
+            this.open.set(key, { step: p, row });
+            return;
+        }
         const row = list.insertBefore(progressRow(p, agent), before);
         if (key && p.state === "started")
             this.open.set(key, { step: p, row });

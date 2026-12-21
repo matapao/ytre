@@ -290,6 +290,22 @@ func (p *reporter) read(runtime string, ev fields) {
 		}
 		numbers(d, ev, "elapsed_time_seconds")
 		p.send("tool", event, id, "updated", toolName(str(ev, "tool_name")), "", d)
+	case "stream_event":
+		// Of the partial messages, only a tool's start, before its input is written.
+		e := object(ev["event"])
+		c := object(e["content_block"])
+		if e["type"] != "content_block_start" || c["type"] != "tool_use" {
+			return
+		}
+		if parent := str(ev, "parent_tool_use_id"); displayID(parent) {
+			d["parent_id"] = parent
+			p.agentTask(parent, "", "", true, d)
+		}
+		name, id := str(c, "name"), str(c, "id")
+		if displayID(id) {
+			p.tools[id] = name
+		}
+		p.send("tool", event, id, "started", toolName(name), "", d)
 	case "assistant", "user":
 		if ev["error"] != nil {
 			p.send("error", event, "", "failed", "", failure(ev, d), d)

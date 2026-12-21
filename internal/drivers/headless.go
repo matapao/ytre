@@ -88,6 +88,10 @@ func (h Headless) args(files string) ([]string, error) {
 		if h.PermissionTool != "" {
 			args = append(args, "--permission-prompt-tool", h.PermissionTool)
 		}
+		if h.OnProgress != nil {
+			// A tool's input can take minutes to write: the person sees it start.
+			args = append(args, "--include-partial-messages")
+		}
 		if len(h.Instructions) > 0 {
 			instructions := filepath.Join(files, "instructions.md")
 			if err := os.WriteFile(instructions, []byte(strings.Join(h.Instructions, "\n\n")), 0o600); err != nil {

@@ -154,6 +154,33 @@ func TestProgressToolInputs(t *testing.T) {
 	}
 }
 
+// A tool shows as started when its input begins, which for a whole app can be
+// minutes before the input is complete. Nothing else of a partial message
+// shows.
+func TestProgressToolStartsEarly(t *testing.T) {
+	var events []fields
+	p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
+	for _, line := range []string{
+		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"PRIVATE"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"w","name":"Write","input":{}}},"parent_tool_use_id":null}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"content\":\"PRIVATE"}}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"w","name":"Write","input":{"file_path":"index.html","content":"PRIVATE"}}]}}`,
+	} {
+		var ev fields
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatal(err)
+		}
+		p.read("claude-code", ev)
+	}
+	checkProgress(t, events)
+	if len(events) != 2 || events[0]["name"] != "Write" || events[0]["state"] != "started" || events[0]["id"] != "w" ||
+		events[0]["details"] != nil || object(events[1]["details"])["path"] != "index.html" || events[1]["state"] != "started" {
+		t.Fatalf("%v", events)
+	}
+}
+
 func TestProgressPublicDetails(t *testing.T) {
 	var events []fields
 	p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}

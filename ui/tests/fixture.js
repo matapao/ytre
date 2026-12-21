@@ -1038,10 +1038,13 @@ async function dialogue(runtime) {
     { question: "Sound?", header: "Timer", options: [{ label: "Bell", description: "Ring once" }, { label: "Chime" }] },
     { question: "Colors?", options: [{ label: "Blue" }, { label: "Teal" }], multiSelect: true },
   ] } : { question: "Sound?", options: ["Bell", "Chime"] }, claude);
+  if (claude) progress("tool", "stream_event", { id: "read", state: "started", name: "read_app" });
   progress("tool", claude ? "assistant" : "item.started",
     { id: "read", state: "started", name: "read_app", details: { path: "index.html" } });
   check(document.activeElement === draft && [...root.querySelectorAll(".progress-row")].some((row) => row.textContent.includes("index.html")),
     "progress interrupted the pending answer");
+  check([...root.querySelectorAll(".progress-row")].filter((row) => row.textContent.includes(w("stepRead"))).length === 1,
+    runtime + " tool shown twice as it started");
   second.querySelector("input[type=radio]").click();
   for (const choice of second.querySelectorAll("input[type=checkbox]")) choice.click();
   // The runtime can receive the answer and finish before the POST returns.
