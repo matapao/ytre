@@ -126,6 +126,9 @@ function Check-Shell($label, $port, $real, $asked) {
         Note "$label, making an app" ([bool]$app.id) "id $($app.id)"
         $report = "$env:USERPROFILE\msix-probe\agent.json"
         Remove-Item $report -ErrorAction SilentlyContinue
+        # ytre runs the program at the path given in Settings, the first in the person's order.
+        $paths = @{ first = 'claude-code'; paths = @{ 'claude-code' = "$env:USERPROFILE\.local\bin\claude.exe" } } | ConvertTo-Json -Compress
+        [void](Invoke-RestMethod "$base/shell/parts" -Method Put -Headers $h -ContentType 'application/json' -Body $paths -TimeoutSec 30)
         $turn = @{ app = 'shell'; runtime = 'claude-code'; make = $app.id; prompt = 'Edit it' } | ConvertTo-Json
         $stream = ''
         try { $stream = (Invoke-WebRequest "$base/shell/turns" -Method Post -Headers $h -ContentType 'application/json' -Body $turn -UseBasicParsing -TimeoutSec 60).Content }
@@ -154,7 +157,6 @@ function Check-Shell($label, $port, $real, $asked) {
 
 $local = "$env:LOCALAPPDATA\$($identity.data)"
 $own = "$env:USERPROFILE\.$($identity.data)"
-$alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\$($identity.program).exe"
 $os = Get-CimInstance Win32_OperatingSystem
 Note 'Windows' $null "$($os.Caption) $($os.Version), $env:PROCESSOR_ARCHITECTURE, session $([Diagnostics.Process]::GetCurrentProcess().SessionId)"
 
@@ -163,7 +165,6 @@ Step 'the watch for terminals' { Note 'the watch for terminals sees one' $true "
 # Where the official installer puts Claude Code.
 New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.local\bin" | Out-Null
 Copy-Item $Probe "$env:USERPROFILE\.local\bin\claude.exe"
-Note 'another claude on PATH' $null "$((Get-Command claude -ErrorAction SilentlyContinue).Source)"
 
 Step 'install' {
     Add-AppxPackage -Path $First
@@ -370,14 +371,12 @@ No-Terminal 'update'
 Stop-Shell 4721
 Stop-Browsers
 
-# The real programs, where npm puts them for a person: first their version and sign-in state.
+# The real programs, where npm puts them for a person.
+$npm = @{ 'claude-code' = "$env:APPDATA\npm\claude.cmd"; codex = "$env:APPDATA\npm\codex.cmd" }
 Step 'real agents' {
     Remove-Item "$env:USERPROFILE\.local\bin\claude.exe"
     & cmd.exe /c 'npm install -g --prefix "%APPDATA%\npm" @anthropic-ai/claude-code @openai/codex >nul 2>&1'
-    $r = Run $alias 'runtimes http://127.0.0.1:4721/mcp' 180
-    [IO.File]::WriteAllText((Join-Path $Out 'runtimes.txt'), $r.text)
-    Note 'the real Claude Code starts inside the package' ($r.text -match 'Claude Code \d') (($r.text -split "`n" | Select-String '^Claude Code') -join ' ')
-    Note 'the real Codex starts inside the package' ($r.text -match 'Codex \S*\s*\S*\d') (($r.text -split "`n" | Select-String '^Codex') -join ' ')
+    foreach ($kind in $npm.Keys) { Note "npm installs $kind" (Test-Path $npm[$kind]) $npm[$kind] }
 }
 
 No-Terminal 'real agents, found'
@@ -397,10 +396,14 @@ function Agents-Work($label, $agents) {
     if (-not (Wait-For 40 { (Listening 4721) -and (Test-Path "$own\token") })) { throw 'not open' }
     $h = @{ Authorization = "Bearer $(([IO.File]::ReadAllText("$own\token")).Trim())" }
     $base = 'http://127.0.0.1:4721'
-    [void](Invoke-RestMethod "$base/shell/parts" -Method Put -Headers $h -ContentType 'application/json' -Body '{"creator":true,"agents":{"claude-code":true,"codex":true}}' -TimeoutSec 30)
-    [void](Invoke-WebRequest "$base/shell/runtimes" -Headers $h -UseBasicParsing -TimeoutSec 90)
+    $settings = @{ creator = $true; agents = @{ 'claude-code' = $true; codex = $true }; paths = $npm } | ConvertTo-Json -Compress
+    [void](Invoke-RestMethod "$base/shell/parts" -Method Put -Headers $h -ContentType 'application/json' -Body $settings -TimeoutSec 30)
+    $found = (Invoke-WebRequest "$base/shell/runtimes" -Headers $h -UseBasicParsing -TimeoutSec 90).Content
+    Note "$label, Settings finds Claude Code and Codex at their paths" (([regex]::Matches($found, '"found":true')).Count -eq 2) $found.Substring(0, [Math]::Min(300, $found.Length))
     No-Terminal "$label, ytre looks for the agents"
     foreach ($a in $agents) {
+        # A turn runs on the first driver in the person's order.
+        [void](Invoke-RestMethod "$base/shell/parts" -Method Put -Headers $h -ContentType 'application/json' -Body (@{ first = $a.runtime } | ConvertTo-Json -Compress) -TimeoutSec 30)
         $provider = "`n[model_providers.standin]`nname = `"stand-in`"`nbase_url = `"http://127.0.0.1:4790/v1`"`nwire_api = `"responses`"`n"
         [IO.File]::WriteAllText("$env:USERPROFILE\.codex\config.toml", "model = `"stand-in`"`nmodel_provider = `"standin`"`napproval_policy = `"never`"`n$($a.sandbox)`n$provider")
         $before = @(Asked).Count
@@ -419,6 +422,7 @@ Step 'real agents at work' {
     New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude", "$env:USERPROFILE\.codex" | Out-Null
     $settings = @{ env = @{ ANTHROPIC_BASE_URL = 'http://127.0.0.1:4790'; ANTHROPIC_API_KEY = 'stand-in'; CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1' }; permissions = @{ allow = @('Bash', 'PowerShell') } }
     [IO.File]::WriteAllText("$env:USERPROFILE\.claude\settings.json", ($settings | ConvertTo-Json -Depth 5))
+    New-Item -ItemType Directory -Force (Split-Path $modelLog) | Out-Null
     # Each runs Git, a program that takes a second, and a sum, whose answer is in no request before it ran.
     $i = New-Object Diagnostics.ProcessStartInfo (Resolve-Path $Model).Path, "127.0.0.1:4790 `"$modelLog`" `"git --version; ping -n 2 127.0.0.1; echo r`$((6*7))`""
     $i.UseShellExecute = $false
