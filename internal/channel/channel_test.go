@@ -135,4 +135,28 @@ func TestRejectEnvelope(t *testing.T) {
 			}
 		})
 	}
+	// Full: 128 exchanges, or 128 MiB read at once.
+	for name, full := range map[string]func(){
+		"exchanges": func() { s.active = maxActive },
+		"read":      func() { s.active, s.buffered = 0, maxBytes },
+	} {
+		full()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/channel", bytes.NewReader(append([]byte{1}, client.PublicKey().Bytes()...)))
+		req.Header.Set("Origin", "https://page.test")
+		req.Header.Set("Content-Type", "application/octet-stream")
+		w := httptest.NewRecorder()
+		s.Serve(w, req, key, nil)
+		if w.Code != http.StatusBadRequest || len(s.waiting) != 0 {
+			t.Fatalf("%s: accepted past the bound", name)
+		}
+	}
+}
+
+// A reply is at most 1 GiB, in at most 2^20 records.
+func TestReplyBound(t *testing.T) {
+	for _, r := range []*reply{{total: maxReply}, {count: maxRecords}} {
+		if err := r.record([]byte{1}); err == nil || !r.closed {
+			t.Fatalf("%+v: a record past the bound", r)
+		}
+	}
 }

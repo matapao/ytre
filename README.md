@@ -24,7 +24,7 @@ read only as far as you need.
 | [internal/operations](internal/operations/README.md) | What an app’s pages serve and call, as MCP tools, and the changes they follow |
 | [internal/drivers](internal/drivers/README.md) | Starts an agent runtime for a turn and reports what it does |
 | [internal/channel](internal/channel/README.md) | Encrypts what passes between a device’s browser and the computer |
-| [internal/pagehost](internal/pagehost/README.md), [cmd/pagehost](cmd/pagehost/README.md) | The page a device starts from, and the program that serves it |
+| [internal/pagehost](internal/pagehost/README.md), [cmd/pagehost](cmd/pagehost/README.md), [internal/pairpage](internal/pairpage/README.md) | The page a device starts from, the program that serves it, and the page that pairs a device |
 | [internal/network](internal/network/README.md) | The Wi-Fi and the hotspot of a computer that runs nothing else |
 | [internal/identity](internal/identity/README.md), [distributions](distributions/webapps.sh/README.md) | What a build is called, and where it is found |
 | [internal/hubconfig](internal/hubconfig/README.md), [deploy](deploy/README.md) | What each service may say on a hub, and how to set one up |

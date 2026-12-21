@@ -1041,6 +1041,18 @@ func TestRemotePush(t *testing.T) {
 	}
 }
 
+// A pairing code is good once, for 5 minutes.
+func TestPairCodeLife(t *testing.T) {
+	pc := pairCode{code: freshCode(), until: time.Now().Add(codeLife)}
+	if codeLife != 5*time.Minute || !pc.accepts(pc.code, deviceRoute{}) || pc.accepts(freshCode(), deviceRoute{}) {
+		t.Fatal("a fresh code")
+	}
+	pc.until = time.Now().Add(-time.Second)
+	if pc.accepts(pc.code, deviceRoute{}) {
+		t.Fatal("a code past its life")
+	}
+}
+
 // A device not approved within pendingLife is no longer one: it pairs again.
 func TestRemotePendingExpires(t *testing.T) {
 	r := newRemote(t)

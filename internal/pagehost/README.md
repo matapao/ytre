@@ -2,9 +2,9 @@
 
 The two fixed files a device's browser gets before it can reach the shell: a page, and the worker that encrypts everything after it. The [page host](../../cmd/pagehost/README.md) serves them, and each shell is built with the same two.
 
-The worker's address is the SHA-256 of its content. The pairing link carries that digest, and the page registers the worker under it, so the shell says which code the device is to run. Workers of earlier releases are kept as files named by their digest, so a page host can be newer than the shells that use it.
+A page's name is a letter for its role, `h` for a device's home and `a` for an app, then a random 130-bit identifier. The worker's address is the SHA-256 of its content. The pairing link carries that digest, and the page registers the worker under it, so the shell says which code the device is to run. Workers of earlier releases are kept as files named by their digest, so a page host can be newer than the shells that use it.
 
-**Promises.** Only these two files and archived workers whose digest is right are served, at exact paths. The worker never imports or evaluates code that comes through the gateway. The page's policy allows its own script alone. Nothing about a device is stored or logged here.
+**Promises.** Only these two files and archived workers whose digest is right are served, at exact paths, under a name of that form. Anything else is answered 404. The worker never imports or evaluates code that comes through the gateway. The page's policy allows its own script alone. No page frames a home page, and only pages under the same domain frame an app's. The page host stores and logs nothing about a device. On the device, the home page's worker keeps what it paired with in the browser's own storage.
 
 **Relies on** the device trusting the page host for the first page: whoever serves that page could serve another. The pages and the gateway need two separate domains, so neither can act for the other.
 

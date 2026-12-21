@@ -10,4 +10,4 @@ An instance belongs to one app, one installation and one random ID. The app give
 
 **Doesn't** open connections or know what a kind is. It keeps nothing when the shell stops.
 
-**Proved by** `resources_test.go`: scope and retirement, the budget under concurrent use, and retiring while an instance opens.
+**Proved by** `resources_test.go`: scope and retirement, the budget under concurrent use, and retiring while an instance opens. The shell's `resources_test.go` tries the 64 requests under way.

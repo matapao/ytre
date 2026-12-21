@@ -954,8 +954,7 @@ func (m *Manager) endLocked(r *room, reason string) {
 	}
 }
 
-// sweep hands on leads, lets members past their grace go, and ends idle and
-// old rooms.
+// sweep tidies the rooms four times a second.
 func (m *Manager) sweep() {
 	t := time.NewTicker(250 * time.Millisecond)
 	defer t.Stop()
@@ -966,45 +965,50 @@ func (m *Manager) sweep() {
 		case <-t.C:
 		}
 		m.mu.Lock()
-		now := time.Now()
-		for id, a := range m.apps {
-			if a.clients == 0 && len(a.rooms) == 0 && now.Sub(a.wrongAt) > time.Minute && now.Sub(a.traffic.since) > time.Second {
-				delete(m.apps, id)
-				continue
+		m.tidyLocked(time.Now())
+		m.mu.Unlock()
+	}
+}
+
+// tidyLocked lets go of who has been away past their grace, tickets past
+// their time, a leader away too long and rooms with nobody in them, as of now.
+func (m *Manager) tidyLocked(now time.Time) {
+	for id, a := range m.apps {
+		if a.clients == 0 && len(a.rooms) == 0 && now.Sub(a.wrongAt) > time.Minute && now.Sub(a.traffic.since) > time.Second {
+			delete(m.apps, id)
+			continue
+		}
+		for _, r := range a.rooms {
+			changed := false
+			var pending []*client
+			for _, me := range r.members {
+				if me.c != nil && me.c.refresh {
+					pending = append(pending, me.c)
+				}
+				if me.c == nil && now.Sub(me.away) > r.grace {
+					delete(r.members, me.n)
+					m.members--
+					m.app(r.app).members--
+					changed = true
+				}
 			}
-			for _, r := range a.rooms {
-				changed := false
-				var pending []*client
-				for _, me := range r.members {
-					if me.c != nil && me.c.refresh {
-						pending = append(pending, me.c)
-					}
-					if me.c == nil && now.Sub(me.away) > r.grace {
-						delete(r.members, me.n)
-						m.members--
-						m.app(r.app).members--
-						changed = true
-					}
+			for t, tk := range r.tickets {
+				if now.After(tk.until) {
+					delete(r.tickets, t)
 				}
-				for t, tk := range r.tickets {
-					if now.After(tk.until) {
-						delete(r.tickets, t)
-					}
-				}
-				if me := r.members[r.leader]; me == nil || (me.c == nil && !r.leaderAway.IsZero() && now.Sub(r.leaderAway) > leaderGrace) {
-					m.electLocked(r)
-				}
-				if changed {
-					m.membersLocked(r)
-				} else if len(pending) != 0 {
-					m.notifyLocked(pending, r.snapshot())
-				}
-				switch {
-				case len(r.members) == 0 && now.Sub(r.empty) > unjoined, !r.empty.IsZero() && now.Sub(r.empty) > idleRoom:
-					m.endLocked(r, "idle")
-				}
+			}
+			if me := r.members[r.leader]; me == nil || (me.c == nil && !r.leaderAway.IsZero() && now.Sub(r.leaderAway) > leaderGrace) {
+				m.electLocked(r)
+			}
+			if changed {
+				m.membersLocked(r)
+			} else if len(pending) != 0 {
+				m.notifyLocked(pending, r.snapshot())
+			}
+			switch {
+			case len(r.members) == 0 && now.Sub(r.empty) > unjoined, !r.empty.IsZero() && now.Sub(r.empty) > idleRoom:
+				m.endLocked(r, "idle")
 			}
 		}
-		m.mu.Unlock()
 	}
 }

@@ -86,6 +86,28 @@ func TestParse(t *testing.T) {
 	if _, err := Parse(json.RawMessage(many)); err == nil {
 		t.Error("accepted too many")
 	}
+	op := func(name, title, description, schema string) json.RawMessage {
+		return json.RawMessage(`[{"name":"` + name + `","title":"` + title + `","description":"` + description + `","inputSchema":` + schema +
+			`,"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]`)
+	}
+	const plain = `{"type":"object"}`
+	if _, err := Parse(op("m"+strings.Repeat("n", 62), strings.Repeat("t", 128), strings.Repeat("é", 2048), plain)); err != nil {
+		t.Errorf("refused one at the bounds: %v", err)
+	}
+	deep := plain
+	for range 40 {
+		deep = `{"type":"object","properties":{"a":` + deep + `}}`
+	}
+	for _, bad := range []json.RawMessage{
+		op("m"+strings.Repeat("n", 63), "", "x", plain), op("m", strings.Repeat("t", 129), "x", plain), op("m", "", strings.Repeat("d", 2049), plain),
+		op("m", "", "x", deep),
+		op("m", "", "x", `{"type":"object","properties":{"a":{"enum":[`+strings.Repeat(`1,`, 300)+`1]}}}`),
+		op("m", "", "x", `{"type":"object","properties":{"a":{"type":"string","pattern":"`+strings.Repeat("a", 257)+`"}}}`),
+	} {
+		if _, err := Parse(bad); err == nil {
+			t.Errorf("accepted one past a bound: %.80s", bad)
+		}
+	}
 	if ops, err := Parse(nil); err != nil || ops != nil {
 		t.Error("no operations is no error")
 	}

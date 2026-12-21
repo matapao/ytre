@@ -335,6 +335,18 @@ func TestHolderAsleepAndGone(t *testing.T) {
 	default:
 	}
 
+	// Neither takes it: every page passed it over.
+	caller.send(head{Op: "call", ID: "p0", Name: "notes.add", Version: version}, request("notes.add", "k0"))
+	for _, pg := range []*page{newer, older} {
+		o := pg.expect("offer")
+		if c := pg.expect("cancel"); c.h.ID != o.h.ID {
+			t.Fatalf("%+v", c.h)
+		}
+	}
+	if m := caller.expect("failed"); m.h.Code != "unavailable" || m.h.ID != "p0" {
+		t.Fatalf("%+v", m.h)
+	}
+
 	// A holder that goes away while it runs a call: the caller learns the
 	// call is lost, not that it failed.
 	caller.send(head{Op: "call", ID: "p2", Name: "notes.add", Version: version}, request("notes.add", "k2"))

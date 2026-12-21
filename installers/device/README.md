@@ -10,7 +10,7 @@ to set one up.
 | [linux/ytre-device.conf](linux/ytre-device.conf) | its user, for systemd-sysusers |
 | [linux/ytre-device-open](linux/ytre-device-open) | writes the page the browser opens, before each start |
 | [device_test.go](device_test.go) | the unit, and the page it opens |
-| [runtime_test.go](runtime_test.go), [testdata](testdata) | the runtime check |
+| [runtime_test.go](runtime_test.go), [end_unix_test.go](end_unix_test.go), [end_other_test.go](end_other_test.go), [testdata](testdata) | the runtime check, which ends the browser as systemd ends the unit |
 
 **Promises**
 
@@ -22,8 +22,8 @@ to set one up.
 - No pairing link is on a command line. The first start opens a page only that user reads, which forwards to the link
   in the file `ticket`, and the ticket is removed. Every later start opens the device's home.
 - systemd starts it again when it ends, a day after it started, and when it takes more than 1 GB.
-- A browser qualifies by passing the runtime check on each system a distribution ships it for. Today that is Debian
-  13's `chromium-headless-shell` on amd64 and arm64.
+- A browser qualifies by passing the runtime check on each system a distribution ships it for: Debian 13's
+  `chromium-headless-shell` on amd64 and arm64.
 
 **Doesn't**
 

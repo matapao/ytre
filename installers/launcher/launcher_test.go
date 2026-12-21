@@ -70,6 +70,19 @@ func TestWindowSelection(t *testing.T) {
 
 // The window gets the page and its own profile, with the desktop's settings
 // and none of the shell's, connectors' or agent runtimes' credentials.
+// On Linux with no display, no window is tried: the opener gives the page to
+// the default browser.
+func TestNoDisplayNoWindow(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux asks for a display")
+	}
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	if (programs{}).Window(t.TempDir(), "http://127.0.0.1:1/open") {
+		t.Fatal("a window without a display")
+	}
+}
+
 func TestWindowCommand(t *testing.T) {
 	browser := windowBrowser{"chrome", filepath.Join(t.TempDir(), "chrome")}
 	dir := t.TempDir()

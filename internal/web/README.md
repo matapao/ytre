@@ -11,8 +11,8 @@ What the shell tells a browser, and what it checks of a browser's requests. The 
 **Promises**
 
 - Each rule sets the same headers with the same values wherever it is used. The browser is asked to keep to them: an answer that is data or a picture never runs, an app's page loads from and connects to its own origin and the `data:` and `blob:` addresses it makes, and no page frames an answer but those its rule names.
-- An Origin check takes exactly one value, compared as ASCII without case. `OriginIsOrAbsent` also takes none, for callers that aren't pages. A post from a page's own origin needs its Origin or its Fetch Metadata, and neither may say otherwise.
-- The person's page is told apart by its one Origin, the header only its script sends, and Fetch Metadata that agrees. No other page can send that header, because the shell answers no preflight for it.
+- `OriginIs` takes exactly one Origin, compared as ASCII without case. `OriginIsOrAbsent` also takes none, for callers that aren't pages. A post from a page's own origin needs its exact Origin or its Fetch Metadata, and neither may say otherwise.
+- The person's page is told apart by its one exact Origin, the header only its script sends, and Fetch Metadata that agrees. No other page can send that header, because the shell answers no preflight for it.
 - A module is served from the shell's page as a script that is read as nothing else.
 - Routing, grants, approvals, the MCP server, the envelopes of rooms, operations and state, resources and the drivers import nothing, at any depth, from here, [pagehost](../pagehost/README.md), [channel](../channel/README.md) or [pairpage](../pairpage/README.md).
 

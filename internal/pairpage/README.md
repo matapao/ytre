@@ -10,7 +10,7 @@ The shell's root and the pairing link travel in the address's fragment, which a 
 - A link that is malformed, or leads anywhere but a shell's own pairing address, gets neither a certificate nor a way on.
 - The page runs its one script and loads nothing else. It is never stored and sends no referrer.
 - Its words are in Bokmål when the browser's first language is Norwegian, and otherwise in English, with the build's product name.
-- The identifiers inside the Apple profile are the same in every distribution and never change, because a device finds an installed profile by them.
+- The identifiers inside the Apple profile are `sh.webapps.root.` and `sh.webapps.profile.`, each followed by the start of the root's fingerprint, in every distribution. They never change, because a device finds an installed profile by them. Each profile made gets new UUIDs.
 
 **Relies on** the person comparing the whole fingerprint. The gateway serves the page, so a hostile one could show another root with its own fingerprint, and only the comparison on the device reveals it.
 

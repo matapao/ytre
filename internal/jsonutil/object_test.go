@@ -28,4 +28,8 @@ func TestObjectContracts(t *testing.T) {
 	if err := DecodeCommand(data, &body); err != nil || !body.Keep || len(body.Args) != 2 || body.Args["id"] != json.Number("9007199254740993") {
 		t.Fatal("nested data changed", err)
 	}
+	var plain struct{ Keep bool }
+	if err := Decode([]byte(`{"keep":false,"keep":true}`), &plain); err != nil || !plain.Keep {
+		t.Fatal("Decode reads as encoding/json does", err)
+	}
 }

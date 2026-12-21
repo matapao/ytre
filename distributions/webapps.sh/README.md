@@ -9,15 +9,15 @@ that name on their computer. It is ytre as it is, with the names, icons and doma
 | --- | --- |
 | macOS | Download `WebApps.dmg` from webapps.sh, open it, drag WebApps into Applications and eject the disk image. One download covers Apple silicon and Intel. |
 | Linux | Choose your processor and run `sh WebApps-linux-amd64.run` or `sh WebApps-linux-arm64.run`. |
-| Windows | Use a private invitation. Choose x64 or ARM64 and run the downloaded installer. |
+| Windows | Install WebApps from the Microsoft Store, where webapps.sh leads. |
 
-The Mac app is signed and notarized. The Linux and Windows installers are unsigned.
+The Mac app is signed and notarized, and the Store signs the Windows package. The Linux installers, and the setup programs for Windows that a private invitation offers, are unsigned.
 [Using ytre](../../guides/using.md) says how to use it. On the command line the program is `webapps-shell`.
 
 ## The names it sets
 
 [identity.json](identity.json) has them all. Every copy people have was installed by these names, and an update finds it
-by them, so they never change.
+by them, so they never change. [tests.py](../../installers/tests.py) holds each of them.
 
 | What | Name |
 | --- | --- |
@@ -54,5 +54,6 @@ The first makes the installers and the second a server’s program. The Mac disk
 
 ## Where it runs
 
-The page host and the relay are in the EU. The page host serves the connection page and its browser software. The relay
-routes by destination hostname, and its software does not store message content.
+The page host and the relay are in the EU, and [fly.toml](fly.toml) says where the page host runs. The page host serves
+the connection page and its browser software. The relay is the hub's gateways from [deploy](../../deploy/README.md): it
+routes by destination hostname, and stores nothing of what passes, as indre's transport promises.

@@ -8,8 +8,8 @@ Limit each shell to its own NATS subjects. Verify CAA restrictions before enabli
 `-wrap` uses one pinned gateway for encrypted device traffic and standard MCP over HTTPS. It needs
 a gateway client certificate and a dedicated scoped signer. Keep legacy enrollment separate.
 The browser checks worker digests and trusts the [page host](../cmd/pagehost/) for the initial page.
-Run `deploy/pages/build.sh` with `DISTRIBUTION`, the distribution’s folder, and the reviewed `sw-*.js`
-files from supported releases. Deploy only
+Run `deploy/pages/build.sh` with `DISTRIBUTION`, the distribution’s folder, `GATEWAY`, the connector zone given to
+`deploy`, and the reviewed `sw-*.js` files from supported releases. Deploy only
 the printed directory, before distributing new shells. Keep the new worker file beside that directory.
 
 The services log no addresses of who connects. Set `MaxRetentionSec` and `MaxFileSec` in `journald.conf`, so that what else

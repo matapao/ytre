@@ -15,7 +15,7 @@ A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A nod
 - A client or node an app adds always goes through the gates. Only the operator's own graph file can mark one as internal.
 - Each app and instance has its own session at an MCP server.
 - Credentials are added as the request is sent. They are never in what is shown, the digest or the log. Known secret fields are hidden from view.
-- An address is HTTPS, or HTTP on this computer. A redirect stays at the same origin. An answer is at most 16 MiB.
+- An address is HTTPS, or HTTP on this computer. No redirect is followed: an answer that moves is an error, which says where to when the service holds no key of ours. An answer is at most 16 MiB.
 - A call has 60 seconds, or what its client sets in `timeout_sec`, up to 24 hours. A connector added in Settings or by an app's page has 120 seconds.
 - A call that comes back to a node it already passed is refused, and so is a chain of more than 8. This works through every MCP server that passes the metadata `webapps/chain` on. An HTTP API gets the chain as a header, but ytre doesn't read it when a call comes back.
 
@@ -23,4 +23,4 @@ A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A nod
 
 **Doesn't** decide whether a call may be made, or keep anything on disk.
 
-**Proved by** `kinds_test.go`, `channels_test.go`, `registration_test.go`, `safety_test.go`, `encoded_test.go`, `request_test.go` and `fuzz_test.go`.
+**Proved by** `kinds_test.go`, `channels_test.go`, `registration_test.go`, `safety_test.go` (no redirect followed), `timeout_test.go`, `encoded_test.go`, `request_test.go` and `fuzz_test.go`.

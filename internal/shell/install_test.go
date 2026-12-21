@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -581,6 +582,39 @@ func TestDeployRejectsMalformedFilesBeforeCreation(t *testing.T) {
 	}
 }
 
+// A turn lasts at most 3 hours: then it ends, whatever its driver is doing.
+func TestTurnLife(t *testing.T) {
+	e := newShell(t)
+	out := fakeDriver(t, e)
+	if e.s.turns.life != 3*time.Hour {
+		t.Fatalf("a turn's life: %v", e.s.turns.life)
+	}
+	e.s.turns.life = time.Second
+	tr, err := e.s.turns.Start(turnSpec{App: "demo", Prompt: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFile(t, filepath.Join(out, "ready"))
+	ended := make(chan bool, 1)
+	go func() {
+		tr.mu.Lock()
+		for tr.Ended.IsZero() {
+			tr.cond.Wait()
+		}
+		failed := tr.failed
+		tr.mu.Unlock()
+		ended <- failed
+	}()
+	select {
+	case failed := <-ended:
+		if !failed {
+			t.Fatal("a turn past its life succeeded")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("a turn outlived its life")
+	}
+}
+
 func TestTurnBudgetsAndAskFailure(t *testing.T) {
 	e := newShell(t)
 	ts := e.s.turns
@@ -596,6 +630,23 @@ func TestTurnBudgetsAndAskFailure(t *testing.T) {
 	}
 	if ts.admitLocked("demo") || !ts.admitLocked("other") || len(ts.order) != maxAppTurns+1 {
 		t.Fatal("history or admission unbounded", ts.order)
+	}
+	// 24 at once in all, however few each app has.
+	for i := range maxActiveTurns - maxAppTurns {
+		if !ts.admitLocked("fresh") {
+			t.Fatalf("refused with %d running", maxAppTurns+i)
+		}
+		id := fmt.Sprint("other-", i)
+		ts.byID[id] = &turn{ID: id, spec: turnSpec{App: fmt.Sprint("app-", i%4)}}
+		ts.order = append(ts.order, id)
+	}
+	if ts.admitLocked("fresh") {
+		t.Fatal("more than 24 turns at once")
+	}
+	for i := range maxActiveTurns - maxAppTurns {
+		id := fmt.Sprint("other-", i)
+		delete(ts.byID, id)
+		ts.order = slices.DeleteFunc(ts.order, func(o string) bool { return o == id })
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

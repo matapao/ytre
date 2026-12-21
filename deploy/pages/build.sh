@@ -1,12 +1,14 @@
 #!/bin/sh
-# Run from the repository root with DISTRIBUTION, the folder of a distribution with a domain for pages, passing any
-# reviewed sw-*.js files to keep. The domain is its identity's, and its fly.toml says where the page host runs.
+# Run from the repository root with DISTRIBUTION, the folder of a distribution with a domain for pages, and GATEWAY,
+# the zone of its hub's control gateway (deploy's connector zone), passing any reviewed sw-*.js files to keep. The
+# domain is its identity's, and its fly.toml says where the page host runs.
 # Deploy only the printed directory. Its sibling sw-*.js is for the next build.
 set -eu
 umask 077
 here=$(CDPATH="" cd "$(dirname "$0")" && pwd -P)
 distribution=${DISTRIBUTION:?the folder of the distribution, such as distributions/webapps.sh}
 pages=$(python3 -I installers/identity.py get pages "$distribution")
+gateway=${GATEWAY:?the connector zone given to deploy, where the control gateway of the hub is}
 if [ -z "$pages" ]; then
   echo 'This distribution has no domain for pages.' >&2
   exit 1
@@ -22,7 +24,8 @@ build_go() {
 }
 inputs=$(build_go list -mod=readonly -buildvcs=false -deps \
   -f '{{if not .Standard}}{{.ImportPath}}:{{join .EmbedFiles " "}}{{end}}' ./cmd/pagehost)
-if [ "$inputs" != 'github.com/matapao/ytre/internal/channel:client.js
+if [ "$inputs" != 'github.com/matapao/indre/x/reach:
+github.com/matapao/ytre/internal/channel:client.js
 github.com/matapao/ytre/internal/identity:ytre.json
 github.com/matapao/ytre/internal/pagehost:index.html worker.js
 github.com/matapao/ytre/cmd/pagehost:' ]; then
@@ -38,12 +41,12 @@ for worker in "$@"; do
   cp -- "$worker" "$context/workers/"
 done
 build_go build -overlay "$work/overlay.json" -mod=readonly -buildvcs=false -trimpath -o "$work/check" ./cmd/pagehost
-(cd "$work" && ./check -export-worker -pages "$pages" -gateway c.indre.io -archive context/workers)
+(cd "$work" && ./check -export-worker -pages "$pages" -gateway "$gateway" -archive context/workers)
 chmod 0555 "$context/workers"
 if [ "$#" -gt 0 ]; then chmod 0444 "$context/workers/"sw-*.js; fi
 GOOS=linux GOARCH=amd64 build_go build -overlay "$work/overlay.json" -mod=readonly -buildvcs=false -trimpath \
   -ldflags='-s -w -buildid=' -o "$context/pagehost" ./cmd/pagehost
 chmod 0555 "$context/pagehost"
 cp "$here/.dockerignore" "$distribution/fly.toml" "$context/"
-python3 -I installers/identity.py fill "$here/Dockerfile" "$context/Dockerfile" "$distribution"
+python3 -I installers/identity.py fill "$here/Dockerfile" "$context/Dockerfile" "$distribution" GATEWAY="$gateway"
 printf '%s\n' "$context"

@@ -9,10 +9,10 @@ The exchange has two POSTs. In the first, the page sends a fresh key, and the sh
 - Keys are new for each exchange, so a key taken later opens nothing recorded earlier.
 - A challenge is used once and lasts 45 seconds.
 - A reply that is cut short is noticed: without its empty record it is an error, never a shorter answer.
-- 512 challenges can wait, 128 exchanges run and 128 MiB be read at once. A reply is at most 1 GiB. What doesn't fit is refused.
+- 512 challenges can wait, 128 exchanges run and 128 MiB be read at once. A request is at most 64 MiB and 32 KiB, and has 45 seconds to arrive. A reply is at most 1 GiB, in at most 1,048,576 records. What doesn't fit is refused.
 
 **Relies on** the caller for the signing key, the allowed origins and the endpoint. A verified device key proves possession alone: the caller still checks what the device may do, each time.
 
 **Doesn't** know a device, an app or a person, or log anything. The labels in the format are published and never change. A new format gets a new version.
 
-**Proved by** `channel_test.go`, which runs the page's side against this one in Node, lets challenges expire and refuses altered envelopes.
+**Proved by** `channel_test.go`, which runs the page's side against this one in Node, lets challenges expire, refuses altered envelopes and goes to each bound of number and size.

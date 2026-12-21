@@ -11,7 +11,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 - [diff.ts](diff.ts) compares a file's text before and after a version, line by line, for [editor.ts](editor.ts). The shell sends the texts and compares nothing.
 - [holding.ts](holding.ts) is what a device's home keeps open: the page of each app the device may serve, opened the way [stage.ts](stage.ts) opens an app there.
 - [words.ts](words.ts) has every word of the interface in English and Bokmål. Any Norwegian browser gets Bokmål. Pages the server writes itself, such as pairing, have theirs beside their code, in the same languages.
-- [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) with [qr.ts](qr.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
+- [actions.ts](actions.ts), [operations.ts](operations.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) with [qr.ts](qr.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
 
 **Promises.** Text from an app, a service or a model is set as text, never as HTML. A decision names one item and the digest the person saw. An app's page hands over only the actions its maker registered. An app whose code changed loads again by itself only where the person hasn't used it since it loaded, or chose **Live preview**.
 

@@ -410,6 +410,38 @@ func TestLeaderHandsOn(t *testing.T) {
 	}
 }
 
+// A room ends when nobody is in it: after 2 minutes with no members, and
+// after 20 when all of them are away, however long their grace. Nothing ends
+// a room for its age.
+func TestIdleRoomsEnd(t *testing.T) {
+	m, addr := serve(t)
+	a := dial(t, addr)
+	empty := opened(t, a, nil).Room
+	away := opened(t, a, map[string]any{"grace": 24 * 3600}).Room
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	app := m.apps["games"]
+	now := time.Now()
+	r := app.rooms[away]
+	r.members[1] = &member{n: 1, away: now}
+	m.members++
+	app.members++
+	r.empty = now
+	there := func(id string) bool { _, ok := app.rooms[id]; return ok }
+	m.tidyLocked(now.Add(unjoined - time.Second))
+	if !there(empty) || !there(away) {
+		t.Fatal("a room ended early")
+	}
+	m.tidyLocked(now.Add(unjoined + time.Second))
+	if there(empty) || !there(away) {
+		t.Fatal("a room nobody joined")
+	}
+	m.tidyLocked(now.Add(idleRoom + time.Second))
+	if there(away) || m.members != 0 || app.members != 0 {
+		t.Fatal("a room everyone left")
+	}
+}
+
 func TestTickets(t *testing.T) {
 	_, addr := serve(t)
 	host := dial(t, addr)
