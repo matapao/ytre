@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,14 +13,17 @@ import (
 
 // An update can replace the app alone or the app, document and folders.
 // Only locally derived paths are used in recovery. The journal also covers
-// the mutable Git index and references, verification record and app settings.
-// Git objects are immutable. An interrupted commit may leave unreachable
-// objects, but it must not move the active revision.
+// the versions log's length, verification record and app settings. Blobs are
+// immutable. An interrupted commit may leave blobs no version names, but it
+// must not move the newest version. A journal from an earlier release has the
+// git index and references instead, kept in History.
 type checkpoint struct {
 	Had     []bool
 	Meta    appMeta
 	Seal    []byte
-	History bool
+	History bool   `json:",omitempty"`
+	Log     *int64 `json:",omitempty"` // -1 for none
+	Folder  bool   `json:",omitempty"` // the history's folder was there
 }
 
 func transactionPaths(data, id string) []string {
@@ -38,17 +42,13 @@ func saveCheckpoint(data, id string, had []bool) (checkpoint, error) {
 	}
 	if len(had) == 4 {
 		return cp, nil
-	} // the complete old repository moves aside
-	repo := revDir(data, id)
-	cp.History, err = existsForSwap(repo)
-	if err != nil || !cp.History {
+	} // the complete old history moves aside
+	if cp.Folder, err = existsForSwap(revDir(data, id)); err != nil {
 		return cp, err
 	}
-	dir := journal(data, id) + ".git-state"
-	if err := os.RemoveAll(dir); err != nil {
-		return cp, err
-	}
-	return cp, copyReferences(repo, dir)
+	n, err := logLength(data, id)
+	cp.Log = &n
+	return cp, err
 }
 
 func copyReferences(src, dst string) error {
@@ -73,7 +73,7 @@ func copyReferences(src, dst string) error {
 			}
 			continue
 		}
-		b, err := os.ReadFile(from) //nolint:gosec // fixed Git filenames in the profile's private revision store
+		b, err := os.ReadFile(from) //nolint:gosec // fixed git filenames in the profile's private history, from an earlier release's journal
 		if err != nil {
 			return err
 		}
@@ -85,7 +85,15 @@ func copyReferences(src, dst string) error {
 }
 
 func (cp checkpoint) restore(data, id string) error {
-	if len(cp.Had) != 4 {
+	if len(cp.Had) != 4 && cp.Log != nil {
+		if !cp.Folder {
+			if err := os.RemoveAll(revDir(data, id)); err != nil {
+				return err
+			}
+		} else if err := restoreLog(data, id, *cp.Log); err != nil {
+			return err
+		}
+	} else if len(cp.Had) != 4 {
 		repo := revDir(data, id)
 		if cp.History {
 			dir := journal(data, id) + ".git-state"
@@ -212,6 +220,7 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 		if err := finishDeletion(data, id); err != nil {
 			return errors.Join(errDeleteCleanup, err)
 		}
+		forgetBlobs(data, had)
 		return nil
 	}
 	if err := os.Remove(file); err != nil {
@@ -221,7 +230,17 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 	for _, p := range dest {
 		_ = os.RemoveAll(p + ".previous")
 	}
+	forgetBlobs(data, had)
 	return nil
+}
+
+// forgetBlobs removes what only a history that went, as a whole, named.
+func forgetBlobs(data string, had []bool) {
+	if len(had) == 4 && had[3] {
+		if err := collectBlobs(data); err != nil {
+			slog.Warn("versions: blobs no version names stay", "err", err)
+		}
+	}
 }
 
 func recoverUpdate(data, id string) error {

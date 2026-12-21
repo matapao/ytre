@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -96,31 +95,8 @@ func (s *shell) initReach() error {
 }
 
 func recordedManifest(data string, app AppInfo) bool {
-	if _, err := readStored(filepath.Join(revDir(data, app.ID), "HEAD"), 1024); err != nil {
-		return false
-	}
-	repo, err := repoOf(data, app.ID)
-	if err != nil {
-		return false
-	}
-	ref, err := repo.Head()
-	if err != nil {
-		return false
-	}
-	c, err := repo.CommitObject(ref.Hash())
-	if err != nil {
-		return false
-	}
-	f, err := c.File("app.json")
-	if err != nil {
-		return false
-	}
-	r, err := f.Reader()
-	if err != nil {
-		return false
-	}
-	defer func() { _ = r.Close() }()
-	sum := sha256.New()
-	_, err = io.Copy(sum, r)
-	return err == nil && [32]byte(sum.Sum(nil)) == app.manifestSum
+	revMu.Lock()
+	defer revMu.Unlock()
+	sum, ok := headManifestSum(data, app.ID)
+	return ok && sum == hex.EncodeToString(app.manifestSum[:])
 }

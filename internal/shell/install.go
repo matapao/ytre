@@ -122,7 +122,7 @@ func (p installation) install(data, src string) (AppInfo, error) {
 		return app, err
 	}
 	if p.live != nil && p.live.storage != nil {
-		// Storage takes this lock before consulting Git as well.
+		// Storage takes this lock before reading the versions as well.
 		p.live.storage.mu.Lock()
 		defer p.live.storage.mu.Unlock()
 	}
@@ -262,7 +262,7 @@ func (p installation) publish(data, tmp string, app AppInfo, m appMeta, mode ins
 			defer old.mu.Unlock()
 			retire = p.live.retirement(id, oldHost)
 		}
-		// Move the old app, folders, state and entire repository aside together.
+		// Move the old app, folders, state and entire history aside together.
 		files = append(files, "", "", "")
 		m = appMeta{Installation: randID()}
 	case installUpdate:
@@ -279,7 +279,7 @@ func (p installation) publish(data, tmp string, app AppInfo, m appMeta, mode ins
 			return err
 		}
 		if mode == installReset || mode == installNew && m.Installation != "" {
-			// The identity moves with the repository. Losing apps.json must
+			// The identity moves with the history. Losing apps.json must
 			// never restore the original browser origin.
 			if err := writeAtomic(installationFile(data, id), []byte(m.Installation)); err != nil {
 				return err

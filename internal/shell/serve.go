@@ -92,6 +92,9 @@ func Serve(ctx context.Context, o Options) error {
 	if err := recoverUpdates(o.Data); err != nil {
 		return err
 	}
+	if err := collectBlobs(o.Data); err != nil {
+		return err
+	}
 	if err := startParts(o.Data); err != nil {
 		return err
 	}

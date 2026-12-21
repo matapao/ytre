@@ -8,6 +8,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 - [view.ts](view.ts) draws a View from its content, and [webviews.ts](webviews.ts) checks, makes, saves and shares it. An app made from a View gets a copy of `view.ts`, which has its own few words.
 - [setup-page.ts](setup-page.ts) sets up a computer that runs nothing else, from a phone on its hotspot, and [network.ts](network.ts) does it on the computer's own screen and in the settings. [seal.ts](seal.ts) seals what the page sends with [ciphers.ts](ciphers.ts), because a page at a plain address is denied the browser's own cryptography.
 - [qr.ts](qr.ts) draws every QR code on the page, so a link's key stays there.
+- [diff.ts](diff.ts) compares a file's text before and after a version, line by line, for [editor.ts](editor.ts). The shell sends the texts and compares nothing.
 - [holding.ts](holding.ts) is what a device's home keeps open: the page of each app the device may serve, opened the way [stage.ts](stage.ts) opens an app there.
 - [words.ts](words.ts) has every word of the interface in English and Bokmål. Any Norwegian browser gets Bokmål. Pages the server writes itself, such as pairing, have theirs beside their code, in the same languages.
 - [actions.ts](actions.ts), [resources.ts](resources.ts), [rooms.ts](rooms.ts) with [qr.ts](qr.ts) and [wires.ts](wires.ts) are for apps, on their own origins. The shell's token and API never get there.
@@ -18,7 +19,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 
 **Relies on** the shell for every check. The page shows and asks, and decides nothing about access.
 
-**Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, rooms, sealed rooms, wires, pairing, QR codes, what a device's home keeps open and setting up a computer.
+**Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, rooms, sealed rooms, wires, pairing, QR codes, comparing a version's files, what a device's home keeps open and setting up a computer.
 
 ```sh
 npm ci --ignore-scripts && npm run check && npm run build && npm test

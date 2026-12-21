@@ -10,6 +10,7 @@ import { h, icon, timeEl, refreshTimes, fullTime, reloadFrame, tellSize } from "
 import { icons } from "./icons.js";
 import { Conversation, conversationDom, emptyConversation } from "./chat.js";
 import { closePaneButton, creatorMark, starterPreview } from "./creator.js";
+import { diff } from "./diff.js";
 const WIDTHS = [
     { key: "desktop", word: "widthFull", px: 0 },
     { key: "tablet", word: "widthTablet", px: 820 },
@@ -46,25 +47,25 @@ function counts(added, removed) {
     return h("span", { class: "counts", title: label }, h("span", { class: "visually-hidden", text: label }), h("span", { class: "plus", "aria-hidden": "true", text: "+" + added }), h("span", { class: "minus", "aria-hidden": "true", text: "−" + removed }));
 }
 const STATUS_WORD = { added: "fileAdded", removed: "fileRemoved", changed: "fileChanged" };
-function fileEl(f) {
-    const summary = h("summary", { class: "file-sum" }, h("span", { class: "file-status status-" + f.status, text: w(STATUS_WORD[f.status]) }), h("span", { class: "file-path", text: f.path }), f.from ? h("span", { class: "muted small", text: w("fileFrom", f.from) }) : null, counts(f.added, f.removed));
-    const body = f.binary ? h("p", { class: "muted small file-note", text: w("fileBinary") }) : diffEl(f.patch || "");
-    return h("details", { class: "file", open: f.added + f.removed <= 400 }, summary, body);
+/** What changed in a file's text, compared here; none for a file that isn't text, is too large or only moved. */
+function compared(f) {
+    return f.binary || f.large ? undefined : diff(f.before ?? "", f.after ?? "");
 }
-/** A unified diff, its lines marked as added, removed or kept; each keeps its + or − too. */
-function diffEl(patch) {
-    const lines = patch.replace(/\n$/, "").split("\n");
-    const start = lines.findIndex((l) => l.startsWith("@@"));
+function fileEl(f, d) {
+    const summary = h("summary", { class: "file-sum" }, h("span", { class: "file-status status-" + f.status, text: w(STATUS_WORD[f.status]) }), h("span", { class: "file-path", text: f.path }), f.from ? h("span", { class: "muted small", text: w("fileFrom", f.from) }) : null, d ? counts(d.added, d.removed) : null);
+    const note = f.binary ? "fileBinary" : f.large ? "fileLarge" : "";
+    const body = note ? h("p", { class: "muted small file-note", text: w(note) }) : d?.hunks.length ? diffEl(d) : null;
+    return h("details", { class: "file", open: !d || d.added + d.removed <= 400 }, summary, body);
+}
+/** A file's changes, its lines marked as added, removed or kept; each keeps its + or − too. */
+function diffEl(d) {
     const pre = h("pre", { class: "diff" });
-    for (const line of start < 0 ? [] : lines.slice(start)) {
-        let cls = "ctx";
-        if (line.startsWith("@@"))
-            cls = "hunk";
-        else if (line.startsWith("+"))
-            cls = "add";
-        else if (line.startsWith("-"))
-            cls = "del";
-        pre.append(h("span", { class: "diff-line " + cls, text: line + "\n" }));
+    for (const hunk of d.hunks) {
+        pre.append(h("span", { class: "diff-line hunk", text: `@@ -${hunk.from},${hunk.fromCount} +${hunk.to},${hunk.toCount} @@\n` }));
+        for (const line of hunk.lines) {
+            const cls = line.op === "+" ? "add" : line.op === "-" ? "del" : "ctx";
+            pre.append(h("span", { class: "diff-line " + cls }, line.op + line.text, line.noEnd ? h("span", { class: "muted", text: " " + w("noLineEnd") }) : null, "\n"));
+        }
     }
     return pre;
 }
@@ -273,7 +274,7 @@ export function makeEditor(id, o) {
         versions.forEach((v, i) => {
             const goBack = h("button", { class: "button", type: "button", text: w("goBack"), disabled: i === 0 || locked() });
             goBack.addEventListener("click", () => void back(v, goBack));
-            list.append(h("li", { class: "version" + (i === 0 ? " current" : "") }, h("div", { class: "version-text" }, h("strong", { text: said(v.message) }), i === 0 ? h("span", { class: "tag", text: w("now") }) : null), h("div", { class: "version-meta muted small" }, timeEl(v.at), counts(v.added, v.removed)), h("div", { class: "version-actions" }, h("button", {
+            list.append(h("li", { class: "version" + (i === 0 ? " current" : "") }, h("div", { class: "version-text" }, h("strong", { text: said(v.message) }), i === 0 ? h("span", { class: "tag", text: w("now") }) : null), h("div", { class: "version-meta muted small" }, timeEl(v.at), h("span", { text: v.files === 1 ? w("versionFile") : w("versionFiles", String(v.files)) })), h("div", { class: "version-actions" }, h("button", {
                 class: "button",
                 type: "button",
                 text: w("seeChanges"),
@@ -318,7 +319,9 @@ export function makeEditor(id, o) {
             const files = listIn(await api(`/shell/apps/${encodeURIComponent(id)}/revisions/${v.hash}`, { installation }), "files");
             if (request !== changesRequest)
                 return;
-            panel.replaceChildren(h("div", { class: "changes-head" }, h("h3", { text: w("changesIn", said(v.message)) }), h("div", { class: "muted small" }, timeEl(v.at), counts(v.added, v.removed))), files.length ? h("div", { class: "files" }, files.map(fileEl)) : h("p", { class: "empty small", text: w("changesNone") }));
+            const diffs = files.map(compared);
+            const added = diffs.reduce((n, d) => n + (d?.added ?? 0), 0), removed = diffs.reduce((n, d) => n + (d?.removed ?? 0), 0);
+            panel.replaceChildren(h("div", { class: "changes-head" }, h("h3", { text: w("changesIn", said(v.message)) }), h("div", { class: "muted small" }, timeEl(v.at), counts(added, removed))), files.length ? h("div", { class: "files" }, files.map((f, i) => fileEl(f, diffs[i]))) : h("p", { class: "empty small", text: w("changesNone") }));
         }
         catch (err) {
             if (request !== changesRequest)

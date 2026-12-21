@@ -77,8 +77,7 @@ func TestRevisions(t *testing.T) {
 		byPath[f.Path] = f
 	}
 	page := byPath["index.html"]
-	if res.StatusCode != 200 || page.Status != "changed" || page.Added != 1 || page.Removed != 1 ||
-		!strings.Contains(page.Patch, "-<p>demo</p>") || !strings.Contains(page.Patch, "+<p>demo 2</p>") {
+	if res.StatusCode != 200 || page.Status != "changed" || page.Before != "<p>demo</p>" || page.After != "<p>demo 2</p>\n" {
 		t.Fatalf("changes: %d %s", res.StatusCode, b)
 	}
 	if byPath["more.js"].Status != "added" || byPath["icon.svg"].Status != "removed" {

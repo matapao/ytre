@@ -1,12 +1,11 @@
 package shell
 
-// An app's revisions: its folder (apps/<id>) is the work tree of a git
-// repository kept beside it (revisions/<id>), on this computer alone and never
-// served. Each install, each turn in the app's editor that changed it and each
-// going back is a commit, so every version is kept and what changed is a diff
-// of its files. A copy of an app has its history and all, under an id of its
-// own. The person can lock an app: then no system changes it, and it is not
-// copied or put back.
+// An app's revisions: each install, each turn in the app's editor that changed
+// it and each going back is a version (versions.go), so every version is kept
+// and what changed is which files differ, which the page compares. The
+// versions are on this computer alone and never served. A copy of an app has
+// its history and all, under an id of its own. The person can lock an app:
+// then no system changes it, and it is not copied or put back.
 
 import (
 	"bytes"
@@ -19,288 +18,114 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
-	"github.com/go-git/go-billy/v5/osfs"
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/cache"
-	"github.com/go-git/go-git/v5/plumbing/format/diff"
-	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/storage/filesystem"
-
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/textutil"
 )
 
-// revMu keeps one change at a time to any app's folder and repository.
+// revMu keeps one change at a time to any app's folder and versions.
 var revMu sync.RWMutex
 
-// revision is one commit of an app, as the person reads it.
+// revision is one version of an app, as the person reads it.
 type revision struct {
 	Hash    string    `json:"hash"`
 	Message string    `json:"message"`
 	At      time.Time `json:"at"`
 	Files   int       `json:"files"`
-	Added   int       `json:"added"`
-	Removed int       `json:"removed"`
 }
-
-// fileChange is one file a revision changed, with its unified diff.
-type fileChange struct {
-	Path    string `json:"path"`
-	From    string `json:"from,omitempty"` // renamed or moved from
-	Status  string `json:"status"`         // added | removed | changed
-	Added   int    `json:"added"`
-	Removed int    `json:"removed"`
-	Binary  bool   `json:"binary,omitempty"`
-	Patch   string `json:"patch,omitempty"`
-}
-
-// maxPatch is the most of one file's diff shown.
-const maxPatch = 256 << 10
 
 var errLocked = errors.New(identity.Say("the app is locked: unlock it in {product} first"))
 
 func appDir(data, id string) string { return filepath.Join(data, "apps", id) }
 func revDir(data, id string) string { return filepath.Join(data, "revisions", id) }
 
-// repoOf is the app's repository, made the first time.
-func repoOf(data, id string) (*git.Repository, error) {
-	if !appID.MatchString(id) {
-		return nil, errors.New("no such app")
-	}
-	dir := revDir(data, id)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	st := filesystem.NewStorage(osfs.New(dir), cache.NewObjectLRUDefault())
-	repo, err := git.Open(st, osfs.New(appDir(data, id)))
-	if errors.Is(err, git.ErrRepositoryNotExists) {
-		repo, err = git.Init(st, osfs.New(appDir(data, id)))
-	}
-	return repo, err
-}
-
-// commitLocked keeps the app's folder as it is now as a revision; "" when
+// commitLocked keeps the app's folder as it is now as a version; "" when
 // nothing changed. revMu is held.
 func commitLocked(data, id, message string) (string, error) {
-	repo, err := repoOf(data, id)
-	if err != nil {
-		return "", err
-	}
-	wt, err := repo.Worktree()
-	if err != nil {
-		return "", err
-	}
-	if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
-		return "", err
-	}
-	// A page may need generated assets ignored by its own development
-	// repository. Include every served file in ytre's private history.
-	paths, err := filesOf(appDir(data, id))
-	if err != nil {
-		return "", err
-	}
-	idx, err := repo.Storer.Index()
-	if err != nil {
-		return "", err
-	}
-	tracked := make(map[string]bool, len(idx.Entries))
-	for _, entry := range idx.Entries {
-		tracked[entry.Name] = true
-	}
-	for _, name := range paths {
-		if !tracked[name] {
-			if err := wt.AddWithOptions(&git.AddOptions{Path: name, SkipStatus: true}); err != nil {
-				return "", err
-			}
-		}
-	}
-	sig := &object.Signature{Name: identity.This.Name, Email: identity.This.Scheme + "@localhost", When: time.Now()}
-	h, err := wt.Commit(message, &git.CommitOptions{Author: sig})
-	if errors.Is(err, git.ErrEmptyCommit) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return h.String(), nil
+	return commitTo(data, data, id, message)
 }
 
-// commitApp keeps the app's folder as it is now as a revision.
+// commitApp keeps the app's folder as it is now as a version.
 func commitApp(data, id, message string) (string, error) {
 	revMu.Lock()
 	defer revMu.Unlock()
 	return commitLocked(data, id, message)
 }
 
-// head is the app's newest revision, "" before its first.
+// head is the app's newest version, "" before its first.
 func head(data, id string) string {
 	revMu.Lock()
 	defer revMu.Unlock()
-	repo, err := repoOf(data, id)
-	if err != nil {
+	lines, err := logOf(data, data, id)
+	if err != nil || len(lines) == 0 {
 		return ""
 	}
-	ref, err := repo.Head()
-	if err != nil {
-		return ""
-	}
-	return ref.Hash().String()
+	return lines[len(lines)-1].Version
 }
 
-// revisions are the app's commits, the newest first, at most n.
+// revisions are the app's versions, the newest first, at most n.
 func revisions(data, id string, n int) ([]revision, error) {
 	revMu.Lock()
 	defer revMu.Unlock()
-	// An app installed before it had revisions: as it is now, the first.
+	// An app installed before it had versions: as it is now, the first.
 	if _, err := commitLocked(data, id, "As it was"); err != nil {
 		return nil, err
 	}
-	repo, err := repoOf(data, id)
+	lines, err := logOf(data, data, id)
 	if err != nil {
 		return nil, err
 	}
-	iter, err := repo.Log(&git.LogOptions{})
-	if errors.Is(err, plumbing.ErrReferenceNotFound) {
-		return []revision{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer iter.Close()
 	out := []revision{}
-	for len(out) < n {
-		c, err := iter.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		r := revision{Hash: c.Hash.String(), Message: strings.TrimSpace(c.Message), At: c.Author.When}
-		if stats, err := c.Stats(); err == nil {
-			r.Files = len(stats)
-			for _, s := range stats {
-				r.Added += s.Addition
-				r.Removed += s.Deletion
-			}
-		}
-		out = append(out, r)
+	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
+		l := lines[i]
+		out = append(out, revision{Hash: l.Version, Message: strings.TrimSpace(l.Message), At: l.At, Files: l.Files})
 	}
 	return out, nil
 }
 
-// commitOf is the app's commit named by hash.
-func commitOf(repo *git.Repository, hash string) (*object.Commit, error) {
-	if !plumbing.IsHash(hash) {
-		return nil, errors.New("no such revision")
-	}
-	c, err := repo.CommitObject(plumbing.NewHash(hash))
-	if err != nil {
-		return nil, errors.New("no such revision")
-	}
-	return c, nil
-}
-
-// changes are the files a revision changed from the one before it.
-func changes(data, id, hash string) ([]fileChange, error) {
+// changes are the files a version changed from the one before it, with their
+// text when with is true.
+func changes(data, id, version string, with bool) ([]fileChange, error) {
 	revMu.Lock()
 	defer revMu.Unlock()
-	repo, err := repoOf(data, id)
-	if err != nil {
-		return nil, err
-	}
-	c, err := commitOf(repo, hash)
-	if err != nil {
-		return nil, err
-	}
-	to, err := c.Tree()
-	if err != nil {
-		return nil, err
-	}
-	from := &object.Tree{}
-	if c.NumParents() > 0 {
-		p, err := c.Parent(0)
-		if err != nil {
-			return nil, err
-		}
-		if from, err = p.Tree(); err != nil {
-			return nil, err
-		}
-	}
-	diffs, err := object.DiffTree(from, to)
-	if err != nil {
-		return nil, err
-	}
-	patch, err := diffs.Patch()
-	if err != nil {
-		return nil, err
-	}
-	out := []fileChange{}
-	for _, fp := range patch.FilePatches() {
-		f, t := fp.Files()
-		fc := fileChange{Binary: fp.IsBinary(), Status: "changed"}
-		switch {
-		case f == nil && t != nil:
-			fc.Path, fc.Status = t.Path(), "added"
-		case t == nil && f != nil:
-			fc.Path, fc.Status = f.Path(), "removed"
-		case f != nil && t != nil:
-			fc.Path = t.Path()
-			if f.Path() != t.Path() {
-				fc.From = f.Path()
-			}
-		}
-		for _, ch := range fp.Chunks() {
-			n := strings.Count(ch.Content(), "\n")
-			if !strings.HasSuffix(ch.Content(), "\n") && ch.Content() != "" {
-				n++
-			}
-			switch ch.Type() {
-			case diff.Add:
-				fc.Added += n
-			case diff.Delete:
-				fc.Removed += n
-			}
-		}
-		if !fc.Binary {
-			var b strings.Builder
-			if err := diff.NewUnifiedEncoder(&b, diff.DefaultContextLines).Encode(onePatch{fp}); err == nil {
-				fc.Patch = textutil.Clip(b.String(), maxPatch)
-			}
-		}
-		out = append(out, fc)
-	}
-	return out, nil
+	return changesOf(data, data, id, version, with)
 }
 
-// onePatch is one file's patch, as the unified encoder takes a patch.
-type onePatch struct{ fp diff.FilePatch }
+// fileAt is the text of the file at path before and after version changed it.
+func fileAt(data, id, version, path string) (fileChange, error) {
+	files, err := changes(data, id, version, true)
+	if err != nil {
+		return fileChange{}, err
+	}
+	i := slices.IndexFunc(files, func(f fileChange) bool { return f.Path == path || f.From == path })
+	if i < 0 {
+		return fileChange{}, fmt.Errorf("that version didn't change %s", path)
+	}
+	return files[i], nil
+}
 
-func (p onePatch) FilePatches() []diff.FilePatch { return []diff.FilePatch{p.fp} }
-func (p onePatch) Message() string               { return "" }
-
-// restore puts the app's files back as a revision had them, as a revision of
+// restore puts the app's files back as a version had them, as a version of
 // its own: nothing after it is lost.
-func restoreRevision(data, id, hash string, live *shell, check func(AppInfo) error) (string, error) {
+func restoreRevision(data, id, version string, live *shell, check func(AppInfo) error) (string, error) {
 	revMu.Lock()
 	defer revMu.Unlock()
 	if metaOf(data, id).Locked {
 		return "", errLocked
 	}
-	repo, err := repoOf(data, id)
+	lines, err := logOf(data, data, id)
 	if err != nil {
 		return "", err
 	}
-	c, err := commitOf(repo, hash)
+	i, _, err := versionAt(data, lines, version)
 	if err != nil {
 		return "", err
 	}
+	message := lines[i].Message
 	if _, err := commitLocked(data, id, "Before going back"); err != nil {
 		return "", err
 	}
@@ -310,26 +135,7 @@ func restoreRevision(data, id, hash string, live *shell, check func(AppInfo) err
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	files, err := c.Files()
-	if err != nil {
-		return "", err
-	}
-	err = files.ForEach(func(f *object.File) error {
-		to := filepath.Join(tmp, filepath.FromSlash(f.Name))
-		if !strings.HasPrefix(to, tmp+string(filepath.Separator)) {
-			return fmt.Errorf("a file outside the app: %s", f.Name)
-		}
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil { //nolint:gosec // an app's folders hold its page, served as web files
-			return err
-		}
-		r, err := f.Reader()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = r.Close() }()
-		return writeFile(to, r)
-	})
-	if err != nil {
+	if err := putFiles(data, version, tmp); err != nil {
 		return "", err
 	}
 	app, err := readApp(tmp)
@@ -364,11 +170,28 @@ func restoreRevision(data, id, hash string, live *shell, check func(AppInfo) err
 	var rev string
 	err = publishApp(data, app, live, []string{tmp}, func() error {
 		var e error
-		rev, e = commitLocked(data, id, "Back to: "+textutil.FirstLine(c.Message))
+		rev, e = commitLocked(data, id, "Back to: "+textutil.FirstLine(message))
 		return e
 	}, nil)
 	live.published(id, rev, err)
 	return rev, err
+}
+
+// headManifestSum is the SHA-256 of app.json in the app's newest version.
+func headManifestSum(data, id string) (string, bool) {
+	lines, err := logOf(data, data, id)
+	if err != nil || len(lines) == 0 {
+		return "", false
+	}
+	entries, err := readManifest(data, lines[len(lines)-1].Version)
+	if err != nil {
+		return "", false
+	}
+	i := slices.IndexFunc(entries, func(e entry) bool { return e.Path == "app.json" })
+	if i < 0 {
+		return "", false
+	}
+	return entries[i].SHA256, true
 }
 
 // copyApp copies an app, its history and all, to a new id with name, and says what it is.
@@ -389,6 +212,10 @@ func (s *shell) copyApp(id, name string, device *Device) (AppInfo, error) {
 	if _, err := commitLocked(data, id, "As it was"); err != nil {
 		return src, err
 	}
+	lines, err := logOf(data, data, id)
+	if err != nil {
+		return src, err
+	}
 	if name == "" {
 		name = src.Name + " (copy)"
 	}
@@ -401,11 +228,8 @@ func (s *shell) copyApp(id, name string, device *Device) (AppInfo, error) {
 		return src, err
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	if err := copyTree(revDir(data, id), revDir(work, newID)); err != nil {
-		return src, err
-	}
-	// The revision objects are shared history. The identity is never copied.
-	if err := os.Remove(installationFile(work, newID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	// The versions are shared history. The identity is never copied.
+	if err := writeLog(logFile(work, newID), lines); err != nil {
 		return src, err
 	}
 	dir := appDir(work, newID)
@@ -425,7 +249,7 @@ func (s *shell) copyApp(id, name string, device *Device) (AppInfo, error) {
 	if err := s.validateAppGraph(app); err != nil {
 		return src, err
 	}
-	if _, err := commitLocked(work, newID, "A copy of "+src.Name); err != nil {
+	if _, err := commitTo(data, work, newID, "A copy of "+src.Name); err != nil {
 		return src, err
 	}
 	err = s.publishCopy(id, app, []string{dir, "", "", revDir(work, newID)}, device)

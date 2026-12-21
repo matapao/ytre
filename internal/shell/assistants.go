@@ -451,12 +451,13 @@ func (s *shell) assistantTools(id string) []appTool {
 			return s.deployTool(appEditor{chat: id}, label(), args)
 		}},
 		{tool: &mcp.Tool{Name: "app_history", Title: "An app's versions", Annotations: ro,
-			Description: "An app's versions, the newest first: each one's revision, when, and what it changed.",
+			Description: "An app's versions, the newest first: each one's revision, when, and how many files it changed.",
 			InputSchema: objectSchema(map[string]any{"app": appProp()}, "app")},
 			run: func(args map[string]any) *mcp.CallToolResult { return s.historyTool(args) }},
 		{tool: &mcp.Tool{Name: "app_changes", Title: "What a version changed", Annotations: ro,
-			Description: "What one of an app's versions changed in its files, as diffs.",
-			InputSchema: objectSchema(map[string]any{"app": appProp(), "revision": strProp("The revision, as app_history says it")}, "app", "revision")},
+			Description: "What one of an app's versions changed: without path, each file it added, removed or changed; with path, that file's text before and after the version, as JSON.",
+			InputSchema: objectSchema(map[string]any{"app": appProp(), "revision": strProp("The revision, as app_history says it"),
+				"path": strProp("A file's path, as the list says it")}, "app", "revision")},
 			run: func(args map[string]any) *mcp.CallToolResult { return s.changesTool(args) }},
 		{tool: &mcp.Tool{Name: "restore_version", Title: "Go back to a version",
 			Description: "Put an app's files back as one of its versions had them, as a new version: nothing after it is lost.",
@@ -729,7 +730,7 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 		}
 		before, err = prepareApp(work, id, name)
 		if err == nil {
-			initial, err = commitLocked(work, id, "Made "+before.Name)
+			initial, err = commitTo(s.data, work, id, "Made "+before.Name)
 		}
 	} else {
 		var ok bool
@@ -889,7 +890,7 @@ func (s *shell) historyTool(args map[string]any) *mcp.CallToolResult {
 	}
 	var out strings.Builder
 	for _, r := range list {
-		fmt.Fprintf(&out, "%s  %s  %s (%d files, +%d -%d)\n", r.Hash, r.At.Format(time.RFC3339), textutil.FirstLine(r.Message), r.Files, r.Added, r.Removed)
+		fmt.Fprintf(&out, "%s  %s  %s (%d files)\n", r.Hash, r.At.Format(time.RFC3339), textutil.FirstLine(r.Message), r.Files)
 	}
 	return textResult(out.String())
 }
@@ -899,13 +900,31 @@ func (s *shell) changesTool(args map[string]any) *mcp.CallToolResult {
 	if bad != nil {
 		return bad
 	}
-	files, err := changes(s.data, app.ID, str(args, "revision"))
+	if path := str(args, "path"); path != "" {
+		f, err := fileAt(s.data, app.ID, str(args, "revision"), path)
+		if err != nil {
+			return errorResult("%s", err.Error())
+		}
+		switch {
+		case f.Binary:
+			return textResult(fmt.Sprintf("%s %s: not text", f.Status, f.Path))
+		case f.Large:
+			return textResult(fmt.Sprintf("%s %s: too large to show", f.Status, f.Path))
+		}
+		b, _ := json.Marshal(map[string]string{"path": f.Path, "from": f.From, "status": f.Status, "before": f.Before, "after": f.After})
+		return textResult(string(b))
+	}
+	files, err := changes(s.data, app.ID, str(args, "revision"), false)
 	if err != nil {
 		return errorResult("%s", err.Error())
 	}
 	var out strings.Builder
 	for _, f := range files {
-		fmt.Fprintf(&out, "%s %s (+%d -%d)\n%s\n", f.Status, f.Path, f.Added, f.Removed, f.Patch)
+		if f.From != "" {
+			fmt.Fprintf(&out, "%s %s, from %s (%d bytes)\n", f.Status, f.Path, f.From, f.Size)
+			continue
+		}
+		fmt.Fprintf(&out, "%s %s (%d bytes)\n", f.Status, f.Path, f.Size)
 	}
 	return textResult(out.String())
 }
