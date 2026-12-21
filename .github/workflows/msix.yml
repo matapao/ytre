@@ -12,11 +12,13 @@ on:
       - internal/drivers/**
       - internal/shell/adopt*.go
       - internal/shell/console_*.go
-      - internal/shell/detach_*.go
+      - installers/launcher/**
       - internal/shell/launch.go
+      - internal/shell/openpage.go
       - internal/shell/packaged_*.go
       - internal/shell/rest.go
       - internal/shell/serve.go
+      - internal/shell/window.go
       - .github/workflows/msix.yml
   workflow_dispatch:
 permissions:
