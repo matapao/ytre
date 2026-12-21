@@ -73,12 +73,6 @@ func Pick(order []Driver, issuer string) (Driver, error) {
 	return Driver{}, ErrNoDriver
 }
 
-// Lookup is the runtime of a key: claude or codex.
-func Lookup(key string) (Runtime, bool) {
-	r, ok := runtimes[key]
-	return r, ok
-}
-
 // Usable says why the program at p can't be run, or nil: a path the person
 // gave, absolute, of a file that is there. Nothing more is checked.
 func Usable(p string) error {
@@ -92,12 +86,6 @@ func Usable(p string) error {
 		return errors.New("there's no program at its path in Settings")
 	}
 	return nil
-}
-
-// Output is what the runtime's program at p writes when run with args: its
-// own command, a short while at most.
-func (r Runtime) Output(ctx context.Context, p string, args ...string) (string, error) {
-	return runQuiet(ctx, p, args...)
 }
 
 // ------------------------------------------------------------ report ---
@@ -120,6 +108,8 @@ func (r Runtime) mcpSetup(address string) string {
 		identity.Say("  Bearer authentication is required. In this client's secret settings, use a separate line from mcp-tokens in the {product} data folder. Keep the token private.")
 }
 
+// runQuiet is what the program at p writes when run with args: its own
+// command, a short while at most.
 func runQuiet(ctx context.Context, p string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

@@ -33,6 +33,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
@@ -94,9 +95,9 @@ type shell struct {
 	stepDown     func()
 	usage        usage // whether anything still needs it (rest.go)
 
-	catalogue string      // the catalogue shown first (catalogue.go)
-	agents    agentSetups // where the person's agent runtimes keep their MCP servers (connectors.go)
-	offers    offers      // packages unpacked aside, waiting for the person's word
+	catalogue     string                                                 // the catalogue shown first (catalogue.go)
+	driverServers func(context.Context, drivers.Driver) []drivers.Server // what a driver reaches (connectors.go)
+	offers        offers                                                 // packages unpacked aside, waiting for the person's word
 }
 
 // activity is one thing that happened, for the person.
@@ -192,7 +193,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 	if err != nil {
 		return nil, err
 	}
-	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), agents: defaultSetups()}
+	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers}
 	if err := s.initReach(); err != nil {
 		return nil, err
 	}
@@ -626,7 +627,7 @@ func (s *shell) workFolder(app, name string) (string, error) {
 		return dir, err
 	}
 	for _, base := range []string{dir, filepath.Dir(dir)} {
-		for _, setting := range []string{".git", ".claude", ".codex", ".agents", ".mcp.json"} {
+		for _, setting := range append([]string{".git"}, drivers.SettingNames()...) {
 			if _, err := os.Lstat(filepath.Join(base, setting)); !errors.Is(err, fs.ErrNotExist) {
 				return "", fs.ErrPermission
 			}

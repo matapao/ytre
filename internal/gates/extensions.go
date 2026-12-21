@@ -160,7 +160,7 @@ func (s *Server) startTask(req *mcp.CallToolRequest, n *graph.Node, r *graph.Req
 	s.bindPrincipal(req, r)
 	var h *Held
 	if s.g.External(n) {
-		r.AskedBy = askedBy(req)
+		r.AskedBy = ClientName(req)
 		h = s.Start(n, r, "")
 	} else {
 		h = s.boxes.newHeld(n.Name, r.Caller, r.Caller)

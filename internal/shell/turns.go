@@ -746,7 +746,7 @@ var appRule = identity.Say("When asked to build or change an app, deliver it ins
 	"Prefer these tools over individual file edits and shell commands. They work with a read-only terminal. Never work around a denied request. " +
 	"Apps have app.json and index.html with local CSS, JavaScript and assets, use relative paths and work offline. " +
 	"Direct external requests are blocked. See app_api for exact HTTPS grants, which require owner approval. " +
-	"For app tasks, send a description and structured context to /shell/work. {product} selects Claude Code or Codex. " +
+	"For app tasks, send a description and structured context to /shell/work. {product} picks the agent runtime. " +
 	"To offer actions to the owner, use registerActions from /.webapps/actions.js with the app's existing handlers. " +
 	"Never create a ChatGPT Page, Site, canvas, hosted preview or sharing link for an app. Never publish elsewhere. " +
 	"Only report a save after {product} confirms it. If local delivery fails, explain the failure. " +

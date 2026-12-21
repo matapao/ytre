@@ -94,6 +94,12 @@ func TestAssistant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.s.remote.mu.Lock()
+	client := r.s.remote.assistants[id].Client
+	r.s.remote.mu.Unlock()
+	if client != "a-chat" { // the name its MCP client gives, never a user agent
+		t.Errorf("client %q", client)
+	}
 	names := map[string]bool{}
 	for _, tl := range tools.Tools {
 		names[tl.Name] = true

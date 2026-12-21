@@ -47,7 +47,7 @@ type Assistant struct {
 	ID        string    `json:"id"`
 	Label     string    `json:"label"`
 	Hash      string    `json:"hash,omitempty"`   // of its secret; the secret is in the chat's address alone
-	Client    string    `json:"client,omitempty"` // what it says it is (its User-Agent), as it last asked
+	Client    string    `json:"client,omitempty"` // the name its MCP client gives itself, as it last asked: display text alone
 	Added     time.Time `json:"added"`
 	Seen      time.Time `json:"seen,omitzero"`
 	savedSeen time.Time // last value successfully written to state.json
@@ -134,7 +134,6 @@ func (rm *remote) serveAssistant(w http.ResponseWriter, r *http.Request, name st
 // chat, and its view of the shell. A removal during authentication grants no
 // session.
 func (rm *remote) dispatchChat(w http.ResponseWriter, r *http.Request, id string) bool {
-	rm.sawAssistant(id, r.UserAgent())
 	srv := rm.assistantServer(id)
 	if srv == nil {
 		return false
@@ -143,19 +142,23 @@ func (rm *remote) dispatchChat(w http.ResponseWriter, r *http.Request, id string
 	return true
 }
 
-// sawAssistant keeps when a chat last asked, and what it says it is: on
-// disk the first time, when that changes, and hourly.
-func (rm *remote) sawAssistant(id, agent string) {
-	agent = textutil.Clip(agent, 160)
+// sawAssistant keeps when a chat last asked, and the name its client gives
+// itself when it gives one: on disk the first time, when that changes, and
+// hourly.
+func (rm *remote) sawAssistant(id, client string) {
+	client = textutil.Clip(client, 160)
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	a := rm.assistants[id]
 	if a == nil {
 		return
 	}
+	if client == "" {
+		client = a.Client
+	}
 	now := time.Now()
-	save := a.savedSeen.IsZero() || a.Client != agent || now.Sub(a.savedSeen) >= time.Hour
-	a.Seen, a.Client = now, agent
+	save := a.savedSeen.IsZero() || a.Client != client || now.Sub(a.savedSeen) >= time.Hour
+	a.Seen, a.Client = now, client
 	if save {
 		if err := rm.saveLocked(); err != nil {
 			slog.Warn("AI chats", "err", err)
@@ -356,6 +359,12 @@ func (rm *remote) assistantServer(id string) *mcp.Server {
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: identity.This.Name, Version: graph.Version},
 		&mcp.ServerOptions{Instructions: assistantInstructions})
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			rm.sawAssistant(id, gates.ClientName(req))
+			return next(ctx, method, req)
+		}
+	})
 	for _, t := range rm.s.assistantTools(id) {
 		srv.AddTool(t.tool, toolHandler(func(_ context.Context, args map[string]any) *mcp.CallToolResult {
 			if t.tool.Name != "app_api" && !rm.approved(id) {

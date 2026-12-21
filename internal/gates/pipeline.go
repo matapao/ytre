@@ -68,7 +68,7 @@ func (s *Server) Dispatch(req *mcp.CallToolRequest, n *graph.Node, args map[stri
 	if refused := s.enter(req, n, r); refused != nil {
 		return refused, nil, r.Arguments
 	}
-	r.AskedBy = askedBy(req)
+	r.AskedBy = ClientName(req)
 	if o == nil {
 		s.bindPrincipal(req, r)
 	} else {
@@ -317,7 +317,7 @@ func (s *Server) answer(req *mcp.CallToolRequest, n *graph.Node, args map[string
 	// question (which a client without a person present may do on its own)
 	// leaves the item to the approvers, and the call stays held.
 	if r != nil && r.Action == "accept" {
-		by := "user, in " + askedBy(req)
+		by := "user, in " + ClientName(req)
 		if _, err := s.boxes.Decide(iid, r.Content["approve"] == true, by, "", nil); err != nil {
 			// A newly added denial leaves the call pending. Do not ask the
 			// same question again. A decision made elsewhere still stands.
@@ -370,14 +370,25 @@ func chainOf(req *mcp.CallToolRequest) []string {
 	return out
 }
 
-func askedBy(req *mcp.CallToolRequest) string {
-	if ci := req.ClientInfo(); ci != nil {
-		if ci.Title != "" {
-			return ci.Title
+// ClientName is the name a caller's MCP client gives itself, its title if it
+// has one: display text, which no routing or grant reads.
+func ClientName(req mcp.Request) string {
+	var ci *mcp.Implementation
+	switch r := req.(type) {
+	case *mcp.ServerRequest[*mcp.InitializeParams]: // before the session keeps them
+		if r.Params != nil {
+			ci = r.Params.ClientInfo
 		}
-		return ci.Name
+	case interface{ ClientInfo() *mcp.Implementation }:
+		ci = r.ClientInfo()
 	}
-	return ""
+	switch {
+	case ci == nil:
+		return ""
+	case ci.Title != "":
+		return ci.Title
+	}
+	return ci.Name
 }
 
 // StartDiscoveries runs the discoveries the graph file configures. Sending

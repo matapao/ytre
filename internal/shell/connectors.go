@@ -2,9 +2,9 @@ package shell
 
 // Connectors, as the person sees them in Settings: every connection, the
 // person's own (yours) and each app's, with the apps that may use it on their
-// behalf; each app with what it uses and what it reaches; and what their own
-// Claude Code and Codex reach, read from their setup without starting any of
-// it. One of those the shell can call (an MCP server at an address) is added
+// behalf; each app with what it uses and what it reaches; and what the
+// drivers they turned on reach, read from the drivers' own config
+// (internal/drivers). One of those the shell can call (an MCP server at an address) is added
 // as the person's own, its address and keys copied by the shell: the page
 // never sees them. One it can't (a program the runtime starts, or the older
 // SSE transport) is shown as only that runtime's. The Assistant adds one too,
@@ -16,11 +16,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -34,11 +31,11 @@ import (
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
-// agentServer is an MCP server the person's own Claude Code or Codex reaches.
+// agentServer is an MCP server one of the person's own drivers reaches.
 type agentServer struct {
-	From   string `json:"from"`            // claude-code | codex
-	Name   string `json:"name"`            // as the runtime names it
-	Where  string `json:"where,omitempty"` // the folder a Claude Code server is for, when not for every folder
+	From   string `json:"from"`            // the driver's kind
+	Name   string `json:"name"`            // as the driver names it
+	Where  string `json:"where,omitempty"` // the folder it is for, when not for every folder
 	URL    string `json:"url,omitempty"`
 	Usable bool   `json:"usable"`        // the shell can call it
 	Why    string `json:"why,omitempty"` // why it can't: command (a program the runtime starts) or sse
@@ -47,116 +44,19 @@ type agentServer struct {
 	headers map[string]string
 }
 
-// agentSetups is where the person's agent runtimes keep their MCP servers.
-type agentSetups struct {
-	claudeFile func() string                                             // Claude Code's settings file
-	codexList  func(ctx context.Context, program string) ([]byte, error) // `codex mcp list --json`, run from its path in Settings
-}
-
-func defaultSetups() agentSetups {
-	return agentSetups{
-		claudeFile: func() string {
-			if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-				return filepath.Join(dir, ".claude.json")
-			}
-			home, _ := os.UserHomeDir()
-			return filepath.Join(home, ".claude.json")
-		},
-		codexList: func(ctx context.Context, program string) ([]byte, error) {
-			if err := drivers.Usable(program); err != nil {
-				return nil, err
-			}
-			rt, _ := drivers.Lookup("codex")
-			out, err := rt.Output(ctx, program, "mcp", "list", "--json")
-			return []byte(out), err
-		},
-	}
-}
-
-// claudeServer is one of Claude Code's MCP servers, as its settings keep it.
-type claudeServer struct {
-	Type    string            `json:"type"`
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers"`
-	Command string            `json:"command"`
-}
-
-// codexServer is one of Codex's MCP servers, as it lists them.
-type codexServer struct {
-	Name      string `json:"name"`
-	Enabled   bool   `json:"enabled"`
-	Transport struct {
-		Type       string            `json:"type"`
-		URL        string            `json:"url"`
-		Headers    map[string]string `json:"http_headers"`
-		BearerEnv  string            `json:"bearer_token_env_var"`
-		EnvHeaders map[string]string `json:"env_http_headers"`
-		Command    string            `json:"command"`
-	} `json:"transport"`
-}
-
-// findInAgents is what the person's Claude Code and Codex reach: a runtime
-// that isn't there, is off, or can't say, adds nothing.
+// findInAgents is what the drivers the person turned on reach: one that
+// isn't there or can't say adds nothing.
 func (s *shell) findInAgents(ctx context.Context) []agentServer {
 	var out []agentServer
-	add := func(f agentServer) {
-		if f.URL != "" && graph.ValidateAddress(f.URL) != nil {
-			f.Usable, f.Why = false, "address"
-		}
-		out = append(out, f)
-	}
-	fromClaude := func(where string, servers map[string]claudeServer) {
-		for name, c := range servers {
-			f := agentServer{From: "claude-code", Name: name, Where: where, URL: c.URL, headers: c.Headers}
-			switch {
-			case c.Command != "" || c.Type == "stdio":
-				f.URL, f.Why = "", "command"
-			case c.Type == "sse":
-				f.Why = "sse"
-			default:
-				f.Usable = c.URL != ""
-			}
-			add(f)
-		}
-	}
 	p := readParts(s.data)
-	on := p.Agents
-	if b, err := os.ReadFile(s.agents.claudeFile()); err == nil && slices.Contains(on, "claude-code") {
-		var cfg struct {
-			MCPServers map[string]claudeServer `json:"mcpServers"`
-			Projects   map[string]struct {
-				MCPServers map[string]claudeServer `json:"mcpServers"`
-			} `json:"projects"`
-		}
-		if json.Unmarshal(b, &cfg) == nil {
-			fromClaude("", cfg.MCPServers)
-			for where, p := range cfg.Projects {
-				fromClaude(where, p.MCPServers)
+	for _, kind := range p.Agents {
+		for _, f := range s.driverServers(ctx, drivers.Driver{Kind: kind, Program: p.Paths[kind]}) {
+			a := agentServer{From: f.Kind, Name: f.Name, Where: f.Where, URL: f.URL, Why: f.Why, headers: f.Headers}
+			a.Usable = a.Why == "" && a.URL != ""
+			if a.URL != "" && graph.ValidateAddress(a.URL) != nil {
+				a.Usable, a.Why = false, "address"
 			}
-		}
-	}
-	if slices.Contains(on, "codex") {
-		var list []codexServer
-		if b, err := s.agents.codexList(ctx, p.Paths["codex"]); err == nil && json.Unmarshal(b, &list) == nil {
-			for _, c := range list {
-				t := c.Transport
-				f := agentServer{From: "codex", Name: c.Name, URL: t.URL, headers: map[string]string{}}
-				maps.Copy(f.headers, t.Headers)
-				for k, env := range t.EnvHeaders {
-					if v := os.Getenv(env); v != "" {
-						f.headers[k] = v
-					}
-				}
-				if v := os.Getenv(t.BearerEnv); t.BearerEnv != "" && v != "" {
-					f.headers["Authorization"] = "Bearer " + v
-				}
-				if t.Command != "" || t.Type == "stdio" {
-					f.URL, f.Why = "", "command"
-				} else {
-					f.Usable = t.URL != ""
-				}
-				add(f)
-			}
+			out = append(out, a)
 		}
 	}
 	have := map[string]bool{}
@@ -364,12 +264,12 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 				return f.From == body.From && f.Name == body.Name && f.Where == body.Where
 			})
 			if i < 0 {
-				writeJSON(w, 404, map[string]any{"error": "Claude Code and Codex don't reach that one now"})
+				writeJSON(w, 404, map[string]any{"error": cmp.Or(drivers.Name(body.From), "No driver") + " doesn't reach that one now"})
 				return
 			}
 			f := list[i]
 			if !f.Usable {
-				writeJSON(w, 400, map[string]any{"error": identity.Say("{product} can't call that one: only Claude Code or Codex reaches it")})
+				writeJSON(w, 400, map[string]any{"error": identity.Say("{product} can't call that one: only " + drivers.Name(f.From) + " reaches it")})
 				return
 			}
 			v, err = s.addConnector(f.Name, f.URL, "", nil, f.headers, f.From, true)

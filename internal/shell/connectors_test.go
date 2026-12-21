@@ -5,44 +5,36 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 )
 
-// agentsReach makes the shell read fakes for the person's Claude Code and
-// Codex: an MCP server at srv for each, as both keep them, beside ones the
-// shell can't call.
-func (e *shellEnv) agentsReach(t *testing.T, srv string) {
-	t.Helper()
-	file := filepath.Join(t.TempDir(), ".claude.json")
-	cfg := map[string]any{
-		"mcpServers": map[string]any{
-			"fake":  map[string]any{"type": "http", "url": srv, "headers": map[string]string{"X-Key": "claude-secret"}},
-			"local": map[string]any{"type": "stdio", "command": "some-server"},
-			"old":   map[string]any{"type": "sse", "url": "https://old.example.test/sse"},
-		},
-		"projects": map[string]any{"/work/site": map[string]any{"mcpServers": map[string]any{
-			"plain": map[string]any{"type": "http", "url": "http://example.test/mcp"},
-		}}},
-	}
-	b, _ := json.Marshal(cfg)
-	if err := os.WriteFile(file, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	codex, _ := json.Marshal([]map[string]any{
-		{"name": "books", "enabled": true, "transport": map[string]any{"type": "streamable_http", "url": srv + "/books",
-			"http_headers": map[string]string{"X-Key": "codex-secret"}}},
-		{"name": "files", "enabled": true, "transport": map[string]any{"type": "stdio", "command": "files-server"}},
-	})
-	e.s.agents = agentSetups{
-		claudeFile: func() string { return file },
-		codexList:  func(context.Context, string) ([]byte, error) { return codex, nil },
+// agentsReach gives the shell what the person's drivers reach, as
+// internal/drivers reads it from their config: an MCP server at srv for
+// each, beside ones the shell can't call.
+func (e *shellEnv) agentsReach(srv string) {
+	e.s.driverServers = func(_ context.Context, d drivers.Driver) []drivers.Server {
+		switch d.Kind {
+		case "claude-code":
+			return []drivers.Server{
+				{Kind: d.Kind, Name: "fake", URL: srv, Headers: map[string]string{"X-Key": "claude-secret"}},
+				{Kind: d.Kind, Name: "local", Why: "command"},
+				{Kind: d.Kind, Name: "old", URL: "https://old.example.test/sse", Why: "sse"},
+				{Kind: d.Kind, Name: "plain", Where: "/work/site", URL: "http://example.test/mcp"},
+			}
+		case "codex":
+			return []drivers.Server{
+				{Kind: d.Kind, Name: "books", URL: srv + "/books", Headers: map[string]string{"X-Key": "codex-secret"}},
+				{Kind: d.Kind, Name: "files", Why: "command"},
+			}
+		}
+		return nil
 	}
 }
 
@@ -70,7 +62,7 @@ func TestConnectorsFromAgents(t *testing.T) {
 	srv := fakeMCP()
 	t.Cleanup(srv.Close)
 	e := newShell(t)
-	e.agentsReach(t, srv.URL)
+	e.agentsReach(srv.URL)
 	res, body := e.do("GET", "/shell/connectors/found", "", nil)
 	if res.StatusCode != 200 || strings.Contains(body, "secret") {
 		t.Fatalf("found: %d %s", res.StatusCode, body)
@@ -267,7 +259,7 @@ func TestAgentConnectorAddressAndChanges(t *testing.T) {
 	t.Cleanup(srv.Close)
 	e := newShell(t)
 	address := srv.URL + "/private-fixture?path=hidden-fixture"
-	e.agentsReach(t, address)
+	e.agentsReach(address)
 	check := func(method, path, payload string, status int) string {
 		t.Helper()
 		res, body := e.do(method, path, payload, nil)

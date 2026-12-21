@@ -142,10 +142,7 @@ func TestAgentsOff(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fakeDriver(t, e), "go"), []byte("unexpected\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e.s.agents = agentSetups{
-		claudeFile: func() string { return filepath.Join(e.data, partsFile) },
-		codexList:  func(context.Context, string) ([]byte, error) { t.Error("Codex was asked"); return nil, nil },
-	}
+	e.s.driverServers = func(context.Context, drivers.Driver) []drivers.Server { t.Error("a driver was asked"); return nil }
 	e.drive()
 	app := e.as("demo", nil)
 	if res, _ := e.do("POST", "/shell/work", `{"description":"test"}`, app); res.StatusCode != 503 {

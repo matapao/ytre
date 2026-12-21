@@ -7,8 +7,7 @@ import (
 
 func TestPrivateRuntimeDiagnostics(t *testing.T) {
 	probe := fakeDriver(t, "codex", "echo fixture-out\necho fixture-err >&2\nexit 1")
-	rt, _ := Lookup("codex")
-	if out, err := rt.Output(t.Context(), probe.Program); out != "" || err == nil || strings.Contains(err.Error(), "fixture-") {
+	if out, err := runQuiet(t.Context(), probe.Program); out != "" || err == nil || strings.Contains(err.Error(), "fixture-") {
 		t.Fatal("failed probe exposed diagnostics")
 	}
 	for _, tc := range []struct{ kind, script string }{

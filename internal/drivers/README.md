@@ -4,6 +4,8 @@ Starts the drivers ytre coordinates for gen and reports what they do. A driver i
 
 Each turn goes to the first driver, in the person's order, whose program is at its path; a session goes on with the driver that started it ([runtimes.go](runtimes.go)). Callers name gen and never learn which driver answered.
 
+It also says which MCP servers a driver the person turned on reaches, from the driver's own config: Claude Code's settings file, or what `codex mcp list --json` prints when run from the path in Settings ([servers.go](servers.go)). It starts nothing else to find out, and the shell copies the keys without showing them. It names the files and folders a driver reads in the folder it works in, which the shell keeps out of an app's folders. No package outside this one names a driver.
+
 It starts the program headless. The prompt goes in on its input, and its events come out as lines of JSON. ytre sets what the turn needs and nothing more:
 
 | | Claude Code | Codex |
@@ -33,4 +35,4 @@ Everything else comes from the person's own config for the driver: its sandbox, 
 - promise a sandbox: a driver's built-in tools run as the person's account on the computer, under the limits the driver itself and the person's config for it set;
 - check how a driver started.
 
-**Proved by** `headless_test.go` (arguments, token, input, files), `pick_test.go` (the order), `stream_test.go` (completion, errors), `progress_test.go`, `subagents_test.go`, `command_privacy_test.go` and `command_windows_test.go`. A fake plays the driver. Signed-in drivers are tried by hand.
+**Proved by** `headless_test.go` (arguments, token, input, files), `pick_test.go` (the order), `servers_test.go` (what a driver reaches), [kinds_test.go](../../kinds_test.go) at the root (no driver named outside this package), `stream_test.go` (completion, errors), `progress_test.go`, `subagents_test.go`, `command_privacy_test.go` and `command_windows_test.go`. A fake plays the driver. Signed-in drivers are tried by hand.
