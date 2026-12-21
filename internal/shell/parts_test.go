@@ -121,7 +121,7 @@ func TestChooseParts(t *testing.T) {
 	if err := os.WriteFile(program, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if res, b := e.do("PUT", "/shell/parts", `{"agents":{"claude-code":true},"paths":{"claude-code":"`+program+`"}}`, nil); res.StatusCode != 200 {
+	if res, b := e.do("PUT", "/shell/parts", `{"agents":{"claude-code":true},"paths":{"claude-code":`+quoted(program)+`}}`, nil); res.StatusCode != 200 {
 		t.Fatalf("on again: %d %s", res.StatusCode, b)
 	}
 	if _, b := e.do("GET", "/shell/work", "", app()); strings.TrimSpace(b) != `{"available":true}` {
