@@ -8,7 +8,7 @@ A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A nod
 
 **Promises**
 
-- `Plan` makes the whole request before anything is sent. What it returns is what the person sees and what goes out.
+- `Plan` makes the whole request before anything is sent. What it returns is what the person sees and what goes out. `Inside` makes the same for a call that stays on the person's devices but waits for them: its digest is the SHA-256 of its exact bytes, and the graph never sends it.
 - A call counts as a read only where the kind can tell, such as an HTTP GET. A service's own word for it isn't enough, but can make a read count as a change.
 - A replacement or a discovery is taken whole or not at all. Two tools that would share a name are refused.
 - No client starts a program. A graph that names one, as an agent runtime or as an MCP server run as a command, is refused.
@@ -23,4 +23,4 @@ A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A nod
 
 **Doesn't** decide whether a call may be made, or keep anything on disk.
 
-**Proved by** `kinds_test.go`, `channels_test.go`, `registration_test.go`, `safety_test.go`, `encoded_test.go` and `fuzz_test.go`.
+**Proved by** `kinds_test.go`, `channels_test.go`, `registration_test.go`, `safety_test.go`, `encoded_test.go`, `request_test.go` and `fuzz_test.go`.

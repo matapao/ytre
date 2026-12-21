@@ -7,6 +7,8 @@ package graph
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -75,7 +77,28 @@ type Request struct {
 	conn     conn
 	timeout  time.Duration
 	spec     json.RawMessage // discovery spec, for reading what was found
+	inside   func() bool     // a call that stays on the person's devices: whether it may still go
 }
+
+// Inside is a call that stays on the person's devices but waits for them,
+// such as an app's turn calling an operation of the app's that deletes or
+// reaches outside, as a request the gates hold. node is the tool's name,
+// owner the app that serves it, and body the exact request, whose SHA-256
+// is the digest the person approves. current says whether it may still go.
+func Inside(node, owner, service, summary string, args map[string]any, body []byte, effect string, current func() bool) *Request {
+	sum := sha256.Sum256(body)
+	r := &Request{Node: node, Owner: owner, Kind: "operation", Line: "tools/call " + node, Service: service, Summary: summary,
+		Effect: effect, Digest: hex.EncodeToString(sum[:]), Target: digest([]any{"operation", node, owner}),
+		lifetime: context.Background(), inside: current}
+	r.Arguments, _ = Redact(args).(map[string]any)
+	r.Payload = map[string]any{"arguments": r.Arguments}
+	r.Secret = digest(args) != digest(r.Arguments)
+	r.Action = map[string]string{"read": "Look up", "write": "Change", "destructive write": "Delete or overwrite"}[effect]
+	return r
+}
+
+// IsInside says whether r stays on the person's devices (Inside).
+func (r *Request) IsInside() bool { return r.inside != nil }
 
 // Origin is where a call in the gates comes from: an app's turn.
 type Origin struct {
@@ -279,6 +302,9 @@ func effectOf(n *Node, kindReadOnly bool) string {
 // Current checks the original grant and generation, even when a new definition
 // with the very same name now exists.
 func (r *Request) Current() bool {
+	if r.inside != nil {
+		return r.inside() && (r.Origin == nil || r.Origin.CanSend == nil || r.Origin.CanSend())
+	}
 	if r.client == nil || r.account != accountOf(r.client) || !maps.Equal(r.client.headers, r.client.resolvedHeaders()) ||
 		r.client.CanSend != nil && !r.client.CanSend() {
 		return false
@@ -309,6 +335,9 @@ func (r *Request) OnWithdrawal(f func()) func() bool {
 
 // SendContext transmits only the plan whose bytes and target were approved.
 func (r *Request) SendContext(parent context.Context) (*Outcome, error) {
+	if r.inside != nil {
+		return nil, fmt.Errorf("a call that stays inside is sent by its caller")
+	}
 	if !r.Current() || digest([]any{r.Target, r.wire}) != r.Digest {
 		return nil, fmt.Errorf("grant or tool changed, request cancelled")
 	}

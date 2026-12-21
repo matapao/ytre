@@ -90,6 +90,9 @@ func (s *Server) Dispatch(req *mcp.CallToolRequest, n *graph.Node, args map[stri
 // in the outbox, planned anew, so that what they approve is what is sent.
 func (s *Server) editOutbox(cur BoxItem, args map[string]any) (*graph.Request, error) {
 	old := cur.Request
+	if old.IsInside() {
+		return nil, errors.New("an operation's call is approved or declined as it is")
+	}
 	if cur.Box != "outbox" || cur.Status != "pending" || old.Discover || !old.Current() {
 		return nil, errors.New("the original call is no longer pending or cannot be edited")
 	}
@@ -155,6 +158,57 @@ func (s *Server) Start(n *graph.Node, r *graph.Request, outboxBy string) *Held {
 		_, _ = s.boxes.Decide(ob.ID, true, outboxBy, "", nil)
 	}
 	s.boxes.run(h, func() { s.pipeline(h, n, r, ob.ID) })
+	return h
+}
+
+// HoldInside holds a call that stays on the person's devices (graph.Inside)
+// until the person decides, and then sends it with send, which sends the
+// bytes r's digest covers and nothing else. Only the person or the person's
+// rules decide it. Its answer comes from the person's own devices and goes
+// to the caller with no inbox.
+func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.CallToolResult) *Held {
+	r.Caller = cmp.Or(r.Caller, "operator")
+	owner := r.Caller
+	if o := r.Origin; o != nil {
+		if o.App != "" {
+			r.Caller = "app:" + o.App
+		} else {
+			r.Caller = cmp.Or(o.Turn, r.Caller)
+		}
+		owner = cmp.Or(o.Turn, r.Caller)
+	}
+	h := s.boxes.newHeldFor(r.Node, owner, r.Caller, r.Owner)
+	if h.ID == "" {
+		return h
+	}
+	if !r.Current() {
+		s.boxes.set(h, "cancelled", ErrorResult("The operation or its permission changed. Nothing was sent."))
+		return h
+	}
+	ob := s.boxes.Hold(h, "waiting in the outbox; nothing has been sent", "outbox", r, nil, nil)
+	if ob == nil {
+		return h
+	}
+	s.boxes.run(h, func() {
+		if ok, _ := s.boxes.Wait(ob.ID); !ok {
+			it, _ := s.boxes.Get(ob.ID)
+			s.boxes.set(h, "declined in the outbox",
+				ErrorResult("%s: the call was declined (%s, by %s); nothing was sent.", r.Node, ob.ID, it.DecidedBy))
+			return
+		}
+		if !r.Current() {
+			s.boxes.set(h, "cancelled", ErrorResult("The operation or its permission changed. Nothing was sent."))
+			return
+		}
+		if !s.boxes.sending(h, ob.ID) {
+			return
+		}
+		res := send(h.ctx)
+		if h.ctx.Err() != nil {
+			return
+		}
+		s.boxes.set(h, "delivered", res)
+	})
 	return h
 }
 

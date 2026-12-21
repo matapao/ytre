@@ -36,6 +36,28 @@ type Annotations struct {
 	OpenWorldHint   *bool `json:"openWorldHint,omitempty"`
 }
 
+// Waits says whether a call to op from outside its app's pages waits for the
+// person: op says it deletes or overwrites (destructiveHint, unless it only
+// reads), or that it reaches outside the person's devices (openWorldHint).
+// An operation that says neither is called as granted.
+func (op *Operation) Waits() bool {
+	a := op.Annotations
+	return a != nil && (op.Effect() == "destructive write" || a.OpenWorldHint != nil && *a.OpenWorldHint)
+}
+
+// Effect is what a call to op does, as the person is shown it: read, write
+// or destructive write.
+func (op *Operation) Effect() string {
+	a := op.Annotations
+	switch {
+	case a != nil && a.ReadOnlyHint != nil && *a.ReadOnlyHint:
+		return "read"
+	case a != nil && a.DestructiveHint != nil && *a.DestructiveHint:
+		return "destructive write"
+	}
+	return "write"
+}
+
 // MaxOperations is how many operations one app may declare.
 const MaxOperations = 128
 

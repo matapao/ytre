@@ -47,7 +47,11 @@ func newHost(t *testing.T, set ...func(*Pages)) *host {
 		if !ok || (app != "notes" && app != "other") {
 			return Identity{}, false
 		}
-		return Identity{App: app, From: "stamp-" + page, Key: token}, true
+		grant := AppGrant(app)
+		if strings.HasPrefix(page, "reader") { // a page that may call copy, and nothing else
+			grant = CallGrant(app, "copy")
+		}
+		return Identity{App: app, Grant: grant, From: "stamp-" + page, Key: token}, true
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{Protocol}})
@@ -564,5 +568,104 @@ func TestEachCallRunsOnce(t *testing.T) {
 	}
 	if offers != calls {
 		t.Fatalf("%d calls ran %d times", calls, offers)
+	}
+}
+
+// A page does what its grant names and nothing else: one that may call copy
+// serves nothing, follows nothing and calls nothing else; a caller from
+// outside the pages likewise.
+func TestGrants(t *testing.T) {
+	h := newHost(t)
+	h.mu.Lock()
+	h.state["notes"] = []byte(`{"type":"webapps.state.changed"}`)
+	h.mu.Unlock()
+	holder := h.open(t, "notes/a")
+	reader := h.open(t, "notes/reader")
+	if got := holder.serve("add", "copy"); got != "add,copy" {
+		t.Fatalf("the app's page serves %q", got)
+	}
+	if got := reader.serve("add", "copy"); got != "" {
+		t.Fatalf("a page that may only call serves %q", got)
+	}
+	reader.send(head{Op: "follow"}, nil)
+	reader.send(head{Op: "call", ID: "p1", Name: "notes.add", Version: version}, request("notes.add", "k"))
+	if m := reader.expect("failed"); m.h.Code != "refused" || m.h.ID != "p1" {
+		t.Fatalf("add: %+v (the state came first if it was followed)", m.h)
+	}
+	reader.send(head{Op: "call", ID: "p2", Name: "notes.copy", Version: version}, request("notes.copy", "k"))
+	o := holder.expect("offer")
+	holder.send(head{Op: "take", ID: o.h.ID}, nil)
+	holder.expect("run")
+	holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{}`))
+	if m := reader.expect("result"); m.h.ID != "p2" {
+		t.Fatalf("copy: %+v", m.h)
+	}
+	h.pages.Changed("notes", []byte(`{"type":"webapps.state.changed","n":2}`))
+	reader.send(head{Op: "call", ID: "p3", Name: "notes.add", Version: version}, request("notes.add", "k"))
+	if m := reader.expect("failed"); m.h.ID != "p3" {
+		t.Fatalf("a change reached a page that may not follow: %+v %s", m.h, m.body)
+	}
+
+	ctx := t.Context()
+	for _, g := range []Grant{{}, CallGrant("notes", "copy"), AppGrant("other")} {
+		if _, err := h.pages.Call(ctx, g, "notes", "add", "stamp-outside", request("notes.add", "k")); err == nil {
+			t.Errorf("%+v called notes.add", g)
+		} else if code, _ := Failed(err); code != "refused" {
+			t.Errorf("%+v: %v", g, err)
+		}
+	}
+}
+
+// One caller has at most maxCallerOps calls under way; the next is refused
+// as busy, and another caller isn't held back.
+func TestCallerLimit(t *testing.T) {
+	h := newHost(t)
+	holder := h.open(t, "notes/a")
+	holder.serve("copy")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	grant := CallGrant("notes", "copy")
+	done := make(chan error, maxCallerOps)
+	for range maxCallerOps {
+		go func() {
+			_, err := h.pages.Call(ctx, grant, "notes", "copy", "stamp-busy", request("notes.copy", "k"))
+			done <- err
+		}()
+	}
+	for runs := 0; runs < maxCallerOps; {
+		switch m := holder.next(); m.h.Op {
+		case "offer":
+			holder.send(head{Op: "take", ID: m.h.ID}, nil)
+		case "run":
+			runs++
+		default:
+			t.Fatalf("%+v", m.h)
+		}
+	}
+	if _, err := h.pages.Call(ctx, grant, "notes", "copy", "stamp-busy", request("notes.copy", "k")); err == nil {
+		t.Fatal("one more call went")
+	} else if code, _ := Failed(err); code != "busy" {
+		t.Fatal(err)
+	}
+	// The first page has as many calls as a page may have: another serves.
+	second := h.open(t, "notes/c")
+	second.serve("copy")
+	other := make(chan error, 1)
+	go func() {
+		_, err := h.pages.Call(ctx, grant, "notes", "copy", "stamp-other", request("notes.copy", "k"))
+		other <- err
+	}()
+	o := second.expect("offer")
+	second.send(head{Op: "take", ID: o.h.ID}, nil)
+	second.expect("run")
+	second.send(head{Op: "result", ID: o.h.ID}, []byte(`{}`))
+	if err := <-other; err != nil {
+		t.Fatalf("another caller: %v", err)
+	}
+	cancel()
+	for range maxCallerOps {
+		if err := <-done; err == nil {
+			t.Error("a call went on after it was cancelled")
+		}
 	}
 }

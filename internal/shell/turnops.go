@@ -73,15 +73,34 @@ func (ts *turns) operation(ctx context.Context, t *turn, op *operations.Operatio
 	quoted, _ := json.Marshal(name)
 	body := slices.Concat([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":`), quoted,
 		[]byte(`,"arguments":`), raw, []byte(`,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`))
-	ctx, cancel := context.WithTimeout(ctx, maxWait*time.Second)
-	defer cancel()
-	answer, err := ts.s.ops.Call(ctx, app, op.Name, ts.s.stamp(app, "turn\x00"+t.ID), body)
-	if err != nil {
-		_, text := operations.Failed(err)
-		out = errorResult("%s: %s.", name, text)
+	grant, from := operations.CallGrant(app, t.spec.Operations...), ts.s.stamp(app, "turn\x00"+t.ID)
+	call := func(ctx context.Context) *mcp.CallToolResult {
+		ctx, cancel := context.WithTimeout(ctx, maxWait*time.Second)
+		defer cancel()
+		answer, err := ts.s.ops.Call(ctx, grant, app, op.Name, from, body)
+		if err != nil {
+			_, text := operations.Failed(err)
+			return errorResult("%s: %s.", name, text)
+		}
+		return operationResult(op, answer)
+	}
+	if !op.Waits() {
+		out = call(ctx)
 		return out
 	}
-	out = operationResult(op, answer)
+	// It waits for the person, who approves these exact bytes.
+	service := app
+	if a, ok := ts.s.installed(app); ok && a.Name != "" {
+		service = a.Name
+	}
+	generation := ts.s.appHost(app)
+	r := graph.Inside(name, app, service, op.Description, args, body, op.Effect(), func() bool {
+		a, ok := ts.s.installed(app)
+		return ok && ts.s.appHost(app) == generation && slices.ContainsFunc(a.operations, func(o operations.Operation) bool { return o.Name == op.Name })
+	})
+	r.Origin = &graph.Origin{App: app, Folder: t.spec.Folder, Turn: t.ID, Device: t.spec.device}
+	h := ts.s.srv.HoldInside(r, call)
+	out = ts.awaitHeld(ctx, t, h.ID, maxWait*time.Second)
 	return out
 }
 

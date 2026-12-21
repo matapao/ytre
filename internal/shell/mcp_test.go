@@ -2,6 +2,8 @@ package shell
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,9 +13,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 )
 
@@ -363,5 +367,127 @@ func TestTurnCallsItsAppsOperation(t *testing.T) {
 	}
 	if tools2 != 5 {
 		t.Errorf("tool events: %d, want 5", tools2)
+	}
+}
+
+// heldBy waits for the turn to say that a call of its waits for the person,
+// after its events from after on, and gives the item and where it said so.
+func heldBy(t *testing.T, tr *turn, after int) (string, int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() {
+		tr.mu.Lock()
+		tr.cond.Broadcast()
+		tr.mu.Unlock()
+	})
+	defer stop()
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	for i := after; ; i++ {
+		for i >= len(tr.events) {
+			if ctx.Err() != nil {
+				t.Fatal("the turn says nothing waits")
+			}
+			tr.cond.Wait()
+		}
+		var said struct{ Held string }
+		if ev := tr.events[i]; ev.Name == "activity" && json.Unmarshal(ev.Data, &said) == nil && said.Held != "" {
+			return said.Held, i + 1
+		}
+	}
+}
+
+// A turn's call to an operation that deletes or overwrites waits for the
+// person, who approves the exact bytes the page then gets; the app's own page
+// can't approve it, and a declined call reaches no page. One that only reads
+// goes at once.
+func TestTurnOperationWaitsForThePerson(t *testing.T) {
+	e := newShell(t)
+	src := t.TempDir()
+	app := `{"id":"tidy","name":"Tidy","version":"1.0.0","operations":[
+		{"name":"clear","description":"Clears the list.","inputSchema":{"type":"object","properties":{"idempotencyKey":{"type":"string"}},"required":["idempotencyKey"]},
+		 "outputSchema":{"type":"object"},"annotations":{"destructiveHint":true}},
+		{"name":"tally","description":"Counts the list.","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true,"openWorldHint":false}}]}`
+	for name, body := range map[string]string{"app.json": app, "index.html": "<p>tidy</p>"} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := installFolder(e.data, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.reloadApp("tidy"); err != nil {
+		t.Fatal(err)
+	}
+	tr := &turn{ID: "turn-tidy", spec: turnSpec{App: "tidy", Operations: []string{"clear", "tally"}}}
+	cs := connectMCP(t, e, serveTurn(t, e, tr))
+	holder, _ := opOpen(t, e, "tidy")
+	holder.send(opMsg{Op: "serve", Names: []string{"clear", "tally"}})
+	holder.expect("serving")
+	answer := []byte(`{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[],"structuredContent":{}}}`)
+	call := func(name, args string) chan *mcp.CallToolResult {
+		results := make(chan *mcp.CallToolResult, 1)
+		go func() {
+			res, err := cs.CallTool(context.WithoutCancel(t.Context()), &mcp.CallToolParams{Name: name, Arguments: json.RawMessage(args)})
+			if err != nil {
+				res = &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}
+			}
+			results <- res
+		}()
+		return results
+	}
+
+	// A read goes at once.
+	results := call("tidy.tally", `{}`)
+	o := holder.expect("offer")
+	holder.send(opMsg{Op: "take", ID: o.ID})
+	holder.expect("run")
+	holder.send(opMsg{Op: "result", ID: o.ID, body: answer})
+	if res := <-results; res.IsError {
+		t.Fatalf("tally: %+v", res)
+	}
+
+	// A clear waits, and the app's page can't let it through.
+	results = call("tidy.clear", `{"idempotencyKey":"k1"}`)
+	id, seen := heldBy(t, tr, 0)
+	_, b := e.do("GET", "/boxes/"+id, "", nil)
+	var item gates.BoxItem
+	if err := json.Unmarshal([]byte(b), &item); err != nil || item.Node != "tidy.clear" || item.Box != "outbox" ||
+		item.Request.Kind != "operation" || item.Request.Effect != "destructive write" || item.App != "tidy" {
+		t.Fatalf("held: %s", b)
+	}
+	if res, b := e.do("POST", "/boxes/"+id+"/approve", `{}`, e.as("tidy", nil)); res.StatusCode != 403 {
+		t.Fatalf("the app approved its turn's call: %d %s", res.StatusCode, b)
+	}
+	if res, b := e.do("POST", "/boxes/"+id+"/approve", `{"arguments":{"idempotencyKey":"k2"}}`, nil); res.StatusCode != 409 {
+		t.Fatalf("edited: %d %s", res.StatusCode, b)
+	}
+	if res, b := e.do("POST", "/boxes/"+id+"/approve", `{}`, nil); res.StatusCode != 200 {
+		t.Fatalf("approving: %d %s", res.StatusCode, b)
+	}
+	o = holder.expect("offer")
+	holder.send(opMsg{Op: "take", ID: o.ID})
+	run := holder.expect("run")
+	if sum := sha256.Sum256(run.body); hex.EncodeToString(sum[:]) != item.Request.Digest || !strings.Contains(string(run.body), `"idempotencyKey":"k1"`) {
+		t.Fatalf("the page got other bytes than were approved: %s", run.body)
+	}
+	holder.send(opMsg{Op: "result", ID: o.ID, body: answer})
+	if res := <-results; res.IsError {
+		t.Fatalf("clear: %+v", res)
+	}
+
+	// Declined, it reaches no page.
+	results = call("tidy.clear", `{"idempotencyKey":"k3"}`)
+	id, _ = heldBy(t, tr, seen)
+	if res, b := e.do("POST", "/boxes/"+id+"/reject", `{}`, nil); res.StatusCode != 200 {
+		t.Fatalf("declining: %d %s", res.StatusCode, b)
+	}
+	if res := <-results; !res.IsError {
+		t.Fatalf("declined, it went: %+v", res)
+	}
+	holder.send(opMsg{Op: "serve", Names: []string{"clear", "tally"}})
+	if m := holder.expect("serving"); m.Op != "serving" {
+		t.Fatalf("the page got %+v", m)
 	}
 }

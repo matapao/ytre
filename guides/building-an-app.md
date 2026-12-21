@@ -8,7 +8,8 @@ An app is a folder with `index.html`, its local assets and an `app.json` manifes
 
 Use a lowercase ID with letters, digits and dashes. Reserve `shell` for ytre.
 Bundle the assets the page needs offline. Add `graph` for tools, `https` for exact network grants and
-`operations` for what the app’s pages can do, as MCP tools.
+`operations` for what the app’s pages can do, as MCP tools. An app’s turn calls one marked `destructiveHint`
+or `openWorldHint` only once the person approves it.
 A maker lock (`"editable": false`) allows only newer versions from the original source.
 Read the app token from the URL fragment and send `Authorization: Bearer <token>` only to the
 app’s own origin. The [app API](../internal/shell/apptools.go) describes the available operations.

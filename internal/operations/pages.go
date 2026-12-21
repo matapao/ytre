@@ -14,8 +14,8 @@ package operations
 //
 // A page says which of its app's operations it holds (serve, the whole
 // list). A call to one is offered to the page that said so last; a page
-// that doesn't take it within 5 seconds is passed over. A page may call its
-// own app's operations, and follow its own app's state.
+// that doesn't take it within 5 seconds is passed over. What a page may
+// call, serve and follow is its identity's grant (grants.go).
 
 import (
 	"bytes"
@@ -63,6 +63,7 @@ const (
 	maxSessions    = 256
 	appSessions    = 64
 	maxPageOps     = 64 // calls a page has waiting for it at once
+	maxCallerOps   = 64 // calls one identity has under way at once, by its stamp
 	maxDeadline    = int64(time.Hour / time.Millisecond)
 )
 
@@ -85,6 +86,7 @@ type Conn interface {
 // Identity is who a page is, as the server found from its token.
 type Identity struct {
 	App     string      // the app whose page it is
+	Grant   Grant       // what it may call, serve and follow
 	From    string      // its stamp on what it sends
 	Key     string      // the same for every connection of the same page's identity: a session resumes only under it
 	Current func() bool // whether it may still be used; nil for always
@@ -99,8 +101,9 @@ type Pages struct {
 	apps    map[string]*appOps
 	byID    map[string]*session
 	closed  bool
-	unacked atomic.Int64  // bytes every session keeps until acknowledged
-	serves  atomic.Uint64 // counts serve messages, so the latest holder goes first
+	unacked atomic.Int64   // bytes every session keeps until acknowledged
+	serves  atomic.Uint64  // counts serve messages, so the latest holder goes first
+	calling map[string]int // calls under way, by the caller's stamp
 
 	grace    time.Duration // a session away this long ends
 	takeWait time.Duration // a page that doesn't take an offer is passed over
@@ -116,7 +119,7 @@ type appOps struct {
 // New serves pages. state is the app's current state event, which a page
 // that follows gets first.
 func New(state func(app string) []byte) *Pages {
-	return &Pages{state: state, apps: map[string]*appOps{}, byID: map[string]*session{},
+	return &Pages{state: state, apps: map[string]*appOps{}, byID: map[string]*session{}, calling: map[string]int{},
 		grace: 60 * time.Second, takeWait: 5 * time.Second}
 }
 
@@ -200,7 +203,7 @@ func (p *Pages) Changed(app string, event []byte) {
 	p.mu.Lock()
 	var following []*session
 	for _, s := range p.byID {
-		if s.who.App == app {
+		if s.who.App == app && s.who.Grant.MayFollow(app) {
 			following = append(following, s)
 		}
 	}
@@ -677,7 +680,7 @@ func (s *session) handle(h head, body []byte) bool {
 
 func (s *session) startFollowing() {
 	s.mu.Lock()
-	if s.following || s.ended {
+	if s.following || s.ended || !s.who.Grant.MayFollow(s.who.App) {
 		s.mu.Unlock()
 		return
 	}
@@ -698,7 +701,7 @@ func (s *session) served() []string {
 	if a == nil {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(s.serving), func(n string) bool { return a.ops[n] == nil })
+	return slices.DeleteFunc(slices.Clone(s.serving), func(n string) bool { return a.ops[n] == nil || !s.who.Grant.MayServe(a.id, n) })
 }
 
 // holders are the sessions that hold app's operation, the one that said so
@@ -716,7 +719,7 @@ func (p *Pages) holders(app, name string) []*session {
 		return nil
 	}
 	for _, s := range p.byID {
-		if s.who.App != app {
+		if s.who.App != app || !s.who.Grant.MayServe(app, name) {
 			continue
 		}
 		s.mu.Lock()
@@ -757,10 +760,14 @@ type delivery struct {
 	out  io.Writer
 }
 
-// Call is a call to app's operation from outside its pages, by the caller
-// from stamps: body is its MCP request, and the answer the JSON-RPC response
-// of the page that carried it out, as the page sent it.
-func (p *Pages) Call(ctx context.Context, app, name, from string, body []byte) ([]byte, error) {
+// Call is a call to app's operation from outside its pages, by a caller
+// with grant, whose stamp is from: body is its MCP request, and the answer
+// the JSON-RPC response of the page that carried it out, as the page sent
+// it.
+func (p *Pages) Call(ctx context.Context, grant Grant, app, name, from string, body []byte) ([]byte, error) {
+	if !grant.MayCall(app, name) {
+		return nil, &failure{"refused", "this caller may not call it"}
+	}
 	if len(body) > maxBody {
 		return nil, &failure{"invalid", "the arguments are too large"}
 	}
@@ -768,8 +775,22 @@ func (p *Pages) Call(ctx context.Context, app, name, from string, body []byte) (
 }
 
 // offer is a call to app's operation, offered to each page that holds it
-// until one takes it.
+// until one takes it. One caller has at most maxCallerOps under way.
 func (p *Pages) offer(ctx context.Context, app, name string, r *delivery) ([]byte, error) {
+	p.mu.Lock()
+	if p.calling[r.from] >= maxCallerOps {
+		p.mu.Unlock()
+		return nil, &failure{"busy", "too many calls at once"}
+	}
+	p.calling[r.from]++
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		if p.calling[r.from]--; p.calling[r.from] == 0 {
+			delete(p.calling, r.from)
+		}
+		p.mu.Unlock()
+	}()
 	holders := p.holders(app, name)
 	if len(holders) == 0 {
 		return nil, &failure{"nobody", "no page holds this operation now"}
@@ -916,7 +937,7 @@ func (s *session) pageCalls(h head, body []byte) bool {
 		}()
 		var res []byte
 		var err error
-		if app != s.who.App {
+		if !s.who.Grant.MayCall(app, op) {
 			err = &failure{"refused", "this page may not call it"}
 		} else {
 			res, err = s.p.offer(ctx, app, op, r)

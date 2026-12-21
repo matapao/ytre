@@ -172,8 +172,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 			d.device, _ = r.Context().Value(deviceKey{}).(string)
 			// A page can't show that the person agreed. It may let its own
 			// app's tools through, or stop any of its calls. What goes out on
-			// the person's authority waits for the person.
-			if action != "reject" && who != "" && cur.Request.Owner != who {
+			// the person's authority, and an app's operation called by its
+			// turn, waits for the person.
+			if action != "reject" && who != "" && (cur.Request.Owner != who || cur.Request.IsInside()) {
 				WriteJSON(w, 403, map[string]any{"error": identity.Say("only the person can approve this, in {product}")})
 				return
 			}

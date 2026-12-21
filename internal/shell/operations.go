@@ -129,7 +129,8 @@ func (s *shell) operationsSocket(w http.ResponseWriter, r *http.Request) {
 			return operations.Identity{}, false
 		}
 		sum := sha256.Sum256([]byte(app + "\x00" + token))
-		return operations.Identity{App: app, From: who, Key: string(sum[:]), Current: current}, true
+		// The app's page, here or on a device that reaches the app, has the app's own grant.
+		return operations.Identity{App: app, Grant: operations.AppGrant(app), From: who, Key: string(sum[:]), Current: current}, true
 	}
 	if key, ok := r.Context().Value(roomDeviceKey{}).([32]byte); ok {
 		// Through the device's channel: a stream, bound to the device.

@@ -12,6 +12,7 @@ A call goes through one pipeline: plan, outbox, send, inbox, deliver. The outbox
 - What was approved is what is sent. The digest the person approves covers the whole request, and a change makes a new one.
 - A rejected or expired call sends nothing, and an answer that is withheld is never delivered.
 - An app decides only calls to its own tools. A call on a connector the person shares waits for the person. An app may still reject it.
+- A call that stays on the person's devices but waits for them, an app's turn calling an operation that deletes or reaches outside, is decided by the person or the person's rules alone, as it is: it can't be edited, and what is sent is the bytes whose SHA-256 was approved. Its answer goes to the turn with no inbox.
 - A stopped turn ends the calls it had waiting.
 - A grant that is withdrawn cuts off the calls that used it.
 - A rule covers what it names: the tool, the caller, the target and, for an exact rule, the digest. No rule delivers an answer with a warning on it, such as text written to instruct an AI assistant, or what looks like a key.
