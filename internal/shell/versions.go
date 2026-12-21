@@ -275,18 +275,17 @@ func wholeLines(f *os.File) (int64, error) {
 	return end, f.Truncate(end)
 }
 
-// historyOf is the file of the app's versions, its history from before made
-// versions first. revMu is held.
-func historyOf(profile, data, id string) (string, error) {
+// historyOf is the file of the app's versions. revMu is held.
+func historyOf(data, id string) (string, error) {
 	if !appID.MatchString(id) {
 		return "", errors.New("no such app")
 	}
-	return logFile(data, id), convertHistory(profile, data, id)
+	return logFile(data, id), nil
 }
 
 // logOf is the app's versions. revMu is held.
-func logOf(profile, data, id string) ([]logLine, error) {
-	file, err := historyOf(profile, data, id)
+func logOf(data, id string) ([]logLine, error) {
+	file, err := historyOf(data, id)
 	if err != nil {
 		return nil, err
 	}
@@ -294,8 +293,8 @@ func logOf(profile, data, id string) ([]logLine, error) {
 }
 
 // newestOf is the app's newest version, "" before its first. revMu is held.
-func newestOf(profile, data, id string) (string, error) {
-	file, err := historyOf(profile, data, id)
+func newestOf(data, id string) (string, error) {
+	file, err := historyOf(data, id)
 	if err != nil {
 		return "", err
 	}
@@ -417,7 +416,7 @@ func walkChanges(from, to []entry, each func(a, b *entry)) {
 // commitTo keeps the app's folder in data as it is now as a version, its
 // files in profile's blobs; "" when nothing changed. revMu is held.
 func commitTo(profile, data, id, message string) (string, error) {
-	newest, err := newestOf(profile, data, id)
+	newest, err := newestOf(data, id)
 	if err != nil {
 		return "", err
 	}
@@ -487,7 +486,7 @@ type fileChange struct {
 // changesOf are the files version changed from the one before it, each with
 // its text when with is true and it fits. revMu is held.
 func changesOf(data, id, version string, with bool) ([]fileChange, error) {
-	lines, err := logOf(data, data, id)
+	lines, err := logOf(data, id)
 	if err != nil {
 		return nil, err
 	}

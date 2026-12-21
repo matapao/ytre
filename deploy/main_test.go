@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -23,7 +24,6 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
-	"github.com/nats-io/nuid"
 )
 
 func check(t *testing.T, err error) {
@@ -404,7 +404,7 @@ func testLabHub(t *testing.T, wrap string) {
 		ln, err := edge.listen(host, claim.Name)
 		check(t, err)
 		gw := service(edge.role, edge.inbox)
-		msg, err := gw.RequestWithContext(ctx, edge.channel+"."+claim.Name+".open", []byte(nuid.Next()))
+		msg, err := gw.RequestWithContext(ctx, edge.channel+"."+claim.Name+".open", []byte(rand.Text()[:22]))
 		check(t, err)
 		check(t, ln.Close())
 		if string(msg.Data) != "ok" {

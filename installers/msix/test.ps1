@@ -423,8 +423,8 @@ Step 'real agents at work' {
     $settings = @{ env = @{ ANTHROPIC_BASE_URL = 'http://127.0.0.1:4790'; ANTHROPIC_API_KEY = 'stand-in'; CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1' }; permissions = @{ allow = @('Bash', 'PowerShell') } }
     [IO.File]::WriteAllText("$env:USERPROFILE\.claude\settings.json", ($settings | ConvertTo-Json -Depth 5))
     New-Item -ItemType Directory -Force (Split-Path $modelLog) | Out-Null
-    # Each runs Git, a program that takes a second, and a sum, whose answer is in no request before it ran.
-    $i = New-Object Diagnostics.ProcessStartInfo (Resolve-Path $Model).Path, "127.0.0.1:4790 `"$modelLog`" `"git --version; ping -n 2 127.0.0.1; echo r`$((6*7))`""
+    # Each runs a program on the path, one that takes a second, and a sum, whose answer is in no request before it ran.
+    $i = New-Object Diagnostics.ProcessStartInfo (Resolve-Path $Model).Path, "127.0.0.1:4790 `"$modelLog`" `"hostname; ping -n 2 127.0.0.1; echo r`$((6*7))`""
     $i.UseShellExecute = $false
     $script:service = [Diagnostics.Process]::Start($i)
     if (-not (Wait-For 20 { Listening 4790 })) { throw 'the stand-in did not start' }

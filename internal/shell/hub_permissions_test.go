@@ -26,7 +26,6 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
-	"github.com/nats-io/nuid"
 )
 
 func checkHubOperation(t *testing.T, err error) {
@@ -287,7 +286,7 @@ func checkHubStream(t *testing.T, name string, host, gateway *nats.Conn, channel
 	checkHubOperation(t, err)
 	defer func() { _ = listener.Close() }()
 	// Make the open request here to keep the reply subject for a second reply.
-	prefix, id := channel+"."+name+".", nuid.Next()
+	prefix, id := channel+"."+name+".", rand.Text()[:22]
 	down, err := gateway.SubscribeSync(prefix + id + ".down")
 	checkHubOperation(t, err)
 	reply, err := gateway.RequestWithContext(ctx, prefix+"open", []byte(id))

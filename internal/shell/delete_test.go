@@ -151,7 +151,7 @@ func TestDeleteAppRecovery(t *testing.T) {
 	if err := os.Rename(file+".deleted", file); err != nil {
 		t.Fatal(err)
 	}
-	paths := []string{file + ".git-state"}
+	var paths []string
 	for _, path := range transactionPaths(e.data, "demo") {
 		paths = append(paths, path+".previous")
 	}

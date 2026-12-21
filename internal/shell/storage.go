@@ -439,8 +439,7 @@ type snapshotLimit struct {
 }
 
 // add stores every file below dir, by its path below dir, but those a dot
-// starts and what is in folders so named: .git, which says where the app's
-// versions are on this computer, and others that are never an app's.
+// starts and what is in folders so named, which are never an app's.
 func (st *snapshotLimit) add(p *localFolder, dir string, into map[string]string) error {
 	root, err := confinedRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) && filepath.Base(filepath.Dir(dir)) == "folders" {

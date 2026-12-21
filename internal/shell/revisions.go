@@ -61,7 +61,7 @@ func commitApp(data, id, message string) (string, error) {
 func head(data, id string) string {
 	revMu.Lock()
 	defer revMu.Unlock()
-	newest, _ := newestOf(data, data, id)
+	newest, _ := newestOf(data, id)
 	return newest
 }
 
@@ -73,7 +73,7 @@ func revisions(data, id string, n int) ([]revision, error) {
 	if _, err := commitLocked(data, id, "As it was"); err != nil {
 		return nil, err
 	}
-	lines, err := logOf(data, data, id)
+	lines, err := logOf(data, id)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func restoreRevision(data, id, version string, live *shell, check func(AppInfo) 
 	if metaOf(data, id).Locked {
 		return "", errLocked
 	}
-	lines, err := logOf(data, data, id)
+	lines, err := logOf(data, id)
 	if err != nil {
 		return "", err
 	}
@@ -176,7 +176,7 @@ func restoreRevision(data, id, version string, live *shell, check func(AppInfo) 
 
 // headManifestSum is the SHA-256 of app.json in the app's newest version.
 func headManifestSum(data, id string) (string, bool) {
-	newest, err := newestOf(data, data, id)
+	newest, err := newestOf(data, id)
 	if err != nil || newest == "" {
 		return "", false
 	}
@@ -209,7 +209,7 @@ func (s *shell) copyApp(id, name string, device *Device) (AppInfo, error) {
 	if _, err := commitLocked(data, id, "As it was"); err != nil {
 		return src, err
 	}
-	lines, err := logOf(data, data, id)
+	lines, err := logOf(data, id)
 	if err != nil {
 		return src, err
 	}

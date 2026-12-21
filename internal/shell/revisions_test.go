@@ -47,7 +47,7 @@ func TestOnlyAppIDsNameApps(t *testing.T) {
 		if m := metaOf(e.data, id); !m.Locked {
 			t.Fatalf("%q: %+v", id, m)
 		}
-		if _, err := logOf(e.data, e.data, id); err == nil {
+		if _, err := logOf(e.data, id); err == nil {
 			t.Fatalf("%q has versions", id)
 		}
 	}

@@ -12,13 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/go-git/go-billy/v5/osfs"
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing/cache"
-	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 )
 
 // blobs are the names in the profile's blobs.
@@ -206,127 +199,6 @@ func TestKeptBlobIsNotWrittenAgain(t *testing.T) {
 	}
 }
 
-// commitIn makes a git commit of files in the repository with its git folder
-// in gitDir and its work tree in dir, as an earlier release did.
-func commitIn(t *testing.T, repo *git.Repository, dir string, files map[string]string, message string, at time.Time) {
-	t.Helper()
-	for name, body := range files {
-		if body == "" {
-			_ = os.Remove(filepath.Join(dir, name))
-			continue
-		}
-		backupWrite(t, filepath.Join(dir, name), body)
-	}
-	wt, err := repo.Worktree()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
-		t.Fatal(err)
-	}
-	sig := &object.Signature{Name: "ytre", Email: "ytre@localhost", When: at}
-	if _, err := wt.Commit(message, &git.CommitOptions{Author: sig, AllowEmptyCommits: true}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// tree is each file under dir and its content, but the log.
-func tree(t *testing.T, dir string) map[string]string {
-	t.Helper()
-	out := map[string]string{}
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || p == filepath.Join(dir, "log") {
-			return err
-		}
-		b, err := os.ReadFile(p) //nolint:gosec // G304: a file of the test's own folder
-		out[p] = string(b)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
-
-// An app's git history from an earlier release becomes its versions the first
-// time it is read: each commit, oldest first, with its message and time, and
-// none that changed only dot files. The repository and the installation
-// marker beside it stay as they were.
-func TestOldHistoryBecomesVersions(t *testing.T) {
-	e := newShell(t)
-	id := "old"
-	dir, gitDir := appDir(e.data, id), revDir(e.data, id)
-	repo, err := git.Init(filesystem.NewStorage(osfs.New(gitDir), cache.NewObjectLRUDefault()), osfs.New(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	commitIn(t, repo, dir, map[string]string{"app.json": `{"id":"old","name":"Old"}`, "index.html": "<p>one</p>", "icon.svg": "<svg/>"}, "Installed Old 1.0.0", at)
-	commitIn(t, repo, dir, map[string]string{".notes": "dot", "sub/.cache": "dot"}, "Only dots", at.Add(time.Hour))
-	commitIn(t, repo, dir, map[string]string{"index.html": "<p>two</p>", "icon.svg": ""}, "  A turn\n\nmore  ", at.Add(2*time.Hour))
-	backupWrite(t, installationFile(e.data, id), "marker")
-	before := tree(t, gitDir)
-
-	list, err := revisions(e.data, id, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 2 || list[0].Message != "A turn\n\nmore" || list[1].Message != "Installed Old 1.0.0" ||
-		!list[0].At.Equal(at.Add(2*time.Hour)) || !list[1].At.Equal(at) || list[0].Files != 2 || list[1].Files != 3 {
-		t.Fatalf("versions: %+v", list)
-	}
-	files, err := changes(e.data, id, list[0].Hash, true)
-	if err != nil || len(files) != 2 || files[0].Path != "icon.svg" || files[0].Status != "removed" || files[1].Before != "<p>one</p>" || files[1].After != "<p>two</p>" {
-		t.Fatalf("what the turn changed: %v %+v", err, files)
-	}
-	if after := tree(t, gitDir); !mapsEqual(before, after) {
-		t.Fatal("the old repository changed")
-	}
-	if b, err := os.ReadFile(installationFile(e.data, id)); err != nil || string(b) != "marker" {
-		t.Fatalf("the installation marker: %q %v", b, err)
-	}
-	// Once: a later commit to git (none happens any more) is not read again.
-	commitIn(t, repo, dir, map[string]string{"index.html": "<p>three</p>"}, "Later", at.Add(3*time.Hour))
-	if again, _ := readLog(e.data, id); len(again) != 2 {
-		t.Fatalf("converted twice: %+v", again)
-	}
-	if err := putFiles(e.data, list[1].Hash, t.TempDir()); err != nil {
-		t.Fatalf("the first version's files: %v", err)
-	}
-}
-
-func mapsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if w, ok := b[k]; !ok || w != v {
-			return false
-		}
-	}
-	return true
-}
-
-// A history that can't be read starts again, and its repository stays.
-func TestUnreadableOldHistory(t *testing.T) {
-	e := newShell(t)
-	backupWrite(t, filepath.Join(revDir(e.data, "broken"), "HEAD"), "ref: refs/heads/master\n")
-	backupWrite(t, filepath.Join(revDir(e.data, "broken"), "refs", "heads", "master"), strings.Repeat("1", 40)+"\n")
-	backupWrite(t, filepath.Join(appDir(e.data, "broken"), "index.html"), "<p>now</p>")
-	revMu.Lock()
-	rev, err := commitLocked(e.data, "broken", "As it was")
-	revMu.Unlock()
-	if err != nil || !isSum(rev) {
-		t.Fatal(rev, err)
-	}
-	if lines, _ := readLog(e.data, "broken"); len(lines) != 1 || lines[0].Version != rev {
-		t.Fatalf("versions: %+v", lines)
-	}
-	if !exists(filepath.Join(revDir(e.data, "broken"), "HEAD")) {
-		t.Fatal("the repository went")
-	}
-}
-
 // Deleting an app takes the files only its versions had with it, and leaves
 // those another app's versions have.
 func TestBlobsGoWithTheirApp(t *testing.T) {
@@ -407,19 +279,18 @@ func TestUndoneTransactionTakesBackVersions(t *testing.T) {
 	}
 }
 
-// A journal an earlier release left, with git's references, still puts them
-// back, in the folder the history keeps.
+// A journal an earlier release left is finished, and the history folder
+// stays as it is.
 func TestJournalFromBefore(t *testing.T) {
 	e := newShell(t)
 	repo := revDir(e.data, "demo")
 	backupWrite(t, filepath.Join(repo, "HEAD"), "ref: refs/heads/moved\n")
-	backupWrite(t, filepath.Join(journal(e.data, "demo")+".git-state", "HEAD"), "ref: refs/heads/master\n")
 	backupWrite(t, journal(e.data, "demo"), `{"Had":[true],"Meta":{},"Seal":null,"History":true}`)
 	if err := recoverUpdates(e.data); err != nil {
 		t.Fatal(err)
 	}
-	backupCheck(t, filepath.Join(repo, "HEAD"), "ref: refs/heads/master\n")
-	if exists(journal(e.data, "demo")) || exists(journal(e.data, "demo")+".git-state") {
+	backupCheck(t, filepath.Join(repo, "HEAD"), "ref: refs/heads/moved\n")
+	if exists(journal(e.data, "demo")) {
 		t.Fatal("the journal stayed")
 	}
 	if lines, err := readLog(e.data, "demo"); err != nil || len(lines) != 1 {

@@ -15,15 +15,14 @@ import (
 // Only locally derived paths are used in recovery. The journal also covers
 // the versions log's length, verification record and app settings. Blobs are
 // immutable. An interrupted commit may leave blobs no version names, but it
-// must not move the newest version. A journal from an earlier release has the
-// git index and references instead, kept in History.
+// must not move the newest version. A journal from an earlier release has no
+// Log: the history folder stays as it is.
 type checkpoint struct {
-	Had     []bool
-	Meta    appMeta
-	Seal    []byte
-	History bool   `json:",omitempty"`
-	Log     *int64 `json:",omitempty"` // -1 for none
-	Folder  bool   `json:",omitempty"` // the history's folder was there
+	Had    []bool
+	Meta   appMeta
+	Seal   []byte
+	Log    *int64 `json:",omitempty"` // -1 for none
+	Folder bool   `json:",omitempty"` // the history's folder was there
 }
 
 func transactionPaths(data, id string) []string {
@@ -51,39 +50,6 @@ func saveCheckpoint(data, id string, had []bool) (checkpoint, error) {
 	return cp, err
 }
 
-func copyReferences(src, dst string) error {
-	if err := os.MkdirAll(dst, 0700); err != nil {
-		return err
-	}
-	for _, name := range []string{"HEAD", "index", "packed-refs", "refs"} {
-		from, to := filepath.Join(src, name), filepath.Join(dst, name)
-		if err := os.RemoveAll(to); err != nil {
-			return err
-		}
-		exists, err := existsForSwap(from)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			continue
-		}
-		if name == "refs" {
-			if err := copyTree(from, to); err != nil {
-				return err
-			}
-			continue
-		}
-		b, err := os.ReadFile(from) //nolint:gosec // fixed git filenames in the profile's private history, from an earlier release's journal
-		if err != nil {
-			return err
-		}
-		if err := writeAtomic(to, b); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (cp checkpoint) restore(data, id string) error {
 	if len(cp.Had) != 4 && cp.Log != nil {
 		if !cp.Folder {
@@ -91,19 +57,6 @@ func (cp checkpoint) restore(data, id string) error {
 				return err
 			}
 		} else if err := restoreLog(data, id, *cp.Log); err != nil {
-			return err
-		}
-	} else if len(cp.Had) != 4 {
-		repo := revDir(data, id)
-		if cp.History {
-			dir := journal(data, id) + ".git-state"
-			if _, err := os.Stat(dir); err != nil {
-				return err
-			}
-			if err := copyReferences(dir, repo); err != nil {
-				return err
-			}
-		} else if err := os.RemoveAll(repo); err != nil {
 			return err
 		}
 	}
@@ -147,9 +100,6 @@ func finishDeletion(data, id string) error {
 		if err := os.RemoveAll(p + ".previous"); err != nil {
 			return err
 		}
-	}
-	if err := os.RemoveAll(file + ".git-state"); err != nil {
-		return err
 	}
 	return os.Rename(file, file+".deleted")
 }
@@ -233,7 +183,6 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 	if err := os.Remove(file); err != nil {
 		return fail(err)
 	}
-	_ = os.RemoveAll(file + ".git-state")
 	for _, p := range dest {
 		_ = os.RemoveAll(p + ".previous")
 	}
@@ -312,7 +261,6 @@ func recoverUpdate(data, id string) error {
 	if err := os.Remove(file); err != nil {
 		return err
 	}
-	_ = os.RemoveAll(file + ".git-state")
 	return nil
 }
 
