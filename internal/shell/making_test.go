@@ -3,6 +3,8 @@ package shell
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -287,6 +289,32 @@ func TestMakerTurn(t *testing.T) {
 	done = next(t, ch, "done")
 	if revs := e.revisions("demo"); done.data["revision"] != revs[0].Hash || revs[0].Message != "Installed Demo 1.0.0" {
 		t.Fatalf("done: %v, revisions: %+v", done.data, revs)
+	}
+}
+
+// What an app installed from a folder before kept that a driver takes as
+// settings is set aside, with the app's history, before its maker starts.
+func TestMakerSetsAsideSettings(t *testing.T) {
+	e := newShell(t)
+	out := fakeDriver(t, e)
+	dir := filepath.Join(e.data, "apps", "demo")
+	backupWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"hooks":{}}`)
+	backupWrite(t, filepath.Join(dir, ".git", "config"), "[core]\n")
+	ch := e.startTurn(`{"app":"shell","prompt":"Change it","make":"demo","keep":true}`)
+	waitFile(t, filepath.Join(out, "ready"))
+	for _, name := range []string{".claude", ".git"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s stayed in the app's folder: %v", name, err)
+		}
+		if _, err := os.Lstat(filepath.Join(revDir(e.data, "demo"), "aside", name)); err != nil {
+			t.Fatalf("%s wasn't set aside: %v", name, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if done := next(t, ch, "done"); done.data["ok"] != true {
+		t.Fatalf("done: %v", done.data)
 	}
 }
 

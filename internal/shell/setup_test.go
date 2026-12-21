@@ -147,6 +147,38 @@ func (e *setupEnv) seen(at string) (v setupView) {
 }
 
 // sealFor seals message as the page does (ui/seal.ts), and opens the answer.
+// A password opens as it was set, and as the page sends it, without the
+// spaces at its ends; one of spaces alone never without them.
+func TestPasswordWithoutItsSpaces(t *testing.T) {
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opens := func(stored, sent string) bool {
+		body, _ := sealFor(t, key.PublicKey().Bytes(), struct{}{}, sent)
+		var in sealed
+		if err := json.Unmarshal([]byte(body), &in); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := openPassword(key, in, stored)
+		return err == nil
+	}
+	for _, c := range []struct {
+		stored, sent string
+		want         bool
+	}{
+		{" edge pass ", " edge pass ", true},
+		{" edge pass ", "edge pass", true},
+		{"edgepass", "edgepass", true},
+		{"edgepass", "edgepas", false},
+		{"        ", "", false},
+	} {
+		if got := opens(c.stored, c.sent); got != c.want {
+			t.Errorf("%q sent for %q: %v", c.sent, c.stored, got)
+		}
+	}
+}
+
 func sealFor(t *testing.T, to []byte, message any, secret string) (string, func([]byte) []byte) {
 	t.Helper()
 	own, err := ecdh.P256().GenerateKey(rand.Reader)

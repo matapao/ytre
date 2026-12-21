@@ -2,6 +2,7 @@ package shell
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -257,7 +258,7 @@ func TestWorkChoiceStopped(t *testing.T) {
 
 func TestExistingWorkFolderSettings(t *testing.T) {
 	e := newShell(t)
-	for _, name := range []string{".git", "HEAD", ".claude", ".codex", ".agents", ".mcp.json"} {
+	for _, name := range []string{".git", ".claude", ".codex", ".agents", ".mcp.json"} {
 		dir, err := e.s.workFolder("demo", "task"+name)
 		if err != nil {
 			t.Fatal(err)
@@ -268,6 +269,29 @@ func TestExistingWorkFolderSettings(t *testing.T) {
 		if _, err := e.s.workFolder("demo", "task"+name); err == nil {
 			t.Fatalf("used a task's %s", name)
 		}
+	}
+	// A bare repository by its layout; a folder named head is none.
+	bare, err := e.s.workFolder("demo", "bare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.workFolder("demo", "HEAD"); err != nil {
+		t.Fatal("refused a folder named HEAD")
+	}
+	if _, err := e.s.workFolder("demo", "other"); err != nil {
+		t.Fatal("refused a folder beside one named HEAD")
+	}
+	backupWrite(t, filepath.Join(bare, "HEAD"), "ref: refs/heads/main\n")
+	for _, name := range []string{"objects", "refs"} {
+		if _, err := e.s.workFolder("demo", "bare"); err != nil {
+			t.Fatalf("refused a HEAD without %s", name)
+		}
+		if err := os.Mkdir(filepath.Join(bare, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.s.workFolder("demo", "bare"); !errors.Is(err, errSettingsHere) {
+		t.Fatalf("used a bare repository: %v", err)
 	}
 	if err := os.Mkdir(filepath.Join(e.data, "folders", "demo", ".git"), 0o700); err != nil {
 		t.Fatal(err)

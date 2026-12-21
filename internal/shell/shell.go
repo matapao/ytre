@@ -661,15 +661,66 @@ func (s *shell) workFolder(app, name string) (string, error) {
 
 // driverMayStart refuses dir as the folder a driver starts in when, in it or
 // the folder it is in, there is what a driver or the Git it runs would take
-// as settings rather than files: a repository (.git, or the HEAD a bare one
-// has, whose config can name programs to run) or a driver's own settings.
+// as settings rather than files: a repository (.git, or the layout of a bare
+// one, whose config can name programs to run) or a driver's own settings.
 func driverMayStart(dir string) error {
 	for _, base := range []string{dir, filepath.Dir(dir)} {
-		for _, name := range append([]string{".git", "HEAD"}, drivers.SettingNames()...) {
+		for _, name := range settingNames() {
 			if _, err := os.Lstat(filepath.Join(base, name)); !errors.Is(err, fs.ErrNotExist) {
-				return fs.ErrPermission
+				return errSettingsHere
 			}
 		}
+		if bareRepository(base) {
+			return errSettingsHere
+		}
+	}
+	return nil
+}
+
+var errSettingsHere = fmt.Errorf("a repository or an agent runtime's settings: %w", fs.ErrPermission)
+
+// settingNames are what a driver, or the Git it runs, takes as settings in
+// the folder it works in. Each starts with a dot.
+func settingNames() []string { return append([]string{".git"}, drivers.SettingNames()...) }
+
+// bareRepository says whether dir is laid out as Git finds a bare
+// repository: a HEAD that is no folder, with objects and refs beside it.
+func bareRepository(dir string) bool {
+	if head, err := os.Lstat(filepath.Join(dir, "HEAD")); err != nil || head.IsDir() {
+		return false
+	}
+	for _, name := range []string{"objects", "refs"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// setAside moves what a driver would take as settings out of the app's own
+// folder, where nothing dotted is the app's (it is never served, kept in a
+// version or installed), to aside in the app's history folder, which goes
+// with the app. An app installed from a folder before kept them. What was set
+// aside before is replaced.
+func setAside(data, id string) error {
+	dir, to := appDir(data, id), filepath.Join(revDir(data, id), "aside")
+	for _, name := range settingNames() {
+		from := filepath.Join(dir, name)
+		if _, err := os.Lstat(from); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(to, 0o700); err != nil {
+			return err
+		}
+		if err := os.RemoveAll(filepath.Join(to, name)); err != nil {
+			return err
+		}
+		if err := os.Rename(from, filepath.Join(to, name)); err != nil {
+			return err
+		}
+		slog.Info("set aside from an app's folder what an agent runtime takes as settings", "app", id, "name", name)
 	}
 	return nil
 }

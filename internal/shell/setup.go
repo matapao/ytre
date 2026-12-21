@@ -713,7 +713,7 @@ func (u *setup) unseal(w http.ResponseWriter, r *http.Request, secret string, ds
 	if !readObject(w, r, 2*setupBytes, &in) {
 		return nil, false
 	}
-	plain, reply, err := openSealed(u.key, in, secret)
+	plain, reply, err := openPassword(u.key, in, secret)
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "that password doesn't work"})
 		return nil, false
@@ -723,6 +723,16 @@ func (u *setup) unseal(w http.ResponseWriter, r *http.Request, secret string, ds
 		return nil, false
 	}
 	return reply, true
+}
+
+// openPassword is openSealed with secret, or without the spaces at its ends:
+// the page leaves off those a phone's keyboard may add.
+func openPassword(key *ecdh.PrivateKey, in sealed, secret string) ([]byte, cipher.AEAD, error) {
+	plain, reply, err := openSealed(key, in, secret)
+	if trimmed := strings.TrimSpace(secret); err != nil && trimmed != secret && trimmed != "" {
+		return openSealed(key, in, trimmed)
+	}
+	return plain, reply, err
 }
 
 func openSealed(key *ecdh.PrivateKey, in sealed, secret string) ([]byte, cipher.AEAD, error) {

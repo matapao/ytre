@@ -573,7 +573,9 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	switch {
 	case spec.Make != "":
 		dir = appDir(ts.s.data, spec.Make)
-		err = driverMayStart(dir)
+		if err = setAside(ts.s.data, spec.Make); err == nil {
+			err = driverMayStart(dir)
+		}
 	case spec.Folder == "none" || spec.ownerChat:
 		dir, err = os.MkdirTemp(ts.s.runs(), "turn-")
 		if temp := dir; err == nil {
@@ -581,6 +583,11 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		}
 	default:
 		dir, err = ts.s.workFolder(spec.App, spec.Folder)
+	}
+	if errors.Is(err, errSettingsHere) {
+		t.emit("turn", turnEvent)
+		ended(false, "", "No turn starts in this folder: it holds a Git repository or an agent runtime's settings.")
+		return
 	}
 	if err != nil {
 		t.emit("turn", turnEvent)

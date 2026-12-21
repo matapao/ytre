@@ -19,10 +19,9 @@ to set one up.
 - The browser is `/usr/bin/chromium-headless-shell`, from Debian's package. It runs as the user `ytre-device`, never
   as root, with its sandbox on, and keeps its profile, the device key with it, in `/var/lib/ytre-device`, which only
   that user reads.
-- No pairing link is on a command line. While the file `ticket` may still pair, each start opens a page only that user
-  reads, which forwards to the link in it, so a start that failed is tried again, and a device that paired already is
-  sent on to its home. An hour after the ticket was put there it is removed, and every later start opens the device's
-  home.
+- No pairing link is on a command line. While the file `ticket` is there, each start opens a page only that user reads,
+  which forwards to the link in it, so a start that failed is tried again, and the computer sends a device that paired
+  already on to its home. Once the ticket is removed, each start opens the device's home.
 - systemd starts it again when it ends, a day after it started, and when it takes more than 1 GB.
 - A browser qualifies by passing the runtime check on each system a distribution ships it for: Debian 13's
   `chromium-headless-shell` on amd64 and arm64.

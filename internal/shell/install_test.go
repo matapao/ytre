@@ -607,6 +607,8 @@ func TestInstallLeavesOutDotted(t *testing.T) {
 		t.Fatal(err)
 	}
 	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "HEAD"), "ref: refs/heads/main\n")
+	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "objects", "info", "packs"), "")
+	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "refs", "heads", "main"), "")
 	if err := driverMayStart(appDir(e.data, "demo")); err == nil {
 		t.Fatal("a driver for Creator in what Git reads as a repository")
 	}
