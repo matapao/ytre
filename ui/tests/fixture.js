@@ -233,9 +233,10 @@ async function hubSwitch() {
   await until(() => on.disabled && status.textContent === w("remoteNotJoined"), "missing unconfigured hub hint");
   check(!status.textContent.includes(program), "settings required a command");
   push(ready);
-  await until(() => !on.disabled && status.textContent === w("remoteCanJoin"), "hub switch unavailable");
-  check(!query("#remote-master").hidden && query("#remote-on-label").textContent === w("remoteSwitchSealed"),
-    "missing privacy information before joining");
+  const about = () => query("#remote-about-hub").textContent;
+  await until(() => !on.disabled && status.textContent === w("hubWhat"), "hub switch unavailable");
+  check(!query("#remote-master").hidden && query("#remote-on-label").textContent === w("hubName") &&
+    !query("#remote-about").hidden && about().includes(w("hubSealed")), "missing privacy information before joining");
   switchingHub = Promise.withResolvers();
   on.click();
   push({ ...ready, direct: true });
@@ -254,14 +255,14 @@ async function hubSwitch() {
   menu().click();
   check(on.disabled && menu().disabled && changes().length === 2, "menu bypassed pending switch");
   switchingHub.resolve(new Response(null, { status: 204 }));
-  await until(() => !on.disabled && status.textContent === w("remoteConnectedSealed"), "hub retry failed");
+  await until(() => !on.disabled && status.textContent === w("hubWhat") && about().includes(w("hubFingerprint")), "hub retry failed");
   check(error.hidden && on.checked && menu().checked, "hub did not reflect successful enrollment");
   switchingHub = Promise.withResolvers();
   menu().click();
   check(on.disabled && !on.checked && status.textContent === w("remoteDisconnecting"), "disconnect not reflected");
   push({ ...joined, on: false });
   switchingHub.resolve(new Response(null, { status: 204 }));
-  await until(() => !on.disabled && status.textContent === w("remoteSwitchedOff"), "hub did not turn off");
+  await until(() => !on.disabled && !on.checked && status.textContent === w("hubWhat"), "hub did not turn off");
   check(changes().join() === "true,true,false" && query("#remote-direct").checked, "unexpected switch changes");
 
   push({ ...ready, reconnect: "updated" });
@@ -279,7 +280,7 @@ async function hubSwitch() {
   check(on.disabled && requests.at(-1).body.reconnect === "updated", "missing confirmation for this hub update");
   push({ ...joined, on: true, connected: true, wrappedRelay: true });
   switchingHub.resolve(new Response(null, { status: 204 }));
-  await until(() => status.textContent === w("remoteConnectedWrapped") && !on.disabled, "hub did not reconnect");
+  await until(() => about().includes(w("hubWrapped")) && status.textContent === w("hubWhat") && !on.disabled, "hub did not reconnect");
 }
 
 async function device() {
@@ -418,13 +419,15 @@ async function directPairing() {
   const status = () => query("#remote-direct-status").textContent;
   const dialog = query("#device-dialog");
   const scope = { all: true, apps: [] };
-  check(status() === w("directLegacy") && query("#remote-on-label").textContent === w("remoteSwitch"), "missing legacy warning");
+  const about = (way) => query("#remote-about-" + way).textContent;
+  check(status() === w("directPlain") && about("direct").includes(w("directLegacy")) && about("hub").includes(w("hubPlain")),
+    "missing legacy warning");
   directLink = "http://127.0.0.1/pair";
   await showDeviceCode(scope);
   check(dialog.textContent.includes(w("deviceDirect")) && !dialog.querySelector(".remote-code button"), "legacy device needs no certificate");
   closeCode();
   push({ direct: false, directTLS: false, joined: true });
-  await until(() => status().includes(w("directUpgrade")), "missing upgrade warning");
+  await until(() => status() === w("directWhat") && about("direct").includes(w("directUpgrade")), "missing upgrade warning");
   const confirm = window.confirm;
   let prompt;
   window.confirm = (text) => { prompt = text; return false; };
@@ -437,9 +440,8 @@ async function directPairing() {
   check(body("/shell/remote/direct", "PUT")?.on, "no HTTPS upgrade");
   push({ direct: true, directTLS: true, joined: true, sealedRelay: true, on: true, connected: true, ai: true,
     devices: [{ id: "d", label: "Device", all: true, revision: 1, approved: false }] });
-  await until(() => status() === w("directOn"), "incorrect HTTPS status");
-  check(query("#remote-on-label").textContent === w("remoteSwitchSealed") &&
-    query("#remote-status").textContent === w("remoteConnectedSealed") &&
+  await until(() => about("direct").includes(w("directOn")), "incorrect HTTPS status");
+  check(status() === w("directWhat") && about("hub").includes(w("hubSealed")) && about("hub").includes(w("hubFingerprint")) &&
     query("#remote-menu .asking").textContent.includes(w("deviceRelaySealed")), "incorrect sealed relay status");
 
   async function refused(why) {
@@ -469,7 +471,7 @@ async function directPairing() {
   directCert = undefined;
   directLink = undefined;
   push({ joined: true, on: true, connected: true, sealedRelay: true, wrappedRelay: true, ai: true });
-  await until(() => query("#remote-status").textContent === w("remoteConnectedWrapped"), "missing wrapped status");
+  await until(() => about("hub").includes(w("hubWrapped")), "missing wrapped status");
   await showDeviceCode({ all: false, apps: ["a"] });
   check(!dialog.querySelector(".remote-letters") && dialog.textContent.includes(w("scanLink")) &&
     dialog.querySelector(".remote-qr button")?.textContent === w("copyPair") &&
@@ -477,7 +479,7 @@ async function directPairing() {
     "wrapped pairing exposed the link, showed a local code or omitted the copy action");
   closeCode();
   push({ direct: true, directTLS: true, joined: true, sealedRelay: true, on: true, connected: true, ai: true });
-  await until(() => query("#remote-status").textContent === w("remoteConnectedSealed"), "sealed mode did not return");
+  await until(() => about("hub").includes(w("hubFingerprint")), "sealed mode did not return");
   await guestPairing();
 }
 
@@ -1653,7 +1655,7 @@ async function freshHome() {
   };
   await back("settings", "#part-codex");
   check(!query("#part-creator").checked && !query("#part-claude-code").checked && !query("#part-claude-code").disabled, "wrong switches");
-  check(query("#part-codex").disabled && query("#part-codex-about").textContent === w("partMissing", "Codex"), "offered an agent that isn't here");
+  check(query("#part-codex").disabled && query("#part-codex-about").textContent === w("partNoPath", "Codex"), "offered an agent that isn't here");
   query("#part-creator").click();
   await until(() => query("#part-creator").checked && !query("#part-creator").disabled, "Creator stayed off");
   check(JSON.stringify(body("/shell/parts", "PUT")) === '{"creator":true}', "another part was changed");

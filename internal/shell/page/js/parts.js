@@ -34,7 +34,7 @@ export function setupParts(now, changed, fixed) {
         return h("label", { class: "switch-row" + (usable ? "" : " disabled") }, input, h("span", {}, h("strong", { text: name }), h("span", { class: "muted", id: id + "-about" }, about)));
     };
     const driver = (a, first) => {
-        const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [w(a.found ? "partAgent" : "partMissing", a.name)], (on) => ({ agents: { [a.runtime]: on } }));
+        const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [w(a.found ? "partAgent" : a.program ? "partMissing" : "partNoPath", a.name)], (on) => ({ agents: { [a.runtime]: on } }));
         if (fixed)
             return sw;
         const id = "part-" + a.runtime + "-program";

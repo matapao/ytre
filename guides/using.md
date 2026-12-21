@@ -115,12 +115,13 @@ and WebRTC.
 
 ## Connect another device
 
-In **Settings → Other devices**, choose a connection. Both start off.
+In **Settings → Other devices**, choose a connection. Both start off. **Details**, under them, has
+what each means for the connection.
 
 - **Direct** uses Wi-Fi, a hotspot or a private VPN. Choose **Download certificate** and compare the full
   SHA-256 fingerprint on both screens before trusting it. Never bypass a certificate warning.
   Older HTTP installations need direct access switched off and back on, then fresh pairing over HTTPS.
-- **Through the hub** works away from home. A sealed connection ends TLS on your computer.
+- **Hub** works away from home. A sealed connection ends TLS on your computer.
   In experimental `-wrap` mode, the browser encrypts content for your computer. Older configurations
   that end device TLS at the gateway let the gateway and hub read the traffic.
 
