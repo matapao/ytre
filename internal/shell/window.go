@@ -43,19 +43,11 @@ var windowBrowsers = map[string][]windowBrowser{
 	},
 }
 
-// Build the address from checked fields. This window proves its account on
-// the loopback socket, so the native launch ticket stays out of its arguments.
-func tryWindow(platform, addr, app string, start func(windowBrowser, string) bool) bool {
-	port, ok := strings.CutPrefix(addr, "127.0.0.1:")
-	if !ok || strings.HasPrefix(port, "0") || !localAddr(addr) {
+// The window opens the profile's open page (openpage.go), which signs it in:
+// the page's address, and never its secret, is in the browser's arguments.
+func tryWindow(platform, page string, start func(windowBrowser, string) bool) bool {
+	if !strings.HasPrefix(page, "file:///") || strings.ContainsAny(page, " \"\r\n") {
 		return false
-	}
-	page := "http://" + addr + "/"
-	if app != "" {
-		if !appID.MatchString(app) || app == "shell" {
-			return false
-		}
-		page += "#app=" + app
 	}
 	for _, browser := range windowBrowsers[platform] {
 		if start(browser, page) {
@@ -117,11 +109,11 @@ func windowCommand(ctx context.Context, browser windowBrowser, dir, page string,
 	return cmd
 }
 
-func openWindow(ctx context.Context, data, addr, app string) bool {
+func openWindow(ctx context.Context, data, page string) bool {
 	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return false
 	}
-	return tryWindow(runtime.GOOS, addr, app, func(browser windowBrowser, page string) bool {
+	return tryWindow(runtime.GOOS, page, func(browser windowBrowser, page string) bool {
 		st, err := os.Stat(browser.path)
 		if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0111 == 0 {
 			return false

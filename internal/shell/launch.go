@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -23,32 +24,29 @@ import (
 	"github.com/matapao/ytre/internal/identity"
 )
 
-// Native launchers prove possession of this profile's token. Approved local
-// browsers get the same one-use tickets without a token in a URL.
+// Launchers prove possession of this profile's token. The open page
+// (openpage.go) and approved local browsers get one-use tickets without a
+// token in a URL.
 type launches struct {
 	mu      sync.Mutex
-	tickets map[string]launchGrant
+	tickets map[string]time.Time // a one-use ticket, until when it holds
 	pending []browserPair
-}
-
-type launchGrant struct {
-	until   time.Time
-	browser bool
+	page    string // the open page's secret
 }
 
 // The caller holds mu, expires old tickets and checks capacity first.
-func (l *launches) issue(now time.Time, browser bool) string {
+func (l *launches) issue(now time.Time) string {
 	if l.tickets == nil {
-		l.tickets = make(map[string]launchGrant)
+		l.tickets = make(map[string]time.Time)
 	}
 	ticket := randID() + randID()
-	l.tickets[ticket] = launchGrant{until: now.Add(time.Minute), browser: browser}
+	l.tickets[ticket] = now.Add(time.Minute)
 	return ticket
 }
 
 func (l *launches) expire(now time.Time) {
-	for k, grant := range l.tickets {
-		if !grant.until.After(now) {
+	for k, until := range l.tickets {
+		if !until.After(now) {
 			delete(l.tickets, k)
 		}
 	}
@@ -75,10 +73,6 @@ func launchMAC(token, data, kind, nonce string) string {
 	h.Write([]byte("launch:" + profile + "\x00" + kind + ":" + nonce))
 	return hex.EncodeToString(h.Sum(nil))
 }
-
-// The authenticated nonce tells the shell when to prove its identity
-// without issuing a one-use ticket that a dedicated window would never use.
-const windowProbe = "window-"
 
 func (s *shell) launch(w http.ResponseWriter, r *http.Request) {
 	if !gates.LocalOnly(w, r) {
@@ -108,18 +102,21 @@ func (s *shell) launch(w http.ResponseWriter, r *http.Request) {
 			s.stepDown()
 			return
 		}
-		var ticket string
-		if !strings.HasPrefix(nonce, windowProbe) {
-			ticket = s.launches.issue(now, false)
-			s.usage.byTab()
-		}
-		writeJSON(w, 200, map[string]string{"ticket": ticket, "proof": launchMAC(s.token, s.data, "response", nonce+":"+ticket)})
+		writeJSON(w, 200, map[string]string{"proof": launchMAC(s.token, s.data, "response", nonce)})
 		return
 	}
 	ticket, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || !s.launches.tickets[ticket].until.After(now) {
+	page := ok && s.launches.page != "" && subtle.ConstantTimeCompare([]byte(ticket), []byte(s.launches.page)) == 1
+	if !page && (!ok || !s.launches.tickets[ticket].After(now)) {
 		http.Error(w, "expired browser ticket", http.StatusUnauthorized)
 		return
+	}
+	if page {
+		// Spent: the next opening reads a new one.
+		if err := s.writeOpenPageLocked(); err != nil {
+			s.launches.page = ""
+			slog.Warn("the open page isn't written", "err", err)
+		}
 	}
 	delete(s.launches.tickets, ticket)
 	writeJSON(w, 200, map[string]string{"token": s.token})
@@ -204,7 +201,6 @@ var (
 type launcher struct {
 	program string
 	update  bool // the launcher carries app updates
-	window  bool // the browser can verify its OS account
 }
 
 // Keep the verified connection for the optional upload. Never retry an
@@ -221,20 +217,20 @@ func launcherClient() *http.Client {
 	return reach.Client(t, time.Minute)
 }
 
-func launchTicket(ctx context.Context, c *http.Client, addr, token, data string, me launcher) (string, error) {
+// reachShell proves to the shell at addr that this launcher holds data's
+// token, and that the shell is data's: errWrongShell otherwise, and
+// errHandedOver when it steps down for this launcher.
+func reachShell(ctx context.Context, c *http.Client, addr, token, data string, me launcher) error {
 	if !localAddr(addr) {
-		return "", errWrongShell
+		return errWrongShell
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://"+addr+"/shell/launch", nil)
 	if err != nil {
-		return "", err
+		return err
 	}
 	nonce := randID() + randID()
-	if me.window {
-		nonce = windowProbe + nonce
-	}
 	req.Header.Set("X-WebApps-Nonce", nonce)
 	req.Header.Set("X-WebApps-Proof", launchMAC(token, data, "request", nonce))
 	if me.program != "" {
@@ -245,20 +241,20 @@ func launchTicket(ctx context.Context, c *http.Client, addr, token, data string,
 	}
 	res, err := c.Do(req)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer func() { _ = res.Body.Close() }()
-	var got struct{ Ticket, Proof, Handover string }
+	var got struct{ Proof, Handover string }
 	body, err := readLimit(res.Body, 2048)
 	if res.StatusCode == http.StatusConflict && err == nil && json.Unmarshal(body, &got) == nil && got.Handover != "" &&
 		hmac.Equal([]byte(got.Handover), []byte(launchMAC(token, data, "handover", nonce))) {
-		return "", errHandedOver
+		return errHandedOver
 	}
-	if res.StatusCode != 200 || err != nil || json.Unmarshal(body, &got) != nil || !me.window && got.Ticket == "" || got.Proof == "" ||
-		!hmac.Equal([]byte(got.Proof), []byte(launchMAC(token, data, "response", nonce+":"+got.Ticket))) {
-		return "", errWrongShell
+	if res.StatusCode != 200 || err != nil || json.Unmarshal(body, &got) != nil || got.Proof == "" ||
+		!hmac.Equal([]byte(got.Proof), []byte(launchMAC(token, data, "response", nonce))) {
+		return errWrongShell
 	}
-	return got.Ticket, nil
+	return nil
 }
 
 // Each nonempty line is one local MCP principal. Removing a credential

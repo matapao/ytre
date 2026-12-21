@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,7 +25,7 @@ type browserResult struct {
 	Waiting, OK                    bool
 }
 
-func newBrowserHome(t *testing.T, same func(*http.Request) bool) browserHome {
+func newBrowserHome(t *testing.T) browserHome {
 	t.Helper()
 	ln, err := reach.Listen(t.Context(), "127.0.0.1:0", localConnections, nil)
 	if err != nil {
@@ -39,14 +38,14 @@ func newBrowserHome(t *testing.T, same func(*http.Request) bool) browserHome {
 	srv.Config.ConnContext = browserConn
 	srv.Config.Handler = s.localBrowser(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-	}), same)
+	}))
 	srv.Start()
 	t.Cleanup(srv.Close)
 	return browserHome{s, srv.URL + "/shell/browser"}
 }
 
 func TestBrowserCanonicalHome(t *testing.T) {
-	h := newBrowserHome(t, func(*http.Request) bool { t.Error("home checked the OS account"); return false })
+	h := newBrowserHome(t)
 	home := "http://" + h.addr
 	alias := "localhost:" + strings.TrimPrefix(h.addr, "127.0.0.1:")
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -134,7 +133,7 @@ func (h browserHome) exchange(t *testing.T, ticket string, want int) {
 }
 
 func TestBrowserPairAndForget(t *testing.T) {
-	h := newBrowserHome(t, func(*http.Request) bool { return false })
+	h := newBrowserHome(t)
 	const start = `{"op":"start"}`
 	p := h.post(t, start, 200)
 	if len(p.Pending) != 64 || len(p.Code) != 8 || p.Ticket != "" || p.Browser != "" {
@@ -176,7 +175,7 @@ func TestBrowserPairAndForget(t *testing.T) {
 	restart := &shell{data: h.data, token: h.token}
 	check := func(s *shell, now time.Time, want int) {
 		t.Helper()
-		if status, _ := s.browserReply(browserRequest{Op: "resume", Browser: paired.Browser}, false, now); status != want {
+		if status, _ := s.browserReply(browserRequest{Op: "resume", Browser: paired.Browser}, now); status != want {
 			t.Fatalf("browser resumed with status %d, want %d", status, want)
 		}
 	}
@@ -197,9 +196,10 @@ func TestBrowserPairAndForget(t *testing.T) {
 	check(restart, time.Now(), 401)
 }
 
-func TestBrowserDirectIsLocalOnly(t *testing.T) {
-	var checks atomic.Int32
-	h := newBrowserHome(t, func(*http.Request) bool { checks.Add(1); return true })
+// Only the browser's own loopback connection reaches pairing, and a start
+// always pairs: the open page alone signs a browser in without a code.
+func TestBrowserPairingIsLocalOnly(t *testing.T) {
+	h := newBrowserHome(t)
 	const start = `{"op":"start"}`
 	for _, edit := range []func(*http.Request){
 		func(r *http.Request) { r.Method = "GET" },
@@ -238,20 +238,17 @@ func TestBrowserDirectIsLocalOnly(t *testing.T) {
 	r.Header.Set("X-WebApps-Browser", "1")
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
-	h.localBrowser(http.NotFoundHandler(), func(*http.Request) bool { return true }).ServeHTTP(w, r)
-	if w.Code != 404 || checks.Load() != 0 {
-		t.Fatal("accepted a projected request or checked the OS before the HTTP boundary")
+	h.localBrowser(http.NotFoundHandler()).ServeHTTP(w, r)
+	if w.Code != 404 {
+		t.Fatal("accepted a projected request")
 	}
-	direct := h.post(t, start, 200, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-origin") })
-	if direct != (browserResult{Ticket: direct.Ticket}) || checks.Load() != 1 {
-		t.Fatal("direct launch granted persistent access")
+	if got := h.post(t, start, 200, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-origin") }); got.Ticket != "" || got.Pending == "" {
+		t.Fatal("a start was given access without pairing")
 	}
-	h.exchange(t, direct.Ticket, 200)
-	h.exchange(t, direct.Ticket, 401)
 }
 
 func TestBrowserPollIsSingleUse(t *testing.T) {
-	h := newBrowserHome(t, func(*http.Request) bool { return false })
+	h := newBrowserHome(t)
 	p := h.post(t, `{"op":"start"}`, 200)
 	h.post(t, `{"op":"approve","code":"`+p.Code+`"}`, 200, h.owner)
 	replies := make(chan int, 8)
@@ -281,7 +278,7 @@ func TestBrowserChallengeLimits(t *testing.T) {
 	now := time.Now()
 	run := func(r browserRequest, want int) {
 		t.Helper()
-		if got, _ := s.browserReply(r, false, now); got != want {
+		if got, _ := s.browserReply(r, now); got != want {
 			t.Fatalf("%s status %d, want %d", r.Op, got, want)
 		}
 	}
@@ -299,12 +296,4 @@ func TestBrowserChallengeLimits(t *testing.T) {
 	run(browserRequest{Op: "approve", Code: p.code}, 200)
 	now = now.Add(5 * time.Minute)
 	run(browserRequest{Op: "poll", Pending: p.pending}, 401)
-}
-
-func TestBrowserShellIsNotItsOwnBrowser(t *testing.T) {
-	h := newBrowserHome(t, sameBrowserUser)
-	got := h.post(t, `{"op":"start"}`, 200)
-	if got.Ticket != "" || got.Pending == "" {
-		t.Fatal("a request from the shell process must pair before receiving access")
-	}
 }

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -26,13 +27,12 @@ func TestLaunchAndMCPCredentials(t *testing.T) {
 	}
 	wrong := launcherClient()
 	defer wrong.CloseIdleConnections()
-	if _, err := launchTicket(t.Context(), wrong, e.s.addr, e.token, t.TempDir(), launcher{}); !errors.Is(err, errWrongShell) {
+	if err := reachShell(t.Context(), wrong, e.s.addr, e.token, t.TempDir(), launcher{}); !errors.Is(err, errWrongShell) {
 		t.Fatalf("mismatch: %v", err)
 	}
 	client := launcherClient()
 	defer client.CloseIdleConnections()
-	ticket, err := launchTicket(t.Context(), client, e.s.addr, e.token, e.data, launcher{})
-	if err != nil {
+	if err := reachShell(t.Context(), client, e.s.addr, e.token, e.data, launcher{}); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "test.webapp")
@@ -42,6 +42,7 @@ func TestLaunchAndMCPCredentials(t *testing.T) {
 	if id, err := offerFile(t.Context(), client, e.s.addr, e.token, file); err != nil || id == "" {
 		t.Fatalf("upload after verification: %v", err)
 	}
+	ticket := openPageSecret(t, e)
 	for _, want := range []int{200, 401} {
 		res, _ := e.do("POST", "/shell/launch", "", map[string]string{"Authorization": "Bearer " + ticket})
 		if res.StatusCode != want {
@@ -75,7 +76,7 @@ func TestLaunchAndMCPCredentials(t *testing.T) {
 
 // A shell steps down for the program that replaced the file it started
 // from, and for a launcher that carries app updates, while no turn works.
-// Any other launcher is given a ticket, as before.
+// Any other launcher is answered, as before.
 func TestLaunchHandsOverToNewerProgram(t *testing.T) {
 	e := newShell(t)
 	stepped := make(chan struct{}, 1)
@@ -91,13 +92,12 @@ func TestLaunchHandsOverToNewerProgram(t *testing.T) {
 	ask := func(token string, me launcher) error {
 		c := launcherClient()
 		defer c.CloseIdleConnections()
-		_, err := launchTicket(t.Context(), c, e.s.addr, token, e.data, me)
-		return err
+		return reachShell(t.Context(), c, e.s.addr, token, e.data, me)
 	}
 	opened := func(me launcher) {
 		t.Helper()
 		if err := ask(e.token, me); err != nil {
-			t.Fatalf("%+v: %v, want a ticket", me, err)
+			t.Fatalf("%+v: %v, want it to answer", me, err)
 		}
 	}
 	handedOver := func(me launcher) {
@@ -488,5 +488,64 @@ func TestCatalogueRedirectAndPackageOrigin(t *testing.T) {
 		if safeReference(base, target) {
 			t.Fatalf("accepted %s", addr)
 		}
+	}
+}
+
+// openPageSecret writes e's open page as a shell does as it starts, and reads
+// the secret in it.
+func openPageSecret(t *testing.T, e *shellEnv) string {
+	t.Helper()
+	e.s.launches.mu.Lock()
+	err := e.s.writeOpenPageLocked()
+	e.s.launches.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return readOpenPage(t, e)
+}
+
+func readOpenPage(t *testing.T, e *shellEnv) string {
+	t.Helper()
+	p := filepath.Join(e.data, openPageFile)
+	b, err := os.ReadFile(p) //nolint:gosec // the test's own data folder
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(b), `"http://`+e.s.addr+`/#launch=`)
+	secret, _, ok2 := strings.Cut(after, `"`)
+	if !ok || !ok2 || len(secret) < 32 {
+		t.Fatalf("the open page leads elsewhere: %s", b)
+	}
+	return secret
+}
+
+// The open page is the person's alone, signs in once, and is new after each
+// use. What the opener puts in its fragment goes along, and its address
+// names no secret.
+func TestOpenPage(t *testing.T) {
+	e := newShell(t)
+	first := openPageSecret(t, e)
+	if st, err := os.Stat(filepath.Join(e.data, openPageFile)); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Fatalf("the open page can be read by others: %v %v", st.Mode(), err)
+	}
+	b, _ := os.ReadFile(filepath.Join(e.data, openPageFile))
+	if !strings.Contains(string(b), `location.hash.slice(1)`) || strings.Contains(string(b), "<script src") {
+		t.Fatalf("the open page doesn't pass its fragment on: %s", b)
+	}
+	for _, want := range []int{200, 401} {
+		if res, _ := e.do("POST", "/shell/launch", "", map[string]string{"Authorization": "Bearer " + first}); res.StatusCode != want {
+			t.Fatalf("first secret: %d, want %d", res.StatusCode, want)
+		}
+	}
+	next := readOpenPage(t, e)
+	if next == first {
+		t.Fatal("a spent secret stayed in the open page")
+	}
+	if res, _ := e.do("POST", "/shell/launch", "", map[string]string{"Authorization": "Bearer " + next}); res.StatusCode != 200 {
+		t.Fatalf("next secret: %d", res.StatusCode)
+	}
+	page, err := OpenPage(e.data, url.Values{"app": {"notes"}})
+	if err != nil || !strings.HasPrefix(page, "file:///") || !strings.HasSuffix(page, "/"+openPageFile+"#app=notes") || strings.Contains(page, next) {
+		t.Fatalf("open page address: %q %v", page, err)
 	}
 }

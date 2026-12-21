@@ -1,6 +1,15 @@
 #!/bin/bash
 # The interface, filling the screen. The profile is kept on the card, and the cache in memory.
-until (exec 3<>"/dev/tcp/${YTRE_ADDRESS%:*}/${YTRE_ADDRESS#*:}") 2>/dev/null; do sleep 0.3; done
+# The shell answers once it has written its open page, which signs the screen in: the account's own file.
+answers() {
+	exec 3<>"/dev/tcp/${YTRE_ADDRESS%:*}/${YTRE_ADDRESS#*:}" || return 1
+	printf 'GET /shell/ HTTP/1.0\r\nHost: %s\r\n\r\n' "$YTRE_ADDRESS" >&3
+	local status=""
+	read -r -t 5 status <&3
+	exec 3>&-
+	[[ $status == "HTTP/1."?" 200"* ]] && [ -r "$YTRE_OPEN" ]
+}
+until answers 2>/dev/null; do sleep 0.3; done
 # Sound goes to the screen that takes it.
 sound=()
 for eld in /proc/asound/vc4hdmi*/eld*; do
@@ -9,7 +18,7 @@ for eld in /proc/asound/vc4hdmi*/eld*; do
 		sound=(--alsa-output-device="default:CARD=${card##*/}")
 	fi
 done
-/usr/bin/chromium --kiosk --app="http://$YTRE_ADDRESS/" --ozone-platform=wayland \
+/usr/bin/chromium --kiosk --app="file://$YTRE_OPEN" --ozone-platform=wayland \
 	--user-data-dir="$HOME/.config/ytre-screen" --accept-lang="${SCREEN_LANGUAGE:-en}" \
 	--disk-cache-dir="$XDG_RUNTIME_DIR/cache" --disk-cache-size=50331648 \
 	--no-first-run --no-default-browser-check --noerrdialogs --hide-crash-restore-bubble \

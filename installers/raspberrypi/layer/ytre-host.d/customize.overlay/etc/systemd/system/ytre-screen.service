@@ -9,7 +9,7 @@ User=ytre
 EnvironmentFile=-/home/ytre/.config/ytre-host.env
 RuntimeDirectory=ytre-screen
 RuntimeDirectoryMode=0700
-Environment=YTRE_ADDRESS=@ADDRESS@ XDG_RUNTIME_DIR=/run/ytre-screen LIBSEAT_BACKEND=seatd
+Environment=YTRE_ADDRESS=@ADDRESS@ YTRE_OPEN=/home/ytre/.config/@DATA@/open.html XDG_RUNTIME_DIR=/run/ytre-screen LIBSEAT_BACKEND=seatd
 TTYPath=/dev/tty1
 StandardInput=tty-fail
 StandardOutput=journal

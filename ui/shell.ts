@@ -5,11 +5,11 @@
 // history, tabs, windows and bookmarks do the rest. Installed windows have
 // their own navigation handle because the browser toolbar is absent.
 
-import { lang, privacy, product, program, site, terms, w } from "./words.js";
+import { lang, privacy, product, site, terms, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
-import { appLabel, byId as $, h, icon, withCode } from "./dom.js";
+import { appLabel, byId as $, h, icon } from "./dom.js";
 import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
@@ -123,8 +123,8 @@ function showNoToken(): void {
     return;
   }
   $("no-token-title").textContent = w("noTokenTitle");
-  $("no-token-why").replaceChildren(...withCode(w("noTokenWhy"), program));
-  $("no-token-how").replaceChildren(...withCode(w("noTokenHow"), program + " open -browser"));
+  $("no-token-why").textContent = w("noTokenWhy");
+  $("no-token-how").textContent = w("noTokenHow");
   $("no-token").hidden = false;
   window.addEventListener("hashchange", () => {
     const params = new URLSearchParams(location.hash.slice(1));

@@ -71,7 +71,7 @@ func (s *shell) directBrowserConn(r *http.Request) bool {
 
 // Never install this handler on the shared mux. A forwarded request can
 // have a loopback RemoteAddr but has no local browser TCP connection.
-func (s *shell) localBrowser(next http.Handler, sameUser func(*http.Request) bool) http.Handler {
+func (s *shell) localBrowser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/shell/browser" {
 			// Use one browser origin for the bare local home. All other
@@ -114,9 +114,8 @@ func (s *shell) localBrowser(next http.Handler, sameUser func(*http.Request) boo
 				return
 			}
 		}
-		direct := req.Op == "start" && sameUser(r)
 		lockedReply(w, &s.launches.mu, func() (int, any) {
-			return s.browserReply(req, direct, time.Now())
+			return s.browserReply(req, time.Now())
 		})
 	})
 }
@@ -141,7 +140,7 @@ func (l *launches) newBrowserPair(now time.Time) (int, any) {
 
 // Called with launches.mu held. Pairing, revocation and one-time ticket
 // exchange are serialized, including across simultaneous browser windows.
-func (s *shell) browserReply(r browserRequest, direct bool, now time.Time) (int, any) {
+func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 	l := &s.launches
 	l.expire(now)
 	l.pending = slices.DeleteFunc(l.pending, func(p browserPair) bool { return !p.until.After(now) })
@@ -153,11 +152,7 @@ func (s *shell) browserReply(r browserRequest, direct bool, now time.Time) (int,
 			return 500, nil
 		}
 		l.pending = nil
-		for k, g := range l.tickets {
-			if g.browser {
-				delete(l.tickets, k)
-			}
-		}
+		clear(l.tickets)
 		return 200, map[string]bool{"ok": true}
 	case "approve":
 		for i := range l.pending {
@@ -178,9 +173,7 @@ func (s *shell) browserReply(r browserRequest, direct bool, now time.Time) (int,
 		}
 		return 401, nil
 	case "start":
-		if !direct {
-			return l.newBrowserPair(now)
-		}
+		return l.newBrowserPair(now)
 	case "poll":
 		pair = slices.IndexFunc(l.pending, func(p browserPair) bool {
 			return subtle.ConstantTimeCompare([]byte(p.pending), []byte(r.Pending)) == 1
@@ -199,13 +192,9 @@ func (s *shell) browserReply(r browserRequest, direct bool, now time.Time) (int,
 		return 400, nil
 	}
 
-	// Leave room for the native launcher even if a browser never redeems
-	// its ticket. Same-user launches grant no persistent browser access.
+	// Leave room for the other browsers even if one never redeems its ticket.
 	if len(l.tickets) >= 32 {
 		return 429, nil
-	}
-	if r.Op == "start" {
-		return 200, map[string]string{"ticket": l.issue(now, true)}
 	}
 	var grants []browserGrant
 	raw, err := readStored(file, 8192)
@@ -243,6 +232,6 @@ func (s *shell) browserReply(r browserRequest, direct bool, now time.Time) (int,
 		l.pending = slices.Delete(l.pending, pair, pair+1)
 		result["browser"] = key
 	}
-	result["ticket"] = l.issue(now, true)
+	result["ticket"] = l.issue(now)
 	return 200, result
 }

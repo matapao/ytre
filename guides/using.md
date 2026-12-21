@@ -10,9 +10,10 @@ want to call it, and its icon on the computer takes that name. You can change it
 The window uses a separate profile in an installed Chrome, Edge, Chromium, Brave or Vivaldi.
 To open a regular tab, run the program with `open -browser`. Closing the window leaves the service running.
 
-A browser verified as running under your computer account gets owner access. Use separate accounts
-on a shared computer. If a browser shows a code, open **Settings → Other devices → Pair a browser** in an existing
-window and enter the code within five minutes. Only enter a code from your own browser.
+The program signs its window in through a page in the data folder that only your computer account can read.
+Use separate accounts on a shared computer. Any other browser shows a code: open **Settings → Other devices →
+Pair a browser** in an existing window and enter the code within five minutes. Only enter a code from your own
+browser.
 
 To update, finish active tasks and replace the Mac app or rerun the installer. Keep the data
 folder. Browser storage stays with the profile that created it.

@@ -68,12 +68,6 @@ export function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** A sentence with one command in it. */
-export function withCode(sentence: string, code: string): (string | HTMLElement)[] {
-  const [before = "", after = ""] = sentence.split("{code}");
-  return [before, h("code", { text: code }), after];
-}
-
 let frameVersion = 0;
 
 /** Reload without losing the app's own fragment or query. */

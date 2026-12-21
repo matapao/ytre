@@ -48,12 +48,6 @@ func (u *usage) counted(next http.Handler) http.Handler {
 	})
 }
 
-func (u *usage) byTab() {
-	u.mu.Lock()
-	u.tab = true
-	u.mu.Unlock()
-}
-
 // unused says whether nothing has used this shell for long enough.
 func (u *usage) unused(now time.Time, window bool) bool {
 	u.mu.Lock()

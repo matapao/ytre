@@ -52,7 +52,7 @@ func moveData(ctx context.Context, addr, old, data string) error {
 	}
 	if tok, err := storedToken(old); err == nil {
 		client := launcherClient()
-		_, err = launchTicket(ctx, client, addr, tok, old, launcher{update: true})
+		err = reachShell(ctx, client, addr, tok, old, launcher{update: true})
 		client.CloseIdleConnections()
 		if err == nil {
 			return errMoveBusy // it works, so it didn't step down

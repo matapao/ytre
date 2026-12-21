@@ -7,7 +7,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | What | Files |
 |---|---|
 | Origins, tokens and what a page may ask | [origins.go](origins.go), [shell.go](shell.go), [state.go](state.go), [files.go](files.go), [https.go](https.go) |
-| Opening a window, and pairing a browser on the computer | [launch.go](launch.go), [window.go](window.go), [browser.go](browser.go), [rest.go](rest.go) |
+| Opening a window, and pairing a browser on the computer | [launch.go](launch.go), [openpage.go](openpage.go), [window.go](window.go), [browser.go](browser.go), [rest.go](rest.go) |
 | Adding, replacing and deleting apps | [catalogue.go](catalogue.go), [offered.go](offered.go), [install.go](install.go), [swap.go](swap.go), [reset.go](reset.go) |
 | Versions, locks, copies and backups | [revisions.go](revisions.go), [seal.go](seal.go), [making.go](making.go), [storage.go](storage.go), [exports.go](exports.go) |
 | Turns, their tools and questions | [turns.go](turns.go), [turntools.go](turntools.go), [turnops.go](turnops.go), [questions.go](questions.go), [work.go](work.go), [parts.go](parts.go) |
@@ -21,6 +21,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 **Promises**
 
 - An app reaches its own document, folders, connections, turns and held calls, and nothing of another app's. Access is checked when it is used, and again when it changes.
+- The open page, `open.html` in the data folder, is a file only the account can read. Opening it signs one page in as the person, and each use replaces its key. Any other browser on the computer gets a code, and is signed in once the person enters that code in a page that is.
 - Each installation is its own. An app replaced from another source starts with no data, versions, grants, rules or devices from the one before.
 - An install or an update takes effect whole. One that was cut off is put right at the next start.
 - A locked app is served only while every file has the SHA-256 it was locked with. A lock set by the maker is lifted by nothing but a newer version from the same source. Locks don't depend on the shell's keys.
@@ -51,4 +52,4 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - hold a call a page makes to an address it was granted. The address is approved as the app is installed, and the calls are not in the record;
 - keep a lasting record of turns.
 
-**Proved by** the tests in this folder. `mcp_test.go` tries the MCP server's endpoints and a turn's operations, `origins_test.go`, `tenancy_test.go` and `guards_test.go` try the isolation between apps, `install_test.go`, `reset_test.go` and `delete_test.go` replace and remove them, `remote_test.go`, `seat_test.go` and `wrap_test.go` are the devices, `setup_test.go` sets a computer up and manages it, and `hub_permissions_test.go` runs against a NATS server.
+**Proved by** the tests in this folder. `mcp_test.go` tries the MCP server's endpoints and a turn's operations, `origins_test.go`, `tenancy_test.go` and `guards_test.go` try the isolation between apps, `install_test.go`, `reset_test.go` and `delete_test.go` replace and remove them, `remediation_test.go` opens the open page and `browser_test.go` pairs a browser, `remote_test.go`, `seat_test.go` and `wrap_test.go` are the devices, `setup_test.go` sets a computer up and manages it, and `hub_permissions_test.go` runs against a NATS server.

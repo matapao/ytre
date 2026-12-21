@@ -126,6 +126,14 @@ func Serve(ctx context.Context, o Options) error {
 	}
 	s.exe, s.program = thisProgram()
 	s.stepDown = stop
+	// The person opens the shell through its open page: a launcher, a link or the screen of a computer that runs nothing else.
+	s.launches.mu.Lock()
+	err = s.writeOpenPageLocked()
+	s.launches.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(filepath.Join(o.Data, openPageFile)) }()
 	s.usage.window = time.Now()
 	s.catalogue = o.Catalogue
 	if err := s.loadEnrollment(o.Enroll, installerEnrollment); err != nil {
@@ -164,7 +172,7 @@ func Serve(ctx context.Context, o Options) error {
 	done := make(chan error, 2)
 	// Browser pairing belongs only to the local TCP listener. The public
 	// and device forwarders above share the ordinary routes, never this one.
-	hs := reach.Server(s.usage.counted(s.localBrowser(s.hosts(mux), sameBrowserUser)))
+	hs := reach.Server(s.usage.counted(s.localBrowser(s.hosts(mux))))
 	hs.ConnContext, hs.BaseContext = browserConn, func(net.Listener) context.Context { return ctx }
 	if listenErr != nil {
 		slog.Warn("HTTP not started, stdio only", "err", listenErr)
@@ -173,7 +181,9 @@ func Serve(ctx context.Context, o Options) error {
 		slog.Info("MCP (Streamable HTTP)", "url", "http://"+o.Addr+"/mcp")
 		slog.Info("approvals API", "url", "http://"+o.Addr+"/boxes", "askedInClient", o.AskIn)
 		slog.Info("data", "folder", o.Data)
-		slog.Info("Use " + identity.This.Program + " open to open this profile")
+		if page, err := OpenPage(o.Data, nil); err == nil {
+			slog.Info("Open "+identity.This.Name, "page", page)
+		}
 		if packaged() && !o.Stdio {
 			go s.restWhenUnused(ctx)
 		}
@@ -252,22 +262,22 @@ func open(ctx context.Context, addr, data, app, what string, window bool) error 
 	// Only the serving process installs bundled updates, before it loads
 	// tools: a shell already running steps down for them (launch.go), and
 	// for the program that replaced its own.
-	me := launcher{window: window && what == ""}
+	me := launcher{}
 	_, me.program = thisProgram()
 	pending, _ := shippedApps(data, nil, nil) // what can't be read is the shell's to say as it starts
 	me.update = len(pending) > 0
-	launch := func(ctx context.Context) (string, error) {
+	launch := func(ctx context.Context) error {
 		tok = fromEnv
 		if tok == "" {
 			var err error
 			tok, err = storedToken(data)
 			if err != nil {
-				return "", err
+				return err
 			}
 		}
-		return launchTicket(ctx, client, addr, tok, data, me)
+		return reachShell(ctx, client, addr, tok, data, me)
 	}
-	ticket, err := launch(ctx)
+	err := launch(ctx)
 	me.update = false // the shell this one starts installs them
 	if tok == "" && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -310,7 +320,7 @@ func open(ctx context.Context, addr, data, app, what string, window bool) error 
 		for {
 			client.CloseIdleConnections()
 			client = launcherClient()
-			ticket, err = launch(wait)
+			err = launch(wait)
 			if err == nil {
 				break
 			}
@@ -323,20 +333,13 @@ func open(ctx context.Context, addr, data, app, what string, window bool) error 
 			time.Sleep(200 * time.Millisecond)
 		}
 	}
-	// A dedicated window signs in through the OS account check. An older
-	// shell always issues a ticket, so open that one in the default browser.
-	if ticket == "" {
-		if openWindow(ctx, data, addr, app) {
-			return nil
-		}
-		ticket, err = launchTicket(ctx, client, addr, tok, data, launcher{})
-		if err != nil {
-			return err
-		}
-	}
-	page := "http://" + addr + "/#launch=" + url.QueryEscape(ticket)
+	// The open page signs the window in. Without a browser that opens one, the default browser opens it.
+	fragment := url.Values{}
 	if app != "" {
-		page += "&app=" + url.QueryEscape(app)
+		if !appID.MatchString(app) || app == "shell" {
+			return fmt.Errorf("no app has the id %q", app)
+		}
+		fragment.Set("app", app)
 	}
 	switch st, err := os.Stat(what); {
 	case what == "":
@@ -346,9 +349,16 @@ func open(ctx context.Context, addr, data, app, what string, window bool) error 
 		if err != nil {
 			return err
 		}
-		page += "&offer=" + url.QueryEscape(id)
+		fragment.Set("offer", id)
 	default:
-		page += "&add=" + url.QueryEscape(what)
+		fragment.Set("add", what)
+	}
+	page, err := OpenPage(data, fragment)
+	if err != nil {
+		return err
+	}
+	if window && openWindow(ctx, data, page) {
+		return nil
 	}
 	return browse(ctx, page)
 }
