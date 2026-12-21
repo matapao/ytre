@@ -213,12 +213,12 @@ func finishUpdate(data, id, state string) error {
 	}
 	if state == committedAside {
 		if err := setAside(data, id, appDir(data, id)+".previous"); err != nil {
-			return err
+			return fmt.Errorf("%w: %w", errLeftToRemove, err)
 		}
 	}
 	for _, p := range transactionPaths(data, id) {
-		if err := os.RemoveAll(p + ".previous"); err != nil {
-			return err
+		if err := removeTree(p + ".previous"); err != nil {
+			return fmt.Errorf("%w: %w", errLeftToRemove, err)
 		}
 	}
 	return os.Remove(journal(data, id))
@@ -259,10 +259,7 @@ func recoverUpdate(data, id string) error {
 	case "deleted":
 		return finishDeletion(data, id)
 	case committed, committedAside:
-		if err := finishUpdate(data, id, string(b)); err != nil {
-			return fmt.Errorf("%w: %w", errLeftToRemove, err)
-		}
-		return nil
+		return finishUpdate(data, id, string(b))
 	}
 	var cp checkpoint
 	legacy := len(b) > 0 && b[0] == '['

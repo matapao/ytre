@@ -306,9 +306,9 @@ func TestLeftoversDontStopTheStart(t *testing.T) {
 		t.Skip("a folder's mode doesn't keep what is in it on Windows")
 	}
 	e := newShell(t)
-	held := filepath.Join(appDir(e.data, "demo")+".previous", "held")
-	backupWrite(t, filepath.Join(held, "file"), "old")
-	if err := os.Chmod(held, 0o500); err != nil { //nolint:gosec // G302: a folder whose file can't be removed, as the test needs
+	backupWrite(t, filepath.Join(appDir(e.data, "demo")+".previous", "index.html"), "old")
+	held := filepath.Dir(appDir(e.data, "demo"))
+	if err := os.Chmod(held, 0o500); err != nil { //nolint:gosec // G302: a folder nothing can be removed from, as the test needs
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(held, 0o700) }) //nolint:gosec // G302: lets the test's folder go
@@ -323,6 +323,48 @@ func TestLeftoversDontStopTheStart(t *testing.T) {
 		t.Fatalf("the next update: %v", err)
 	}
 	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
+}
+
+// Of each name set aside, the first and the last stay, also when the one
+// before the last was left read-only, and a name like a kept one's is its own.
+func TestSetAsideKeepsFirstAndLast(t *testing.T) {
+	e := newShell(t)
+	dir, aside := appDir(e.data, "demo"), filepath.Join(revDir(e.data, "demo"), "aside")
+	for i, body := range []string{"first", "second", "third"} {
+		backupWrite(t, filepath.Join(dir, ".cache", "mod", "file"), body)
+		backupWrite(t, filepath.Join(dir, ".cache.last", "file"), body)
+		if i == 1 && runtime.GOOS != "windows" {
+			if err := os.Chmod(filepath.Join(dir, ".cache", "mod"), 0o500); err != nil { //nolint:gosec // G302: what a tool leaves read-only
+				t.Fatal(err)
+			}
+		}
+		revMu.Lock()
+		err := setAside(e.data, "demo", dir)
+		revMu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	backupCheck(t, filepath.Join(aside, ".cache", "mod", "file"), "first")
+	backupCheck(t, filepath.Join(aside, "last", ".cache", "mod", "file"), "third")
+	backupCheck(t, filepath.Join(aside, ".cache.last", "file"), "first")
+	backupCheck(t, filepath.Join(aside, "last", ".cache.last", "file"), "third")
+	if names := entryNames(t, aside); !slices.Equal(names, []string{".cache", ".cache.last", "last"}) {
+		t.Fatalf("aside holds %v", names)
+	}
+}
+
+func entryNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
 }
 
 func TestJournalFromBefore(t *testing.T) {

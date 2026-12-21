@@ -325,7 +325,7 @@ func TestMakerSetsAsideSettings(t *testing.T) {
 	if err != nil || string(kept) != `{"hooks":{}}` || e.exists("apps", "demo", ".claude") {
 		t.Fatalf("set aside: %s %v", kept, err)
 	}
-	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", ".claude.last", "settings.json"), `{"later":true}`)
+	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", "last", ".claude", "settings.json"), `{"later":true}`)
 	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -697,7 +697,7 @@ func bareRepository(dir string) bool {
 // app's history folder, which goes with the app: a repository or a driver's
 // settings among them would be taken as more than files. An app installed from
 // a folder before kept them, and a driver may write them. The first of each
-// name stays, and of those after it the last, as <name>.last: two at most.
+// name stays, and of those after it the last, in aside/last: two at most.
 // revMu is held.
 func setAside(data, id, dir string) error {
 	to := filepath.Join(revDir(data, id), "aside")
@@ -717,12 +717,12 @@ func setAside(data, id, dir string) error {
 		if there, err := existsForSwap(kept); err != nil {
 			return err
 		} else if there {
-			kept += ".last"
-			if err := os.RemoveAll(kept); err != nil {
+			kept = filepath.Join(to, "last", name)
+			if err := removeTree(kept); err != nil {
 				return err
 			}
 		}
-		if err := os.MkdirAll(to, 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
 			return err
 		}
 		if err := os.Rename(from, kept); err != nil {
@@ -731,6 +731,22 @@ func setAside(data, id, dir string) error {
 		slog.Info("set aside from an app's folder what a name that starts with a dot holds", "app", id, "name", name)
 	}
 	return nil
+}
+
+// removeTree removes p, making what is in it writable first if it must: a
+// tool may leave folders read-only, as Go's module cache does. It follows no
+// link.
+func removeTree(p string) error {
+	if os.RemoveAll(p) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(p, func(q string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type()&fs.ModeSymlink == 0 {
+			_ = os.Chmod(q, 0o700) //nolint:gosec // G302: the owner's own folder or file, so that it can go
+		}
+		return nil
+	})
+	return os.RemoveAll(p)
 }
 
 func folderPath(r *http.Request) string {
