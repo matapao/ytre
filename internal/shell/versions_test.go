@@ -334,8 +334,10 @@ func TestSetAsideKeepsFirstAndLast(t *testing.T) {
 		backupWrite(t, filepath.Join(dir, ".cache", "mod", "file"), body)
 		backupWrite(t, filepath.Join(dir, ".cache.last", "file"), body)
 		if i == 1 && runtime.GOOS != "windows" {
-			if err := os.Chmod(filepath.Join(dir, ".cache", "mod"), 0o500); err != nil { //nolint:gosec // G302: what a tool leaves read-only
-				t.Fatal(err)
+			for _, ro := range []string{filepath.Join(dir, ".cache", "mod"), filepath.Join(dir, ".cache")} {
+				if err := os.Chmod(ro, 0o500); err != nil { //nolint:gosec // G302: what a tool leaves read-only
+					t.Fatal(err)
+				}
 			}
 		}
 		revMu.Lock()
@@ -351,6 +353,16 @@ func TestSetAsideKeepsFirstAndLast(t *testing.T) {
 	backupCheck(t, filepath.Join(aside, "last", ".cache.last", "file"), "third")
 	if names := entryNames(t, aside); !slices.Equal(names, []string{".cache", ".cache.last", "last"}) {
 		t.Fatalf("aside holds %v", names)
+	}
+	// What is read-only in it goes with the app.
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(filepath.Join(aside, ".cache", "mod"), 0o500); err != nil { //nolint:gosec // G302: what a tool leaves read-only
+			t.Fatal(err)
+		}
+	}
+	body, headers := e.deleteRequest("demo")
+	if res, b := e.do("DELETE", "/shell/apps/demo", body, headers); res.StatusCode != 204 || exists(revDir(e.data, "demo")) {
+		t.Fatalf("deleting it: %d %s", res.StatusCode, b)
 	}
 }
 

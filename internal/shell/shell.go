@@ -725,6 +725,11 @@ func setAside(data, id, dir string) error {
 		if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
 			return err
 		}
+		if e.IsDir() {
+			// A folder moves to another only if it can be written: its ".."
+			// changes.
+			_ = os.Chmod(from, 0o700) //nolint:gosec // G302: the owner's own folder, so that it can move
+		}
 		if err := os.Rename(from, kept); err != nil {
 			return err
 		}

@@ -56,7 +56,7 @@ func (cp checkpoint) restore(data, id string) error {
 		switch {
 		case cp.Log == nil && cp.History:
 		case cp.Log == nil || !cp.Folder:
-			if err := os.RemoveAll(revDir(data, id)); err != nil {
+			if err := removeTree(revDir(data, id)); err != nil {
 				return err
 			}
 		default:
@@ -102,7 +102,7 @@ func finishDeletion(data, id string) error {
 	}
 	file := journal(data, id)
 	for _, p := range transactionPaths(data, id) {
-		if err := os.RemoveAll(p + ".previous"); err != nil {
+		if err := removeTree(p + ".previous"); err != nil {
 			return err
 		}
 	}
@@ -132,7 +132,7 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 			return err
 		}
 		had[i] = ok
-		if err := os.RemoveAll(p + ".previous"); err != nil {
+		if err := removeTree(p + ".previous"); err != nil {
 			return err
 		}
 	}
@@ -281,7 +281,7 @@ func recoverUpdate(data, id string) error {
 		if !ok && had[i] {
 			continue
 		}
-		if err := os.RemoveAll(p); err != nil {
+		if err := removeTree(p); err != nil {
 			return err
 		}
 		if ok {
