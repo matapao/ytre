@@ -182,6 +182,23 @@ func TestProgressToolStartsEarly(t *testing.T) {
 	}
 }
 
+// ytre's own answers about the apps show; another server's never do.
+func TestProgressShowsYtreResults(t *testing.T) {
+	for _, tc := range []struct {
+		server, tool string
+		shown        bool
+	}{{"webapps", "list_apps", true}, {"webapps", "app_history", true}, {"webapps", "list_connectors", false}, {"mail", "list_apps", false}} {
+		var events []fields
+		p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
+		p.read("codex", fields{"type": "item.completed", "item": fields{"id": "c", "type": "mcp_tool_call", "server": tc.server, "tool": tc.tool,
+			"arguments": fields{}, "result": fields{"content": []any{fields{"type": "text", "text": "Steeper, Tea timer"}}}}})
+		d := object(events[len(events)-1]["details"])
+		if (d["output"] == "Steeper, Tea timer") != tc.shown || (d["private_output"] == true) == tc.shown {
+			t.Errorf("%s %s: %v", tc.server, tc.tool, d)
+		}
+	}
+}
+
 func TestProgressPublicDetails(t *testing.T) {
 	var events []fields
 	p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
