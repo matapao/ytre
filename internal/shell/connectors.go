@@ -368,13 +368,18 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 
 // connectorTools are the shell's own tools for connectors: what there is,
 // and one the person describes, added off for them to turn on in Settings.
-func (s *shell) connectorTools() []appTool {
+// The person's own turns have none of the connectors' tools; a client of the
+// MCP server may.
+func (s *shell) connectorTools(ownTurn bool) []appTool {
+	about := identity.Say("The services {product} connects, as tools for the person's apps and agent runtimes: the person's own and each app's, ") +
+		"whether each is on, its tools, and which apps may use it on the person's behalf."
+	if ownTurn {
+		about += " They are not tools of this conversation: the apps they are shared with call them, in their own tasks."
+	}
 	return []appTool{
 		{
 			tool: &mcp.Tool{Name: "list_connectors", Title: "The connectors", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-				Description: identity.Say("The services {product} connects, as tools for the person's apps and agent runtimes: the person's own and each app's, ") +
-					"whether each is on, its tools, and which apps may use it on the person's behalf. They are not tools of this conversation: " +
-					"the apps they are shared with call them, in their own tasks.",
+				Description: about,
 				InputSchema: map[string]any{"type": "object"}},
 			run: func(map[string]any) *mcp.CallToolResult {
 				var b strings.Builder

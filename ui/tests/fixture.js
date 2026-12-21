@@ -34,7 +34,8 @@ for (const [name, id, want] of [["Steeper", "steeper", "Steeper"], ["Tea  timer"
 }
 // An approval card takes no name but the id's own: not another alphabet, another direction or another app.
 for (const [name, id, want] of [["Note taker", "note-taker", "Note taker"], ["St\u0435eper", "steeper", "steeper"],
-  ["\u202eNotes", "notes", "notes"], ["Notes \u2192 Mail", "evil", "evil"], [undefined, "gone", "gone"]]) {
+  ["\u202eNotes", "notes", "notes"], ["Notes \u2192 Mail", "evil", "evil"], [undefined, "gone", "gone"],
+  [product, product.toLowerCase(), product.toLowerCase()], [w("creator"), w("creator").toLowerCase(), w("creator").toLowerCase()]]) {
   if (cardApp(id, name) !== want) throw new Error("card's app of " + name + " and " + id);
 }
 // Whether an element of root names text whole, alone or among others listed with " · " or ", ".
@@ -441,6 +442,7 @@ async function directPairing() {
   check(dialog.textContent.includes(w("deviceDirect")) && !dialog.querySelector(".remote-code button"), "legacy device needs no certificate");
   closeCode();
   push({ direct: false, directTLS: false, joined: true });
+  await until(() => query("#remote-status").textContent === w("hubReads"), "a hub that can read the traffic isn't said to");
   await until(() => status() === w("directWhat") && about("direct").includes(w("directUpgrade")), "missing upgrade warning");
   const confirm = window.confirm;
   let prompt;
@@ -1063,13 +1065,22 @@ async function dialogue(runtime) {
     { question: "Sound?", header: "Timer", options: [{ label: "Bell", description: "Ring once" }, { label: "Chime" }] },
     { question: "Colors?", options: [{ label: "Blue" }, { label: "Teal" }], multiSelect: true },
   ] } : { question: "Sound?", options: ["Bell", "Chime"] }, claude);
-  if (claude) progress("tool", "stream_event", { id: "read", state: "started", name: "read_app" });
+  if (claude) {
+    // Opened before its input is written, the row stays open as the full record takes it.
+    progress("tool", "stream_event", { id: "read", state: "started", name: "read_app" });
+    [...root.querySelectorAll(".progress-row details")].at(-1).open = true;
+  }
   progress("tool", claude ? "assistant" : "item.started",
     { id: "read", state: "started", name: "read_app", details: { path: "index.html" } });
   check(document.activeElement === draft && [...root.querySelectorAll(".progress-row")].some((row) => row.textContent.includes("index.html")),
     "progress interrupted the pending answer");
   check([...root.querySelectorAll(".progress-row")].filter((row) => row.textContent.includes(w("stepRead"))).length === 1,
     runtime + " tool shown twice as it started");
+  if (claude) {
+    const row = [...root.querySelectorAll(".progress-row")].find((r) => r.textContent.includes(w("stepRead")));
+    check(row.querySelector("details").open, "the step closed as its input came");
+  }
+  check(els.input.placeholder === w("askAgent", w("agent")), "the composer named a runtime before the turn had a session");
   second.querySelector("input[type=radio]").click();
   for (const choice of second.querySelectorAll("input[type=checkbox]")) choice.click();
   // The runtime can receive the answer and finish before the POST returns.

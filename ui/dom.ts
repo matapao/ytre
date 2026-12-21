@@ -1,5 +1,7 @@
 // Small DOM helpers. Text from the API is always set as text, never as HTML.
 
+import { product, w } from "./words.js";
+
 /** A listener, for an attribute named on…. */
 type Listener = (event: Event) => void;
 
@@ -146,8 +148,12 @@ export const nameIsId = (name: string, id: string): boolean => name.trim().toLow
 export const appLabel = (app: AppIdentity): string =>
   !app.name ? app.id : nameIsId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
 
-/** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card. */
-export const cardApp = (id: string, name = ""): string => nameIsId(name, id) ? name.trim() : id;
+/** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card,
+ *  and so does one a card gives the product or the person's own conversations. */
+export function cardApp(id: string, name = ""): string {
+  const own = [product, w("chat"), w("creator")].some((s) => s.toLowerCase() === name.trim().toLowerCase());
+  return nameIsId(name, id) && !own ? name.trim() : id;
+}
 
 /** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict. */
 export function grantButtons(apps: readonly AppIdentity[], granted: readonly string[],

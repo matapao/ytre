@@ -623,7 +623,7 @@ export class Conversation {
         stop.disabled = Boolean(this.state.running?.stopping);
         send.disabled = !this.canSend();
         input.disabled = Boolean(this.o.blocked?.());
-        input.placeholder = w("askAgent", this.who());
+        input.placeholder = w("askAgent", this.state.session && !this.o.body.app ? this.who() : w("agent"));
         newButton.disabled = this.busy;
     }
     setBusy(on) {
@@ -654,6 +654,8 @@ export class Conversation {
         const session = this.state.session;
         if (session && !this.o.body.app)
             body.session = session;
+        else
+            this.runtime = ""; // Settings choose who answers this one
         if (this.o.functions?.length)
             body.functions = this.o.functions.map(({ name, description, input }) => ({ name, description, input }));
         this.state.running = { turn: "", lastId: "" };

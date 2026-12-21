@@ -136,10 +136,16 @@ export class Timeline {
             }
         }
         const early = key && p.state === "started" ? this.open.get(key) : undefined;
-        if (early && early.step.name === p.name && !early.row.querySelector("[open], :focus")) {
-            // Claude Code names a tool before its input is written. The full record takes that row.
+        if (early && early.step.name === p.name) {
+            // Claude Code names a tool before its input is written. The full record takes that row, as the person left it.
             const row = progressRow(p, agent);
+            const was = early.row.querySelector("details"), now = row.querySelector("details");
+            const focused = Boolean(early.row.querySelector(":focus"));
+            if (was?.open && now)
+                now.open = true;
             early.row.replaceWith(row);
+            if (focused)
+                row.querySelector("summary")?.focus();
             this.open.set(key, { step: p, row });
             return;
         }
