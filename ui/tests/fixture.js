@@ -1484,6 +1484,17 @@ async function focusedWork() {
   }
   await open("app=a", "a");
   await changed(() => launcher("a"), "single app actions unavailable");
+  // With a call waiting, the handle says so and opens on it.
+  cards = [{ id: "held-a", box: "outbox", status: "pending", created: "2026-01-01", node: "fixture", app: "a",
+    request: { effect: "write", action: "Send", digest: "a", payload: {} }, flags: [] }];
+  document.dispatchEvent(new Event("visibilitychange"));
+  await changed(() => launcher("a").getAttribute("aria-label").endsWith(w("waiting", "1")), "the handle didn't say a call waits");
+  launcher("a").click();
+  await changed(() => drawer.open && !query("#work-feed").hidden, "the panel opened away from what waits");
+  cards = [];
+  document.dispatchEvent(new Event("visibilitychange"));
+  query("#chat-close").click();
+  await changed(() => !drawer.open && !launcher("a").getAttribute("aria-label").includes(w("waiting", "1")), "the decided call still waits");
   const pick = query("#pick-work");
   const choice = (id) => query('#work-picker[open] button[data-app="' + id + '"]');
   check(pick.hidden, "single app asked for a destination");

@@ -444,7 +444,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
   picker.onclick = e => { if (e.target === picker) picker.close(); };
   quick.onclick = () => {
     if (!launcher || drawer.open || focused() !== launcher) return;
-    select(launcher);
+    select(launcher, requests > 0); // what waits for the person first, as the handle says
     quick.setAttribute("aria-expanded", "true");
     open();
   };

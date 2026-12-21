@@ -98,7 +98,7 @@ func (ts *turns) operation(ctx context.Context, t *turn, op *operations.Operatio
 		a, ok := ts.s.installed(app)
 		return ok && ts.s.appHost(app) == generation && slices.ContainsFunc(a.operations, func(o operations.Operation) bool { return o.Name == op.Name })
 	})
-	r.Origin = &graph.Origin{App: app, Folder: t.spec.Folder, Turn: t.ID, Device: t.spec.device}
+	r.Origin = &graph.Origin{App: app, Folder: t.spec.origin(), Turn: t.ID, Device: t.spec.device}
 	h := ts.s.srv.HoldInside(r, call)
 	out = ts.awaitHeld(ctx, t, h.ID, maxWait*time.Second)
 	return out

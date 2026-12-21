@@ -522,7 +522,7 @@ func TestShellTurn(t *testing.T) {
 		}
 		runtime.Gosched()
 	}
-	if item.App != "demo" || item.Folder != "goal-1" || item.Turn != turnID {
+	if item.App != "demo" || item.Folder != "goal-1" || item.Turn != turnID || item.Request == nil || item.Request.AskedBy != "demo (goal-1)" {
 		t.Fatalf("held item's origin: %+v", item)
 	}
 	// Approved as the person edited it: that is what is sent.
@@ -981,4 +981,11 @@ func (e *shellEnv) mcpTransport() *mcp.StreamableClientTransport {
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
 	return &mcp.StreamableClientTransport{Endpoint: e.base + "/mcp", HTTPClient: &http.Client{Transport: tokenTransport{headers: h, next: http.DefaultTransport}}}
+}
+
+// A scratch folder is gone after its turn: its calls name the app alone.
+func TestScratchFolderIsNoOrigin(t *testing.T) {
+	if (&turnSpec{Folder: "none"}).origin() != "" || (&turnSpec{Folder: "goal-1"}).origin() != "goal-1" {
+		t.Fatal("origin folder")
+	}
 }

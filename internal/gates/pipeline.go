@@ -73,7 +73,10 @@ func (s *Server) Dispatch(req *mcp.CallToolRequest, n *graph.Node, args map[stri
 		s.bindPrincipal(req, r)
 	} else {
 		r.Origin, r.AutoInbox = o, true
-		r.AskedBy = o.App + " (" + o.Folder + ")"
+		r.AskedBy = o.App
+		if o.Folder != "" {
+			r.AskedBy += " (" + o.Folder + ")"
+		}
 	}
 	// An operator's internal zone never exempts an app from its gates.
 	if o == nil && !s.g.External(n) {

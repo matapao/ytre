@@ -69,6 +69,15 @@ type turnSpec struct {
 	Make string `json:"make,omitempty"`
 }
 
+// origin is the folder a call of the turn comes from, as approvals and the log
+// name it: none for a scratch folder, which is gone after the turn.
+func (s *turnSpec) origin() string {
+	if s.Folder == "none" {
+		return ""
+	}
+	return s.Folder
+}
+
 type turnFile struct {
 	Path string `json:"path"`
 	Name string `json:"name,omitempty"`
@@ -602,7 +611,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	if spec.Make != "" {
 		before = head(ts.s.data, spec.Make)
 	}
-	origin := &graph.Origin{App: spec.App, Folder: spec.Folder, Turn: t.ID, Device: spec.device}
+	origin := &graph.Origin{App: spec.App, Folder: spec.origin(), Turn: t.ID, Device: spec.device}
 	// The shell's own chat is the person's own driver, as they set it up: none of the graph's tools
 	// (those belong to app turns), the shell's own (appTools), and the driver's
 	// permission questions asked of the person in the chat.

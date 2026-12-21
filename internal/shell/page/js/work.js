@@ -478,7 +478,7 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
     quick.onclick = () => {
         if (!launcher || drawer.open || focused() !== launcher)
             return;
-        select(launcher);
+        select(launcher, requests > 0); // what waits for the person first, as the handle says
         quick.setAttribute("aria-expanded", "true");
         open();
     };
