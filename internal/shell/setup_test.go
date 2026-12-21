@@ -146,7 +146,6 @@ func (e *setupEnv) seen(at string) (v setupView) {
 	return v
 }
 
-// sealFor seals message as the page does (ui/seal.ts), and opens the answer.
 // A password opens as it was set, and as the page sends it, without the
 // spaces at its ends; one of spaces alone never without them.
 func TestPasswordWithoutItsSpaces(t *testing.T) {
@@ -179,6 +178,7 @@ func TestPasswordWithoutItsSpaces(t *testing.T) {
 	}
 }
 
+// sealFor seals message as the page does (ui/seal.ts), and opens the answer.
 func sealFor(t *testing.T, to []byte, message any, secret string) (string, func([]byte) []byte) {
 	t.Helper()
 	own, err := ecdh.P256().GenerateKey(rand.Reader)
@@ -296,6 +296,7 @@ func TestSetup(t *testing.T) {
 		"no network":       func(f *setupForm) { f.Wifi = "" },
 		"both":             func(f *setupForm) { f.Alone = true },
 		"no password":      func(f *setupForm) { f.Password = "" },
+		"spaced password":  func(f *setupForm) { f.Password = " " + f.Password },
 		"no country":       func(f *setupForm) { f.Country = "" },
 		"no such zone":     func(f *setupForm) { f.Zone = "../etc/passwd" },
 		"another language": func(f *setupForm) { f.Language = "x\nPATH=/tmp" },

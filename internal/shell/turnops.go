@@ -47,7 +47,7 @@ func operationTool(app string, op *operations.Operation) *mcp.Tool {
 	t := &mcp.Tool{Name: operations.ToolName(app, op.Name), Title: op.Title, Description: op.Description,
 		InputSchema: op.InputSchema, OutputSchema: op.OutputSchema}
 	if a := op.Annotations; a != nil {
-		t.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: a.ReadOnlyHint != nil && *a.ReadOnlyHint,
+		t.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: op.ReadOnly(),
 			DestructiveHint: a.DestructiveHint, IdempotentHint: a.IdempotentHint != nil && *a.IdempotentHint, OpenWorldHint: a.OpenWorldHint}
 	}
 	return t

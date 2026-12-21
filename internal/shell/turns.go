@@ -584,14 +584,13 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	default:
 		dir, err = ts.s.workFolder(spec.App, spec.Folder)
 	}
-	if errors.Is(err, errSettingsHere) {
-		t.emit("turn", turnEvent)
-		ended(false, "", "No turn starts in this folder: it holds a Git repository or an agent runtime's settings.")
-		return
-	}
 	if err != nil {
+		why := "Could not open the working folder."
+		if errors.Is(err, errSettingsHere) {
+			why = "No turn starts in this folder: it holds a Git repository or an agent runtime's settings."
+		}
 		t.emit("turn", turnEvent)
-		ended(false, "", "Could not open the working folder.")
+		ended(false, "", why)
 		return
 	}
 	t.mu.Lock()

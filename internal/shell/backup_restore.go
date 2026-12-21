@@ -66,7 +66,7 @@ func (k keptApp) validate(p *localFolder, id string) error {
 	if err := validateKeptFolders(k.Folders); err != nil {
 		return err
 	}
-	has := func(sum string) bool { return sumName.MatchString(sum) && p.has(blob(sum)) }
+	has := func(sum string) bool { return isSum(sum) && p.has(blob(sum)) }
 	if k.Document != "" && !has(k.Document) {
 		return errNotHere
 	}

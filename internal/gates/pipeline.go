@@ -130,7 +130,7 @@ func (s *Server) direct(ctx context.Context, n *graph.Node, r *graph.Request) *m
 // outboxBy, when set, approves the outbox up front (operator configuration).
 func (s *Server) Start(n *graph.Node, r *graph.Request, outboxBy string) *Held {
 	r.BindCaller()
-	h, ob := s.hold(n.Name, r, "tool")
+	h, ob := s.hold(r, "tool")
 	if ob == nil {
 		return h
 	}
@@ -147,12 +147,12 @@ func (s *Server) Start(n *graph.Node, r *graph.Request, outboxBy string) *Held {
 // rules decide it. Its answer comes from the person's own devices and goes
 // to the caller with no inbox.
 func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.CallToolResult) *Held {
-	h, ob := s.hold(r.Node, r, "operation")
+	h, ob := s.hold(r, "operation")
 	if ob == nil {
 		return h
 	}
 	s.boxes.run(h, func() {
-		if _, ok := s.outboxPassed(h, r.Node, ob.ID, r, "operation"); !ok {
+		if _, ok := s.outboxPassed(h, ob.ID, r, "operation"); !ok {
 			return
 		}
 		res := send(h.ctx)
@@ -164,11 +164,11 @@ func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.Ca
 	return h
 }
 
-// hold starts holding r, a call of name, for whoever r's origin says it is.
+// hold starts holding r, a call of its node, for whoever r's origin says it is.
 // It is cancelled at once when r is no longer current, and otherwise waits in
 // the outbox, whose card hold returns: nil when it doesn't wait. what is what
 // changing would cancel it: the tool, or the operation.
-func (s *Server) hold(name string, r *graph.Request, what string) (*Held, *BoxItem) {
+func (s *Server) hold(r *graph.Request, what string) (*Held, *BoxItem) {
 	r.Caller = cmp.Or(r.Caller, "operator")
 	owner := r.Caller
 	if o := r.Origin; o != nil {
@@ -179,7 +179,7 @@ func (s *Server) hold(name string, r *graph.Request, what string) (*Held, *BoxIt
 		}
 		owner = cmp.Or(o.Turn, r.Caller)
 	}
-	h := s.boxes.newHeldFor(name, owner, r.Caller, r.Owner)
+	h := s.boxes.newHeldFor(r.Node, owner, r.Caller, r.Owner)
 	if h.ID == "" {
 		return h, nil
 	}
@@ -196,11 +196,11 @@ func (s *Server) hold(name string, r *graph.Request, what string) (*Held, *BoxIt
 // whether r goes now: approved, still current, and sending. The request it
 // returns is what the person approved: their arguments, where they gave new
 // ones (editOutbox).
-func (s *Server) outboxPassed(h *Held, name, ob string, r *graph.Request, what string) (*graph.Request, bool) {
+func (s *Server) outboxPassed(h *Held, ob string, r *graph.Request, what string) (*graph.Request, bool) {
 	if ok, _ := s.boxes.Wait(ob); !ok {
 		it, _ := s.boxes.Get(ob)
 		s.boxes.set(h, "declined in the outbox",
-			ErrorResult("%s: the request was declined in the outbox (%s, by %s); nothing was sent.", name, ob, it.DecidedBy))
+			ErrorResult("%s: the request was declined in the outbox (%s, by %s); nothing was sent.", r.Node, ob, it.DecidedBy))
 		return r, false
 	}
 	if it, ok := s.boxes.Get(ob); ok && it.Request != nil {
@@ -220,7 +220,7 @@ func (s *Server) pipeline(h *Held, n *graph.Node, r *graph.Request, ob string) {
 	})
 	defer stop()
 	var ok bool
-	if r, ok = s.outboxPassed(h, n.Name, ob, r, "tool"); !ok {
+	if r, ok = s.outboxPassed(h, ob, r, "tool"); !ok {
 		return
 	}
 	res, commit := s.send(h.ctx, n, r)

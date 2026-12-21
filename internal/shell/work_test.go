@@ -270,26 +270,20 @@ func TestExistingWorkFolderSettings(t *testing.T) {
 			t.Fatalf("used a task's %s", name)
 		}
 	}
-	// A bare repository by its layout; a folder named head is none.
-	bare, err := e.s.workFolder("demo", "bare")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A bare repository by its HEAD, wherever a file beside it says its
+	// objects and refs are; a folder named head is none.
 	if _, err := e.s.workFolder("demo", "HEAD"); err != nil {
 		t.Fatal("refused a folder named HEAD")
 	}
 	if _, err := e.s.workFolder("demo", "other"); err != nil {
 		t.Fatal("refused a folder beside one named HEAD")
 	}
-	backupWrite(t, filepath.Join(bare, "HEAD"), "ref: refs/heads/main\n")
-	for _, name := range []string{"objects", "refs"} {
-		if _, err := e.s.workFolder("demo", "bare"); err != nil {
-			t.Fatalf("refused a HEAD without %s", name)
-		}
-		if err := os.Mkdir(filepath.Join(bare, name), 0o700); err != nil {
-			t.Fatal(err)
-		}
+	bare, err := e.s.workFolder("demo", "bare")
+	if err != nil {
+		t.Fatal(err)
 	}
+	backupWrite(t, filepath.Join(bare, "HEAD"), "ref: refs/heads/main\n")
+	backupWrite(t, filepath.Join(bare, "commondir"), "elsewhere\n")
 	if _, err := e.s.workFolder("demo", "bare"); !errors.Is(err, errSettingsHere) {
 		t.Fatalf("used a bare repository: %v", err)
 	}

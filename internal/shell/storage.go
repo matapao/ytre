@@ -45,7 +45,6 @@ const (
 )
 
 var (
-	sumName  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	keptName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-(?:[0-9]{9}-[0-9a-f]{32}-)?[a-z0-9-]{1,40}\.json$`)
 
 	errNotHere = errors.New("not all of it is in the folder yet: if it's in a cloud, let it finish syncing and try again")
@@ -248,9 +247,28 @@ func newStorage(s *shell) *storage {
 		timers: map[string]*time.Timer{}, last: map[string]keepStatus{}}
 }
 
+// isSum says whether s is a SHA-256 in lower-case hex, as a blob is named.
+func isSum(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // computerName is this computer's name, as a file's name may carry it.
 func computerName() string {
 	host, _ := os.Hostname()
+	return labelOf(host)
+}
+
+// labelOf is a host name as a DNS label: lower-case letters, digits and
+// dashes, at most 40, without its domain.
+func labelOf(host string) string {
 	host, _, _ = strings.Cut(strings.ToLower(host), ".")
 	b := []byte{}
 	for _, c := range []byte(host) {
@@ -548,7 +566,7 @@ func (st *storage) tidy(p *localFolder, list []fs.DirEntry, lineage string) erro
 			return err
 		}
 		for _, f := range files {
-			if !sumName.MatchString(f.Name()) || used[f.Name()] {
+			if !isSum(f.Name()) || used[f.Name()] {
 				continue
 			}
 			if info, err := f.Info(); err == nil && time.Since(info.ModTime()) > removeAfter {

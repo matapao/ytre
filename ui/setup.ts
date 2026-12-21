@@ -135,7 +135,7 @@ export function networkForm(s: Setup, first: boolean, next: (choice: Choice, bac
       wifi: at === "other" ? other.value.trim() : at.startsWith("w") ? at.slice(1) : "",
       key: keyRow.hidden ? "" : key.value,
       alone: at === "alone",
-      password: password.value,
+      password: password.value.trim(),
       chats: chats.checked,
       country: first ? country.value : "",
       zone: first ? zone() : "",

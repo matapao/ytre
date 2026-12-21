@@ -44,10 +44,8 @@ func Kinds() []string {
 	return kinds
 }
 
-// known says whether ytre knows a driver of kind.
-func known(kind string) bool {
-	return slices.ContainsFunc(runtimes, func(r Runtime) bool { return r.Kind == kind })
-}
+// known says whether ytre knows a driver of kind: each has a name.
+func known(kind string) bool { return Name(kind) != "" }
 
 // Name is what the person's Settings call the driver of a kind, or "".
 func Name(kind string) string {

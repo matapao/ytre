@@ -685,6 +685,9 @@ func (u *setup) check(f setupForm) error {
 		if err := network.CheckPassword(f.Password); err != nil {
 			return err
 		}
+		if strings.TrimSpace(f.Password) != f.Password {
+			return errors.New("the computer's password has no spaces at its ends")
+		}
 	}
 	if f.Wifi != "" {
 		if err := u.home(f).Check(); err != nil {
@@ -725,14 +728,16 @@ func (u *setup) unseal(w http.ResponseWriter, r *http.Request, secret string, ds
 	return reply, true
 }
 
-// openPassword is openSealed with secret, or without the spaces at its ends:
-// the page leaves off those a phone's keyboard may add.
+// openPassword is openSealed with secret without the spaces at its ends, as
+// the page sends it, leaving off those a phone's keyboard may add; or with
+// secret as it is. A password set before may have them.
 func openPassword(key *ecdh.PrivateKey, in sealed, secret string) ([]byte, cipher.AEAD, error) {
-	plain, reply, err := openSealed(key, in, secret)
-	if trimmed := strings.TrimSpace(secret); err != nil && trimmed != secret && trimmed != "" {
-		return openSealed(key, in, trimmed)
+	if trimmed := strings.TrimSpace(secret); trimmed != secret && trimmed != "" {
+		if plain, reply, err := openSealed(key, in, trimmed); err == nil {
+			return plain, reply, nil
+		}
 	}
-	return plain, reply, err
+	return openSealed(key, in, secret)
 }
 
 func openSealed(key *ecdh.PrivateKey, in sealed, secret string) ([]byte, cipher.AEAD, error) {

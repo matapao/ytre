@@ -223,8 +223,6 @@ func TestOperations(t *testing.T) {
 	}
 }
 
-// A paired device's page connects through it with the device's token,
-// never the app's own.
 // A page's live socket outlives the request that opened it: what keeps it
 // usable is the device's state, never that request.
 func TestLiveAppOutlivesItsRequest(t *testing.T) {
@@ -253,6 +251,8 @@ func TestLiveAppOutlivesItsRequest(t *testing.T) {
 	}
 }
 
+// A paired device's page connects through it with the device's token,
+// never the app's own.
 func TestOperationsOnDevice(t *testing.T) {
 	r := newRemote(t)
 	code, _ := r.code()

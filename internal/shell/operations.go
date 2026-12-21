@@ -127,7 +127,7 @@ func (s *shell) operationsSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	if key, ok := r.Context().Value(roomDeviceKey{}).([32]byte); ok {
 		// Through the device's channel: a stream, bound to the device.
-		if d = s.streamDevice(r, app); d == nil {
+		if s.streamDevice(r, app) == nil {
 			http.NotFound(w, r)
 			return
 		}

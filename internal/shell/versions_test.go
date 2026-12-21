@@ -68,7 +68,7 @@ func TestVersionsByContent(t *testing.T) {
 	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "same.html"), "<p>demo</p>")
 	backupWrite(t, filepath.Join(appDir(e.data, "demo"), ".hidden"), "not the app's")
 	rev, err := commitApp(e.data, "demo", "A second page")
-	if err != nil || !sumName.MatchString(rev) {
+	if err != nil || !isSum(rev) {
 		t.Fatal(rev, err)
 	}
 	if got := len(blobs(t, e.data)); got != before+1 {
@@ -161,7 +161,6 @@ func TestNewestFromTheLogsEnd(t *testing.T) {
 	if v, err := lastVersion(file); v != "" || err != nil {
 		t.Fatalf("an empty log: %q %v", v, err)
 	}
-	sum := func(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 	lines := []logLine{{Version: sum("a"), Message: "first"}, {Version: sum("b"), Message: "second"}}
 	if err := writeLog(file, lines); err != nil {
 		t.Fatal(err)
@@ -317,7 +316,7 @@ func TestUnreadableOldHistory(t *testing.T) {
 	revMu.Lock()
 	rev, err := commitLocked(e.data, "broken", "As it was")
 	revMu.Unlock()
-	if err != nil || !sumName.MatchString(rev) {
+	if err != nil || !isSum(rev) {
 		t.Fatal(rev, err)
 	}
 	if lines, _ := readLog(e.data, "broken"); len(lines) != 1 || lines[0].Version != rev {

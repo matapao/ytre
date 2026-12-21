@@ -188,7 +188,7 @@ func (p installation) install(data, src string) (AppInfo, error) {
 	if nested, err := inside(src, tmp); err != nil || nested {
 		return app, errors.New("cannot install a folder containing the profile")
 	}
-	if err := copyPage(src, tmp); err != nil {
+	if err := copyTree(src, tmp); err != nil {
 		return app, err
 	}
 	stage, err := readApp(tmp)

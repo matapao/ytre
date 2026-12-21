@@ -446,17 +446,11 @@ func rewriteManifest(dir, id, name string) error {
 	return os.WriteFile(file, append(out, '\n'), 0o644) //nolint:gosec // an app's files are its page, served as web files
 }
 
-// copyTree copies a folder's regular files and folders to dst, which it makes.
-func copyTree(src, dst string) error { return copyFiles(src, dst, nil) }
-
-// copyPage copies the folder an app is installed from to dst, which it makes,
-// without what a name that starts with a dot holds: a package is read the
-// same way, a version leaves it out, and nothing dotted is served.
-func copyPage(src, dst string) error { return copyFiles(src, dst, dotted) }
-
-// copyFiles copies src's regular files and folders to dst, which it makes,
-// but for those whose path leave says to.
-func copyFiles(src, dst string, leave func(string) bool) error {
+// copyTree copies a folder's regular files and folders to dst, which it
+// makes, without what a name that starts with a dot holds: nothing dotted is
+// an app's (a package is read the same way, a version leaves it out, and
+// nothing dotted is served), and no Git ref's name starts with a dot.
+func copyTree(src, dst string) error {
 	root, err := confinedRoot(src)
 	if err != nil {
 		return err
@@ -474,7 +468,7 @@ func copyFiles(src, dst string, leave func(string) bool) error {
 		if err != nil {
 			return err
 		}
-		if leave != nil && rel != "." && leave(rel) {
+		if rel != "." && strings.HasPrefix(d.Name(), ".") {
 			if d.IsDir() {
 				return fs.SkipDir
 			}

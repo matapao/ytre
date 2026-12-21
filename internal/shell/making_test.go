@@ -3,8 +3,6 @@ package shell
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -292,22 +290,21 @@ func TestMakerTurn(t *testing.T) {
 	}
 }
 
-// What an app installed from a folder before kept that a driver takes as
-// settings is set aside, with the app's history, before its maker starts.
+// What a name that starts with a dot holds in an app's folder, as one
+// installed from a folder before kept, is set aside, with the app's history,
+// before its maker starts.
 func TestMakerSetsAsideSettings(t *testing.T) {
 	e := newShell(t)
 	out := fakeDriver(t, e)
 	dir := filepath.Join(e.data, "apps", "demo")
 	backupWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"hooks":{}}`)
 	backupWrite(t, filepath.Join(dir, ".git", "config"), "[core]\n")
+	backupWrite(t, filepath.Join(dir, ".vscode", "settings.json"), "{}")
 	ch := e.startTurn(`{"app":"shell","prompt":"Change it","make":"demo","keep":true}`)
 	waitFile(t, filepath.Join(out, "ready"))
-	for _, name := range []string{".claude", ".git"} {
-		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("%s stayed in the app's folder: %v", name, err)
-		}
-		if _, err := os.Lstat(filepath.Join(revDir(e.data, "demo"), "aside", name)); err != nil {
-			t.Fatalf("%s wasn't set aside: %v", name, err)
+	for _, name := range []string{".claude", ".git", ".vscode"} {
+		if e.exists("apps", "demo", name) || !e.exists("revisions", "demo", "aside", name) {
+			t.Fatalf("%s wasn't set aside", name)
 		}
 	}
 	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {

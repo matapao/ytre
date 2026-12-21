@@ -582,7 +582,6 @@ func TestDeployRejectsMalformedFilesBeforeCreation(t *testing.T) {
 	}
 }
 
-// A turn lasts at most 3 hours: then it ends, whatever its driver is doing.
 // An app installed from a folder leaves out what a name that starts with a
 // dot holds, as one from a package does, so a driver started in it for
 // Creator reads none of it. Creator starts none where a driver or the Git it
@@ -607,13 +606,12 @@ func TestInstallLeavesOutDotted(t *testing.T) {
 		t.Fatal(err)
 	}
 	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "HEAD"), "ref: refs/heads/main\n")
-	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "objects", "info", "packs"), "")
-	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "refs", "heads", "main"), "")
 	if err := driverMayStart(appDir(e.data, "demo")); err == nil {
 		t.Fatal("a driver for Creator in what Git reads as a repository")
 	}
 }
 
+// A turn lasts at most 3 hours: then it ends, whatever its driver is doing.
 func TestTurnLife(t *testing.T) {
 	e := newShell(t)
 	out := fakeDriver(t, e)

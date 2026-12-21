@@ -105,7 +105,7 @@ func putBlob(profile string, r io.Reader) (string, int64, error) {
 
 // readBlob is the blob sum, at most limit bytes.
 func readBlob(profile, sum string, limit int64) ([]byte, error) {
-	if !sumName.MatchString(sum) {
+	if !isSum(sum) {
 		return nil, errNoVersion
 	}
 	return readStored(filepath.Join(blobDir(profile), sum), limit)
@@ -136,7 +136,7 @@ func readManifest(profile, version string) ([]entry, error) {
 		return nil, fmt.Errorf("version %s: %w", version, err)
 	}
 	for i, e := range entries {
-		if !fs.ValidPath(e.Path) || e.Path == "." || !sumName.MatchString(e.SHA256) || e.Size < 0 || i > 0 && entries[i-1].Path >= e.Path {
+		if !fs.ValidPath(e.Path) || e.Path == "." || !isSum(e.SHA256) || e.Size < 0 || i > 0 && entries[i-1].Path >= e.Path {
 			return nil, fmt.Errorf("version %s is damaged", version)
 		}
 	}
@@ -193,9 +193,9 @@ func readLogFile(file string) ([]logLine, error) {
 		if !bytes.HasSuffix(raw, []byte("\n")) {
 			break
 		}
-		var l logLine
-		if err := json.Unmarshal(raw, &l); err != nil || !sumName.MatchString(l.Version) {
-			return nil, fmt.Errorf("%s is damaged", file)
+		l, err := logLineOf(file, raw)
+		if err != nil {
+			return nil, err
 		}
 		lines = append(lines, l)
 	}
@@ -275,27 +275,31 @@ func wholeLines(f *os.File) (int64, error) {
 	return end, f.Truncate(end)
 }
 
-// logOf is the app's versions, its history from before made versions first.
-// revMu is held.
-func logOf(profile, data, id string) ([]logLine, error) {
+// historyOf is the file of the app's versions, its history from before made
+// versions first. revMu is held.
+func historyOf(profile, data, id string) (string, error) {
 	if !appID.MatchString(id) {
-		return nil, errors.New("no such app")
+		return "", errors.New("no such app")
 	}
-	if err := convertHistory(profile, data, id); err != nil {
+	return logFile(data, id), convertHistory(profile, data, id)
+}
+
+// logOf is the app's versions. revMu is held.
+func logOf(profile, data, id string) ([]logLine, error) {
+	file, err := historyOf(profile, data, id)
+	if err != nil {
 		return nil, err
 	}
-	return readLog(data, id)
+	return readLogFile(file)
 }
 
 // newestOf is the app's newest version, "" before its first. revMu is held.
 func newestOf(profile, data, id string) (string, error) {
-	if !appID.MatchString(id) {
-		return "", errors.New("no such app")
-	}
-	if err := convertHistory(profile, data, id); err != nil {
+	file, err := historyOf(profile, data, id)
+	if err != nil {
 		return "", err
 	}
-	return lastVersion(logFile(data, id))
+	return lastVersion(file)
 }
 
 // tailRead is how much of a log's end lastVersion reads for its last line.
@@ -342,11 +346,17 @@ func lastVersion(file string) (string, error) {
 	if len(b) == 0 {
 		return "", nil
 	}
+	l, err := logLineOf(file, b[start:])
+	return l.Version, err
+}
+
+// logLineOf is the version one whole line of the log in file lists.
+func logLineOf(file string, raw []byte) (logLine, error) {
 	var l logLine
-	if err := json.Unmarshal(b[start:], &l); err != nil || !sumName.MatchString(l.Version) {
-		return "", fmt.Errorf("%s is damaged", file)
+	if err := json.Unmarshal(raw, &l); err != nil || !isSum(l.Version) {
+		return logLine{}, fmt.Errorf("%s is damaged", file)
 	}
-	return l.Version, nil
+	return l, nil
 }
 
 // change is one file a version changed: added (a nil), removed (b nil),
@@ -431,7 +441,7 @@ func commitTo(profile, data, id, message string) (string, error) {
 // versionAt is where version is in lines, and the files before it.
 func versionAt(profile string, lines []logLine, version string) (int, []entry, error) {
 	i := slices.IndexFunc(lines, func(l logLine) bool { return l.Version == version })
-	if !sumName.MatchString(version) || i < 0 {
+	if !isSum(version) || i < 0 {
 		return 0, nil, errNoVersion
 	}
 	if i == 0 {
@@ -598,7 +608,7 @@ func collectBlobs(data string) error {
 		return err
 	}
 	for _, b := range blobs {
-		if name := b.Name(); !kept[name] && (sumName.MatchString(name) || strings.HasPrefix(name, ".blob-")) {
+		if name := b.Name(); !kept[name] && (isSum(name) || strings.HasPrefix(name, ".blob-")) {
 			if err := os.Remove(filepath.Join(blobDir(data), name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}

@@ -66,7 +66,7 @@ func localLabel() string {
 	if label, _, _ := strings.Cut(strings.ToLower(host), "."); localName(label + ".local") {
 		return label
 	}
-	return computerName()
+	return labelOf(host)
 }
 
 func loadWiFiRoot(dir, name string, ips []netip.Addr) (*ownRoot, error) {
