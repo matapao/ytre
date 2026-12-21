@@ -28,7 +28,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/ytre/internal/agentruntimes"
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
@@ -49,8 +49,8 @@ type agentServer struct {
 
 // agentSetups is where the person's agent runtimes keep their MCP servers.
 type agentSetups struct {
-	claudeFile func() string                             // Claude Code's settings file
-	codexList  func(ctx context.Context) ([]byte, error) // `codex mcp list --json`
+	claudeFile func() string                                             // Claude Code's settings file
+	codexList  func(ctx context.Context, program string) ([]byte, error) // `codex mcp list --json`, run from its path in Settings
 }
 
 func defaultSetups() agentSetups {
@@ -62,13 +62,12 @@ func defaultSetups() agentSetups {
 			home, _ := os.UserHomeDir()
 			return filepath.Join(home, ".claude.json")
 		},
-		codexList: func(ctx context.Context) ([]byte, error) {
-			rt, _ := agentruntimes.Lookup("codex")
-			p, err := rt.Locate()
-			if err != nil {
+		codexList: func(ctx context.Context, program string) ([]byte, error) {
+			if err := drivers.Usable(program); err != nil {
 				return nil, err
 			}
-			out, err := rt.Output(ctx, p, "mcp", "list", "--json")
+			rt, _ := drivers.Lookup("codex")
+			out, err := rt.Output(ctx, program, "mcp", "list", "--json")
 			return []byte(out), err
 		},
 	}
@@ -120,7 +119,8 @@ func (s *shell) findInAgents(ctx context.Context) []agentServer {
 			add(f)
 		}
 	}
-	on := readParts(s.data).Agents
+	p := readParts(s.data)
+	on := p.Agents
 	if b, err := os.ReadFile(s.agents.claudeFile()); err == nil && slices.Contains(on, "claude-code") {
 		var cfg struct {
 			MCPServers map[string]claudeServer `json:"mcpServers"`
@@ -137,7 +137,7 @@ func (s *shell) findInAgents(ctx context.Context) []agentServer {
 	}
 	if slices.Contains(on, "codex") {
 		var list []codexServer
-		if b, err := s.agents.codexList(ctx); err == nil && json.Unmarshal(b, &list) == nil {
+		if b, err := s.agents.codexList(ctx, p.Paths["codex"]); err == nil && json.Unmarshal(b, &list) == nil {
 			for _, c := range list {
 				t := c.Transport
 				f := agentServer{From: "codex", Name: c.Name, URL: t.URL, headers: map[string]string{}}

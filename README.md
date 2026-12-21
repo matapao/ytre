@@ -21,7 +21,7 @@ read only as far as you need.
 | [internal/resources](internal/resources/README.md) | The instances an app has asked for, such as a session of its own at a connector |
 | [internal/rooms](internal/rooms/README.md), [internal/stream](internal/stream/README.md) | Live messages between an app’s pages, and a page’s connection where its fetches are encrypted |
 | [internal/operations](internal/operations/README.md) | What an app’s pages serve and call, as MCP tools, and the changes they follow |
-| [internal/agentruntimes](internal/agentruntimes/README.md) | Starts an agent runtime for a turn and reports what it does |
+| [internal/drivers](internal/drivers/README.md) | Starts an agent runtime for a turn and reports what it does |
 | [internal/channel](internal/channel/README.md) | Encrypts what passes between a device’s browser and the computer |
 | [internal/pagehost](internal/pagehost/README.md), [cmd/pagehost](cmd/pagehost/README.md) | The page a device starts from, and the program that serves it |
 | [internal/network](internal/network/README.md) | The Wi-Fi and the hotspot of a computer that runs nothing else |

@@ -42,7 +42,7 @@ func (e *shellEnv) agentsReach(t *testing.T, srv string) {
 	})
 	e.s.agents = agentSetups{
 		claudeFile: func() string { return file },
-		codexList:  func(context.Context) ([]byte, error) { return codex, nil },
+		codexList:  func(context.Context, string) ([]byte, error) { return codex, nil },
 	}
 }
 
@@ -130,7 +130,7 @@ func TestConnectorsFromAgents(t *testing.T) {
 	if !e.s.turns.othersTool(n, "demo") {
 		t.Fatal("an app used the person's own connector unasked")
 	}
-	if _, err := e.s.turns.Start(turnSpec{App: "demo", Runtime: "codex", Prompt: "hi", Tools: raws(`"` + tool + `"`)}); err == nil {
+	if _, err := e.s.turns.Start(turnSpec{App: "demo", Prompt: "hi", Tools: raws(`"` + tool + `"`)}); err == nil || !strings.Contains(err.Error(), tool) {
 		t.Fatal("a turn of the app was given the person's own connector")
 	}
 	// Apps the shell doesn't have aren't let.

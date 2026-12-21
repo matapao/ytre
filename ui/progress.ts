@@ -7,7 +7,7 @@ import { w } from "./words.js";
 export type Progress = Record<string, unknown>;
 const rows = (v: unknown): Progress[] => Array.isArray(v) ? v.filter(isRecord) : [];
 
-export function childCount(count: number): string {
+export function subagentCount(count: number): string {
   return count === 1 ? w("oneAgentRunning") : w("agentsRunning", String(count));
 }
 
@@ -87,7 +87,7 @@ export function progressRow(p: Progress, agent: string, start?: Progress): HTMLE
     summary.append(h("span", { text: state }));
   }
   if (d.agent && typeof p.activeAgents === "number" && p.activeAgents > 0) {
-    summary.append(h("span", { text: childCount(p.activeAgents) }));
+    summary.append(h("span", { text: subagentCount(p.activeAgents) }));
   }
   if (values.length) summary.append(h("span", { text: values.join(" · ") }));
   row.append(details);

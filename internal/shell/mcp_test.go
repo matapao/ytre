@@ -92,10 +92,10 @@ func (e *shellEnv) loopback(path, token string) func(string, map[string]string) 
 	}
 }
 
-// One server: the loopback door and the AI chats' door hand their callers
+// One server: the loopback endpoint and the AI chats' endpoint hand their callers
 // to the same handler, which knows every session, and serves each one to
 // the caller that opened it alone.
-func TestOneMCPServerEveryDoor(t *testing.T) {
+func TestOneMCPServerEveryEndpoint(t *testing.T) {
 	r := newRemote(t)
 	local := &oldClient{t: t, do: r.loopback("/mcp", r.localToken())}
 	chatAt := func(address string) func(string, map[string]string) (int, http.Header) {
@@ -120,7 +120,7 @@ func TestOneMCPServerEveryDoor(t *testing.T) {
 		{"a chat's session, at another chat's address", chatAt(second), chatSession},
 	} {
 		other := &oldClient{t: t, do: tc.do, session: tc.session}
-		// A handler of the door's own would not know the session (404).
+		// A handler of the endpoint's own would not know the session (404).
 		if st := other.post(oldList); st != http.StatusForbidden {
 			t.Errorf("%s: %d, want 403", tc.name, st)
 		}
@@ -151,7 +151,7 @@ func TestLoopbackMCPHasNoOAuth(t *testing.T) {
 	for _, tc := range []struct {
 		path, token string
 		want        int
-	}{{"/mcp", "", 401}, {"/mcp", unknown, 401}, {"/mcp/turn/" + unknown, "", 404}} {
+	}{{"/mcp", "", 401}, {"/mcp", unknown, 401}} {
 		st, h := e.loopback(tc.path, tc.token)(oldList, map[string]string{"Content-Type": "application/json"})
 		if st != tc.want || strings.Contains(h.Get("WWW-Authenticate"), "resource_metadata") {
 			t.Errorf("%s with %q: %d %q", tc.path, tc.token, st, h.Get("WWW-Authenticate"))
@@ -159,7 +159,7 @@ func TestLoopbackMCPHasNoOAuth(t *testing.T) {
 	}
 }
 
-// serveTurn gives tr's runtime its token, as a turn does as it starts.
+// serveTurn gives tr's driver its token, as a turn does as it starts.
 func serveTurn(t *testing.T, e *shellEnv, tr *turn) string {
 	t.Helper()
 	if err := e.s.turns.validateTurnTools(&tr.spec); err != nil {
@@ -172,15 +172,15 @@ func serveTurn(t *testing.T, e *shellEnv, tr *turn) string {
 	return key
 }
 
-// connectAt is an MCP client of the loopback listener at path, with token.
-func connectAt(t *testing.T, e *shellEnv, path, token string) *mcp.ClientSession {
+// connectMCP is an MCP client of the loopback endpoint /mcp, with token.
+func connectMCP(t *testing.T, e *shellEnv, token string) *mcp.ClientSession {
 	t.Helper()
 	h := http.Header{}
 	if token != "" {
 		h.Set("Authorization", "Bearer "+token)
 	}
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "runtime", Version: "1"}, nil).Connect(t.Context(),
-		&mcp.StreamableClientTransport{Endpoint: e.base + path, HTTPClient: &http.Client{Transport: tokenTransport{headers: h, next: http.DefaultTransport}}, MaxRetries: -1}, nil)
+		&mcp.StreamableClientTransport{Endpoint: e.base + "/mcp", HTTPClient: &http.Client{Transport: tokenTransport{headers: h, next: http.DefaultTransport}}, MaxRetries: -1}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,33 +202,33 @@ func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
 	return names
 }
 
-// A turn's token names it at /mcp as in the path it was given, with the
-// same tools; another turn lists what it was granted, and a turn that has
-// ended lists nothing.
-func TestTurnTokenAtEitherDoor(t *testing.T) {
+// A turn's driver sends the turn's token at /mcp, as a bearer token, and
+// lists what the turn was granted; the token in a path names no one. Another
+// turn lists what it was granted, and a turn that has ended lists nothing.
+func TestTurnToken(t *testing.T) {
 	e := newShell(t)
 	one := &turn{ID: "turn-one", spec: turnSpec{App: "demo", Tools: raws(`"demo_send"`), Functions: []funcSpec{{Name: "mark", Description: "Marks."}}}}
 	two := &turn{ID: "turn-two", spec: turnSpec{App: "demo", Functions: []funcSpec{{Name: "review", Description: "Reviews."}}}}
 	key, other := serveTurn(t, e, one), serveTurn(t, e, two)
 
-	byPath, byToken := toolNames(t, connectAt(t, e, "/mcp/turn/"+key, "")), toolNames(t, connectAt(t, e, "/mcp", key))
-	if !slices.Equal(byPath, byToken) || !slices.Equal(byPath, []string{"demo_send", "graph_result", "mark"}) {
-		t.Fatalf("in the path %v, as a token %v", byPath, byToken)
+	if got := toolNames(t, connectMCP(t, e, key)); !slices.Equal(got, []string{"demo_send", "graph_result", "mark"}) {
+		t.Fatalf("the turn's tools: %v", got)
 	}
-	// A runtime of an older revision gets no session, as before.
-	for _, path := range []string{"/mcp/turn/" + key, "/mcp"} {
-		old := &oldClient{t: t, do: e.loopback(path, map[string]string{"/mcp": key}[path])}
-		if st := old.post(oldInitialize); st != 200 || old.session != "" {
-			t.Fatalf("%s: %d, session %q", path, st, old.session)
-		}
-		if st := old.post(oldList); st != 200 {
-			t.Fatalf("%s: listing without a session: %d", path, st)
-		}
+	if st, _ := e.loopback("/mcp/turn/"+key, "")(oldList, map[string]string{"Content-Type": "application/json"}); st != 404 {
+		t.Fatalf("the token in a path: %d", st)
 	}
-	if got := toolNames(t, connectAt(t, e, "/mcp", other)); !slices.Equal(got, []string{"review"}) {
+	// A driver of an older revision gets no session, as before.
+	old := &oldClient{t: t, do: e.loopback("/mcp", key)}
+	if st := old.post(oldInitialize); st != 200 || old.session != "" {
+		t.Fatalf("%d, session %q", st, old.session)
+	}
+	if st := old.post(oldList); st != 200 {
+		t.Fatalf("listing without a session: %d", st)
+	}
+	if got := toolNames(t, connectMCP(t, e, other)); !slices.Equal(got, []string{"review"}) {
 		t.Fatalf("the other turn: %v", got)
 	}
-	if got := toolNames(t, connectAt(t, e, "/mcp", e.localToken())); slices.Contains(got, "mark") || slices.Contains(got, "review") {
+	if got := toolNames(t, connectMCP(t, e, e.localToken())); slices.Contains(got, "mark") || slices.Contains(got, "review") {
 		t.Fatalf("a local client got a turn's functions: %v", got)
 	}
 
@@ -239,10 +239,8 @@ func TestTurnTokenAtEitherDoor(t *testing.T) {
 	ended.cond = sync.NewCond(&ended.mu)
 	gone, stop := e.s.turns.serve(t.Context(), e.s.turns.server(ended, &graph.Origin{App: "demo", Turn: ended.ID}, nil, ""))
 	stop()
-	for path, want := range map[string]int{"/mcp/turn/" + gone: 404, "/mcp": 401} {
-		if st, _ := e.loopback(path, gone)(oldList, map[string]string{"Content-Type": "application/json"}); st != want {
-			t.Errorf("%s after the turn: %d, want %d", path, st, want)
-		}
+	if st, _ := e.loopback("/mcp", gone)(oldList, map[string]string{"Content-Type": "application/json"}); st != 401 {
+		t.Errorf("after the turn: %d", st)
 	}
 }
 
@@ -272,7 +270,7 @@ func TestTurnCallsItsAppsOperation(t *testing.T) {
 	}
 
 	tr := &turn{ID: "turn-notes", spec: turnSpec{App: "notes", Operations: []string{"add"}}}
-	cs := connectAt(t, e, "/mcp", serveTurn(t, e, tr))
+	cs := connectMCP(t, e, serveTurn(t, e, tr))
 	tools, err := cs.ListTools(t.Context(), nil)
 	if err != nil || len(tools.Tools) != 1 {
 		t.Fatalf("tools %+v %v", tools, err)

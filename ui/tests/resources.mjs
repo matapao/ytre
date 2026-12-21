@@ -72,16 +72,20 @@ test("service and graph mounts expose only turns, never direct tool calls", asyn
     mount.tool = "changed";
     const target = await table.open("weather");
     assert.deepEqual(Object.keys(target), ["turn"]);
-    assert.throws(() => target.turn({ tool: "forecast", arguments: {} }), /runtime/);
+    assert.throws(() => target.turn({ tool: "forecast", arguments: {} }), /prompt/);
+    assert.throws(() => target.turn("codex", " "), /prompt/);
     assert.equal(calls.length, 0);
-    await target.turn("codex", "Get the forecast");
-    const call = calls.shift();
-    assert.equal(call.path, "/shell/turns");
-    assert.equal(call.method, "POST");
-    assert.equal(call.headers.Accept, "text/event-stream");
-    assert.deepEqual(JSON.parse(call.body), {
-      app: "notes", runtime: "codex", prompt: "Get the forecast", tools: [{ name: "forecast", mode: "ask" }],
-    });
+    // The earlier form named a driver first. The name is not sent: the person's Settings choose.
+    for (const args of [["Get the forecast"], ["codex", "Get the forecast"]]) {
+      await target.turn(...args);
+      const call = calls.shift();
+      assert.equal(call.path, "/shell/turns");
+      assert.equal(call.method, "POST");
+      assert.equal(call.headers.Accept, "text/event-stream");
+      assert.deepEqual(JSON.parse(call.body), {
+        app: "notes", prompt: "Get the forecast", tools: [{ name: "forecast", mode: "ask" }],
+      });
+    }
   }
 });
 
@@ -91,7 +95,7 @@ test("a named connector stays in its instance and never falls back to the defaul
   const table = resources("test-token", { weather: mount });
   mount.instance = "";
   const target = await table.open("weather");
-  await target.turn("codex", "Get the forecast");
+  await target.turn("Get the forecast");
   assert.deepEqual(JSON.parse(calls[0].body).tools, [{ name: "forecast", instance: "allocated", mode: "ask" }]);
   await assert.rejects(resources("test-token", { weather: mount }).open("weather"), /instance/);
   assert.equal(calls.length, 1);

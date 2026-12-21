@@ -1,16 +1,9 @@
-// Claude Code asks once per operation. The preview uses only the server's
+// A driver asks once per operation. The preview uses only the server's
 // redacted input. Neither the preview nor the full details are sent back.
 import { exactReviewNumbers, isRecord, text } from "./api.js";
 import { h, timeEl } from "./dom.js";
 import { product, w } from "./words.js";
 
-// The previous UI saved its built-in tool decisions as plain notes.
-const previous = new Map(["Read", "Write", "Edit", "Bash"].flatMap((tool) => [
-  [w("allowed", tool), true] as const, [w("denied", tool), false] as const,
-]));
-export function previousDecision(note: string): boolean | undefined {
-  return previous.get(note);
-}
 
 const file = (name: string) => h("code", { class: "ask-path", dir: "ltr", text: name });
 

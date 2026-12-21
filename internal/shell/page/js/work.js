@@ -376,9 +376,8 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
         const project = t.app === "shell" && t.folder?.startsWith("make:") ? t.folder.slice(5) : "";
         const app = appFor(t.app);
         const from = project ? w("creator") : t.app === "shell" ? product : app ? appName(app) : t.app;
-        const runtime = t.runtime === "claude-code" ? "Claude Code" : t.runtime === "codex" ? "Codex" : "";
         const place = t.folder === "work-chat" || t.folder === "chat" ? w("conversation") : t.folder;
-        const to = [project || t.label || place, t.destination, runtime].filter(Boolean).join(" · ");
+        const to = [project || t.label || place, t.destination].filter(Boolean).join(" · ");
         const output = h("div", { class: "work-output", hidden: true });
         const status = h("span", {});
         const button = h("button", { type: "button", dataset: { id: t.turn }, "aria-expanded": "false" }, h("strong", { dir: "auto", text: from }), h("span", { dir: "auto", text: to }), status, timeEl(t.startedAt));

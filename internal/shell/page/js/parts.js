@@ -1,21 +1,23 @@
-// The parts of ytre the person can do without, in the settings: Creator, and the agent runtimes on this computer
-// that may work here. ytre installs none, so one that isn't here, or isn't signed in, can't be turned on.
+// The parts of ytre the person can do without, in the settings: Creator, and the drivers that may work here:
+// Claude Code and Codex, each run from the program whose path the person gives. ytre installs and looks for none.
+// Work goes to the first one that is on and has its program; the person puts one first.
 import { api, errorMessage, isRecord, listIn } from "./api.js";
-import { byId as $, h, withCode } from "./dom.js";
+import { byId as $, h } from "./dom.js";
 import { w } from "./words.js";
 /** The parts as the shell told them, or none. */
 export function partsIn(got) {
     const p = isRecord(got) && isRecord(got.parts) ? got.parts : {};
     return { creator: p.creator === true, agents: Array.isArray(p.agents) && p.agents.length > 0 };
 }
-/** Their switches. What it returns reads them again, as the settings show. fixed: no program can be added to this computer. */
+/** Their switches, and each driver's program. What it returns reads them again, as the settings show. fixed: no program can be
+ * added to this computer, so only a driver whose program is there shows. */
 export function setupParts(now, changed, fixed) {
     const error = $("parts-error");
     const rows = $("parts");
     let request = 0;
     const change = async (body) => {
         error.hidden = true;
-        for (const input of rows.querySelectorAll("input"))
+        for (const input of rows.querySelectorAll("input, button"))
             input.disabled = true;
         try {
             changed(partsIn({ parts: await api("/shell/parts", { method: "PUT", body }) }));
@@ -30,6 +32,19 @@ export function setupParts(now, changed, fixed) {
         const input = h("input", { type: "checkbox", role: "switch", id, checked: on, disabled: !usable, "aria-describedby": id + "-about" });
         input.onchange = () => void change(body(input.checked));
         return h("label", { class: "switch-row" + (usable ? "" : " disabled") }, input, h("span", {}, h("strong", { text: name }), h("span", { class: "muted", id: id + "-about" }, about)));
+    };
+    const driver = (a, first) => {
+        const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [w(a.found ? "partAgent" : "partMissing", a.name)], (on) => ({ agents: { [a.runtime]: on } }));
+        if (fixed)
+            return sw;
+        const id = "part-" + a.runtime + "-program";
+        const path = h("input", { type: "text", id, value: a.program, dir: "ltr", spellcheck: false, autocomplete: "off",
+            "aria-describedby": "part-" + a.runtime + "-about" });
+        path.onchange = () => void change({ paths: { [a.runtime]: path.value.trim() } });
+        const field = h("div", { class: "name-field" }, h("label", { for: id, text: w("partProgram") }), path);
+        if (a.on && !first)
+            field.append(h("button", { type: "button", class: "button", text: w("partFirst"), onclick: () => void change({ first: a.runtime }) }));
+        return h("div", { class: "part-driver" }, sw, field);
     };
     async function show() {
         const mine = ++request;
@@ -46,7 +61,7 @@ export function setupParts(now, changed, fixed) {
         if (mine !== request)
             return;
         const focused = rows.contains(document.activeElement) ? document.activeElement?.id : "";
-        rows.replaceChildren(row("part-creator", now().creator, true, w("creator"), [w("partCreator")], (creator) => ({ creator })), ...agents.filter((a) => a.installed || !fixed).map((a) => row("part-" + a.runtime, a.on === true, a.on === true || (a.installed && a.signedIn), a.name, !a.installed ? [w("partMissing", a.name)] : !a.signedIn ? withCode(w("partSignIn", a.name), a.login) : [w("partAgent", a.name)], (on) => ({ agents: { [a.runtime]: on } }))));
+        rows.replaceChildren(row("part-creator", now().creator, true, w("creator"), [w("partCreator")], (creator) => ({ creator })), ...agents.filter((a) => a.found || !fixed).map((a) => driver(a, a === agents.find((b) => b.on))));
         if (focused)
             document.getElementById(focused)?.focus({ preventScroll: true });
     }

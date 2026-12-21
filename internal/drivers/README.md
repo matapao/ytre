@@ -1,0 +1,36 @@
+# drivers
+
+Starts the drivers ytre coordinates for gen and reports what they do. A driver is an agent runtime on the computer, Claude Code or Codex, run from the program at the path the person gives in Settings. ytre looks for no program anywhere else.
+
+Each turn goes to the first driver, in the person's order, whose program is at its path; a session goes on with the driver that started it ([runtimes.go](runtimes.go)). Callers name gen and never learn which driver answered.
+
+It starts the program headless. The prompt goes in on its input, and its events come out as lines of JSON. ytre sets what the turn needs and nothing more:
+
+| | Claude Code | Codex |
+|---|---|---|
+| **ytre's MCP server** | in an MCP config file in the run's folder, with the turn's token as a bearer token | by `-c` settings, with the token in an environment variable they name |
+| **ytre's tools** | allowed | approved |
+| **Instructions** | in a file | before the prompt |
+| **Model and session** | as asked | as asked |
+
+Everything else comes from the person's own config for the driver: its sandbox, its permission mode, its other tools and MCP servers. In the shell's own turns, the chat and Creator, Claude Code's permission questions go to the person through the shell. In an app's turn nobody answers them, so Claude Code refuses what would need an answer. The arguments are in `args` in [headless.go](headless.go).
+
+**Promises**
+
+- A turn starts only a program at an absolute path the person gave, of a file that is there.
+- The turn's token is never on the command line. The run's files are in ytre's data folder, and go with the run.
+- Stopping a turn ends everything it started: its process group, or on Windows its Job Object.
+- No window opens on Windows.
+- A model or session is a plain ID, never a flag. On Windows, arguments `cmd.exe` would interpret are refused.
+- An error says what failed, never which driver.
+- What an app sees of a turn is one line at a time. The person sees records made for display, without reasoning, and commands that seem to have credentials are hidden.
+
+**Relies on** the shell for the turn's token, the folder it works in and the person's order, and on the gates for every call the turn makes on ytre's MCP server.
+
+**Doesn't**
+
+- install a driver, look for its program, or read or keep its sign-in;
+- promise a sandbox: a driver's built-in tools run as the person's account on the computer, under the limits the driver itself and the person's config for it set;
+- check how a driver started.
+
+**Proved by** `headless_test.go` (arguments, token, input, files), `pick_test.go` (the order), `stream_test.go` (completion, errors), `progress_test.go`, `subagents_test.go`, `command_privacy_test.go` and `command_windows_test.go`. A stand-in plays the driver. Signed-in drivers are tried by hand.

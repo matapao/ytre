@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,8 +10,8 @@ import (
 )
 
 const (
-	ownerChat = `{"app":"shell","runtime":"claude-code","folder":"chat","prompt":"Make an app"}`
-	demoMaker = `{"app":"shell","runtime":"claude-code","make":"demo","prompt":"Edit demo"}`
+	ownerChat = `{"app":"shell","folder":"chat","prompt":"Make an app"}`
+	demoMaker = `{"app":"shell","make":"demo","prompt":"Edit demo"}`
 )
 
 func editClient(t *testing.T, transport *mcp.StreamableClientTransport) *mcp.ClientSession {
@@ -29,17 +28,11 @@ func editClient(t *testing.T, transport *mcp.StreamableClientTransport) *mcp.Cli
 func (e *shellEnv) editTurn(spec string) (*mcp.ClientSession, func(string) map[string]any) {
 	t := e.t
 	t.Helper()
-	out := standIn(t)
+	out := standIn(t, e)
 	e.told = out
 	ch := e.startTurn(spec)
 	waitFile(t, filepath.Join(out, "ready"))
-	var cfg struct {
-		MCPServers map[string]struct{ URL string } `json:"mcpServers"`
-	}
-	if err := json.Unmarshal([]byte(waitFile(t, filepath.Join(out, "mcp.json"))), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	return editClient(t, &mcp.StreamableClientTransport{Endpoint: cfg.MCPServers["webapps"].URL}), func(answer string) map[string]any {
+	return editClient(t, standInTransport(t, out)), func(answer string) map[string]any {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(out, "go"), []byte(answer+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -303,7 +296,7 @@ func TestLocalEditsMaker(t *testing.T) {
 
 func TestLocalEditsStayWithOwnerTurns(t *testing.T) {
 	e := newShell(t)
-	app, finish := e.editTurn(`{"app":"demo","runtime":"claude-code","prompt":"Read my files"}`)
+	app, finish := e.editTurn(`{"app":"demo","prompt":"Read my files"}`)
 	for _, cs := range []*mcp.ClientSession{app, editClient(t, e.mcpTransport())} {
 		list, err := cs.ListTools(t.Context(), nil)
 		if err != nil {

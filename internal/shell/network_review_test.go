@@ -19,7 +19,7 @@ func TestNetworkReviewDeploy(t *testing.T) {
 	for _, test := range []string{"allow", "create", "deny", "forged", "replace", "cancel", "maker"} {
 		t.Run(test, func(t *testing.T) {
 			e := newShell(t)
-			out := standIn(t)
+			out := standIn(t, e)
 			spec := ownerChat
 			if test == "maker" {
 				spec = demoMaker
@@ -27,13 +27,7 @@ func TestNetworkReviewDeploy(t *testing.T) {
 			ch := e.startTurn(strings.TrimSuffix(spec, "}") + `,"reviewNetwork":true}`)
 			turnID := next(t, ch, "turn").data["turn"]
 			waitFile(t, filepath.Join(out, "ready"))
-			var cfg struct {
-				MCPServers map[string]struct{ URL string } `json:"mcpServers"`
-			}
-			if err := json.Unmarshal([]byte(waitFile(t, filepath.Join(out, "mcp.json"))), &cfg); err != nil {
-				t.Fatal(err)
-			}
-			cs := editClient(t, &mcp.StreamableClientTransport{Endpoint: cfg.MCPServers["webapps"].URL})
+			cs := editClient(t, standInTransport(t, out))
 			finish := func() {
 				if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
 					t.Fatal(err)
@@ -130,7 +124,7 @@ func TestNetworkReviewScope(t *testing.T) {
 	if err := r.s.turns.validateTurnTools(&turnSpec{App: "shell", Functions: []funcSpec{{Name: reviewNetwork}}}); err == nil {
 		t.Fatal("the review could be registered as a page tool")
 	}
-	if res, _ := r.do("POST", "/shell/turns", `{"app":"demo","runtime":"claude-code","prompt":"test","reviewNetwork":true}`, r.as("demo", nil)); res.StatusCode != 400 {
+	if res, _ := r.do("POST", "/shell/turns", `{"app":"demo","prompt":"test","reviewNetwork":true}`, r.as("demo", nil)); res.StatusCode != 400 {
 		t.Fatal("app requested owner network review")
 	}
 	id, address := r.addAssistant("Editor")

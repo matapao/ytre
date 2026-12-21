@@ -1,15 +1,15 @@
-package agentruntimes
+package drivers
 
 // One observer per parent run. A missing count means this CLI has not
-// confirmed any running child. A tool request alone proves nothing.
-type children struct {
+// confirmed any running subagent. A tool request alone proves nothing.
+type subagents struct {
 	parent  string
 	running map[string]bool
-	// Claude may refer to the same child by tool call ID or task ID.
+	// Claude may refer to the same subagent by tool call ID or task ID.
 	calls map[string]string
 }
 
-func (a *children) set(id string, active bool) {
+func (a *subagents) set(id string, active bool) {
 	if id == a.parent || !displayID(id) {
 		return
 	}
@@ -24,13 +24,13 @@ func (a *children) set(id string, active bool) {
 }
 
 // A collaboration tool's status describes the call itself. The separate
-// states describe individual children. Ignore prompts and child messages.
-func (a *children) codex(item, details fields, completed bool) {
+// states describe individual subagents. Ignore prompts and subagent messages.
+func (a *subagents) codex(item, details fields, completed bool) {
 	details["agent"] = true
 	states := object(item["agents_states"])
 	receivers := array(item["receiver_thread_ids"])
 	if len(states) > maxDetailRows || len(receivers) > maxDetailRows {
-		details["child_count"], details["private_details"] = len(receivers), true
+		details["subagent_count"], details["private_details"] = len(receivers), true
 		return
 	}
 	tool := str(item, "tool")
@@ -63,16 +63,16 @@ func (a *children) codex(item, details fields, completed bool) {
 		}
 	}
 	if len(ids) > 0 {
-		details["children"] = ids
+		details["subagents"] = ids
 	}
 }
 
 func agentTool(name string) bool { return name == "Agent" || name == "Task" }
 
-// A typed start or an observed child message confirms work. A task ID
+// A typed start or an observed subagent message confirms work. A task ID
 // without its type or a known Agent call could also identify a shell job.
 func (p *reporter) agentTask(call, task, taskType string, active bool, d fields) {
-	a := &p.children
+	a := &p.subagents
 	if taskType != "" && taskType != "local_agent" && taskType != "remote_agent" {
 		return
 	}

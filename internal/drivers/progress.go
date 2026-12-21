@@ -1,4 +1,4 @@
-package agentruntimes
+package drivers
 
 import (
 	"cmp"
@@ -12,9 +12,10 @@ import (
 // The shell applies its normal credential redaction before retaining them.
 type reporter struct {
 	emit      func(map[string]any)
-	children  children
+	subagents subagents
 	tools     map[string]string
-	endpoint  string
+	endpoint  string // ytre's MCP server's address, and its token there: never shown
+	token     string
 	toolBytes int
 	lastTool  string
 	lastTick  int
@@ -36,11 +37,11 @@ func toolName(name string) string {
 
 func (p *reporter) send(kind, event, id, state, name, text string, d fields) {
 	m := fields{"kind": kind, "event": event, "state": state}
-	if p.children.running != nil {
+	if p.subagents.running != nil {
 		if event == "turn.failed" || event == "result" {
-			clear(p.children.running)
+			clear(p.subagents.running)
 		}
-		m["activeAgents"] = len(p.children.running)
+		m["activeAgents"] = len(p.subagents.running)
 	}
 	if displayID(id) {
 		m["id"] = id
@@ -49,8 +50,10 @@ func (p *reporter) send(kind, event, id, state, name, text string, d fields) {
 		m["name"] = name
 	}
 	if text != "" {
-		if p.endpoint != "" {
-			text = strings.ReplaceAll(text, p.endpoint, "[redacted]")
+		for _, private := range []string{p.endpoint, p.token} {
+			if private != "" {
+				text = strings.ReplaceAll(text, private, "[redacted]")
+			}
 		}
 		if kind == "message" || kind == "error" || !privateData.MatchString(text) {
 			m["text"] = text
@@ -324,7 +327,7 @@ func (p *reporter) codex(event string, ev fields) {
 	switch event {
 	case "thread.started", "turn.started":
 		if event == "thread.started" {
-			p.children.parent = str(ev, "thread_id")
+			p.subagents.parent = str(ev, "thread_id")
 		}
 		d := fields{}
 		if model := str(ev, "model"); displayID(model) {
@@ -427,7 +430,7 @@ func (p *reporter) codex(event string, ev fields) {
 		case "web_search":
 			detail(d, "query", str(item, "query"))
 		case "collab_tool_call":
-			p.children.codex(item, d, event == "item.completed")
+			p.subagents.codex(item, d, event == "item.completed")
 		case "error":
 			// An error item can be a recoverable notice. Only the turn event
 			// establishes whether the run itself succeeded.

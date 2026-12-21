@@ -1,4 +1,4 @@
-package agentruntimes
+package drivers
 
 import (
 	"context"
@@ -46,7 +46,7 @@ func TestWindowsHeadlessCommand(t *testing.T) {
 		t.Fatal("missing CREATE_NO_WINDOW")
 	}
 	cmd.Env = append(os.Environ(), helper+"=1")
-	// A failed taskkill must not pass just because WaitDelay later kills the child.
+	// A failed stop must not pass just because WaitDelay later kills the process.
 	stop := cmd.Cancel
 	stopped := make(chan error, 1)
 	cmd.Cancel = func() error {
@@ -62,9 +62,10 @@ func TestWindowsHeadlessCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := Start(cmd); err != nil {
 		t.Fatal(err)
 	}
+	defer release(cmd)
 	const prompt = "hello\n"
 	reply := make([]byte, len(prompt))
 	if _, err = io.WriteString(in, prompt); err == nil {
@@ -85,8 +86,9 @@ func TestWindowsHeadlessCommand(t *testing.T) {
 	}
 }
 
-// npm installs a .cmd shim. Its version and sign-in probes use the same
-// headless path as a turn, with output redirected to the shell.
+// npm installs a .cmd shim. Output, which lists Codex's MCP servers for
+// Settings, uses the same headless path as a turn, with output redirected to
+// ytre.
 func TestWindowsRuntimeProbe(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "claude.cmd")
 	if err := os.WriteFile(path, []byte("@echo off\r\necho %1 %2\r\n"), 0600); err != nil {

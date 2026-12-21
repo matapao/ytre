@@ -244,7 +244,7 @@ test("a queued reconnect cannot displace a manually reopened room socket", async
 
 function conversation() {
   return Object.assign(Object.create(Conversation.prototype), {
-    state: { running: { turn: "", runtime: "test" }, asks: [], sessions: {} },
+    state: { running: { turn: "" }, asks: [], sessions: {} },
     answering: new Set(), o: { isStopped: () => false },
     save() { return true; }, renderMessages() {}, add() {}, setBusy(on) { this.busy = on; },
     status() {}, updateComposer() {}, hold() { return []; },
@@ -294,7 +294,7 @@ test("a deferred save note cannot follow the next turn's failure", async (t) => 
   chat.add = t.mock.fn();
   chat.o.onAppSaved = () => refresh.promise;
   await chat.follow(async (hear) => hear({ event: "done", data: savedNotes }));
-  chat.state.running = { turn: "another", runtime: "test" };
+  chat.state.running = { turn: "another" };
   await chat.follow(async (hear) => hear({ event: "done", data: { ok: false, error: "Edit failed" } }));
   refresh.resolve(notes);
   await refresh.promise;
@@ -315,25 +315,24 @@ test("show_apps can open an app saved earlier in the same turn", async (t) => {
   assert.equal(go.mock.callCount(), 2);
 });
 
-test("a scoped follow-up carries only completed dialogue from this page and runtime", () => {
+test("a scoped follow-up carries only completed dialogue from this page", () => {
   const chat = conversation();
   chat.o.body = { app: "desk", folder: "work-chat" };
   chat.state.messages = [
-    { role: "user", runtime: "test", text: "Pack an order" },
-    { role: "note", runtime: "test", text: "Raw result" },
+    { role: "user", text: "Pack an order" },
+    { role: "note", text: "Raw result" },
   ];
   chat.finish({ ok: true, text: "Order 146" });
-  assert.deepEqual(JSON.parse(chat.appPrompt("test", "Which one?")), {
-    previous: [{ runtime: "test", request: "Pack an order", reply: "Order 146" }], request: "Which one?",
+  assert.deepEqual(JSON.parse(chat.appPrompt("Which one?")), {
+    previous: [{ request: "Pack an order", reply: "Order 146" }], request: "Which one?",
   });
-  assert.equal(chat.appPrompt("other", "Which one?"), "Which one?");
-  assert.equal(conversation().appPrompt("test", "Which one?"), "Which one?");
-  chat.state.running = { runtime: "test" };
+  assert.equal(conversation().appPrompt("Which one?"), "Which one?");
+  chat.state.running = {};
   chat.finish({ ok: false, cancelled: true, text: "Aborted" });
   assert.equal(chat.state.recent.length, 1);
-  chat.state.running = { runtime: "test" };
+  chat.state.running = {};
   chat.finish({ ok: true, text: "x".repeat(32769) });
-  assert.equal(chat.appPrompt("test", "Next"), "Next");
+  assert.equal(chat.appPrompt("Next"), "Next");
 });
 
 test("the home opens the requested apps in a two-row split", async (t) => {

@@ -759,8 +759,8 @@ func TestRemoteDevice(t *testing.T) {
 			t.Fatalf("%s from a device: %d", path, st)
 		}
 	}
-	// Its page's tasks, as on this computer: the turn routes answer it as the app.
-	if st, _, _ := r.get("POST", "/shell/turns", `{"app":"demo","runtime":"not-installed","prompt":"x"}`, token); st != 400 {
+	// Its page's tasks, as on this computer: the turn routes answer it as the app (no driver set up).
+	if st, _, _ := r.get("POST", "/shell/turns", `{"app":"demo","prompt":"x"}`, token); st != 400 {
 		t.Fatalf("its task on a device: %d", st)
 	}
 	if st, _, _ := r.get("GET", "/shell/turns", "", token); st != 200 {

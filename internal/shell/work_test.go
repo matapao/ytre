@@ -14,22 +14,14 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/graph"
 )
 
-// No runtime discovery or sign-in checks on the test computer.
-func workShell(t *testing.T) *shellEnv {
-	t.Helper()
-	e := newShell(t)
-	e.s.rtAt = time.Now().Add(time.Hour)
-	e.s.rtCache = []runtimeStatus{{Runtime: "codex", Installed: true}, {Runtime: "claude-code", Installed: true, SignedIn: true}}
-	return e
-}
-
 func TestWorkAdmission(t *testing.T) {
-	e := workShell(t)
+	e := newShell(t)
 	// Even if a rejection regresses, this test must never start a real runtime.
-	if err := os.WriteFile(filepath.Join(standIn(t), "go"), []byte("unexpected\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(standIn(t, e), "go"), []byte("unexpected\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	headers := e.as("demo", nil)
@@ -65,12 +57,12 @@ func TestWorkAdmission(t *testing.T) {
 	}
 	grantDemoDevice(e.s.remote)
 	e.writeOnDevice("POST", path, task, true, 404)
-	e.s.rtCache = []runtimeStatus{{Runtime: "claude-code", SignedIn: true}, {Runtime: "codex", Installed: true}}
+	e.drive(drivers.Driver{Kind: "claude-code"}, drivers.Driver{Kind: "codex", Program: filepath.Join(t.TempDir(), "codex")})
 	if _, got := e.do("GET", path, "", headers); strings.TrimSpace(got) != `{"available":false}` {
 		t.Fatal(got)
 	}
 	if res, _ := e.do("POST", path, task, headers); res.StatusCode != 503 {
-		t.Error("work admitted without a usable runtime")
+		t.Error("work admitted without a driver that can run")
 	}
 }
 
@@ -106,8 +98,8 @@ func finishWork(t *testing.T, out string, ch <-chan sse, answer string) map[stri
 }
 
 func TestWorkQuestion(t *testing.T) {
-	e := workShell(t)
-	out := standIn(t)
+	e := newShell(t)
+	out := standIn(t, e)
 	var req workRequest
 	if err := json.Unmarshal([]byte(`{"description":"review","folder":"notes","route":{"entry":"task","mostAsks":1,
 		"nodes":[{"id":"task","exports":["review"]},{"id":"review","context":["role"],"answer":true}]}}`), &req); err != nil {
@@ -117,7 +109,7 @@ func TestWorkQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec.Runtime = "claude-code"
+	spec.driver = e.s.order()[0]
 	tr := &turn{ID: "questions", spec: spec, asks: make(chan struct{}, 1)}
 	tr.cond = sync.NewCond(&tr.mu)
 	ask := func() *mcp.CallToolResult {
@@ -135,9 +127,9 @@ func TestWorkQuestion(t *testing.T) {
 	}
 	args := waitFile(t, filepath.Join(out, "args"))
 	dir := strings.TrimSpace(waitFile(t, filepath.Join(out, "cwd")))
-	if !strings.Contains(args, "--tools\n\n") || !strings.Contains(args, "--no-session-persistence") ||
-		!strings.HasPrefix(filepath.Base(dir), "ytre-ask-") || e.exists("folders", "demo", "notes") {
-		t.Error("answer inherited the task directory or native tools")
+	if !strings.Contains(args, "--mcp-config") || !strings.HasPrefix(filepath.Base(dir), "ask-") ||
+		filepath.Base(filepath.Dir(dir)) != runsFolder || e.exists("folders", "demo", "notes") {
+		t.Error("answer inherited the task directory, or worked outside the data folder")
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Error("question directory retained")
@@ -148,8 +140,8 @@ func TestWorkQuestion(t *testing.T) {
 }
 
 func TestWorkTurn(t *testing.T) {
-	e := workShell(t)
-	out := standIn(t)
+	e := newShell(t)
+	out := standIn(t, e)
 	ch := e.startWork(`{"description":"private task","context":["private detail"],"folder":"notes","keep":true,
 		"label":"A\u202etask\nprivate", "destination":"https://example.invalid/private?key=private",
 		"files":[{"path":"doc/picture.png","type":"image/png"}],"actions":[{"name":"mark"}],
@@ -166,7 +158,7 @@ func TestWorkTurn(t *testing.T) {
 	tr := ts.byID[id]
 	ts.mu.Unlock()
 	spec := tr.spec
-	if spec.App != "demo" || spec.Runtime != "claude-code" || !spec.Keep || !spec.SkipUnavailable || spec.Folder != "notes" ||
+	if spec.App != "demo" || spec.driver.Kind != "claude-code" || !spec.Keep || !spec.SkipUnavailable || spec.Folder != "notes" ||
 		spec.Graph.MostAsks != 2 || spec.Graph.Nodes[1].Run == nil || spec.Graph.Nodes[1].Instructions[0] != "private role" ||
 		len(spec.uses) != 1 || spec.uses[0].on || spec.uses[0].wait != 30*time.Second {
 		t.Fatal("misrouted work or bypassed the gate")
@@ -184,18 +176,25 @@ func TestWorkTurn(t *testing.T) {
 	if res, body := e.do("GET", "/shell/turns?turn="+id, "", e.as("demo", nil)); res.StatusCode != 200 || !strings.Contains(body, "Ready") {
 		t.Fatal("app lost its own stream")
 	}
+	// A thread stays with the driver that issued it, whichever the person puts first.
 	spec.Session = "sess-1"
-	e.s.rtCache[0].SignedIn = true
-	if ts.workRuntime(t.Context(), spec) != "claude-code" {
-		t.Fatal("resumption changed providers")
+	claude := e.s.order()[0]
+	e.drive(drivers.Driver{Kind: "codex", Program: claude.Program}, claude)
+	if d, err := ts.pick(spec); err != nil || d != claude {
+		t.Fatalf("resumption changed drivers: %+v %v", d, err)
 	}
+	spec.Session = ""
+	if d, _ := ts.pick(spec); d.Kind != "codex" {
+		t.Fatal("new work skipped the first driver")
+	}
+	spec.Session = "sess-1"
 	spec.Folder = "other"
-	if ts.workRuntime(t.Context(), spec) != "" {
+	if _, err := ts.pick(spec); err == nil {
 		t.Fatal("a thread crossed folders")
 	}
 	replaceFromFile(t, e, "demo")
 	spec.Folder = "notes"
-	if ts.workRuntime(t.Context(), spec) != "" {
+	if _, err := ts.pick(spec); err == nil {
 		t.Fatal("a thread crossed installations")
 	}
 	// Even a retained stale history record must remain inaccessible.
@@ -213,8 +212,8 @@ func TestWorkTurn(t *testing.T) {
 
 func TestWorkChoice(t *testing.T) {
 	const body = `{"description":"Route this","choice":{"options":[{"id":"a","title":"Notes"},{"id":"b","title":"Inbox"}]}}`
-	e := workShell(t)
-	out := standIn(t)
+	e := newShell(t)
+	out := standIn(t, e)
 	ch := e.startWork(body)
 	id, _ := next(t, ch, "turn").data["turn"].(string)
 	waitFile(t, filepath.Join(out, "ready"))
@@ -243,8 +242,8 @@ func TestWorkChoice(t *testing.T) {
 }
 
 func TestWorkChoiceStopped(t *testing.T) {
-	e := workShell(t)
-	out := standIn(t)
+	e := newShell(t)
+	out := standIn(t, e)
 	ch := e.startWork(`{"description":"Choose","choice":{"options":[{"id":"a","title":"Notes"}]}}`)
 	id := next(t, ch, "turn").data["turn"]
 	waitFile(t, filepath.Join(out, "ready"))
@@ -257,7 +256,7 @@ func TestWorkChoiceStopped(t *testing.T) {
 }
 
 func TestExistingWorkFolderSettings(t *testing.T) {
-	e := workShell(t)
+	e := newShell(t)
 	for _, name := range []string{".git", ".claude", ".codex", ".agents", ".mcp.json"} {
 		dir, err := e.s.workFolder("demo", "task"+name)
 		if err != nil {
@@ -282,10 +281,10 @@ func TestExistingWorkFolderSettings(t *testing.T) {
 }
 
 func TestWorkChatPrivate(t *testing.T) {
-	e := workShell(t)
-	out := standIn(t)
+	e := newShell(t)
+	out := standIn(t, e)
 	const path = "/shell/turns"
-	const body = `{"app":"demo","installation":"","runtime":"claude-code","folder":"work-chat","prompt":"private question","functions":[{"name":"mark"}],"keep":true}`
+	const body = `{"app":"demo","installation":"","folder":"work-chat","prompt":"private question","functions":[{"name":"mark"}],"keep":true}`
 	headers := e.as("demo", nil)
 	if res, _ := e.do("POST", path, body, headers); res.StatusCode != 404 {
 		t.Fatal("app started a private work conversation")
@@ -315,19 +314,13 @@ func TestWorkChatPrivate(t *testing.T) {
 	}
 	waitFile(t, filepath.Join(out, "ready"))
 	args := waitFile(t, filepath.Join(out, "args"))
-	if e.exists("folders", "demo", workChat) || !strings.Contains(args, "--strict-mcp-config") || !strings.Contains(args, "--tools") {
-		t.Fatal("conversation used app files or personal harness configuration")
+	if e.exists("folders", "demo", workChat) || !strings.Contains(args, "--mcp-config") {
+		t.Fatal("conversation used app files, or lacks ytre's MCP server")
 	}
 	if !strings.Contains(waitFile(t, filepath.Join(out, "instructions")), "Use only the supplied app actions") {
 		t.Fatal("missing work chat constraints")
 	}
-	var cfg struct {
-		MCPServers map[string]struct{ URL string } `json:"mcpServers"`
-	}
-	if err := json.Unmarshal([]byte(waitFile(t, filepath.Join(out, "mcp.json"))), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	cs := editClient(t, &mcp.StreamableClientTransport{Endpoint: cfg.MCPServers["webapps"].URL})
+	cs := editClient(t, standInTransport(t, out))
 	list, err := cs.ListTools(t.Context(), nil)
 	if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "mark" {
 		t.Fatalf("unexpected work tools: %v %v", list, err)

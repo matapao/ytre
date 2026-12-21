@@ -19,6 +19,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 )
@@ -243,10 +244,43 @@ func TestShellFolders(t *testing.T) {
 	}
 }
 
-// standIn puts a stand-in Claude Code on PATH: it writes its arguments, and
-// the files they name, where the test reads them, then waits for the test's
-// word ("go"), and ends with that word's contents as its answer.
-func standIn(t *testing.T) string {
+// drive makes ds the person's drivers, in this order, each run from its
+// program, as Settings would.
+func (e *shellEnv) drive(ds ...drivers.Driver) {
+	e.t.Helper()
+	p := readParts(e.s.data)
+	p.Agents, p.Paths = []string{}, map[string]string{}
+	for _, d := range ds {
+		p.Agents = append(p.Agents, d.Kind)
+		if d.Program != "" {
+			p.Paths[d.Kind] = d.Program
+		}
+	}
+	if err := writeParts(e.s.data, p); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// present makes each kind a driver, in this order, whose program is a file
+// that is there: for a test that never lets one start.
+func (e *shellEnv) present(kinds ...string) {
+	e.t.Helper()
+	var ds []drivers.Driver
+	for _, kind := range kinds {
+		p := filepath.Join(e.t.TempDir(), kind)
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			e.t.Fatal(err)
+		}
+		ds = append(ds, drivers.Driver{Kind: kind, Program: p})
+	}
+	e.drive(ds...)
+}
+
+// standIn makes a stand-in Claude Code the shell's one driver: it writes its
+// arguments, and the files they name, where the test reads them, then waits
+// for the test's word ("go"), and ends with that word's contents as its
+// answer.
+func standIn(t *testing.T, e *shellEnv) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in is a shell script")
@@ -269,10 +303,8 @@ func standIn(t *testing.T) string {
 out="` + out + `"
 printf '%s\n' "$@" > "$out/args"
 prev=""
-tools='"Bash",'
 for a in "$@"; do
 	case "$prev" in
-	--tools) tools="" ;;
 	--mcp-config) cp "$a" "$out/mcp.json" ;;
 	--append-system-prompt-file) cp "$a" "$out/instructions" ;;
 	esac
@@ -280,7 +312,7 @@ for a in "$@"; do
 done
 cat > "$out/prompt"
 pwd > "$out/cwd"
-echo '{"type":"system","subtype":"init","session_id":"sess-1","claude_code_version":"2.1.353","permissionMode":"default","mcp_servers":[{"name":"webapps","status":"connected"}],"tools":['"$tools"'"mcp__webapps__hello"]}'
+echo '{"type":"system","subtype":"init","session_id":"sess-1","claude_code_version":"2.1.353","permissionMode":"default","mcp_servers":[{"name":"webapps","status":"connected"}],"tools":["Bash","mcp__webapps__hello"]}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Working on it"}]}}'
 : > "$out/ready"
 IFS= read -r answer < "$out/go"
@@ -289,8 +321,29 @@ printf '{"type":"result","subtype":"success","result":"%s"}\n' "$answer"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil { //nolint:gosec // the stand-in harness must be executable
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	e.drive(drivers.Driver{Kind: "claude-code", Program: filepath.Join(bin, "claude")})
 	return out
+}
+
+// standInTransport reaches ytre's MCP server as the stand-in would: at the
+// address, and with the headers, of the MCP config ytre gave it.
+func standInTransport(t *testing.T, out string) *mcp.StreamableClientTransport {
+	t.Helper()
+	var cfg struct {
+		MCPServers map[string]struct {
+			URL     string
+			Headers map[string]string
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(waitFile(t, filepath.Join(out, "mcp.json"))), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	server := cfg.MCPServers["webapps"]
+	h := http.Header{}
+	for k, v := range server.Headers {
+		h.Set(k, v)
+	}
+	return &mcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: &http.Client{Transport: tokenTransport{headers: h, next: http.DefaultTransport}}}
 }
 
 func waitFile(t *testing.T, p string) string {
@@ -351,8 +404,8 @@ func next(t *testing.T, ch <-chan sse, name string) sse {
 // until a person approves it, sent as they edited it; its session told; a second turn in the same
 // folder refused while it runs.
 func TestShellTurn(t *testing.T) {
-	out := standIn(t)
 	e := newShell(t)
+	out := standIn(t, e)
 	// This tool targets a service. A page may ask for a turn, but
 	// cannot bind the tool directly or grant itself a standing rule.
 	checkPageToolRefused(t, e)
@@ -366,7 +419,7 @@ func TestShellTurn(t *testing.T) {
 			}
 		}
 	})
-	spec := `{"app":"demo","runtime":"claude-code","prompt":"Do it","instructions":["Be brief."],"folder":"goal-1",
+	spec := `{"app":"demo","prompt":"Do it","instructions":["Be brief."],"folder":"goal-1",
 		"tools":[{"name":"demo_send","mode":"ask","wait":30}],
 		"functions":[{"name":"label","description":"Label the task.","input":{"type":"object","properties":{"text":{"type":"string"}}}}]}`
 	req, err := http.NewRequestWithContext(t.Context(), "POST", e.base+"/shell/turns", strings.NewReader(spec))
@@ -387,10 +440,20 @@ func TestShellTurn(t *testing.T) {
 	}
 	waitFile(t, filepath.Join(out, "ready"))
 	args := waitFile(t, filepath.Join(out, "args"))
-	// Its MCP server, none of the person's own (--strict-mcp-config), and the runtime's own permission checks.
-	for _, want := range []string{"--mcp-config", "--strict-mcp-config", "--permission-mode\ndefault", "--allowedTools\nmcp__webapps", "--append-system-prompt-file"} {
+	// Its MCP server and its tools, beside the person's own config for the driver, which decides the rest.
+	for _, want := range []string{"--mcp-config", "--allowedTools\nmcp__webapps", "--append-system-prompt-file"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("args lack %q:\n%s", want, args)
+		}
+	}
+	tt, ok := standInTransport(t, out).HTTPClient.Transport.(tokenTransport)
+	if !ok {
+		t.Fatal("the stand-in's transport carries no token")
+	}
+	token, _ := strings.CutPrefix(tt.headers.Get("Authorization"), "Bearer ")
+	for _, not := range []string{"--strict-mcp-config", "--permission-mode", "--setting-sources", "--tools", token} {
+		if strings.Contains(args, not) {
+			t.Fatalf("args have %q:\n%s", not, args)
 		}
 	}
 	// What has quotes or many lines is in a file, so the arguments pass any launcher as they are.
@@ -412,14 +475,9 @@ func TestShellTurn(t *testing.T) {
 		t.Fatalf("a second turn in the folder: %d", res.StatusCode)
 	}
 
-	var cfg struct {
-		MCPServers map[string]struct{ URL string } `json:"mcpServers"`
-	}
-	_ = json.Unmarshal([]byte(waitFile(t, filepath.Join(out, "mcp.json"))), &cfg)
-	url := cfg.MCPServers["webapps"].URL
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: url}, nil)
+	c, err := mcp.NewClient(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil).Connect(ctx, standInTransport(t, out), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -651,12 +709,12 @@ func TestShellConnectionDiscoveredOnce(t *testing.T) {
 // permission questions asked of the person in the chat, for all but showing
 // them a View.
 func TestShellChatIsTheirOwnAgent(t *testing.T) {
-	out := standIn(t)
 	e := newShell(t)
+	out := standIn(t, e)
 	if err := e.s.g.Replace("fixture", nil, map[string]*graph.Node{"clock_now": {Description: "The time."}}); err != nil {
 		t.Fatal(err)
 	}
-	spec := `{"app":"shell","runtime":"claude-code","prompt":"Make me an app","folder":"chat",
+	spec := `{"app":"shell","prompt":"Make me an app","folder":"chat",
 		"functions":[{"name":"show_apps","description":"Shows apps in the window.","input":{"type":"object"}}]}`
 	req, err := http.NewRequestWithContext(t.Context(), "POST", e.base+"/shell/turns", strings.NewReader(spec))
 	if err != nil {
@@ -684,17 +742,13 @@ func TestShellChatIsTheirOwnAgent(t *testing.T) {
 			t.Fatalf("args have %q:\n%s", not, args)
 		}
 	}
-	if _, rest, _ := strings.Cut(args, "--allowedTools\n"); !strings.HasPrefix(rest, "mcp__webapps__show_webview\n--") || strings.Contains(rest, "--allowedTools") {
-		t.Fatalf("more allowed than showing a View:\n%s", args)
+	if _, rest, _ := strings.Cut(args, "--allowedTools\n"); !strings.HasPrefix(rest, "mcp__webapps\n--") || strings.Contains(rest, "--allowedTools") {
+		t.Fatalf("allowed other than ytre's tools:\n%s", args)
 	}
 
-	var cfg struct {
-		MCPServers map[string]struct{ URL string } `json:"mcpServers"`
-	}
-	_ = json.Unmarshal([]byte(waitFile(t, filepath.Join(out, "mcp.json"))), &cfg)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: cfg.MCPServers["webapps"].URL}, nil)
+	c, err := mcp.NewClient(&mcp.Implementation{Name: "stand-in", Version: "1"}, nil).Connect(ctx, standInTransport(t, out), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

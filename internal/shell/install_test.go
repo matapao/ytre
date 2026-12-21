@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
 )
@@ -187,7 +188,7 @@ func TestBackupPrunesOnlyOwnSnapshots(t *testing.T) {
 func TestReplacementRetiresOldOriginAndState(t *testing.T) {
 	e := newShell(t)
 	old := e.as("demo", nil)
-	spec := turnSpec{App: "demo", Runtime: "codex", Folder: "work", Session: "existing"}
+	spec := turnSpec{App: "demo", driver: drivers.Driver{Kind: "codex"}, Folder: "work", Session: "existing"}
 	if !e.s.turns.rememberSession(spec, spec.Session) {
 		t.Fatal("session setup")
 	}
@@ -214,8 +215,8 @@ func TestReplacementRetiresOldOriginAndState(t *testing.T) {
 	if got, page := e.page("demo", ""); got != 200 || page != "new" {
 		t.Fatal("new origin unavailable", got, page)
 	}
-	if e.s.turns.ownsSession(spec) {
-		t.Fatal("old runtime session was inherited")
+	if e.s.turns.issuer(spec) != "" {
+		t.Fatal("old driver session was inherited")
 	}
 	if e.as("demo", nil)["Authorization"] == old["Authorization"] {
 		t.Fatal("token reused")
@@ -598,7 +599,7 @@ func TestTurnBudgetsAndAskFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	tr := &turn{ID: "ask", spec: turnSpec{App: "demo", Runtime: "none"}, cancel: cancel, asks: make(chan struct{}, 1)}
+	tr := &turn{ID: "ask", spec: turnSpec{App: "demo"}, cancel: cancel, asks: make(chan struct{}, 1)}
 	tr.cond = sync.NewCond(&tr.mu)
 	res := ts.askNode(ctx, tr, &graph.Origin{App: "demo", Turn: tr.ID}, askedNode(t), nil)
 	if !res.IsError || len(tr.events) != 2 || !strings.Contains(string(tr.events[1].Data), `"state":"done"`) {
@@ -612,10 +613,10 @@ func TestTurnBudgetsAndAskFailure(t *testing.T) {
 	}
 }
 
-// askedNode is a node a turn may ask, run by the turn's runtime.
+// askedNode is a node a turn may ask, run by the turn's driver.
 func askedNode(t *testing.T) graphNode {
 	var n graphNode
-	if err := json.Unmarshal([]byte(`{"id":"one","run":{"runtime":""}}`), &n); err != nil {
+	if err := json.Unmarshal([]byte(`{"id":"one","run":{}}`), &n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -624,12 +625,12 @@ func askedNode(t *testing.T) graphNode {
 // An agent a turn asks works in the turn's own folder, reading what the turn
 // made there, even when that folder is the turn's scratch one.
 func TestAskedAgentWorksInTheTurnsFolder(t *testing.T) {
-	out := standIn(t)
 	e := newShell(t)
+	out := standIn(t, e)
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	tr := &turn{ID: "asks", spec: turnSpec{App: "demo", Folder: "none", Runtime: "claude-code"}, cancel: cancel, asks: make(chan struct{}, 1), dir: dir}
+	tr := &turn{ID: "asks", spec: turnSpec{App: "demo", Folder: "none", driver: e.s.order()[0]}, cancel: cancel, asks: make(chan struct{}, 1), dir: dir}
 	tr.cond = sync.NewCond(&tr.mu)
 	n, done := askedNode(t), make(chan *mcp.CallToolResult, 1)
 	go func() {
@@ -662,11 +663,7 @@ func TestTurnServerClosesOutstandingCalls(t *testing.T) {
 	defer stop()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: e.base + "/mcp/turn/" + key}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = cs.Close() }()
+	cs := connectMCP(t, e, key)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -688,8 +685,8 @@ func TestTurnServerClosesOutstandingCalls(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("client did not return")
 	}
-	if res, _ := e.do("GET", "/mcp/turn/"+key, "", nil); res.StatusCode != 404 {
-		t.Fatal("retired endpoint still reachable")
+	if st, _ := e.loopback("/mcp", key)(oldList, map[string]string{"Content-Type": "application/json"}); st != 401 {
+		t.Fatal("a retired token still reaches the server")
 	}
 }
 

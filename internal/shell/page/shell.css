@@ -1111,6 +1111,28 @@ body.resizing .app-frame {
   gap: 4px;
 }
 
+.part-driver {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.part-driver > .switch-row {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.part-driver .name-field label {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .settings .activity {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1290,25 +1312,7 @@ body.resizing .app-frame {
   cursor: default;
 }
 
-.rt-mark {
-  font-size: 10.5px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-weight: 500;
-}
-
-.rt-mark.off {
-  background: var(--surface-3);
-  color: var(--muted);
-  border: 1px solid var(--border-strong);
-}
-
-.rt-mark.warn {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-}
-
-.runtime-note {
+.conv-note {
   margin: 2px 12px 0;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
@@ -1317,18 +1321,18 @@ body.resizing .app-frame {
   color: var(--muted);
 }
 
-.runtime-note.warn {
+.conv-note.warn {
   background: var(--warn-bg);
   color: var(--warn-text);
   border: 1px solid var(--warn-border);
 }
 
-.runtime-note.bad {
+.conv-note.bad {
   background: var(--danger-soft);
   color: var(--danger);
 }
 
-.runtime-note code {
+.conv-note code {
   background: rgb(128 128 128 / 16%);
   -webkit-user-select: all;
   user-select: all;
@@ -1458,25 +1462,17 @@ body.resizing .app-frame {
   .work-bar { padding-inline: 8px; }
   .work-bar > button:not(.icon-button) { font-size: 12px; padding-inline: 6px; }
 }
-.conv-head .segmented,
 .maker-bar .segmented {
   background: var(--accent-soft);
   border-radius: 100px;
 }
 
-:is(.conv-head, .maker-bar) .segmented label {
+.maker-bar .segmented label {
   border-radius: 100px;
 }
 
-.conv-head .segmented {
-  margin-inline: 0 auto;
-  flex-wrap: wrap;
-}
-
-.conv-head .segmented label {
-  min-height: 30px;
-  flex-wrap: wrap;
-  white-space: normal;
+.conv-head-gap {
+  flex: 1;
 }
 
 .ask-card.network-review {
@@ -3517,7 +3513,6 @@ body.resizing .maker-frame { pointer-events: none; }
 :where(.maker[data-under~="w350"]) .maker-actions .button { min-height: 30px; }
 :where(.maker[data-under~="w350"]) .maker-tabs { gap: 8px; padding-inline: 10px; }
 :where(.maker[data-under~="w350"]) .conv-head { padding: 4px; }
-:where(.maker[data-under~="w350"]) .conv-head .segmented label { padding-inline: 5px; }
 
 :where(.maker[data-under~="h560"]) .maker-head { padding-block: 2px; }
 :where(.maker[data-under~="h560"]) .maker-panel { flex: 1 0 230px; }
@@ -3777,11 +3772,6 @@ body.resizing .maker-frame { pointer-events: none; }
   .conv-head {
     padding-inline: 6px;
     gap: 2px;
-  }
-
-  .conv-head .segmented label {
-    padding-inline: 6px;
-    font-size: 12px;
   }
 }
 

@@ -167,7 +167,7 @@ Actions and optional work
   {"description":text, "context"?:[text], "label"?:text, "destination"?:text, "folder"?:folder ("none" for temporary),
    "thread"?:earlier session in this folder, "resources"?:[tool names], "actions"?:[{"name","description","input":JSON Schema}],
    "operations"?:[names of its declared operations],
-   "keep"?:true to continue when the page closes}. The shell binds the app and selects the runtime. "work-chat" is reserved.
+   "keep"?:true to continue when the page closes}. The shell binds the app, and the person's Settings choose the driver. "work-chat" is reserved.
   This returns a Server-Sent Events stream. Requests to services still go through the outbox and inbox.
   Events: turn {turn}, session {session}, activity {text}, tool {name}, call {id, name, arguments}: a function the
   page answers with POST /shell/turns/answer {"id", "result"} or {"id", "error"}; done {ok, text, error?, session?,

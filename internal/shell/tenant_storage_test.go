@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/matapao/ytre/internal/drivers"
 )
 
 func TestProfileAppOrigins(t *testing.T) {
@@ -84,7 +86,7 @@ func TestLinkedAppData(t *testing.T) {
 		t.Errorf("followed a document link: %d", res.StatusCode)
 	}
 	ts := e.s.turns
-	spec := turnSpec{App: "other", Runtime: "codex", Folder: "shared", Session: "fixture"}
+	spec := turnSpec{App: "other", driver: drivers.Driver{Kind: "codex"}, Folder: "shared", Session: "fixture"}
 	if !ts.rememberSession(spec, spec.Session) {
 		t.Fatal("could not record session")
 	}
@@ -93,7 +95,7 @@ func TestLinkedAppData(t *testing.T) {
 	if err := os.Symlink(marker, ts.sessionFile(spec, spec.Session)); err != nil {
 		t.Fatal(err)
 	}
-	if ts.ownsSession(spec) {
+	if ts.issuer(spec) != "" {
 		t.Error("accepted another app's linked session")
 	}
 }

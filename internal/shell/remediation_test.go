@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/graph"
 )
 
@@ -386,17 +387,19 @@ func TestStagedPackageReview(t *testing.T) {
 
 func TestTurnAdmissionAndReplay(t *testing.T) {
 	e := newShell(t)
+	e.present("codex", "claude-code")
 	ts := e.s.turns
-	spec := turnSpec{App: "demo", Runtime: "claude-code", Folder: "chat", Prompt: "test", Session: "local"}
-	if !ts.rememberSession(spec, spec.Session) || !ts.ownsSession(spec) {
+	spec := turnSpec{App: "demo", driver: drivers.Driver{Kind: "claude-code"}, Folder: "chat", Prompt: "test", Session: "local"}
+	if !ts.rememberSession(spec, spec.Session) || ts.issuer(spec) != "claude-code" {
 		t.Fatal("session was not recorded")
 	}
-	for _, other := range []turnSpec{{App: "other", Runtime: spec.Runtime, Folder: spec.Folder}, {App: spec.App, Runtime: "codex", Folder: spec.Folder}, {App: spec.App, Runtime: spec.Runtime, Folder: "other"}} {
+	for _, other := range []turnSpec{{App: "other", Folder: spec.Folder}, {App: spec.App, Folder: "other"}} {
 		other.Session = spec.Session
-		if ts.ownsSession(other) {
+		if ts.issuer(other) != "" {
 			t.Fatal("session changed audience")
 		}
 	}
+	spec.driver = drivers.Driver{}
 	bad := spec
 	bad.Functions = []funcSpec{{Name: "wrong", Input: map[string]any{"type": "string"}}}
 	if _, err := ts.Start(bad); err == nil {

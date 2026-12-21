@@ -67,7 +67,6 @@ func TestMCPOrigins(t *testing.T) {
 		{resourceURL, []string{""}, 403},
 		{issuerURL + assistantPath + "unknown", []string{"null"}, 403},
 		{r.base + "/mcp", []string{""}, 403},
-		{r.base + "/mcp/turn/unknown", []string{r.base}, 403},
 	} {
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, tc.u, strings.NewReader("{}"))
 		for _, o := range tc.origins {

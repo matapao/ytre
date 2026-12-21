@@ -41,10 +41,9 @@ func TestRuntimeBehindANode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil { //nolint:gosec // the stand-in harness must be executable
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	work := t.TempDir()
 	raw, _ := json.Marshal(map[string]any{"name": "rt",
-		"clients": map[string]any{"agent": map[string]any{"kind": "runtime", "runtime": "claude", "cwd": work}},
+		"clients": map[string]any{"agent": map[string]any{"kind": "runtime", "runtime": "claude", "program": filepath.Join(dir, "claude"), "cwd": work}},
 		"nodes": map[string]any{"second_opinion": map[string]any{"description": "Second opinion.", "inputSchema": obj("question"),
 			"behind": map[string]any{"client": "agent", "template": "Opinion on: {question}"}}}})
 	g, err := Load("", raw)

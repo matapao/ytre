@@ -138,7 +138,7 @@ type decision struct {
 	device    string
 }
 
-// Routes serves the approvals API. MCP has its doors at the host (LocalDoor).
+// Routes serves the approvals API. MCP has its endpoints at the host (LocalEndpoint).
 func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /boxes", func(w http.ResponseWriter, r *http.Request) {
 		app, ok := s.Approver(w, r)

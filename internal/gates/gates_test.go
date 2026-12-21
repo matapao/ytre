@@ -226,7 +226,7 @@ func (e *env) serve(askIn, rulesFile, restURL, mcpURL string) *env {
 	mux := http.NewServeMux()
 	e.app.SetMCPAuth(func(r *http.Request) (string, bool) { return Bearer(r), Bearer(r) != "" })
 	e.app.Routes(mux)
-	mux.Handle("/mcp", LocalDoor(NewMCP(), e.app.LocalCaller))
+	mux.Handle("/mcp", LocalEndpoint(NewMCP(), e.app.LocalCaller))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/mcp" && r.Header.Get("Authorization") == "" {
 			r.Header.Set("Authorization", "Bearer fixture")

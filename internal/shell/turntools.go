@@ -83,7 +83,7 @@ func (ts *turns) validateTurnTools(spec *turnSpec) error {
 	names := map[string]bool{"graph_result": true}
 	if spec.App == "shell" {
 		names["read_app"], names["deploy_app"], names[askUserTool] = true, true, true
-		names[reviewNetwork], names[readSource] = true, true
+		names[reviewNetwork], names[readSource], names[permissionFunc.Name] = true, true, true
 		for _, t := range ts.s.appTools(nil) {
 			names[t.tool.Name] = true
 		}
@@ -164,9 +164,6 @@ func (ts *turns) validateTurnTools(spec *turnSpec) error {
 			}
 			nodes[n.ID] = true
 			if n.Run != nil {
-				if n.Run.Runtime != "" && n.Run.Runtime != spec.Runtime {
-					return errors.New("graph nodes must use the turn's runtime")
-				}
 				if err := validate(n.ID, n.Input); err != nil {
 					return err
 				}

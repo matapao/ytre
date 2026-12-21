@@ -1,4 +1,4 @@
-package agentruntimes
+package drivers
 
 import (
 	"context"
@@ -37,22 +37,42 @@ func Command(ctx context.Context, dir, prog string, args ...string) (*exec.Cmd, 
 			}
 		}
 	}
-	// Runtime.Locate selects the installed program. The prompt goes to stdin.
+	// The program is the path the person gave in Settings. The prompt goes to stdin.
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
-	cmd := exec.CommandContext(ctx, prog, args...) //nolint:gosec // an agent runtime's official command, found on PATH or where its installer puts it
+	cmd := exec.CommandContext(ctx, prog, args...) //nolint:gosec // the driver's program at the path the person gave in Settings
 	cmd.Dir = dir
 	prepareRuntime(ctx, cmd)
 	cmd.WaitDelay = 5 * time.Second
 	return cmd, nil
 }
 
+// Start starts cmd, made by Command, where stopping it ends what it starts:
+// its process group on Unix, its Job Object on Windows.
+func Start(cmd *exec.Cmd) error {
+	if err := cmd.Start(); err != nil {
+		release(cmd)
+		return err
+	}
+	contain(cmd)
+	return nil
+}
+
+// Run starts cmd, made by Command, and is how it ended (Ended).
+func Run(cmd *exec.Cmd) error {
+	if err := Start(cmd); err != nil {
+		return err
+	}
+	return Ended(cmd, cmd.Wait())
+}
+
 // Ended is how a command ended: a runtime that exited well, though what it
 // started kept its output open past WaitDelay, ended well, and what it
 // started is stopped with it.
 func Ended(cmd *exec.Cmd, err error) error {
+	defer release(cmd)
 	if err != nil && cmd.ProcessState != nil {
-		// An unsuccessful exit masks ErrWaitDelay even when a child
-		// inherited stdout. End the group on either kind of failure.
+		// An unsuccessful exit masks ErrWaitDelay even when a process it
+		// started inherited stdout. End the group on either kind of failure.
 		endLeft(cmd)
 		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
 			return nil

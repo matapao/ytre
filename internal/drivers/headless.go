@@ -1,0 +1,298 @@
+package drivers
+
+// A binary driver's turn: ytre starts the program the person gave in
+// Settings, headless, with the context on stdin and its events as JSON lines
+// on stdout. ytre sets what the turn needs and nothing more: its MCP server on
+// loopback, with the turn's token in a header Claude Code reads from the run's
+// MCP config file, or in an environment variable Codex is told the name of, so
+// the token never appears on the command line; ytre's tools allowed without
+// asking; its permission tool, instructions, model and session. Everything
+// else comes from the person's own config for the driver. The run's files are
+// in ytre's data folder (Files), and go with the run.
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/matapao/ytre/internal/textutil"
+)
+
+// TokenVariable is the environment variable a driver finds the turn's token in.
+const TokenVariable = "YTRE_TURN_TOKEN" //nolint:gosec // G101: the name of the variable, not a credential
+
+// Headless is one headless run of a runtime, for a turn or an ask of one.
+type Headless struct {
+	Driver       Driver // the one Pick chose
+	Dir          string // the folder it works in
+	Files        string // a folder in ytre's data for the run's own files
+	Prompt       string
+	Instructions []string
+	Session      string // the session it goes on in, or ""
+	Model        string
+	MCPURL       string // ytre's MCP server on loopback: http://127.0.0.1:<port>/mcp
+	Token        string // the turn's token there
+	// PermissionTool: the MCP tool that answers Claude Code's permission questions, or "".
+	PermissionTool string
+	OnSession      func(id string)      // told its session, as it starts
+	OnActivity     func(text string)    // told what it does, a line at a time
+	OnProgress     func(map[string]any) // records made for display, in place of OnActivity
+}
+
+// Result is how a headless run ended.
+type Result struct {
+	OK        bool
+	Text, Err string
+}
+
+// args is how ytre starts each runtime headless for a turn: its program's
+// arguments, the context on stdin, its events as JSON lines. files is the
+// run's folder for what the runtime reads from a file. What has quotes or
+// many lines goes in a file, so the arguments pass any launcher unchanged,
+// npm's .cmd ones on Windows too.
+func (h Headless) args(files string) ([]string, error) {
+	for _, v := range []string{h.Model, h.Session} {
+		if v != "" && !plainID.MatchString(v) {
+			return nil, errors.New("invalid model or session")
+		}
+	}
+	switch h.Driver.Kind {
+	case "codex":
+		// A value -c can't read as TOML is a string: the address and the names, unquoted.
+		args := []string{"exec", "--json", "--skip-git-repo-check",
+			"-c", "mcp_servers.webapps.url=" + h.MCPURL,
+			"-c", "mcp_servers.webapps.bearer_token_env_var=" + TokenVariable,
+			"-c", "mcp_servers.webapps.default_tools_approval_mode=approve"}
+		if h.Model != "" {
+			args = append(args, "-m", h.Model)
+		}
+		if h.Session != "" {
+			args = append(args, "resume", h.Session)
+		}
+		return append(args, "-"), nil
+	default:
+		server := map[string]any{"type": "http", "url": h.MCPURL, "headers": map[string]string{"Authorization": "Bearer " + h.Token}}
+		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"webapps": server}})
+		mcpFile := filepath.Join(files, "mcp.json")
+		if err := os.WriteFile(mcpFile, cfg, 0o600); err != nil {
+			return nil, err
+		}
+		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps"}
+		if h.PermissionTool != "" {
+			args = append(args, "--permission-prompt-tool", h.PermissionTool)
+		}
+		if len(h.Instructions) > 0 {
+			instructions := filepath.Join(files, "instructions.md")
+			if err := os.WriteFile(instructions, []byte(strings.Join(h.Instructions, "\n\n")), 0o600); err != nil {
+				return nil, err
+			}
+			args = append(args, "--append-system-prompt-file", instructions)
+		}
+		if h.Model != "" {
+			args = append(args, "--model", h.Model)
+		}
+		if h.Session != "" {
+			args = append(args, "--resume", h.Session)
+		}
+		return args, nil
+	}
+}
+
+// Run runs the runtime to its end, telling what it does as it goes.
+func (h Headless) Run(ctx context.Context) Result {
+	return h.run(ctx, 64<<20)
+}
+
+func (h Headless) input() string {
+	// Codex has no file for instructions: they go before the prompt, each run, as Claude Code reads its file each run.
+	if h.Driver.Kind == "codex" && len(h.Instructions) > 0 {
+		return strings.Join(h.Instructions, "\n\n") + "\n\n" + h.Prompt
+	}
+	return h.Prompt
+}
+
+func (h Headless) run(ctx context.Context, maxEvent int) Result {
+	if _, ok := kinds[h.Driver.Kind]; !ok {
+		return Result{Err: "Unknown driver"}
+	}
+	if err := Usable(h.Driver.Program); err != nil {
+		return Result{Err: "The driver can't start: " + err.Error()}
+	}
+	files, err := os.MkdirTemp(h.Files, "run-")
+	if err != nil {
+		return Result{Err: "Could not create the driver's folder"}
+	}
+	defer func() { _ = os.RemoveAll(files) }()
+	argv, err := h.args(files)
+	if err != nil {
+		return Result{Err: "Could not prepare the driver's settings"}
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd, err := Command(runCtx, h.Dir, h.Driver.Program, argv...)
+	if err != nil {
+		return Result{Err: "The driver can't start: " + err.Error()}
+	}
+	cmd.Stdin = strings.NewReader(h.input())
+	cmd.Env = withToken(os.Environ(), h.Token)
+	return h.events(ctx, cmd, maxEvent, cancel)
+}
+
+// withToken is env with the turn's token as TokenVariable, in place of any
+// it had.
+func withToken(env []string, token string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, line := range env {
+		if key, _, _ := strings.Cut(line, "="); !strings.EqualFold(key, TokenVariable) {
+			out = append(out, line)
+		}
+	}
+	return append(out, TokenVariable+"="+token)
+}
+
+func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cancel context.CancelFunc) Result {
+	// Give os/exec a writer so Wait can observe process exit immediately
+	// and apply WaitDelay if a process it started inherited stdout. A StdoutPipe would
+	// have to reach EOF before we could safely call Wait.
+	out, writer := io.Pipe()
+	cmd.Stdout = writer
+	if err := Start(cmd); err != nil {
+		return Result{Err: "Could not start the driver"}
+	}
+	wait := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		_ = writer.Close()
+		wait <- err
+	}()
+	var end Result
+	var last string
+	var progress *reporter
+	if h.OnProgress != nil {
+		progress = &reporter{emit: h.OnProgress, tools: make(map[string]string), endpoint: h.MCPURL, token: h.Token}
+		h.OnActivity = nil
+	}
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, min(1<<20, maxEvent)), maxEvent)
+	var malformed bool
+	for sc.Scan() {
+		var ev map[string]any
+		if json.Unmarshal(sc.Bytes(), &ev) != nil {
+			if strings.HasPrefix(strings.TrimSpace(sc.Text()), "{") {
+				malformed = true
+			}
+			continue
+		}
+		if progress != nil {
+			progress.read(h.Driver.Kind, ev)
+		}
+		h.readEvent(ev, &end, &last)
+	}
+	scanErr := sc.Err()
+	if scanErr != nil {
+		cancel()
+		_ = out.Close()
+	}
+	werr := Ended(cmd, <-wait)
+	switch {
+	case ctx.Err() == context.Canceled:
+		return Result{Text: last, Err: "Stopped"}
+	case ctx.Err() != nil:
+		return Result{Text: last, Err: "The driver didn't end in time"}
+	case scanErr != nil:
+		return Result{Text: last, Err: "The driver's output was incomplete"}
+	case malformed:
+		return Result{Text: last, Err: "The driver's output had an invalid event"}
+	case end.Err != "" || end.OK && werr == nil:
+		if end.Err != "" {
+			end.OK = false
+		}
+		if end.Text == "" {
+			end.Text = last
+		}
+		return end
+	case werr != nil:
+		return Result{Text: last, Err: fmt.Sprintf("The driver ended with exit status %d", cmd.ProcessState.ExitCode())}
+	}
+	return Result{Err: "The driver ended without completing the turn", Text: last}
+}
+
+// readEvent reads one line of a runtime's JSON events.
+func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
+	say := func(s string) {
+		if s = strings.TrimSpace(s); s != "" && h.OnActivity != nil {
+			h.OnActivity(textutil.Clip(textutil.FirstLine(s), 200))
+		}
+	}
+	if h.Driver.Kind == "codex" {
+		item, _ := ev["item"].(map[string]any)
+		switch str(ev, "type") {
+		case "thread.started":
+			if id := str(ev, "thread_id"); id != "" && h.OnSession != nil {
+				h.OnSession(id)
+			}
+		case "item.started":
+			switch str(item, "type") {
+			case "command_execution":
+				say("Running a command")
+			case "mcp_tool_call":
+				say(str(item, "tool"))
+			}
+		case "item.completed":
+			if str(item, "type") == "agent_message" {
+				*last = str(item, "text")
+				say(*last)
+			}
+		case "turn.completed":
+			end.OK, end.Text = true, *last
+		case "turn.failed", "error":
+			// Codex can reconnect and complete the same turn after this
+			// informational event. A real failure still wins over completion.
+			if ev["type"] == "error" && reconnect.MatchString(str(ev, "message")) {
+				return
+			}
+			end.Err = "The turn failed"
+		}
+		return
+	}
+	switch str(ev, "type") {
+	case "system":
+		if str(ev, "subtype") != "init" {
+			break
+		}
+		if id := str(ev, "session_id"); id != "" && h.OnSession != nil {
+			h.OnSession(id)
+		}
+	case "assistant":
+		if ev["error"] != nil {
+			end.Err = "The turn failed"
+			return
+		}
+		msg, _ := ev["message"].(map[string]any)
+		parts, _ := msg["content"].([]any)
+		for _, p := range parts {
+			c, _ := p.(map[string]any)
+			switch str(c, "type") {
+			case "text":
+				*last = str(c, "text")
+				say(*last)
+			case "tool_use":
+				say(strings.TrimPrefix(str(c, "name"), "mcp__webapps__"))
+			}
+		}
+	case "result":
+		text := str(ev, "result")
+		if ev["is_error"] == true || (str(ev, "subtype") != "success" && str(ev, "subtype") != "") {
+			end.Err = "The turn failed"
+			return
+		}
+		end.OK, end.Text = true, text
+	}
+}

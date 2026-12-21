@@ -9,7 +9,7 @@ on:
       - installers/msix/**
       - internal/identity/**
       - installers/windows/terminals.ps1
-      - internal/agentruntimes/**
+      - internal/drivers/**
       - internal/shell/adopt*.go
       - internal/shell/console_*.go
       - internal/shell/detach_*.go

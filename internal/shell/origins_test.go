@@ -140,8 +140,8 @@ func TestAppsOwnOrigins(t *testing.T) {
 		{"GET", "/shell/connections?app=other", ""},
 		{"POST", "/shell/connections", `{"app":"other","id":"x","kind":"http","base_url":"https://x.example"}`},
 		{"POST", "/shell/connections/other/x/enable", `{}`},
-		{"POST", "/shell/turns", `{"app":"other","runtime":"codex","prompt":"hi"}`},
-		{"POST", "/shell/turns", `{"app":"shell","runtime":"codex","prompt":"hi"}`},
+		{"POST", "/shell/turns", `{"app":"other","prompt":"hi"}`},
+		{"POST", "/shell/turns", `{"app":"shell","prompt":"hi"}`},
 		{"GET", "/shell/apps/other/https", ""},
 	} {
 		if res, b := e.do(c.method, c.path, c.body, demo); res.StatusCode != 404 {
@@ -241,7 +241,7 @@ func TestAppGraphIsAnAppsOwn(t *testing.T) {
 // A turn is given its app's tools alone.
 func TestTurnToolsAreItsApps(t *testing.T) {
 	e := newShell(t)
-	if _, err := e.s.turns.Start(turnSpec{App: "other", Runtime: "codex", Prompt: "hi", Tools: raws(`"demo_send"`)}); err == nil ||
+	if _, err := e.s.turns.Start(turnSpec{App: "other", Prompt: "hi", Tools: raws(`"demo_send"`)}); err == nil ||
 		!strings.Contains(err.Error(), "another app's") {
 		t.Fatalf("another app's tool: %v", err)
 	}

@@ -1,0 +1,64 @@
+package drivers
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestPrivateRuntimeDiagnostics(t *testing.T) {
+	probe := standIn(t, "codex", "echo fixture-out\necho fixture-err >&2\nexit 1")
+	rt, _ := Lookup("codex")
+	if out, err := rt.Output(t.Context(), probe.Program); out != "" || err == nil || strings.Contains(err.Error(), "fixture-") {
+		t.Fatal("failed probe exposed diagnostics")
+	}
+	for _, tc := range []struct{ kind, script string }{
+		{"codex", `echo fixture-stderr >&2; exit 1`},
+		{"codex", `echo '{"type":"item.started","item":{"type":"command_execution","command":"fixture-command"}}'
+echo '{"type":"turn.failed","error":{"message":"fixture-error"}}'`},
+		{"codex", `echo '{"type":"error","message":"fixture-error"}'`},
+		{"claude-code", `echo '{"type":"result","is_error":true,"result":"fixture-error"}'`},
+		{"claude-code", `echo '{"type":"assistant","error":"bad","message":{"content":[{"type":"text","text":"fixture-error"}]}}'`},
+	} {
+		var activity string
+		h := Headless{Driver: standIn(t, tc.kind, tc.script), Dir: t.TempDir(), Files: t.TempDir(), OnActivity: func(s string) { activity += s }}
+		r := h.Run(t.Context())
+		if r.OK || r.Err == "" || strings.Contains(activity+r.Text+r.Err, "fixture-") {
+			t.Fatalf("driver diagnostic escaped: %q, %+v", activity, r)
+		}
+	}
+}
+
+func TestSetupExplainsAuthentication(t *testing.T) {
+	for _, rt := range runtimes {
+		got := rt.mcpSetup("http://127.0.0.1:4721/mcp?token=fixture-value")
+		if !strings.Contains(got, "http://127.0.0.1:4721/mcp") || !strings.Contains(got, "Bearer") ||
+			!strings.Contains(got, "mcp-tokens") || strings.Contains(got, "fixture-value") {
+			t.Fatal(got)
+		}
+	}
+}
+
+// A run ends well only on its completion event and a good exit. Callers
+// never learn which driver answered: no ending names it.
+func TestRuntimeCompletion(t *testing.T) {
+	const success = `echo '{"type":"turn.completed"}'`
+	for _, test := range []struct{ name, script, wantErr string }{
+		{"complete", success, ""},
+		{"empty", "exit 0", "without completing"},
+		{"incomplete", `echo '{"type":"turn.com'`, "invalid event"},
+		{"interrupted", success + "\necho '{'", "invalid event"},
+		{"oversized", `while :; do printf '0123456789'; done`, "incomplete"},
+		{"failed", success + "\nexit 2", "exit status 2"},
+		{"conflict", success + "\n" + `echo '{"type":"turn.failed"}'`, "turn failed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := (Headless{Driver: standIn(t, "codex", test.script), Dir: t.TempDir(), Files: t.TempDir()}).run(t.Context(), 128)
+			if got.OK != (test.wantErr == "") || !strings.Contains(got.Err, test.wantErr) || strings.Contains(got.Err, "Codex") {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+	if got := (Headless{Driver: Driver{Kind: "codex", Program: "codex"}, Files: t.TempDir()}).Run(t.Context()); got.OK || !strings.Contains(got.Err, "full path") {
+		t.Fatalf("ran a program by name: %+v", got)
+	}
+}

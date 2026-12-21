@@ -1,6 +1,6 @@
 //go:build !windows
 
-package agentruntimes
+package drivers
 
 import (
 	"context"
@@ -13,6 +13,7 @@ func NoConsole(*exec.Cmd) {}
 
 // prepareRuntime starts the runtime as a process group of its own, so killTree
 // reaches what it starts: npm's codex is node starting the codex program.
+// Stopping it signals the group.
 func prepareRuntime(_ context.Context, cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killTree(cmd) }
@@ -24,3 +25,9 @@ func killTree(cmd *exec.Cmd) error { return syscall.Kill(-cmd.Process.Pid, sysca
 // endLeft ends what an ended runtime left running: its group, whose id no
 // other process takes while any of it lives.
 func endLeft(cmd *exec.Cmd) { _ = killTree(cmd) }
+
+// contain: the process group is the runtime's from its start.
+func contain(*exec.Cmd) {}
+
+// release: nothing is held for a run on Unix.
+func release(*exec.Cmd) {}

@@ -80,20 +80,14 @@ func TestQuestionValidation(t *testing.T) {
 }
 
 func TestQuestionTurn(t *testing.T) {
-	out := standIn(t)
 	e := newShell(t)
+	out := standIn(t, e)
 	ch := e.startTurn(ownerChat)
 	if next(t, ch, "turn").data["callReceipts"] != true {
 		t.Fatal("missing owner call receipt capability")
 	}
 	waitFile(t, filepath.Join(out, "ready"))
-	var cfg struct {
-		MCPServers map[string]struct{ URL string } `json:"mcpServers"`
-	}
-	if err := json.Unmarshal([]byte(waitFile(t, filepath.Join(out, "mcp.json"))), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	cs := editClient(t, &mcp.StreamableClientTransport{Endpoint: cfg.MCPServers["webapps"].URL})
+	cs := editClient(t, standInTransport(t, out))
 	result := make(chan *mcp.CallToolResult, 1)
 	go func() {
 		r, _ := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "ask_user", Arguments: map[string]any{
@@ -211,7 +205,7 @@ func TestQuestionToolScope(t *testing.T) {
 		t.Fatal("missing question tool in editor")
 	}
 	finish("Done")
-	app, finish := e.editTurn(`{"app":"demo","runtime":"claude-code","prompt":"Test"}`)
+	app, finish := e.editTurn(`{"app":"demo","prompt":"Test"}`)
 	if hasQuestion(app) || hasQuestion(editClient(t, e.mcpTransport())) {
 		t.Fatal("question tool escaped the owner's turn")
 	}

@@ -28,7 +28,7 @@ import (
 
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/indre/x/reach"
-	"github.com/matapao/ytre/internal/agentruntimes"
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/pairpage"
 	"github.com/matapao/ytre/internal/shell"
@@ -60,14 +60,11 @@ func main() {
 		if len(args) > 1 {
 			fatal(usage("%s runtimes [URL]").Error())
 		}
-		if err := agentruntimes.UseLoginPath(context.Background()); err != nil {
-			slog.Warn("the login shell's PATH isn't read", "err", err)
-		}
 		url := "http://" + identity.This.Address + "/mcp"
 		if len(args) > 0 {
 			url = args[0]
 		}
-		agentruntimes.Report(url)
+		drivers.Report(url)
 		return
 	case "open":
 		shell.LeaveConsole()
@@ -124,9 +121,6 @@ func main() {
 		}
 		return
 	case "serve":
-		if err := agentruntimes.UseLoginPath(context.Background()); err != nil { // before anything finds or starts a runtime
-			slog.Warn("the login shell's PATH isn't read", "err", err)
-		}
 	default:
 		fatal("unknown command: serve, open, install, runtimes, remote, gateway or enroll-service", "command", cmd)
 	}

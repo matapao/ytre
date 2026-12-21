@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -81,20 +80,6 @@ func (s *shell) validActions(actions []funcSpec) bool {
 	return true
 }
 
-// Prefer the first available runtime, except that a thread must stay with
-// the runtime that issued it to this installation and folder.
-func (ts *turns) workRuntime(ctx context.Context, spec turnSpec) string {
-	for _, rt := range ts.s.agentsOn(context.WithoutCancel(ctx)) {
-		if rt.Installed && rt.SignedIn {
-			spec.Runtime = rt.Runtime
-			if spec.Session == "" || ts.ownsSession(spec) {
-				return rt.Runtime
-			}
-		}
-	}
-	return ""
-}
-
 func (ts *turns) work(w http.ResponseWriter, r *http.Request) {
 	app := callerOf(r)
 	if app == "" || app == "shell" {
@@ -103,7 +88,7 @@ func (ts *turns) work(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, map[string]bool{"available": ts.workRuntime(r.Context(), turnSpec{}) != ""})
+		writeJSON(w, 200, map[string]bool{"available": ts.s.available()})
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
@@ -120,12 +105,12 @@ func (ts *turns) work(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": err.Error()})
 		return
 	}
-	spec.Runtime = ts.workRuntime(r.Context(), spec)
-	if spec.Runtime == "" {
+	// gen: the first driver in the person's order that can run, or the one that issued the thread (internal/drivers).
+	if _, err := ts.pick(spec); err != nil {
 		if spec.Session != "" {
 			writeJSON(w, 400, map[string]string{"error": "this thread is unavailable in this folder"})
 		} else {
-			writeJSON(w, 503, map[string]string{"error": "neither Claude Code nor Codex is signed in and turned on"})
+			writeJSON(w, 503, map[string]string{"error": "no driver is on with its program in Settings"})
 		}
 		return
 	}
@@ -170,7 +155,7 @@ func (req *workRequest) turn(app string) (turnSpec, error) {
 				found = true
 				spec.Instructions = append(spec.Instructions, n.Context...)
 			} else if n.Answer {
-				node.Run = &nodeRun{} // askNode inherits the turn's runtime
+				node.Run = &nodeRun{} // askNode runs on the turn's driver
 			}
 			g.Nodes = append(g.Nodes, node)
 		}

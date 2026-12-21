@@ -141,7 +141,7 @@ func TestDeviceSeat(t *testing.T) {
 	for _, c := range [][2]string{{"GET", "/shell/runtimes"}, {"POST", "/shell/turns"}, {"GET", "/shell/turns"}, {"GET", "/shell/turns?turn=nope"},
 		{"POST", "/shell/turns/answer"}, {"POST", "/shell/turns/stop"}, {"POST", "/shell/apps/new"},
 		{"POST", "/shell/apps/other/copy"}, {"GET", "/shell/apps/other/revisions"}, {"GET", "/boxes"}, {"PUT", "/shell/name"}} {
-		if st, _, _ := r.home(c[0], c[1], `{"app":"shell","runtime":"codex","prompt":"x"}`, seat); st != 404 {
+		if st, _, _ := r.home(c[0], c[1], `{"app":"shell","prompt":"x"}`, seat); st != 404 {
 			t.Fatalf("%s %s from a device that changes apps: %d", c[0], c[1], st)
 		}
 	}

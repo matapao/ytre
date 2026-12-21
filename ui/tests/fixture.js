@@ -155,12 +155,12 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       return new Response(null, { status: 204 });
     case "/shell/turns/stop": return stopping.promise;
     case "/shell/name": return method === "PUT" ? renaming?.promise ?? json({ name: "New", error: "icon failed" }) : json({ name: "Fixture", named: seat || fresh });
-    case "/shell/runtimes": return json({ runtimes: fresh ? [
-      { runtime: "claude-code", name: "Claude Code", installed: true, signedIn: true, on: parts.agents.includes("claude-code") },
-      { runtime: "codex", name: "Codex", installed: false, signedIn: false },
-    ] : [
-      { on: true, runtime: "codex", name: "Codex", installed: true, signedIn: false, login: "codex login" },
-    ] });
+    case "/shell/runtimes": return json(fresh ? { runtimes: [
+      { runtime: "claude-code", name: "Claude Code", program: "/opt/claude/claude", found: true, on: parts.agents.includes("claude-code") },
+      { runtime: "codex", name: "Codex", program: "", found: false, on: false },
+    ], available: parts.agents.includes("claude-code") } : { runtimes: [
+      { runtime: "codex", name: "Codex", program: "/opt/codex/missing", found: false, on: true },
+    ], available: false });
     case "/shell/activity": return json({ items: [
       { at: "2026-01-01", kind: "app", text: "first", what: "installed", with: ["Notes 1.0", "a file"] },
       { at: "2026-01-02", kind: "turn", text: "second" },
@@ -754,7 +754,7 @@ async function composer() {
   query("#composer").requestSubmit();
   check(query("#chat-send").disabled && !body("/shell/turns") && input.value === "draft", "unready send discarded draft");
   const key = "quota-test";
-  const running = { turn: "test", lastId: "1", runtime: "codex" };
+  const running = { turn: "test", lastId: "1" };
   sessionStorage.setItem(key, JSON.stringify({ running, messages: [] }));
   let calls = 0;
   const create = () => new Conversation(conversationDom(key).els, {
@@ -796,27 +796,23 @@ async function composer() {
   await permissionHistory(create, key);
   for (const runtime of ["codex", "claude-code"]) await dialogue(runtime);
   heldInConversation();
-  await providerPicker();
+  await genConversation();
 }
 
-async function providerPicker() {
-  // A fresh runtime cache keeps the signed-out composer above unchanged.
-  const { Conversation } = await import("/shell/js/chat.js?providers");
-  const { profileKey } = await import("/shell/js/api.js");
-  const preference = profileKey("runtime"), previous = localStorage.getItem(preference);
-  const original = window.fetch, key = "provider-test";
+// A conversation names gen, never a driver: it offers no choice of one, sends none, says of none that it
+// answered, and goes on in its one session, which keeps its turns with the driver that answered the first.
+async function genConversation() {
+  // A fresh module, so the unavailable composer above stays as it was.
+  const { Conversation } = await import("/shell/js/chat.js?gen");
+  const original = window.fetch, key = "gen-test";
   let root, els, chat, request, output, body, turns = 0;
   window.fetch = async (path, init) => {
-    if (path === "/shell/runtimes") return json({ runtimes: [
-      { on: true, runtime: "codex", name: "Codex", installed: true, signedIn: true },
-      { on: true, runtime: "claude-code", name: "Claude Code", installed: true, signedIn: true },
-    ] });
+    if (path === "/shell/runtimes") return json({ runtimes: [], available: true });
     if (path !== "/shell/turns") return original(path, init);
     turns++;
     request = JSON.parse(init.body);
     return new Response(new ReadableStream({ start(controller) { output = controller; } }));
   };
-  const selected = () => els.picker.querySelector("input:checked");
   const open = async (target, restored) => {
     chat?.dispose();
     root?.remove();
@@ -826,94 +822,76 @@ async function providerPicker() {
     chat = new Conversation(els, { key, body, isStopped: () => false, empty: () => document.createElement("p") });
     document.body.append(root);
     chat.start();
-    await until(() => els.picker.querySelectorAll("input:enabled").length === 2, "missing provider choices");
-    check(!root.querySelector(".team-switch") && els.picker.querySelectorAll("input:checked").length === 1 &&
-      els.picker.getAttribute("aria-label") === w("agent"), "expected a single provider picker");
-  };
-  const choose = runtime => {
-    const radio = els.picker.querySelector('[value="' + runtime + '"]');
-    radio.focus();
-    radio.click();
-    check(selected().value === runtime && document.activeElement === selected() && localStorage.getItem(preference) === runtime,
-      "provider switch lost selection or keyboard focus");
+    check(els.input.placeholder === w("askAgent", w("agent")), "the composer named a driver");
+    check(!root.querySelector('[role="radiogroup"], .team-switch'), "offered a choice of driver");
   };
   const emit = (event, data) => output.enqueue(new TextEncoder().encode("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n"));
-  const run = async (runtime, before, after, children = false) => {
+  const run = async (before, after, subagents = false) => {
     const count = turns, replies = () => els.messages.querySelectorAll(".msg.agent");
-    const prior = replies().length, name = runtime === "codex" ? "Codex" : "Claude Code";
-    check(selected().value === runtime && els.input.placeholder === w("askAgent", name), "lost provider preference");
+    const prior = replies().length;
     els.input.value = "Help";
     els.input.dispatchEvent(new Event("input"));
+    await until(() => !els.send.disabled, "gen not available");
     els.send.click();
-    check(turns === count + 1 && request.runtime === runtime && !("helper" in request) && request.session === before &&
+    check(turns === count + 1 && !("runtime" in request) && !("helper" in request) && request.session === before &&
       request.app === (body.app || "shell") && request.make === body.make && request.installation === body.installation &&
-      request.keep === !body.app && !!request.reviewNetwork === !body.app, "wrong provider, session or target");
-    check(!els.picker.querySelector("input:enabled") && els.newButton.disabled, "picker changed during a turn");
+      request.keep === !body.app && !!request.reviewNetwork === !body.app, "wrong session or target, or named a driver");
+    check(els.newButton.disabled, "a new conversation during a turn");
     emit("turn", { turn: key });
-    if (children) {
-      const update = runtime === "codex" ? { event: "item.completed", name: "collab_tool_call", kind: "tool" }
-        : { event: "system", name: "task_notification", kind: "status" };
-      const agents = activeAgents => emit("progress", { ...update, state: "completed", details: { agent: true }, activeAgents });
+    if (subagents) {
+      const agents = activeAgents => emit("progress", { event: "item.completed", name: "collab_tool_call", kind: "tool",
+        state: "completed", details: { agent: true }, activeAgents });
       agents(2);
-      await until(() => els.statusText.textContent.includes(w("agentsRunning", "2")), "missing native agent count");
-      check(els.messages.textContent.includes(w("agentsRunning", "2")), "missing native agent progress");
+      await until(() => els.statusText.textContent.includes(w("agentsRunning", "2")), "missing subagent count");
+      check(els.messages.textContent.includes(w("agentsRunning", "2")), "missing subagent progress");
       agents(1);
-      await until(() => els.statusText.textContent.includes(w("oneAgentRunning")), "stale native agent count");
+      await until(() => els.statusText.textContent.includes(w("oneAgentRunning")), "stale subagent count");
       agents(0);
-      await until(() => !els.statusText.textContent.includes(w("oneAgentRunning")), "completed agent still running");
+      await until(() => !els.statusText.textContent.includes(w("oneAgentRunning")), "completed subagent still running");
     }
     emit("progress", { kind: "message", text: "Ready." });
     emit("done", { ok: true, text: "Ready.", session: after });
     output.close();
-    await until(() => !els.newButton.disabled && !selected().disabled, "provider remained locked");
-    check(replies().length === prior + 1 && replies()[prior].querySelector(".msg-meta").textContent.includes(name),
-      "reply duplicated or attributed to a different provider");
+    await until(() => !els.newButton.disabled, "conversation remained locked");
+    const meta = replies()[prior]?.querySelector(".msg-meta").textContent ?? "";
+    check(replies().length === prior + 1 && meta.includes(w("agent")), "reply duplicated, or attributed to one driver");
   };
   try {
-    localStorage.removeItem(preference);
     const assistant = { folder: "chat" };
-    await open(assistant, { both: true, runtime: "claude-code", sessions: { "claude-code": "a", codex: "b" } });
-    await run("claude-code", "a", "a1", true);
-    choose("codex");
-    await run("codex", "b", "b1", true);
-    choose("claude-code");
-    await run("claude-code", "a1", "a2");
+    // Kept by an earlier version, with a session for each driver: none of them goes on.
+    await open(assistant, { runtime: "claude-code", sessions: { "claude-code": "a", codex: "b" }, messages: [] });
+    await run(undefined, "a", true);
+    await run("a", "a1");
     const saved = JSON.parse(sessionStorage.getItem(key));
-    check(!("both" in saved), "retained a retired provider setting");
+    check(!("runtime" in saved) && !("sessions" in saved) && saved.session === "a1", "kept a driver, or lost the session");
     saved.messages = JSON.parse(sessionStorage.getItem(key + "/messages"));
 
     await open({ app: "a", folder: "work-chat", installation: "first" });
-    await run("claude-code");
+    await run(undefined);
     check(!sessionStorage.getItem(key) && !sessionStorage.getItem(key + "/messages"), "live app conversation persisted");
 
     await open({ make: "b", installation: "second" });
-    await run("claude-code", undefined, "project");
-    choose("codex");
-    await run("codex", undefined, "other");
+    await run(undefined, "project");
+    await run("project", "other");
     els.newButton.click();
     check(!els.messages.querySelector(".msg.agent"), "new conversation retained messages");
-    await run("codex");
+    await run(undefined);
 
-    // Reload the previous Assistant with a different default now set by Creator.
     await open(assistant, saved);
-    await run("claude-code", "a2");
-    choose("codex");
-    await run("codex", "b1");
+    await run("a1");
   } finally {
     window.fetch = original;
     chat?.dispose();
     root?.remove();
-    if (previous === null) localStorage.removeItem(preference);
-    else localStorage.setItem(preference, previous);
   }
 }
 
 async function permissionHistory(create, key) {
-  sessionStorage.setItem(key, JSON.stringify({ running: { turn: "review", runtime: "claude-code" }, messages: [] }));
+  sessionStorage.setItem(key, JSON.stringify({ running: { turn: "review" }, messages: [] }));
   const chat = create(), list = chat.els.messages, start = requests.length;
   const root = list.parentElement;
   document.body.append(root);
-  const review = (tool, input) => chat.askCard({ id: "review", runtime: "claude-code", tool, input });
+  const review = (tool, input) => chat.askCard({ id: "review", tool, input });
   const command = review("Bash", { command: "echo ok", description: "Test", timeout: 90000 });
   check(!command.querySelector("details").open && command.textContent.includes("90 s") &&
     command.querySelector(".primary").textContent === w("allowOnce"), "ordinary command review");
@@ -993,8 +971,8 @@ async function permissionHistory(create, key) {
   const resumed = create();
   resumed.renderMessages();
   history(resumed.els.messages, 2);
-  resumed.add("note", w("allowed", "Edit"), { runtime: "claude-code" });
-  resumed.add("note", w("allowed", "Read"), { runtime: "claude-code" });
+  resumed.add("note", w("allowed", "Edit"), { allowed: true });
+  resumed.add("note", w("allowed", "Read"), { allowed: true });
   resumed.add("note", w("appSaved", "Demo"));
   check(resumed.els.messages.querySelector(".ask-history:last-of-type ol")?.childElementCount === 2 &&
     resumed.els.messages.lastElementChild.matches(".msg.note"), "older approvals hid a separate save confirmation");
@@ -1005,7 +983,7 @@ async function permissionHistory(create, key) {
 
 async function dialogue(runtime) {
   const key = "questions-" + runtime, claude = runtime === "claude-code";
-  sessionStorage.setItem(key, JSON.stringify({ runtime, running: { turn: key, runtime, lastId: "0" } }));
+  sessionStorage.setItem(key, JSON.stringify({ running: { turn: key, lastId: "0" } }));
   const { root, els } = conversationDom(key);
   root.style.cssText = "position:fixed;inset:0 auto auto 0;width:min(420px,100%);height:380px";
   document.body.append(root);
@@ -1252,7 +1230,7 @@ async function sourcesInSettings() {
 // A conversation shows what its own turn waits for, and the rest is left to Activity.
 function heldInConversation() {
   const key = "held-test";
-  sessionStorage.setItem(key, JSON.stringify({ running: { turn: key, runtime: "codex", lastId: "0" }, messages: [] }));
+  sessionStorage.setItem(key, JSON.stringify({ running: { turn: key, lastId: "0" }, messages: [] }));
   const { root, els } = conversationDom(key);
   document.body.append(root);
   const chat = new Conversation(els, { key, body: {}, isStopped: () => false, empty: () => document.createElement("p") });
@@ -1701,8 +1679,8 @@ async function freshHome() {
   await back("", "#to-chat");
   check(query("#to-chat").title === w("chat"), "the assistant kept the other name");
   query("#to-chat").click();
-  await until(() => shows("#composer") && query("#runtime-picker input"), "no assistant");
-  check(document.querySelectorAll("#runtime-picker input").length === 1 && query("#runtime-picker input").value === "claude-code", "offered an agent that is off");
+  await until(() => shows("#composer") && query("#chat-input").placeholder === w("askAgent", w("agent")) && query("#chat-note").hidden, "no assistant");
+  check(!query('#pane-chat [role="radiogroup"]'), "offered a choice of driver");
   query("#chat-close").click();
   // Off in another window: gone here as well.
   parts = { creator: false, agents: [] };
@@ -1923,7 +1901,7 @@ async function exercise() {
   sessionStorage.setItem("webapps-shell-token", "previous");
   sessionStorage.setItem("webapps-shell-chat", JSON.stringify({
     sessions: { codex: "previous" }, messages: [{ role: "user", text: "previous" }],
-    running: { runtime: "codex", turn: "previous", replies: [{ id: "previous", result: "previous" }] },
+    running: { turn: "previous", replies: [{ id: "previous", result: "previous" }] },
   }));
   sessionStorage.setItem(prefix + "token", "fixture");
   sessionStorage.setItem(prefix + "chat", JSON.stringify({ messages: [{ role: "user", text: "current" }] }));

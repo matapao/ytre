@@ -101,11 +101,13 @@ export function resources(token, mounts) {
         if (instance !== undefined && (typeof instance !== "string" || !instance))
             throw new Error("invalid connector instance");
         return {
-            turn(runtime, prompt) {
-                if ((runtime !== "claude-code" && runtime !== "codex") || typeof prompt !== "string" || !prompt.trim()) {
-                    throw new Error("runtime and prompt required");
-                }
-                const body = JSON.stringify({ app, runtime, prompt, tools: [{ name: tool, instance, mode: "ask" }] });
+            /** The turn goes to the first driver in the person's Settings that can run. An earlier form named a driver
+             * first, turn(driver, prompt): that name is ignored. */
+            turn(...args) {
+                const prompt = args.at(-1);
+                if (typeof prompt !== "string" || !prompt.trim())
+                    throw new Error("prompt required");
+                const body = JSON.stringify({ app, prompt, tools: [{ name: tool, instance, mode: "ask" }] });
                 return request("/shell/turns", "POST", body, { ...json, Accept: "text/event-stream" });
             },
         };

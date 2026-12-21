@@ -33,7 +33,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/matapao/ytre/internal/agentruntimes"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
@@ -53,7 +52,7 @@ type shell struct {
 	exports  packageCache
 	launches launches
 	srv      *gates.Server
-	mcp      *gates.MCP // the one MCP server's handler, which every door hands its callers to (mcp.go)
+	mcp      *gates.MCP // the one MCP server's handler, which every endpoint hands its callers to (mcp.go)
 	g        *graph.Graph
 	data     string
 	token    string
@@ -67,10 +66,6 @@ type shell struct {
 
 	smu    sync.Mutex
 	states map[string]*appState
-
-	rmu     sync.Mutex
-	rtCache []runtimeStatus
-	rtAt    time.Time
 
 	namer *namer
 
@@ -186,7 +181,8 @@ func DefaultData() string {
 // openShell readies the data folder: its token, its registry and its apps'
 // graphs. Its turns end when ctx does.
 func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shell, error) {
-	for _, d := range []string{data, filepath.Join(data, "apps"), filepath.Join(data, "state"), filepath.Join(data, "folders")} {
+	_ = os.RemoveAll(filepath.Join(data, runsFolder)) // what runs left when ytre last stopped
+	for _, d := range []string{data, filepath.Join(data, "apps"), filepath.Join(data, "state"), filepath.Join(data, "folders"), filepath.Join(data, runsFolder)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
@@ -591,54 +587,6 @@ func (s *shell) seenAt(app string) time.Time {
 	return s.seen[app]
 }
 
-// runtimeStatus is an agent runtime the shell coordinates, as it is here now.
-type runtimeStatus struct {
-	Runtime   string `json:"runtime"` // claude-code | codex
-	Name      string `json:"name"`
-	Installed bool   `json:"installed"`
-	SignedIn  bool   `json:"signedIn"`
-	Version   string `json:"version,omitempty"`
-	Program   string `json:"program,omitempty"`
-	Login     string `json:"login"`
-	Install   string `json:"install"`
-	Detail    string `json:"detail,omitempty"`
-	On        bool   `json:"on,omitempty"` // it may work here (parts.go), told to the person alone
-}
-
-// runtimeName is how people name the runtime a turn names.
-func runtimeName(name string) string {
-	rt, _ := agentruntimes.ForTurn(name)
-	return rt.Name
-}
-
-// Runtimes says which agent runtimes are here, looked at again after half a minute.
-func (s *shell) Runtimes(ctx context.Context) []runtimeStatus {
-	s.rmu.Lock()
-	defer s.rmu.Unlock()
-	if s.rtCache != nil && time.Since(s.rtAt) < 30*time.Second {
-		return s.rtCache
-	}
-	var out []runtimeStatus
-	for _, name := range agentNames {
-		rt, _ := agentruntimes.ForTurn(name)
-		st := runtimeStatus{Runtime: name, Name: rt.Name, Login: rt.Login, Install: rt.InstallLine()}
-		if p, err := rt.Locate(); err != nil {
-			st.Detail = rt.Name + " isn't installed: run " + st.Install
-		} else {
-			st.Installed, st.Program = true, p
-			st.Version = rt.Version(ctx, p)
-			if rt.SignedIn(ctx, p) {
-				st.SignedIn = true
-			} else {
-				st.Detail = rt.Name + " isn't signed in: run " + rt.Login
-			}
-		}
-		out = append(out, st)
-	}
-	s.rtCache, s.rtAt = out, time.Now()
-	return out
-}
-
 // ----------------------------------------------------------- folders ---
 
 // folder is an app's folder on disk, made when asked to.
@@ -836,21 +784,9 @@ func (s *shell) Routes(mux *http.ServeMux) {
 		http.NotFound(w, r)
 	})))
 	mux.HandleFunc("PUT /shell/apps/{id}/state", s.guard(forApp("id", s.putState)))
-	mux.HandleFunc("GET /shell/runtimes", s.guard(func(w http.ResponseWriter, r *http.Request) {
-		// What is found is kept for every window a while, so one request going
-		// away doesn't cut the checks short.
-		ctx := context.WithoutCancel(r.Context())
-		if callerOf(r) != "" {
-			writeJSON(w, 200, map[string]any{"runtimes": s.agentsOn(ctx)})
-			return
-		}
-		// Settings shows the person those that are off too.
-		list := slices.Clone(s.Runtimes(ctx))
-		on := readParts(s.data).Agents
-		for i := range list {
-			list[i].On = slices.Contains(on, list[i].Runtime)
-		}
-		writeJSON(w, 200, map[string]any{"runtimes": list})
+	mux.HandleFunc("GET /shell/runtimes", s.personal(func(w http.ResponseWriter, _ *http.Request) {
+		// The drivers as Settings shows them, and whether gen can run now. No caller learns which one answers it.
+		writeJSON(w, 200, map[string]any{"runtimes": s.Runtimes(), "available": s.available()})
 	}))
 	mux.HandleFunc("GET /shell/activity", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		who := callerOf(r)

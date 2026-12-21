@@ -136,7 +136,7 @@ func (s *Server) Close() {
 	b.workers.Wait()
 }
 
-// Caller is who an MCP request is from, as the door it came in by proved:
+// Caller is who an MCP request is from, as the endpoint it came in at proved:
 // ID is whose its sessions are, View the server its grant gives it.
 type Caller struct {
 	ID        string
@@ -146,7 +146,7 @@ type Caller struct {
 
 type callerKey struct{}
 
-// MCP is the one handler every door hands its callers to, each served its
+// MCP is the one handler every endpoint hands its callers to, each served its
 // own view. Clients declaring the stateless revision need no session. Older
 // clients retain server-to-client requests such as elicitation for up to an
 // hour idle, in sessions only the caller that opened them may use.
@@ -164,7 +164,7 @@ func NewMCP() *MCP {
 	}
 }
 
-// Serve answers r for c, whom its door has authenticated.
+// Serve answers r for c, whom its endpoint authenticated.
 func (m *MCP) Serve(w http.ResponseWriter, r *http.Request, c Caller) {
 	if c.ID == "" || c.View == nil {
 		http.NotFound(w, r)
@@ -198,10 +198,10 @@ func asUser(w http.ResponseWriter, r *http.Request, id string) (*http.Request, b
 	return out, out != nil
 }
 
-// LocalDoor serves m to local native clients, each the caller its bearer
+// LocalEndpoint serves m to local native clients, each the caller its bearer
 // token names (resolve). It offers no OAuth metadata and no resource hint:
 // a client without a token it knows is turned away.
-func LocalDoor(m *MCP, resolve func(*http.Request) (Caller, bool)) http.Handler {
+func LocalEndpoint(m *MCP, resolve func(*http.Request) (Caller, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !LocalMCP(w, r) {
 			return

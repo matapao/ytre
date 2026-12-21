@@ -49,13 +49,15 @@ A new profile starts with your apps and **Add a web app** only. Turn on Creator 
 ## Integrate AI
 
 Apps work without AI, and a new profile has none. To use it, turn on an agent runtime under
-**Settings → Creator and AI**. ytre coordinates agent runtimes that are installed and signed in on the computer, and
-installs none. It supports two, Claude Code and Codex. With one on, **Assistant** works, Creator has a conversation
-for editing files, and an app can delegate a task.
+**Settings → Creator and AI** and give the full path of its program. ytre coordinates agent runtimes that are installed
+and signed in on the computer, and installs or looks for none. It supports two, Claude Code and Codex. Each task goes to
+the first one that is on and has its program, in the order shown; **Use first** moves one to the top. A conversation
+goes on with the one that began it. With one on, **Assistant** works, Creator has a conversation for editing files, and
+an app can delegate a task.
 
 An agent runtime keeps the permissions your user has on the computer. ytre provides no OS sandbox.
 An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
-[agentruntimes](../internal/agentruntimes/README.md) says what ytre asks of each runtime.
+[drivers](../internal/drivers/README.md) says what ytre asks of each runtime.
 
 ## Use a Raspberry Pi
 

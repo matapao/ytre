@@ -143,7 +143,7 @@ func TestCopiesAndLocks(t *testing.T) {
 			t.Fatalf("%s of a locked app: %d", path, res.StatusCode)
 		}
 	}
-	if res, _ := e.do("POST", "/shell/turns", `{"app":"shell","runtime":"claude-code","prompt":"Change it","make":"demo"}`, nil); res.StatusCode != 400 {
+	if res, _ := e.do("POST", "/shell/turns", `{"app":"shell","prompt":"Change it","make":"demo"}`, nil); res.StatusCode != 400 {
 		t.Fatalf("a locked app made: %d", res.StatusCode)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -243,12 +243,12 @@ func TestStarterIsOnlyForOwnerAndExactFiles(t *testing.T) {
 // the turn changed is a revision with the person's words; only the shell's
 // own turns make an app.
 func TestMakerTurn(t *testing.T) {
-	out := standIn(t)
 	e := newShell(t)
-	if res, _ := e.do("POST", "/shell/turns", `{"app":"demo","runtime":"claude-code","prompt":"x","make":"demo"}`, nil); res.StatusCode != 400 {
+	out := standIn(t, e)
+	if res, _ := e.do("POST", "/shell/turns", `{"app":"demo","prompt":"x","make":"demo"}`, nil); res.StatusCode != 400 {
 		t.Fatalf("an app's own turn made an app: %d", res.StatusCode)
 	}
-	ch := e.startTurn(`{"app":"shell","runtime":"claude-code","prompt":"Add a heading\nand more","make":"demo","keep":true}`)
+	ch := e.startTurn(`{"app":"shell","prompt":"Add a heading\nand more","make":"demo","keep":true}`)
 	waitFile(t, filepath.Join(out, "ready"))
 	dir := filepath.Join(e.data, "apps", "demo")
 	want, _ := filepath.EvalSymlinks(dir)
@@ -274,7 +274,7 @@ func TestMakerTurn(t *testing.T) {
 	if err := os.Remove(filepath.Join(out, "ready")); err != nil {
 		t.Fatal(err)
 	}
-	ch = e.startTurn(`{"app":"shell","runtime":"claude-code","prompt":"Again","make":"demo","keep":true}`)
+	ch = e.startTurn(`{"app":"shell","prompt":"Again","make":"demo","keep":true}`)
 	waitFile(t, filepath.Join(out, "ready"))
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>Demo 2</h1>"), 0o600); err != nil {
 		t.Fatal(err)

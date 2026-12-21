@@ -4,28 +4,14 @@
 // person's word; the page's own functions (what the assistant may do in this window) are answered by the page.
 
 import { w } from "./words.js";
-import { api, errorMessage, errorStatus, isRecord, listIn, parseReview, profileKey, stream, text, type StreamEvent } from "./api.js";
-import { byId as $, h, icon, timeEl, refreshTimes, withCode, reconcile } from "./dom.js";
+import { api, errorMessage, errorStatus, isRecord, parseReview, profileKey, stream, text, type StreamEvent } from "./api.js";
+import { byId as $, h, icon, timeEl, refreshTimes, reconcile } from "./dom.js";
 import type { App } from "./home.js";
 import { icons } from "./icons.js";
-import { appendDecision, describeActions, networkCard, permissionTitle, previousDecision, reviewInput } from "./permissions.js";
+import { appendDecision, describeActions, networkCard, permissionTitle, reviewInput } from "./permissions.js";
 import { replyText } from "./reply.js";
 import { questionCard, questionHistory, type Exchange } from "./questions.js";
-import { childCount, elapsed, eventDetails, progressLabel, Timeline, type Progress } from "./progress.js";
-
-/** An agent runtime the shell coordinates, as it is here now (shell.runtimeStatus). */
-interface Runtime {
-  runtime: string; // claude-code | codex
-  name: string;
-  installed: boolean;
-  signedIn: boolean;
-  on?: boolean;
-  version?: string;
-  program?: string;
-  login: string;
-  install: string;
-  detail?: string;
-}
+import { subagentCount, elapsed, eventDetails, progressLabel, Timeline, type Progress } from "./progress.js";
 
 type Role = "user" | "agent" | "error" | "note";
 
@@ -33,7 +19,6 @@ interface Message {
   role: Role;
   text: string;
   at: string;
-  runtime?: string;
   allowed?: boolean;
   progress?: Progress;
   exchange?: Exchange;
@@ -45,7 +30,6 @@ interface Running {
   lastId: string;
   stopping?: boolean;
   replies?: PageReply[];
-  runtime: string;
   startedAt?: string;
   lastReply?: number;
   callReceipts?: boolean;
@@ -58,25 +42,24 @@ interface PageReply {
   error?: string;
 }
 
-/** A permission question the runtime waits on: the tool it wants to use, with what. */
+/** A permission question the driver waits on: the tool it wants to use, with what. */
 interface Ask {
   id: string;
   tool: string;
   input: unknown;
-  runtime: string;
   question?: "shared" | "native";
   network?: boolean;
   submitted?: Record<string, string> | null;
 }
 
 interface ConvState {
-  runtime: string;
-  sessions: Record<string, string>;
+  /** The session its turns go on in, which keeps them with the driver that answered the first. */
+  session?: string;
   messages: Message[];
   running: Running | null;
   asks: Ask[];
-  /** The live app port has no saved session. Carry only complete exchanges with the same runtime. */
-  recent?: { runtime: string; request: string; reply: string }[];
+  /** The live app port has no saved session. Carry only complete exchanges. */
+  recent?: { request: string; reply: string }[];
 }
 
 /** How a turn ended: its done event, or the page's own word for why it stopped. */
@@ -99,7 +82,6 @@ type Open = (onEvent: OnEvent, signal: AbortSignal, onOpen: () => void) => Promi
 
 /** The controls shared by all conversations. */
 interface ConvEls {
-  picker: HTMLElement;
   newButton: HTMLButtonElement;
   note: HTMLElement;
   messages: HTMLElement;
@@ -113,7 +95,7 @@ interface ConvEls {
   stop: HTMLButtonElement;
 }
 
-/** A function the runtime may call, which this page answers: what it does here, and its answer. */
+/** A function the driver may call, which this page answers: what it does here, and its answer. */
 export interface PageFunction {
   name: string;
   description: string;
@@ -124,7 +106,7 @@ export interface PageFunction {
 interface ConvOptions {
   /** Where it is kept in sessionStorage. */
   key: string;
-  /** What its turns carry besides the runtime, the prompt and the session: the chat's folder, or the app a maker makes. */
+  /** What its turns carry besides the prompt and the session: the chat's folder, or the app a maker makes. */
   body: Readonly<Record<string, string>>;
   /** What it shows before its first message. */
   empty: () => HTMLElement;
@@ -133,36 +115,36 @@ interface ConvOptions {
   blocked?: () => string;
   onDone?: (end: TurnEnd) => void;
   onAppSaved?: (id: string) => Promise<App | undefined>;
-  /** What the runtime may do in this window, as functions of its turns. */
+  /** What the driver may do in this window, as functions of its turns. */
   functions?: readonly PageFunction[];
 }
 
-// ------------------------------------------------------------ runtimes ---
+// ----------------------------------------------------------------- gen ---
 
-let runtimes: Runtime[] = []; // from GET /shell/runtimes, those that are on
-let runtimesError = "";
-let runtimesAt = 0;
-let loadingRuntimes = false;
+// Whether gen has a driver that can run now (GET /shell/runtimes). Which one answers, no conversation learns.
+let available = false;
+let availableKnown = false;
+let availableError = "";
+let availableAt = 0;
+let loadingAvailable = false;
 const conversations = new Set<Conversation>();
 
-const nameOf = (id: string | undefined): string => runtimes.find((r) => r.runtime === id)?.name || (id === "codex" ? "Codex" : "Claude Code");
-const ready = (r: Runtime | undefined): boolean => Boolean(r?.runtime && r.installed && r.signedIn);
-
-async function loadRuntimes(): Promise<void> {
-  if (loadingRuntimes) return;
-  loadingRuntimes = true;
+async function loadAvailable(): Promise<void> {
+  if (loadingAvailable) return;
+  loadingAvailable = true;
   try {
     const got = await api("/shell/runtimes");
-    runtimes = listIn<Runtime>(got, "runtimes").filter((r) => r.on);
-    runtimesError = "";
+    available = isRecord(got) && got.available === true;
+    availableKnown = true;
+    availableError = "";
   } catch (err) {
     if (errorStatus(err) === 401) return;
-    runtimesError = errorMessage(err);
+    availableError = errorMessage(err);
   } finally {
-    loadingRuntimes = false;
+    loadingAvailable = false;
   }
-  runtimesAt = Date.now();
-  for (const c of conversations) c.runtimesChanged();
+  availableAt = Date.now();
+  for (const c of conversations) c.availableChanged();
 }
 
 /** Shows each card in the conversation whose turn waits on it, when that one is on screen. Returns the others. */
@@ -172,9 +154,9 @@ export function holdInConversations(cards: readonly { turn?: string | undefined;
   return cards.filter((card) => !shown.has(card.el)).map((card) => card.el);
 }
 
-/** The person turned an agent runtime on or off: every conversation offers those that are on now. */
+/** The person changed a driver in Settings: every conversation looks again whether one can run. */
 export function agentsChanged(): void {
-  void loadRuntimes();
+  void loadAvailable();
 }
 
 /** How a turn's done event says it ended. */
@@ -228,7 +210,7 @@ export class Conversation {
   private readonly requestButton: HTMLButtonElement;
   private readonly latest: HTMLButtonElement;
   private readonly clock = h("span", { class: "turn-clock", "aria-hidden": "true" });
-  private readonly storageWarning = h("p", { class: "runtime-note warn", role: "alert", text: w("historyFull"), hidden: true });
+  private readonly storageWarning = h("p", { class: "conv-note warn", role: "alert", text: w("historyFull"), hidden: true });
   private timer = 0;
   private reader?: AbortController;
   private proposals?: Map<string, AbortController>;
@@ -253,8 +235,7 @@ export class Conversation {
       el.setAttribute("aria-label", w(key));
       el.title = w(key);
     }
-    els.picker.setAttribute("aria-label", w("agent"));
-    els.note.id ||= "runtime-note-" + o.key;
+    els.note.id ||= "conv-note-" + o.key;
     els.messages.setAttribute("aria-label", w("conversation"));
     els.messages.id ||= "messages-" + o.key;
     els.send.append(icon(icons.send));
@@ -294,10 +275,10 @@ export class Conversation {
     els.stop.addEventListener("click", () => void this.stop());
     els.newButton.addEventListener("click", () => {
       if (this.busy) return;
-      this.state = { runtime: this.state.runtime, sessions: {}, messages: [], running: null, asks: [] };
+      this.state = { messages: [], running: null, asks: [] };
       this.storageWarning.hidden = true;
       this.save();
-      this.renderPicker();
+      this.renderNote();
       this.renderMessages();
       els.input.focus();
     });
@@ -320,8 +301,8 @@ export class Conversation {
   start(): void {
     this.renderMessages();
     this.updateComposer();
-    if (runtimes.length) this.runtimesChanged();
-    else void loadRuntimes();
+    if (availableKnown) this.availableChanged();
+    else void loadAvailable();
     const r = this.state.running;
     if (r && r.turn) {
       void this.follow(reattach(r.turn, r.lastId || "0"));
@@ -332,9 +313,9 @@ export class Conversation {
     }
   }
 
-  /** It came on screen: the runtimes looked at again when a while has passed, and the times aged. */
+  /** It came on screen: whether a driver can run looked at again when a while has passed, and the times aged. */
   shown(): void {
-    if (Date.now() - runtimesAt > 15000) void loadRuntimes();
+    if (Date.now() - availableAt > 15000) void loadAvailable();
     refreshTimes(this.els.messages);
     this.latest.hidden = this.nearEnd();
     this.autosize(); // a draft put there before it showed
@@ -353,7 +334,7 @@ export class Conversation {
 
   private load(): ConvState {
     // Page actions belong to this live document. Never replay them into a new port.
-    if (this.o.body?.app) return { runtime: "", sessions: {}, messages: [], running: null, asks: [] };
+    if (this.o.body?.app) return { messages: [], running: null, asks: [] };
     try {
       const key = this.o.key;
       const stored = parseReview(sessionStorage.getItem(key) || "null");
@@ -362,13 +343,13 @@ export class Conversation {
       const messages: unknown = s.messages ?? JSON.parse(sessionStorage.getItem(key + "/messages") || "[]");
       if (Array.isArray(messages)) {
         this.savedMessages = s.messages ? -1 : messages.length;
-        return { runtime: text(s.runtime), sessions: s.sessions ?? {}, running: s.running ?? null,
+        return { session: text(s.session) || undefined, running: s.running ?? null,
           asks: s.asks ?? [], messages } as ConvState;
       }
     } catch {
       // start afresh
     }
-    return { runtime: "", sessions: {}, messages: [], running: null, asks: [] };
+    return { messages: [], running: null, asks: [] };
   }
 
   /** The replay cursor and any pending replies must fit together even in a long conversation. */
@@ -396,76 +377,36 @@ export class Conversation {
     return true;
   }
 
-  runtimesChanged(): void {
-    if (runtimes.length && !this.state.running && !runtimes.some((r) => r.runtime === this.state.runtime)) {
-      // Only the selection is shared across new chats. Each conversation keeps its own sessions.
-      let preferred: string | null = null;
-      try { preferred = localStorage.getItem(profileKey("runtime")); } catch { /* Storage is optional. */ }
-      this.state.runtime = (runtimes.find((r) => r.runtime === preferred && ready(r)) ?? runtimes.find(ready) ?? runtimes[0])!.runtime;
-      this.save();
-    }
-    this.renderPicker();
+  availableChanged(): void {
+    this.renderNote();
   }
 
-  private renderPicker(): void {
-    const { picker, note } = this.els;
-    const focused = picker.contains(document.activeElement);
-    picker.replaceChildren();
-    for (const r of runtimes) {
-      const id = `rt-${this.o.key}-${r.runtime}`;
-      const input = h("input", {
-        type: "radio",
-        name: "runtime-" + this.o.key,
-        id,
-        value: r.runtime,
-        checked: r.runtime === this.state.runtime,
-        disabled: this.busy,
-        onchange: () => {
-          if (this.busy) return;
-          this.state.runtime = r.runtime;
-          try { localStorage.setItem(profileKey("runtime"), r.runtime); } catch { /* Keep the selection in this chat. */ }
-          this.save();
-          this.renderPicker();
-        },
-      });
-      let mark: HTMLElement | null = null;
-      if (!r.installed) mark = h("span", { class: "rt-mark off", text: w("notInstalledMark") });
-      else if (!r.signedIn) mark = h("span", { class: "rt-mark warn", text: w("signInMark") });
-      picker.append(input, h("label", { for: id, title: r.version ? `${r.name} ${r.version}` : r.name }, r.name, mark));
-    }
+  private renderNote(): void {
+    const { note } = this.els;
     note.replaceChildren();
-    const cur = runtimes.find((r) => r.runtime === this.state.runtime);
-    note.className = "runtime-note";
-    const manual = !!this.o.body.app && !runtimes.some(ready) && !this.busy;
-    picker.hidden = this.els.form.hidden = manual;
+    note.className = "conv-note";
+    const manual = !!this.o.body.app && availableKnown && !available && !this.busy;
+    this.els.form.hidden = manual;
     const blocked = this.o.blocked?.() ?? "";
     if (blocked) {
       note.append(blocked);
       note.classList.add("warn");
     } else if (manual) {
       note.append(w("manualOnly"));
-    } else if (runtimesError) {
-      note.append(w("agentsError") + runtimesError);
+    } else if (availableError) {
+      note.append(w("agentsError") + availableError);
       note.classList.add("bad");
-    } else if (!runtimes.length) {
+    } else if (availableKnown && !available) {
       note.append(w("noAgents"));
-    } else if (cur && !cur.installed) {
-      note.append(...withCode(w("notInstalled", cur.name), cur.install));
-      note.classList.add("bad");
-    } else if (cur && !cur.signedIn) {
-      note.append(...withCode(w("notSignedIn", cur.name), cur.login));
       note.classList.add("warn");
     }
     note.hidden = !note.firstChild;
-    if (note.hidden) picker.removeAttribute("aria-describedby");
-    else picker.setAttribute("aria-describedby", note.id);
     this.updateComposer();
-    if (focused) picker.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
   }
 
   /** Something it hangs on changed (a lock): the note and the composer again. */
   refresh(): void {
-    this.renderPicker();
+    this.renderNote();
   }
 
   // ---------------------------------------------------------- messages ---
@@ -504,19 +445,19 @@ export class Conversation {
     for (const m of messages.slice(this.painted)) {
       if (m.role === "user" || m.progress?.event === "done") this.timeline.reset();
       if (m.exchange) {
-        list.insertBefore(questionHistory(nameOf(m.runtime), m.exchange), before);
+        list.insertBefore(questionHistory(w("agent"), m.exchange), before);
         continue;
       }
       if (m.progress && m.role === "note") {
-        this.timeline.append(list, before, m.progress, nameOf(m.runtime));
+        this.timeline.append(list, before, m.progress, w("agent"));
         continue;
       }
-      const allowed = m.allowed ?? (m.runtime === "claude-code" ? previousDecision(m.text) : undefined);
+      const allowed = m.allowed;
       if (m.role === "note" && typeof allowed === "boolean") {
         appendDecision(list, before, m.text, m.at, allowed);
         continue;
       }
-      const names: Record<Role, string> = { user: w("you"), agent: nameOf(m.runtime), error: w("didntFinish"), note: "" };
+      const names: Record<Role, string> = { user: w("you"), agent: w("agent"), error: w("didntFinish"), note: "" };
       const who = names[m.role] ?? "";
       list.insertBefore(h(
         "div",
@@ -572,12 +513,12 @@ export class Conversation {
       card.classList.add("ask-card");
       card.dataset.ask = a.id;
       card.tabIndex = -1;
-      const label = nameOf(a.runtime) + " · " + w("questionForYou");
+      const label = w("agent") + " · " + w("questionForYou");
       card.setAttribute("aria-label", label);
       card.prepend(h("div", { class: "question-source", text: label }));
       return card;
     }
-    const title = permissionTitle(nameOf(a.runtime), a.tool);
+    const title = permissionTitle(w("agent"), a.tool);
     title.id = `ask-${this.o.key}-${a.id}`;
     const disabled = this.answering.has(a.id);
     return h(
@@ -619,10 +560,10 @@ export class Conversation {
     if (this.state.running !== running || !this.state.asks.includes(a) || this.o.isStopped()) return;
     if (problem !== undefined) {
       this.answering.delete(a.id);
-      return this.add("error", problem, { runtime: a.runtime });
+      return this.add("error", problem);
     }
     // A call_end receipt is ordered before later dialogue and done, even on
-    // replay or when the runtime finishes before this POST returns.
+    // replay or when the driver finishes before this POST returns.
     if (running.callReceipts) return;
     if (gone) return this.settle(a, "expired");
     if (a.question) return this.settle(a, allow ? "answered" : "skipped");
@@ -636,17 +577,17 @@ export class Conversation {
     if (a.network) {
       const app = isRecord(a.input) ? text(a.input.app) : "";
       const label = state === "expired" ? w("requestEnded") : w(state === "allowed" ? "networkAllowed" : "networkDenied", app);
-      return this.add("note", "", { runtime: a.runtime, progress: { name: label, event: "review_network",
+      return this.add("note", "", { progress: { name: label, event: "review_network",
         kind: "network", state, details: a.input } });
     }
-    if (a.question) return this.add("note", "", { runtime: a.runtime,
+    if (a.question) return this.add("note", "", {
       exchange: { input: a.input, ...(state === "skipped" && { answers: null }),
         ...(state === "answered" && { answers: a.submitted ?? {} }) } });
     if (state === "allowed" || state === "denied") {
       const allow = state === "allowed";
-      return this.add("note", w(allow ? "allowed" : "denied", a.tool), { runtime: a.runtime, allowed: allow });
+      return this.add("note", w(allow ? "allowed" : "denied", a.tool), { allowed: allow });
     }
-    this.add("note", w("requestEnded"), { runtime: a.runtime });
+    this.add("note", w("requestEnded"));
   }
 
   private endProposals(id?: string): void {
@@ -730,7 +671,7 @@ export class Conversation {
       msg = asks.length + held === 1 ? w(asks[0]?.question ? "answerNeeded" : "approvalNeeded") : w("waiting", String(asks.length + held));
     }
     if (msg && running?.activeAgents && !priority && !running.stopping && !this.disconnected) {
-      msg += " · " + childCount(running.activeAgents);
+      msg += " · " + subagentCount(running.activeAgents);
     }
     if (!waiting && document.activeElement === this.requestButton) this.els.input.focus();
     this.requestButton.hidden = !waiting || !asks.length; // a card it holds shows right above
@@ -757,13 +698,12 @@ export class Conversation {
   }
 
   private canSend(): boolean {
-    return !this.busy && !this.o.isStopped() && !this.o.blocked?.() && !runtimesError &&
-      ready(runtimes.find((r) => r.runtime === this.state.runtime)) && !!this.els.input.value.trim();
+    return !this.busy && !this.o.isStopped() && !this.o.blocked?.() && !availableError &&
+      available && !!this.els.input.value.trim();
   }
 
   private updateComposer(): void {
-    const { send, stop, input, newButton, picker } = this.els;
-    const cur = runtimes.find((r) => r.runtime === this.state.runtime);
+    const { send, stop, input, newButton } = this.els;
     const active = document.activeElement;
     if ((active === send && this.busy) || (active === stop && (!this.busy || this.state.running?.stopping)) ||
         (active === this.retryButton && !this.disconnected)) input.focus();
@@ -773,9 +713,8 @@ export class Conversation {
     stop.disabled = Boolean(this.state.running?.stopping);
     send.disabled = !this.canSend();
     input.disabled = Boolean(this.o.blocked?.());
-    input.placeholder = ready(cur) ? w("askAgent", nameOf(this.state.runtime)) : w("pickReady");
+    input.placeholder = w("askAgent", w("agent"));
     newButton.disabled = this.busy;
-    for (const radio of picker.querySelectorAll("input")) radio.disabled = this.busy;
   }
 
   private setBusy(on: boolean): void {
@@ -786,8 +725,8 @@ export class Conversation {
 
   // ------------------------------------------------------------- turns ---
 
-  private appPrompt(runtime: string, prompt: string): string {
-    const previous = this.state.recent?.filter((pair) => pair.runtime === runtime);
+  private appPrompt(prompt: string): string {
+    const previous = this.state.recent;
     return previous?.length ? JSON.stringify({ previous, request: prompt }) : prompt;
   }
 
@@ -795,18 +734,17 @@ export class Conversation {
     if (!this.canSend()) return;
     const input = this.els.input;
     const prompt = input.value.trim();
-    const runtime = this.state.runtime;
     input.value = "";
     this.autosize();
-    this.add("user", prompt, { runtime });
+    this.add("user", prompt);
     // A scoped conversation ends with its page port. Home and Creator may reconnect.
-    const body: Record<string, unknown> = { app: "shell", ...this.o.body, runtime, prompt, keep: !this.o.body.app };
-    if (this.o.body.app) body.prompt = this.appPrompt(runtime, prompt);
+    const body: Record<string, unknown> = { app: "shell", ...this.o.body, prompt, keep: !this.o.body.app };
+    if (this.o.body.app) body.prompt = this.appPrompt(prompt);
     else body.reviewNetwork = true;
-    const session = this.state.sessions[runtime];
+    const session = this.state.session;
     if (session && !this.o.body.app) body.session = session;
     if (this.o.functions?.length) body.functions = this.o.functions.map(({ name, description, input }) => ({ name, description, input }));
-    this.state.running = { turn: "", lastId: "", runtime };
+    this.state.running = { turn: "", lastId: "" };
     this.save();
     await this.follow((onEvent, signal) => stream("/shell/turns", { body, onEvent, signal }));
   }
@@ -847,33 +785,32 @@ export class Conversation {
           break;
         case "session": {
           const session = text(d.session);
-          if (session) this.state.sessions[running.runtime] = session;
+          if (session) this.state.session = session;
           break;
         }
         case "progress": {
           const at = text(d.at) || new Date().toISOString();
-          const { runtime } = running;
           if (d.event === "display_limit") running.activeAgents = 0;
           else if (typeof d.activeAgents === "number") running.activeAgents = d.activeAgents;
           if (d.kind === "message" && text(d.text)) {
             if (!isRecord(d.details) || !d.details.parent_id) running.lastReply = this.state.messages.length;
             const { text: body, ...progress } = d;
-            this.add("agent", text(body), { runtime, at, progress });
+            this.add("agent", text(body), { at, progress });
           } else {
-            this.add("note", "", { runtime, at, progress: d });
+            this.add("note", "", { at, progress: d });
           }
           if (!running.stopping) this.status(d.kind === "tool" && d.state === "started" ?
-            progressLabel(d, nameOf(runtime)) : w("working"));
+            progressLabel(d, w("agent")) : w("working"));
           return;
         }
         case "activity":
-          if (text(d.text)) this.add("note", d.held ? w("approvalNeeded") : text(d.text), { runtime: running.runtime });
+          if (text(d.text)) this.add("note", d.held ? w("approvalNeeded") : text(d.text));
           return;
         case "tool":
-          if (text(d.name)) this.add("note", w("used", text(d.name)), { runtime: running.runtime });
+          if (text(d.name)) this.add("note", w("used", text(d.name)));
           break;
         case "ask":
-          this.add("note", "", { runtime: running.runtime, progress: { kind: "status", event: "ask", state: d.state,
+          this.add("note", "", { progress: { kind: "status", event: "ask", state: d.state,
             name: w("asking", text(d.node) || w("anotherAgent")), text: text(d.question) || text(d.text) || text(d.error) } });
           break;
         case "call": {
@@ -884,7 +821,7 @@ export class Conversation {
               const shared = d.name === "ask_user";
               const network = d.name === "review_network";
               const tool = shared || network ? text(d.name) : text(args.tool_name) || "?";
-              const ask: Ask = { id, tool, input: shared || network ? args : args.input, runtime: running.runtime, network };
+              const ask: Ask = { id, tool, input: shared || network ? args : args.input, network };
               if (shared) ask.question = "shared";
               else if (tool === "AskUserQuestion") ask.question = "native";
               this.state.asks.push(ask);
@@ -951,7 +888,7 @@ export class Conversation {
     }
   }
 
-  /** A result may repeat the last assistant block or all blocks of one Claude message. */
+  /** A result may repeat the last assistant block or all blocks of one message. */
   private repeatedFinal(index: number | undefined, value: string): boolean {
     if (index === undefined) return false;
     const messages = this.state.messages;
@@ -959,11 +896,11 @@ export class Conversation {
     if (!last) return false;
     if (last.text === value) return true;
     const id = last.progress?.id;
-    if (!id || last.runtime !== "claude-code") return false;
+    if (!id) return false;
     let start = index;
     while (start > 0) {
       const prev = messages[start - 1];
-      if (prev?.runtime !== last.runtime || prev?.role !== "agent" || prev.progress?.id !== id) break;
+      if (prev?.role !== "agent" || prev.progress?.id !== id) break;
       start--;
     }
     const blocks = messages.slice(start, index + 1).map((m) => m.text);
@@ -972,34 +909,33 @@ export class Conversation {
 
   private finish(d: TurnEnd): void {
     this.endProposals();
-    const runtime = this.state.running?.runtime || this.state.runtime;
     const lastReply = this.state.running?.lastReply;
     if (this.o.body?.app && d.ok && !d.cancelled && d.text) {
-      const request = [...this.state.messages].reverse().find((m) => m.role === "user" && m.runtime === runtime)?.text;
+      const request = [...this.state.messages].reverse().find((m) => m.role === "user")?.text;
       if (request) {
         const recent = this.state.recent ??= [];
-        recent.push({ runtime, request, reply: d.text });
+        recent.push({ request, reply: d.text });
         while (recent.length > 6 || recent.reduce((n, p) => n + p.request.length + p.reply.length, 0) > 32768) recent.shift();
       }
     }
-    if (d.session) this.state.sessions[runtime] = d.session;
+    if (d.session) this.state.session = d.session;
     this.state.running = null;
     this.hold([]);
     const pending = this.state.asks;
     this.answering.clear();
     this.state.asks = []; // the run is over: nothing waits on them
     for (const a of pending) {
-      if (a.question) this.add("note", "", { runtime: a.runtime, exchange: { input: a.input } });
-      else this.add("note", a.tool + " · " + w("requestEnded"), { runtime: a.runtime });
+      if (a.question) this.add("note", "", { exchange: { input: a.input } });
+      else this.add("note", a.tool + " · " + w("requestEnded"));
     }
     if (d.text && !this.repeatedFinal(lastReply, d.text)) {
-      this.add("agent", d.text, { runtime });
+      this.add("agent", d.text);
     }
-    if (d.cancelled) this.add("note", w("stopped"), { runtime });
-    else if (!d.ok) this.add("error", d.error || w("didntFinish"), { runtime });
-    else if (!d.text && lastReply === undefined) this.add("agent", w("noAnswer"), { runtime });
-    if (d.durationMs !== undefined) this.add("note", "", { runtime, progress: {
-      event: "done", kind: "status", name: nameOf(runtime), state: d.cancelled ? "stopped" : d.ok ? "completed" : "failed",
+    if (d.cancelled) this.add("note", w("stopped"));
+    else if (!d.ok) this.add("error", d.error || w("didntFinish"));
+    else if (!d.text && lastReply === undefined) this.add("agent", w("noAnswer"));
+    if (d.durationMs !== undefined) this.add("note", "", { progress: {
+      event: "done", kind: "status", name: w("agent"), state: d.cancelled ? "stopped" : d.ok ? "completed" : "failed",
       details: { duration_ms: d.durationMs },
     } });
     this.save();
@@ -1078,9 +1014,8 @@ export class Conversation {
 export function conversationDom(key?: string) {
   const inputId = key ? "input-" + key : "chat-input";
   const els: ConvEls = {
-    picker: h("div", { class: "segmented", role: "radiogroup" }),
     newButton: h("button", { class: "icon-button", type: "button" }),
-    note: h("p", { class: "runtime-note", hidden: true }),
+    note: h("p", { class: "conv-note", hidden: true }),
     messages: h("div", { class: "messages", role: "log", "aria-live": "polite", "aria-relevant": "additions" }),
     held: h("div", { class: "cards conv-held", role: "group", "aria-label": w("approvalNeeded"), hidden: true }),
     status: h("div", { class: "status-line", hidden: true }),
@@ -1092,7 +1027,7 @@ export function conversationDom(key?: string) {
   };
   els.status.append(h("span", { class: "pulse", "aria-hidden": "true" }), els.statusText);
   els.form.append(h("label", { class: "visually-hidden", for: inputId, text: w("message") }), els.input, els.send, els.stop);
-  const header = h("div", { class: "conv-head" }, els.picker, els.newButton);
+  const header = h("div", { class: "conv-head" }, h("span", { class: "conv-head-gap" }), els.newButton);
   const root = h("div", { class: "conv" }, header, els.note, els.messages, els.held, els.status, els.form);
   return { root, header, els };
 }
@@ -1126,9 +1061,8 @@ export function setupChat(opts: ChatOptions): Conversation {
   header.prepend(h("h2", { id: "chat-title", text: w("chat") }));
   header.append($("chat-close"));
   els.messages.after($("held"));
-  els.picker.id = "runtime-picker";
   els.newButton.id = "chat-new";
-  els.note.id = "runtime-note";
+  els.note.id = "chat-note";
   els.messages.id = "messages";
   els.status.id = "chat-status";
   els.statusText.id = "chat-status-text";

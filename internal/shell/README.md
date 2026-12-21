@@ -11,7 +11,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | Adding, replacing and deleting apps | [catalogue.go](catalogue.go), [offered.go](offered.go), [install.go](install.go), [swap.go](swap.go), [reset.go](reset.go) |
 | Versions, locks, copies and backups | [revisions.go](revisions.go), [seal.go](seal.go), [making.go](making.go), [storage.go](storage.go), [exports.go](exports.go) |
 | Turns, their tools and questions | [turns.go](turns.go), [turntools.go](turntools.go), [turnops.go](turnops.go), [questions.go](questions.go), [work.go](work.go), [parts.go](parts.go) |
-| The MCP server's doors, and what an app's page and an AI chat may use | [mcp.go](mcp.go), [apptools.go](apptools.go), [assistants.go](assistants.go), [authserver.go](authserver.go), [signinpage.go](signinpage.go) |
+| The MCP server's endpoints, and what an app's page and an AI chat may use | [mcp.go](mcp.go), [apptools.go](apptools.go), [assistants.go](assistants.go), [authserver.go](authserver.go), [signinpage.go](signinpage.go) |
 | Connectors, sign-in and grants | [connectors.go](connectors.go), [sources.go](sources.go), [registry.go](registry.go), [oauth.go](oauth.go), [resources.go](resources.go), [wires.go](wires.go) |
 | Other devices | [remote.go](remote.go), [direct.go](direct.go), [seat.go](seat.go), [relay.go](relay.go), [wrap.go](wrap.go), [enroll.go](enroll.go), [ownroot.go](ownroot.go) |
 | A computer that runs nothing else, such as a Raspberry Pi: its setup page, its place, clock and language, and the device that manages it | [setup.go](setup.go), [place.go](place.go), [managing.go](managing.go) |
@@ -25,7 +25,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - An install or an update takes effect whole. One that was cut off is put right at the next start.
 - A locked app is served only while every file has the SHA-256 it was locked with. A lock set by the maker is lifted by nothing but a newer version from the same source. Locks don't depend on the shell's keys.
 - A save names the version it replaces, and is refused if there is a newer one.
-- The shell serves one MCP server. Its doors hand each caller to the same handler: `/mcp` on the computer with a turn's token or a local credential, `/mcp/turn/{key}` with a turn's token in the path, and the AI chats' address. A caller lists only what it was granted, and a session serves only the caller that opened it. On the computer there is no OAuth metadata.
+- The shell serves one MCP server. Its endpoints hand each caller to the same handler: `/mcp` on the computer, with a turn's token, which its driver sends as a bearer token, or a local credential; and the AI chats' address. A caller lists only what it was granted, and a session serves only the caller that opened it. On the computer there is no OAuth metadata.
 - An app's turn is granted the tools, functions and declared operations the app gave it, while it runs. A call to an operation goes to a page of the app that serves it. At most 24 turns run at once, 6 of them one app's, and one lasts at most 3 hours.
 - Creator, a turn and an AI chat put an app in place through the same checks. Network access they add is shown to the person first.
 - The person reviews each action an app registered, for the one app they chose. That conversation is kept apart from Home, Creator, other apps, devices and AI chats. An action can't approve a call or call a tool.
@@ -41,7 +41,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - Without a hub, everything here works on the computer and on its own network.
 - A new profile has apps and **Add a web app**, and nothing else is on.
 
-**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [agentruntimes](../agentruntimes/README.md) for turns, [rooms](../rooms/README.md), [operations](../operations/README.md), [resources](../resources/README.md), [channel](../channel/README.md), [network](../network/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
+**Relies on** the [graph](../graph/README.md) and [gates](../gates/README.md) for calls, [drivers](../drivers/README.md) for turns, [rooms](../rooms/README.md), [operations](../operations/README.md), [resources](../resources/README.md), [channel](../channel/README.md), [network](../network/README.md) and [identity](../identity/README.md), and on indre for every connection, name and certificate. The browser keeps one origin from another. The computer's account keeps the data folder from other people.
 
 **Doesn't**
 
@@ -51,4 +51,4 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - hold a call a page makes to an address it was granted. The address is approved as the app is installed, and the calls are not in the record;
 - keep a lasting record of turns.
 
-**Proved by** the tests in this folder. `mcp_test.go` tries the MCP server's doors and a turn's operations, `origins_test.go`, `tenancy_test.go` and `guards_test.go` try the borders between apps, `install_test.go`, `reset_test.go` and `delete_test.go` replace and remove them, `remote_test.go`, `seat_test.go` and `wrap_test.go` are the devices, `setup_test.go` sets a computer up and manages it, and `hub_permissions_test.go` runs against a NATS server.
+**Proved by** the tests in this folder. `mcp_test.go` tries the MCP server's endpoints and a turn's operations, `origins_test.go`, `tenancy_test.go` and `guards_test.go` try the borders between apps, `install_test.go`, `reset_test.go` and `delete_test.go` replace and remove them, `remote_test.go`, `seat_test.go` and `wrap_test.go` are the devices, `setup_test.go` sets a computer up and manages it, and `hub_permissions_test.go` runs against a NATS server.

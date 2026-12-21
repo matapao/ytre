@@ -1,11 +1,11 @@
-package agentruntimes
+package drivers
 
 import (
 	"encoding/json"
 	"testing"
 )
 
-func childFixture(t *testing.T, runtime string) func(string, int, bool) {
+func subagentFixture(t *testing.T, runtime string) func(string, int, bool) {
 	t.Helper()
 	var events []fields
 	p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
@@ -31,8 +31,8 @@ func childFixture(t *testing.T, runtime string) func(string, int, bool) {
 	}
 }
 
-func TestCodexChildStates(t *testing.T) {
-	read := childFixture(t, "codex")
+func TestCodexSubagentStates(t *testing.T) {
+	read := subagentFixture(t, "codex")
 	read(`{"type":"thread.started","thread_id":"parent"}`, -1, false)
 	read(`{"type":"item.started","item":{"type":"collab_tool_call","tool":"spawn_agent","status":"in_progress"}}`, -1, true)
 	read(`{"type":"item.completed","item":{"type":"collab_tool_call","tool":"spawn_agent","status":"completed","receiver_thread_ids":["a"],"agents_states":{"a":{"status":"pending_init"}}}}`, -1, true)
@@ -48,8 +48,8 @@ func TestCodexChildStates(t *testing.T) {
 	read(`{"type":"turn.failed","error":{"message":"PRIVATE"}}`, 0, false)
 }
 
-func TestClaudeChildStates(t *testing.T) {
-	read := childFixture(t, "claude-code")
+func TestClaudeSubagentStates(t *testing.T) {
+	read := subagentFixture(t, "claude-code")
 	read(`{"type":"system","subtype":"task_started","task_id":"shell","task_type":"local_bash"}`, -1, false)
 	read(`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","id":"a","input":{"prompt":"PRIVATE"}}]}}`, -1, false)
 	read(`{"type":"system","subtype":"task_started","tool_use_id":"a","task_id":"t","task_type":"local_agent"}`, 1, true)

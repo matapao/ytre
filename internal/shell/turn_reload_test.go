@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/graph"
 )
 
@@ -51,8 +52,8 @@ func TestMakerInvalidGraphWithdrawsOnlyLiveTools(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0700); err != nil { //nolint:gosec // executable test fixture
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin)
-	done := next(t, e.startTurn(`{"app":"shell","runtime":"claude-code","prompt":"Update demo","make":"demo","keep":true}`), "done")
+	e.drive(drivers.Driver{Kind: "claude-code", Program: filepath.Join(bin, "claude")})
+	done := next(t, e.startTurn(`{"app":"shell","prompt":"Update demo","make":"demo","keep":true}`), "done")
 	if done.data["ok"] != false || done.data["error"] == nil || e.s.g.Node("demo_send") != nil {
 		t.Fatalf("invalid live graph left tools or reported success: %+v", done.data)
 	}

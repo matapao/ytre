@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/drivers"
 )
 
 // A new profile starts with no part, and stays as the person chose. One that
@@ -40,6 +40,13 @@ func TestPartsByDefault(t *testing.T) {
 			t.Fatalf("an earlier profile with its %s: %+v", name, p)
 		}
 	}
+	// The person's order stays; a driver named twice, or one ytre doesn't know, doesn't; nor does a path that isn't a full one.
+	if err := os.WriteFile(filepath.Join(data, partsFile), []byte(`{"agents":["codex","other","claude-code","codex"],"paths":{"codex":"/bin/codex","claude-code":"claude","other":"/bin/other"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p := readParts(data); strings.Join(p.Agents, " ") != "codex claude-code" || len(p.Paths) != 1 || p.Paths["codex"] != "/bin/codex" {
+		t.Fatalf("kept: %+v", p)
+	}
 	for _, kept := range []string{"", "{", `{"creator":true,"agents":"codex"}`, `{"creator":false,"agents":["other"]}`} {
 		if err := os.WriteFile(filepath.Join(data, partsFile), []byte(kept), 0o600); err != nil {
 			t.Fatal(err)
@@ -50,10 +57,11 @@ func TestPartsByDefault(t *testing.T) {
 	}
 }
 
-// The person turns a part on and off. An app can't, and learns only of the
-// agents that are on.
+// The person turns a part on and off, gives each driver's program, and puts
+// one first. An app can't, and learns of no driver: only whether work can
+// run.
 func TestChooseParts(t *testing.T) {
-	e := workShell(t)
+	e := newShell(t)
 	app := func() map[string]string { return e.as("demo", nil) }
 	runtimes := func(headers map[string]string) string {
 		_, b := e.do("GET", "/shell/runtimes", "", headers)
@@ -68,7 +76,11 @@ func TestChooseParts(t *testing.T) {
 	if res, _ := e.do("PUT", "/shell/parts", `{"creator":false}`, app()); res.StatusCode != 404 || !readParts(e.data).Creator {
 		t.Fatalf("an app chose: %d", res.StatusCode)
 	}
-	for _, bad := range []string{`{"agents":{"other":true}}`, `{"agents":["codex"]}`, `[]`} {
+	if res, _ := e.do("GET", "/shell/runtimes", "", app()); res.StatusCode != 404 {
+		t.Fatalf("an app read the drivers: %d", res.StatusCode)
+	}
+	for _, bad := range []string{`{"agents":{"other":true}}`, `{"agents":["codex"]}`, `[]`, `{"paths":{"codex":"codex"}}`,
+		`{"paths":{"other":"/bin/other"}}`, `{"paths":{"codex":"/bin/co\ndex"}}`, `{"first":"other"}`} {
 		if res, _ := e.do("PUT", "/shell/parts", bad, nil); res.StatusCode != 400 {
 			t.Errorf("%s: %d", bad, res.StatusCode)
 		}
@@ -76,30 +88,43 @@ func TestChooseParts(t *testing.T) {
 	// Each change leaves the rest as it was.
 	for _, step := range []struct{ change, want string }{
 		{`{"creator":false}`, `{"creator":false,"agents":["claude-code","codex"]}`},
-		{`{"agents":{"claude-code":false}}`, `{"creator":false,"agents":["codex"]}`},
-		{`{"agents":{"codex":false}}`, `{"creator":false,"agents":[]}`},
+		{`{"first":"codex"}`, `{"creator":false,"agents":["codex","claude-code"]}`},
+		{`{"paths":{"codex":" /bin/codex "}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":"/bin/codex"}}`},
+		{`{"agents":{"claude-code":false}}`, `{"creator":false,"agents":["codex"],"paths":{"codex":"/bin/codex"}}`},
+		{`{"agents":{"claude-code":true}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":"/bin/codex"}}`},
+		{`{"agents":{"codex":true}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":"/bin/codex"}}`},
+		{`{"paths":{"codex":""}}`, `{"creator":false,"agents":["codex","claude-code"]}`},
+		{`{"agents":{"codex":false,"claude-code":false}}`, `{"creator":false,"agents":[]}`},
+		{`{"first":"codex"}`, ``},
 		{`{}`, `{"creator":false,"agents":[]}`},
 	} {
+		if step.want == "" {
+			if res, _ := e.do("PUT", "/shell/parts", step.change, nil); res.StatusCode != 400 {
+				t.Fatalf("%s: %d", step.change, res.StatusCode)
+			}
+			continue
+		}
 		if res, b := e.do("PUT", "/shell/parts", step.change, nil); res.StatusCode != 200 || strings.TrimSpace(b) != step.want {
 			t.Fatalf("%s: %d %s", step.change, res.StatusCode, b)
 		}
 	}
-	if b := runtimes(nil); strings.Count(b, `"runtime"`) != 2 || strings.Contains(b, `"on"`) {
+	if b := runtimes(nil); strings.Count(b, `"runtime"`) != 2 || strings.Count(b, `"on":false`) != 2 || !strings.Contains(b, `"available":false`) {
 		t.Fatalf("Settings doesn't show those that are off: %s", b)
 	}
-	if b := runtimes(app()); strings.TrimSpace(b) != `{"runtimes":[]}` {
-		t.Fatalf("an app is told of agents that are off: %s", b)
-	}
 	if _, b := e.do("GET", "/shell/work", "", app()); strings.TrimSpace(b) != `{"available":false}` {
-		t.Fatalf("work without an agent: %s", b)
+		t.Fatalf("work without a driver: %s", b)
 	}
-	if res, b := e.do("PUT", "/shell/parts", `{"agents":{"claude-code":true}}`, nil); res.StatusCode != 200 {
+	program := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(program, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, b := e.do("PUT", "/shell/parts", `{"agents":{"claude-code":true},"paths":{"claude-code":"`+program+`"}}`, nil); res.StatusCode != 200 {
 		t.Fatalf("on again: %d %s", res.StatusCode, b)
 	}
-	if b := runtimes(app()); !strings.Contains(b, "claude-code") || strings.Contains(b, "codex") {
-		t.Fatalf("the one that is on: %s", b)
+	if _, b := e.do("GET", "/shell/work", "", app()); strings.TrimSpace(b) != `{"available":true}` {
+		t.Fatalf("work with a driver: %s", b)
 	}
-	if b := runtimes(nil); strings.Count(b, `"on":true`) != 1 {
+	if b := runtimes(nil); strings.Count(b, `"on":true`) != 1 || strings.Count(b, `"found":true`) != 1 || !strings.Contains(b, `"available":true`) {
 		t.Fatalf("Settings: %s", b)
 	}
 }
@@ -111,22 +136,17 @@ func TestAgentsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Even if a refusal regresses, this test must never start a real runtime.
-	if err := os.WriteFile(filepath.Join(standIn(t), "go"), []byte("unexpected\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(standIn(t, e), "go"), []byte("unexpected\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e.s.agents = agentSetups{
 		claudeFile: func() string { return filepath.Join(e.data, partsFile) },
-		codexList:  func(context.Context) ([]byte, error) { t.Error("Codex was asked"); return nil, nil },
+		codexList:  func(context.Context, string) ([]byte, error) { t.Error("Codex was asked"); return nil, nil },
 	}
+	e.drive()
 	app := e.as("demo", nil)
-	if _, b := e.do("GET", "/shell/runtimes", "", app); strings.TrimSpace(b) != `{"runtimes":[]}` {
-		t.Fatalf("runtimes: %s", b)
-	}
 	if res, _ := e.do("POST", "/shell/work", `{"description":"test"}`, app); res.StatusCode != 503 {
 		t.Fatalf("work: %d", res.StatusCode)
-	}
-	if e.s.rtCache != nil {
-		t.Fatal("an app's request looked for the agents")
 	}
 	if _, b := e.do("GET", "/shell/connectors/found", "", nil); strings.TrimSpace(b) != `{"found":[]}` {
 		t.Fatalf("found: %s", b)
@@ -135,9 +155,9 @@ func TestAgentsOff(t *testing.T) {
 		app     string
 		headers map[string]string
 	}{{"demo", app}, {"shell", nil}} {
-		for _, runtime := range agentNames {
+		for _, runtime := range drivers.Kinds() {
 			res, b := e.do("POST", "/shell/turns", `{"app":"`+who.app+`","runtime":"`+runtime+`","prompt":"test"}`, who.headers)
-			if res.StatusCode != 400 || !strings.Contains(b, "is off in "+identity.This.Name) {
+			if res.StatusCode != 400 || !strings.Contains(b, drivers.ErrNoDriver.Error()) {
 				t.Errorf("%s started %s: %d %s", who.app, runtime, res.StatusCode, b)
 			}
 		}
@@ -149,8 +169,8 @@ func TestAgentsOff(t *testing.T) {
 
 // An agent that works is let finish or stopped first: its work never goes on unseen.
 func TestAgentOffWhileItWorks(t *testing.T) {
-	e := workShell(t)
-	working := &turn{ID: "turn-working", spec: turnSpec{App: "demo", Runtime: "codex"}}
+	e := newShell(t)
+	working := &turn{ID: "turn-working", spec: turnSpec{App: "demo", driver: drivers.Driver{Kind: "codex"}}}
 	e.s.turns.mu.Lock()
 	e.s.turns.byID[working.ID] = working
 	e.s.turns.mu.Unlock()

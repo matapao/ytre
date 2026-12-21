@@ -1,19 +1,13 @@
-package agentruntimes
+package drivers
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 )
 
 func TestOwnerProgress(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses a shell script to stand in for the runtime")
-	}
 	long := strings.Repeat("one long line ", 50)
 	for _, tc := range []struct{ runtime, stream, want string }{
 		{"claude-code", `{"type":"system","subtype":"init","session_id":"sample","model":"claude","permissionMode":"default","tools":["mcp__webapps__read_app"],"auth":"PRIVATE","mcp_servers":[{"name":"webapps","status":"connected","url":"PRIVATE"}]}
@@ -37,17 +31,11 @@ func TestOwnerProgress(t *testing.T) {
 			"status message tool tool plan tool tool message"},
 	} {
 		t.Run(tc.runtime, func(t *testing.T) {
-			dir := t.TempDir()
-			t.Setenv("PATH", dir)
-			rt, _ := ForTurn(tc.runtime)
-			script := "#!/bin/sh\necho PRIVATE >&2\n/bin/cat <<'JSON'\n" + tc.stream + "\nJSON\n"
-			if err := os.WriteFile(filepath.Join(dir, rt.Program), []byte(script), 0700); err != nil { //nolint:gosec // executable test runtime
-				t.Fatal(err)
-			}
+			d := standIn(t, tc.runtime, "echo PRIVATE >&2\n/bin/cat <<'JSON'\n"+tc.stream+"\nJSON")
 			var events []fields
 			var kinds, activity []string
 			var session string
-			h := Headless{Runtime: tc.runtime, Dir: dir, Own: true,
+			h := Headless{Driver: d, Dir: t.TempDir(), Files: t.TempDir(),
 				OnSession:  func(s string) { session = s },
 				OnActivity: func(s string) { activity = append(activity, s) },
 				OnProgress: func(v fields) { events = append(events, v); kinds = append(kinds, str(v, "kind")) }}
@@ -59,17 +47,11 @@ func TestOwnerProgress(t *testing.T) {
 				t.Error("lost dialogue")
 			}
 			checkProgress(t, events)
-			h.Own = false
+			h.OnProgress = nil
 			events = nil
 			if r = h.Run(t.Context()); !r.OK || len(events) != 0 || !slices.Contains(activity, "Done") {
 				t.Fatalf("app progress: %+v %v", r, activity)
 			}
-			h.DataOnly = true
-			kinds, activity = nil, nil
-			if r = h.Run(t.Context()); !r.OK || strings.Join(kinds, " ") != tc.want || len(activity) != 0 {
-				t.Fatalf("private action conversation: %+v %v", r, kinds)
-			}
-			checkProgress(t, events)
 		})
 	}
 }
@@ -227,7 +209,7 @@ func TestProgressCommandPrivacy(t *testing.T) {
 
 func TestProgressCompletion(t *testing.T) {
 	var dialogue []string
-	h := Headless{Runtime: "claude-code", Own: true, OnProgress: func(v fields) {
+	h := Headless{Driver: Driver{Kind: "claude-code"}, OnProgress: func(v fields) {
 		if v["kind"] == "message" {
 			dialogue = append(dialogue, str(v, "text"))
 		}
@@ -239,7 +221,7 @@ func TestProgressCompletion(t *testing.T) {
 		{"type": "assistant", "message": fields{"id": "m", "content": []any{fields{"type": "text", "text": "One"}, fields{"type": "text", "text": "Two"}}}},
 		{"type": "result", "result": "One\n\nTwo", "subtype": "success"},
 	} {
-		p.read(h.Runtime, ev)
+		p.read(h.Driver.Kind, ev)
 		h.readEvent(ev, &end, &last)
 	}
 	if !slices.Equal(dialogue, []string{"One", "Two"}) || last != "Two" || !end.OK || end.Text != "One\n\nTwo" {
@@ -249,13 +231,12 @@ func TestProgressCompletion(t *testing.T) {
 
 func TestCodexReconnect(t *testing.T) {
 	for name, h := range map[string]Headless{
-		"owner":    {Own: true, OnProgress: func(fields) {}},
-		"work":     {OnActivity: func(string) {}},
-		"choice":   {DataOnly: true},
-		"question": {DataOnly: true, OnActivity: func(string) {}},
+		"owner":  {OnProgress: func(fields) {}},
+		"work":   {OnActivity: func(string) {}},
+		"choice": {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h.Runtime = "codex"
+			h.Driver.Kind = "codex"
 			var end Result
 			last := "Done"
 			h.readEvent(fields{"type": "error", "message": "Reconnecting... 2/5"}, &end, &last)
@@ -301,7 +282,7 @@ func TestCodexErrorItemsAreNotTurnFailures(t *testing.T) {
 		{"PRIVATE", "warning"},
 	} {
 		var events []fields
-		h := Headless{Runtime: "codex", Own: true, OnProgress: func(v fields) { events = append(events, v) }}
+		h := Headless{Driver: Driver{Kind: "codex"}, OnProgress: func(v fields) { events = append(events, v) }}
 		p := reporter{emit: h.OnProgress}
 		var end Result
 		var last string
@@ -312,7 +293,7 @@ func TestCodexErrorItemsAreNotTurnFailures(t *testing.T) {
 			{"type": "item.completed", "item": fields{"type": "agent_message", "text": "Done"}},
 			{"type": "turn.completed"},
 		} {
-			p.read(h.Runtime, ev)
+			p.read(h.Driver.Kind, ev)
 			h.readEvent(ev, &end, &last)
 		}
 		checkProgress(t, events)

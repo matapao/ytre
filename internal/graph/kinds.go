@@ -39,7 +39,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/indre/x/reach"
-	"github.com/matapao/ytre/internal/agentruntimes"
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/matapao/ytre/internal/textutil"
 )
@@ -595,7 +595,7 @@ func (m *mcpConn) connect(ctx context.Context, u string) (*mcp.ClientSession, er
 		// Only the operator's graph can select a stdio program and arguments.
 		// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 		cmd := exec.CommandContext(m.c.lifetime, argv[0], argv[1:]...) //nolint:gosec,contextcheck // operator-configured server lives until the client is retired
-		agentruntimes.NoConsole(cmd)
+		drivers.NoConsole(cmd)
 		cmd.Env = append(os.Environ(), envOf(m.c.headers)...)
 		t = &mcp.CommandTransport{Command: cmd}
 	}
@@ -748,43 +748,46 @@ func envOf(h map[string]string) []string {
 
 // --------------------------------------------------------------- runtime ---
 
-// A runtime client is an agent runtime (internal/agentruntimes) run headless: the
-// input is its prompt, and its final answer comes back.
+// A runtime client is an agent runtime (internal/drivers) run headless from
+// the program its config names: the input is its prompt, and its final
+// answer comes back.
 
 type runtimeKind struct{}
 
 type runtimeConn struct {
-	c   *Client
-	rt  agentruntimes.Runtime
-	key string
-	cwd string
+	c    *Client
+	rt   drivers.Runtime
+	key  string
+	prog string
+	cwd  string
 }
 
 func (runtimeKind) Open(c *Client) (conn, error) {
 	var cfg struct {
 		Runtime string `json:"runtime"`
-		Cwd     string `json:"cwd"` // the folder it works in
+		Program string `json:"program"` // its program: a full path, never looked for
+		Cwd     string `json:"cwd"`     // the folder it works in
 	}
 	if err := json.Unmarshal(c.raw, &cfg); err != nil {
 		return nil, err
 	}
-	rt, ok := agentruntimes.Lookup(cfg.Runtime)
+	rt, ok := drivers.Lookup(cfg.Runtime)
 	if !ok {
 		return nil, fmt.Errorf("runtime must be claude or codex, not %q", cfg.Runtime)
 	}
 	if cfg.Cwd == "" {
 		cfg.Cwd = os.TempDir()
 	}
-	return &runtimeConn{c: c, rt: rt, key: cfg.Runtime, cwd: cfg.Cwd}, nil
+	return &runtimeConn{c: c, rt: rt, key: cfg.Runtime, prog: cfg.Program, cwd: cfg.Cwd}, nil
 }
 
 // Plan: the prompt is the "input" argument (what a template builds), or the
-// arguments as JSON. The program is looked up now, so the approver sees the
-// exact program, arguments, folder and prompt that will run.
+// arguments as JSON. The approver sees the exact program, arguments, folder
+// and prompt that will run.
 func (r *runtimeConn) Plan(_ json.RawMessage, args map[string]any) (planned, error) {
-	prog, err := r.rt.Locate()
-	if err != nil {
-		return planned{}, err
+	prog := r.prog
+	if err := drivers.Usable(prog); err != nil {
+		return planned{}, fmt.Errorf("%s: %w", r.rt.Name, err)
 	}
 	prompt, ok := args["input"].(string)
 	if !ok {
@@ -809,7 +812,7 @@ func (r *runtimeConn) Send(ctx context.Context, p map[string]any) (*Outcome, err
 	cwd, _ := p["cwd"].(string)
 	prompt, _ := p["prompt"].(string)
 	argv, _ := p["args"].([]string)
-	cmd, err := agentruntimes.Command(ctx, cwd, prog, argv...)
+	cmd, err := drivers.Command(ctx, cwd, prog, argv...)
 	if err != nil {
 		return nil, err
 	}
@@ -820,7 +823,7 @@ func (r *runtimeConn) Send(ctx context.Context, p map[string]any) (*Outcome, err
 	}
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	if err := agentruntimes.Ended(cmd, cmd.Run()); err != nil {
+	if err := drivers.Run(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("%s gave no answer in time", r.rt.Name)
 		}

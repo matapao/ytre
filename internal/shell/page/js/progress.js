@@ -4,7 +4,7 @@ import { isRecord, text } from "./api.js";
 import { h } from "./dom.js";
 import { w } from "./words.js";
 const rows = (v) => Array.isArray(v) ? v.filter(isRecord) : [];
-export function childCount(count) {
+export function subagentCount(count) {
     return count === 1 ? w("oneAgentRunning") : w("agentsRunning", String(count));
 }
 export function elapsed(ms) {
@@ -85,7 +85,7 @@ export function progressRow(p, agent, start) {
         summary.append(h("span", { text: state }));
     }
     if (d.agent && typeof p.activeAgents === "number" && p.activeAgents > 0) {
-        summary.append(h("span", { text: childCount(p.activeAgents) }));
+        summary.append(h("span", { text: subagentCount(p.activeAgents) }));
     }
     if (values.length)
         summary.append(h("span", { text: values.join(" · ") }));
