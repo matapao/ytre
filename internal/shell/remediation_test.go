@@ -506,31 +506,43 @@ func openPageSecret(t *testing.T, e *shellEnv) string {
 
 func readOpenPage(t *testing.T, e *shellEnv) string {
 	t.Helper()
+	secret, _ := readOpening(t, e)
+	return secret
+}
+
+// readOpening is the secret in the open page, and what its opening opens on.
+func readOpening(t *testing.T, e *shellEnv) (string, string) {
+	t.Helper()
 	p := filepath.Join(e.data, openPageFile)
 	b, err := os.ReadFile(p) //nolint:gosec // the test's own data folder
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, after, ok := strings.Cut(string(b), `"http://`+e.s.addr+`/#launch=`)
-	secret, _, ok2 := strings.Cut(after, `"`)
-	if !ok || !ok2 || len(secret) < 32 {
+	_, after, ok := strings.Cut(string(b), "location.replace(")
+	quoted, _, ok2 := strings.Cut(after, ")")
+	var target string
+	if !ok || !ok2 || json.Unmarshal([]byte(quoted), &target) != nil {
+		t.Fatalf("the open page leads nowhere: %s", b)
+	}
+	rest, ok := strings.CutPrefix(target, "http://"+e.s.addr+"/#launch=")
+	secret, then, _ := strings.Cut(rest, "&")
+	if !ok || len(secret) < 32 {
 		t.Fatalf("the open page leads elsewhere: %s", b)
 	}
-	return secret
+	return secret, then
 }
 
 // The open page is the person's alone, signs in once, and is new after each
-// use. What the opener puts in its fragment goes along, and its address
-// names no secret.
+// use. A launcher that holds the token says what its next opening opens on,
+// and the page's address names neither that nor a secret.
 func TestOpenPage(t *testing.T) {
 	e := newShell(t)
 	first := openPageSecret(t, e)
 	if st, err := os.Stat(filepath.Join(e.data, openPageFile)); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("the open page can be read by others: %v %v", st.Mode(), err)
 	}
-	b, _ := os.ReadFile(filepath.Join(e.data, openPageFile))
-	if !strings.Contains(string(b), `location.hash.slice(1)`) || strings.Contains(string(b), "<script src") {
-		t.Fatalf("the open page doesn't pass its fragment on: %s", b)
+	if b, _ := os.ReadFile(filepath.Join(e.data, openPageFile)); strings.Contains(string(b), "<script src") || strings.Contains(string(b), "location.hash") {
+		t.Fatalf("the open page reads more than its own text: %s", b)
 	}
 	for _, want := range []int{200, 401} {
 		if res, _ := e.do("POST", "/shell/launch", "", map[string]string{"Authorization": "Bearer " + first}); res.StatusCode != want {
@@ -541,11 +553,34 @@ func TestOpenPage(t *testing.T) {
 	if next == first {
 		t.Fatal("a spent secret stayed in the open page")
 	}
-	if res, _ := e.do("POST", "/shell/launch", "", map[string]string{"Authorization": "Bearer " + next}); res.StatusCode != 200 {
+	c := launcherClient()
+	defer c.CloseIdleConnections()
+	opens := func(then url.Values) error {
+		return reachShell(t.Context(), c, e.s.addr, e.token, e.data, launcher{opens: then})
+	}
+	for _, bad := range []url.Values{{"app": {"shell"}}, {"app": {"Notes"}}, {"offer": {"notes"}}, {"add": {"a\nb"}}, {"page": {"x"}}, {"app": {"a", "b"}}} {
+		if opens(bad) == nil {
+			t.Fatalf("opens on %v", bad)
+		}
+	}
+	if err := opens(url.Values{"app": {"notes"}}); err != nil {
+		t.Fatal(err)
+	}
+	secret, then := readOpening(t, e)
+	if then != "app=notes" {
+		t.Fatalf("the next opening opens on %q", then)
+	}
+	if res, _ := e.do("POST", "/shell/launch", "", map[string]string{"Authorization": "Bearer " + secret}); res.StatusCode != 200 {
 		t.Fatalf("next secret: %d", res.StatusCode)
 	}
-	page, err := OpenPage(e.data, url.Values{"app": {"notes"}})
-	if err != nil || !strings.HasPrefix(page, "file:///") || !strings.HasSuffix(page, "/"+openPageFile+"#app=notes") || strings.Contains(page, next) {
+	if _, then := readOpening(t, e); then != "" {
+		t.Fatalf("an opening opened on %q twice", then)
+	}
+	if reachShell(t.Context(), c, e.s.addr, "not-the-token", e.data, launcher{opens: url.Values{"app": {"notes"}}}) == nil {
+		t.Fatal("an opening from a launcher without the token")
+	}
+	page, err := OpenPage(e.data)
+	if err != nil || !strings.HasPrefix(page, "file:///") || !strings.HasSuffix(page, "/"+openPageFile) {
 		t.Fatalf("open page address: %q %v", page, err)
 	}
 }

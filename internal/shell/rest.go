@@ -100,7 +100,7 @@ func windowOpen(data string) bool {
 		return false
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "window-") && exists(filepath.Join(data, e.Name(), "lockfile")) {
+		if strings.HasPrefix(e.Name(), windowPrefix) && exists(filepath.Join(data, e.Name(), "lockfile")) {
 			return true
 		}
 	}

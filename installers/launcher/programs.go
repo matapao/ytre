@@ -1,0 +1,172 @@
+package main
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/matapao/ytre/internal/shell"
+)
+
+// programs starts what shell.Open asks for.
+type programs struct {
+	ctx    context.Context
+	server string
+}
+
+func (p programs) Server() string { return p.server }
+
+// Serve starts the program that serves, in a session of its own, so that it
+// outlives the launcher.
+func (p programs) Serve(args, env []string, log *os.File) error {
+	// The program beside this one, with the shell's own arguments.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
+	cmd := exec.CommandContext(context.WithoutCancel(p.ctx), p.server, args...) //nolint:gosec // G204: a fixed program with separate arguments
+	cmd.Env = append(os.Environ(), env...)
+	if log != nil {
+		cmd.Stdout, cmd.Stderr = log, log
+	}
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// Browse opens page with the system's own opener of addresses.
+func (p programs) Browse(page string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.CommandContext(p.ctx, "open", page) //nolint:gosec // the profile's open page, in the person's browser
+	case "windows":
+		cmd = exec.CommandContext(p.ctx, "rundll32", "url.dll,FileProtocolHandler", page) //nolint:gosec // as above
+	default:
+		cmd = exec.CommandContext(p.ctx, "xdg-open", page) //nolint:gosec // as above
+	}
+	// System openers may need to find the person's preferred browser.
+	cmd.Env = windowEnv(os.Environ())
+	if path, ok := os.LookupEnv("PATH"); ok {
+		cmd.Env = append(cmd.Env, "PATH="+path)
+	}
+	if browser := os.Getenv("BROWSER"); browser != "" && runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		cmd.Env = append(cmd.Env, "BROWSER="+browser)
+	}
+	return cmd.Run()
+}
+
+type windowBrowser struct{ name, path string }
+
+// Only system installations. Never interpret a registry command, look up a
+// browser on PATH, or use a browser's everyday personal profile.
+var windowBrowsers = map[string][]windowBrowser{
+	"darwin": {
+		{"chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"},
+		{"edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"},
+		{"chromium", "/Applications/Chromium.app/Contents/MacOS/Chromium"},
+		{"brave", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"},
+		{"vivaldi", "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"},
+	},
+	"windows": {
+		{"edge", `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`},
+		{"edge", `C:\Program Files\Microsoft\Edge\Application\msedge.exe`},
+		{"chrome", `C:\Program Files\Google\Chrome\Application\chrome.exe`},
+		{"chrome", `C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`},
+		{"chromium", `C:\Program Files\Chromium\Application\chrome.exe`},
+		{"brave", `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`},
+		{"vivaldi", `C:\Program Files\Vivaldi\Application\vivaldi.exe`},
+	},
+	"linux": {
+		{"chrome", "/usr/bin/google-chrome-stable"}, {"chrome", "/usr/bin/google-chrome"},
+		{"edge", "/usr/bin/microsoft-edge-stable"}, {"edge", "/usr/bin/microsoft-edge"},
+		{"chromium", "/usr/bin/chromium"}, {"chromium", "/usr/bin/chromium-browser"},
+		{"brave", "/usr/bin/brave-browser"}, {"brave", "/usr/bin/brave-browser-stable"},
+		{"vivaldi", "/usr/bin/vivaldi-stable"}, {"vivaldi", "/usr/bin/vivaldi"},
+	},
+}
+
+// Window opens page, the profile's open page, in an app window of the first
+// browser that starts one. The page's address, and never a secret, is in the
+// browser's arguments.
+func (p programs) Window(data, page string) bool {
+	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		return false
+	}
+	return tryWindow(runtime.GOOS, page, func(browser windowBrowser, page string) bool {
+		st, err := os.Stat(browser.path)
+		if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0111 == 0 {
+			return false
+		}
+		u, err := user.Current()
+		if err != nil {
+			return false
+		}
+		dir := shell.WindowProfile(data, u.Uid, browser.name)
+		if dir == "" {
+			return false
+		}
+		return startWindow(windowCommand(p.ctx, browser, dir, page, os.Environ()))
+	})
+}
+
+func tryWindow(platform, page string, start func(windowBrowser, string) bool) bool {
+	if !strings.HasPrefix(page, "file:///") || strings.ContainsAny(page, " \"#\r\n") {
+		return false
+	}
+	for _, browser := range windowBrowsers[platform] {
+		if start(browser, page) {
+			return true
+		}
+	}
+	return false
+}
+
+// Pass desktop session settings, never the shell's, connectors' or agent runtimes' credentials.
+func windowEnv(env []string) []string {
+	out := make([]string, 0, 16)
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(key) {
+		case "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMP", "TMPDIR", "TEMP", "TZ",
+			"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH",
+			"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS", "DBUS_SESSION_BUS_ADDRESS":
+			out = append(out, entry)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		out = append(out, "PATH=/usr/bin:/bin:/usr/sbin:/sbin")
+	}
+	return out
+}
+
+func windowCommand(ctx context.Context, browser windowBrowser, dir, page string, env []string) *exec.Cmd {
+	//nolint:gosec // G204: the executable is from the fixed system paths above, with separate arguments.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), browser.path, "--no-first-run", "--no-default-browser-check", "--user-data-dir="+dir, "--app="+page)
+	cmd.Dir, cmd.Env = filepath.Dir(browser.path), windowEnv(env)
+	if runtime.GOOS != "windows" {
+		detach(cmd)
+	}
+	return cmd
+}
+
+// A browser can start and then reject the profile or fail to open a display.
+// A clean exit can mean it handed the window to an existing browser process.
+func startWindow(cmd *exec.Cmd) bool {
+	if cmd.Start() != nil {
+		return false
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err == nil
+	case <-time.After(500 * time.Millisecond):
+		return true
+	}
+}

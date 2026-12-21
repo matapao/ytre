@@ -1,8 +1,8 @@
 // Command ytre serves web apps for the person at this computer, with
 // a chat through their own agent runtime (Claude Code or Codex), and holds every call
-// that leaves the computer until the person lets it through.
+// that leaves the computer until the person lets it through. It starts no
+// window, browser or copy of itself: the launcher in installers/launcher does.
 //
-//	ytre open [file | address] start it if it isn't running, and open it (on an app to install)
 //	ytre install ./some-app    install a folder with its app.json, a package (.webapp) or an address
 //	ytre serve                 serve in the foreground
 //	ytre runtimes              which agent runtimes are installed and signed in
@@ -67,26 +67,11 @@ func main() {
 		drivers.Report(url)
 		return
 	case "open":
+		// A link kept from a version before the launcher, such as one on the taskbar.
 		shell.LeaveConsole()
-		fs := flag.NewFlagSet("open", flag.ExitOnError)
-		addr := fs.String("addr", identity.This.Address, "the shell's address")
-		data := fs.String("data", shell.DefaultData(), "the shell's data folder")
-		app := fs.String("app", "", "the id of an installed app to open, in place of the shell's first page")
-		browser := fs.Bool("browser", false, "use the default browser instead of a dedicated window")
-		_ = fs.Parse(reorder(args))
-		if fs.NArg() > 1 {
-			fatal(usage("%s open [-browser] [flags] [file or link]").Error())
-		}
-		// A package file or an address opened with it (a .webapp, a link of its scheme): offered to install.
-		open := shell.Open
-		if *browser {
-			open = shell.OpenBrowser
-		}
-		if err := open(context.Background(), *addr, *data, *app, fs.Arg(0)); err != nil {
-			shell.ShowError(err)
-			fatal(cmd+" failed", "err", err)
-		}
-		return
+		err := errors.New(identity.Say("{product} opens from its icon: this link is from an earlier version"))
+		shell.ShowError(err)
+		fatal(cmd+" failed", "err", err)
 	case "install":
 		fs := flag.NewFlagSet("install", flag.ExitOnError)
 		data := fs.String("data", shell.DefaultData(), "the shell's data folder")

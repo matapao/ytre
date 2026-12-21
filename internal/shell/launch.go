@@ -8,16 +8,22 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/gates"
@@ -31,7 +37,8 @@ type launches struct {
 	mu      sync.Mutex
 	tickets map[string]time.Time // a one-use ticket, until when it holds
 	pending []browserPair
-	page    string // the open page's secret
+	page    string     // the open page's secret
+	then    url.Values // what the open page's next opening opens on
 }
 
 // The caller holds mu, expires old tickets and checks capacity first.
@@ -102,6 +109,21 @@ func (s *shell) launch(w http.ResponseWriter, r *http.Request) {
 			s.stepDown()
 			return
 		}
+		if opens := r.Header.Values("X-WebApps-Open"); opens != nil {
+			then, err := openingOf(opens)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			s.launches.then = then
+			if err := s.writeOpenPageLocked(); err != nil {
+				http.Error(w, "the open page isn't written", http.StatusInternalServerError)
+				return
+			}
+			if len(then) > 0 {
+				slog.Info("the open page's next opening", "on", strings.Join(slices.Sorted(maps.Keys(then)), ","))
+			}
+		}
 		writeJSON(w, 200, map[string]string{"proof": launchMAC(s.token, s.data, "response", nonce)})
 		return
 	}
@@ -112,7 +134,8 @@ func (s *shell) launch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if page {
-		// Spent: the next opening reads a new one.
+		// Spent: the next opening reads a new one, and opens on what it is given.
+		s.launches.then = nil
 		if err := s.writeOpenPageLocked(); err != nil {
 			s.launches.page = ""
 			slog.Warn("the open page isn't written", "err", err)
@@ -121,6 +144,39 @@ func (s *shell) launch(w http.ResponseWriter, r *http.Request) {
 	delete(s.launches.tickets, ticket)
 	writeJSON(w, 200, map[string]string{"token": s.token})
 }
+
+// openingOf is what a launcher says the next opening opens on: an installed
+// app's id, a link or address to add, an offer of a file it gave.
+func openingOf(header []string) (url.Values, error) {
+	if len(header) != 1 || len(header[0]) > 8<<10 {
+		return nil, errors.New("one opening at a time")
+	}
+	then, err := url.ParseQuery(header[0])
+	if err != nil {
+		return nil, err
+	}
+	for key, values := range then {
+		v := values[0]
+		ok := len(values) == 1
+		switch key {
+		case "app":
+			ok = ok && appID.MatchString(v) && v != "shell"
+		case "offer":
+			ok = ok && offerID.MatchString(v)
+		case "add":
+			ok = ok && v != "" && !strings.ContainsFunc(v, unicode.IsControl)
+		default:
+			ok = false
+		}
+		if !ok {
+			return nil, fmt.Errorf("an opening can't be on %s=%q", key, v)
+		}
+	}
+	return then, nil
+}
+
+// offerID is an offer's id (rand.Text).
+var offerID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 
 // handsOver says whether this shell steps down for the launcher asking: one
 // that carries app updates for this data folder, or the program that has
@@ -200,7 +256,8 @@ var (
 
 type launcher struct {
 	program string
-	update  bool // the launcher carries app updates
+	update  bool       // the launcher carries app updates
+	opens   url.Values // what the open page is to open on next, when not nil
 }
 
 // Keep the verified connection for the optional upload. Never retry an
@@ -232,6 +289,9 @@ func reachShell(ctx context.Context, c *http.Client, addr, token, data string, m
 	}
 	nonce := randID() + randID()
 	req.Header.Set("X-WebApps-Nonce", nonce)
+	if me.opens != nil {
+		req.Header.Set("X-WebApps-Open", me.opens.Encode())
+	}
 	req.Header.Set("X-WebApps-Proof", launchMAC(token, data, "request", nonce))
 	if me.program != "" {
 		req.Header.Set("X-WebApps-Program", me.program)

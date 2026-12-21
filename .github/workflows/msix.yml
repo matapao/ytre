@@ -60,7 +60,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w' -o build\webapps-shell.exe .
           if ($LASTEXITCODE) { exit 1 }
-          go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w -H=windowsgui' -o build\WebApps.exe .
+          go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w -H=windowsgui' -o build\WebApps.exe .\installers\launcher
           if ($LASTEXITCODE) { exit 1 }
           go build -trimpath -o build\claude.exe .\installers\msix\probe
           if ($LASTEXITCODE) { exit 1 }
@@ -110,7 +110,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w' -o build\webapps-shell.exe .
           if ($LASTEXITCODE) { exit 1 }
-          go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w -H=windowsgui' -o build\WebApps.exe .
+          go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w -H=windowsgui' -o build\WebApps.exe .\installers\launcher
           if ($LASTEXITCODE) { exit 1 }
           python -I installers\msix\pack.py build\webapps.msix x64 1.0.0 build\webapps-shell.exe build\WebApps.exe $env:DISTRIBUTION '-addr 127.0.0.1:4721'
           if ($LASTEXITCODE) { exit 1 }

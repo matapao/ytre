@@ -3,7 +3,7 @@
     python3 -I installers/msix/pack.py OUT ARCH VERSION PROGRAM WINDOW FOLDER [ARGUMENTS]
 
 ARCH is x64 or arm64, and VERSION has three parts, the first never 0, as the Microsoft Store has them. PROGRAM is the
-program for the command line, and WINDOW the same one without a console, which the Start menu, links and files open.
+program for the command line, and WINDOW the launcher, without a console, which the Start menu, links and files open.
 FOLDER is the distribution's, or empty for ytre's own names. ARGUMENTS are for a test, which uses a port of its own.
 
 A package is a ZIP file with a manifest and a block map: the SHA-256 of each 64 KiB of every file, which Windows checks

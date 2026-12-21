@@ -98,10 +98,13 @@ fill() {
 	python3 -I "$HERE/identity.py" fill "$src" "$out" "$DISTRIBUTION" "$@"
 }
 
-# gobuild GOOS GOARCH OUT [LDFLAG]: the program, with the distribution's names and icons compiled into it
+# gobuild GOOS GOARCH OUT [LDFLAG] [PACKAGE]: the program, or the one in PACKAGE such as the launcher, with the
+# distribution's names and icons compiled into it
 gobuild() {
-	(cd "$SRC" && CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build -overlay "$WORK/overlay.json" -trimpath -ldflags "-s -w ${4:-}" -o "$3" .)
+	(cd "$SRC" && CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build -overlay "$WORK/overlay.json" -trimpath -ldflags "-s -w ${4:-}" -o "$3" "${5:-.}")
 }
+
+LAUNCHER=./installers/launcher # what opens the program: the Start menu's, the Dock's and the applications menu's
 
 # ship DIR: the app, in DIR/apps/<its id>, where the program installs it from when it opens.
 ship() {
@@ -193,6 +196,8 @@ build_macos() {
 	say "macOS: universal binary"
 	gobuild darwin arm64 "$WORK/darwin-arm64"
 	gobuild darwin amd64 "$WORK/darwin-amd64"
+	gobuild darwin arm64 "$WORK/launcher-darwin-arm64" "" "$LAUNCHER"
+	gobuild darwin amd64 "$WORK/launcher-darwin-amd64" "" "$LAUNCHER"
 	local min
 	min="$(for f in "$WORK"/darwin-*; do otool -l "$f" | awk '/minos/ { print $2; exit }'; done | sort -V | tail -1)"
 
@@ -205,6 +210,7 @@ build_macos() {
 	rm -rf "$app/Contents/_CodeSignature" "$app/Contents/Resources/droplet.icns" "$app/Contents/Resources/Assets.car"
 	mkdir -p "$app/Contents/Helpers"
 	lipo -create -output "$app/Contents/Helpers/$PROGRAM" "$WORK/darwin-arm64" "$WORK/darwin-amd64"
+	lipo -create -output "$app/Contents/Helpers/$WINDOW" "$WORK/launcher-darwin-arm64" "$WORK/launcher-darwin-amd64"
 	# What it carries is in its Resources, where a signed bundle keeps files that aren't code.
 	ship "$app/Contents/Resources"
 	local subs=("VERSION=$VERSION" "MIN_MACOS=$min")
@@ -218,8 +224,9 @@ build_macos() {
 	done
 	iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$set"
 	xattr -cr "$root"
-	# Signed anew for itself, as its Info.plist and files are now: the program first, then the app (never --deep).
+	# Signed anew for itself, as its Info.plist and files are now: the programs first, then the app (never --deep).
 	codesign "${sign[@]}" "$app/Contents/Helpers/$PROGRAM"
+	codesign "${sign[@]}" "$app/Contents/Helpers/$WINDOW"
 	codesign "${sign[@]}" "$app"
 	codesign --verify --strict --deep "$app"
 
@@ -278,8 +285,8 @@ build_windows() {
 		say "Windows $arch: $WINDOW.exe, $PROGRAM.exe and the setup of $NAME"
 		mkdir -p "$stage/$arch"
 		gobuild windows "$goarch" "$stage/$arch/$PROGRAM.exe"
-		# The same program without a console window, for the Start menu, links and files.
-		gobuild windows "$goarch" "$stage/$arch/$WINDOW.exe" -H=windowsgui
+		# The launcher, without a console window, for the Start menu, links and files.
+		gobuild windows "$goarch" "$stage/$arch/$WINDOW.exe" -H=windowsgui "$LAUNCHER"
 		cp "$stage/icon.ico" "$stage/$arch/"
 		ship "$stage/$arch"
 		docker run --rm --platform linux/amd64 -v "$stage:/work" -w /work "$INNO_IMAGE" \
@@ -301,7 +308,7 @@ build_msix() {
 		goarch=$([ "$arch" = x64 ] && echo amd64 || echo arm64)
 		say "Windows $arch: the package of $NAME"
 		gobuild windows "$goarch" "$WORK/msix-$arch.exe"
-		gobuild windows "$goarch" "$WORK/msix-$arch-window.exe" -H=windowsgui
+		gobuild windows "$goarch" "$WORK/msix-$arch-window.exe" -H=windowsgui "$LAUNCHER"
 		out="$DIST/$FILE-$VERSION-windows-$arch.msix"
 		python3 -I "$HERE/msix/pack.py" "$out" "$arch" "$VERSION" "$WORK/msix-$arch.exe" "$WORK/msix-$arch-window.exe" "$DISTRIBUTION"
 	done
@@ -316,6 +323,7 @@ build_linux() {
 		local payload="$WORK/linux-$arch" run="$DIST/$FILE-$FILE_VERSION-linux-$arch.run"
 		mkdir -p "$payload"
 		gobuild linux "$arch" "$payload/$PROGRAM"
+		gobuild linux "$arch" "$payload/$WINDOW" "" "$LAUNCHER"
 		cp "$WORK/icon-256.png" "$payload/icon.png"
 		ship "$payload"
 		fill "$HERE/linux/installer.sh" "$run" "VERSION=$VERSION" "ARCH=$arch" "FILE=$FILE" \

@@ -1,6 +1,6 @@
 #!/bin/sh
 # @NAME@ for Linux: a self-extracting installer for one user (no root), of @NAME@, or of @NAME@ with an app.
-# build.sh appends a gzipped tar (@PROGRAM@, icon.png and, for an app, apps/<its id>) after the __PAYLOAD__ line.
+# build.sh appends a gzipped tar (@PROGRAM@, @WINDOW@, icon.png and, for an app, apps/<its id>) after the __PAYLOAD__ line.
 #
 #   sh @FILE@-@FILE_VERSION@-linux-<arch>.run             install, step by step
 #   sh @FILE@-@FILE_VERSION@-linux-<arch>.run --yes       install with the defaults, asking nothing
@@ -12,6 +12,7 @@ VERSION="@VERSION@"
 ARCH="@ARCH@"
 NAME="@NAME@"
 PROGRAM="@PROGRAM@"
+WINDOW="@WINDOW@" # the launcher, which opens it
 SCHEME="@SCHEME@"
 OPEN="@OPEN@"
 CARRIES="@CARRIES@" # the app an app's own installer carries, or nothing
@@ -73,13 +74,14 @@ desktop_quote() {
 	printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\\\\\/g; s/"/\\\\"/g; s/`/\\\\`/g; s/\$/\\\\$/g; s/%/%%/g')"
 }
 
-# The managed command must appear once in the main section, never just in a desktop action.
+# The managed command must appear once in the main section, never just in a desktop action:
+# the launcher's, or the program's of a version before the launcher.
 own_desktop() {
 	[ -f "$DESKTOP" ] && [ ! -L "$DESKTOP" ] || return 1
-	EXPECTED="Exec=$(desktop_quote "$DIR/$PROGRAM") $OPEN %u" awk '
+	EXPECTED="Exec=$(desktop_quote "$DIR/$WINDOW") $OPEN %u" EARLIER="Exec=$(desktop_quote "$DIR/$PROGRAM") $OPEN %u" awk '
 		{ sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
 		/^\[/ { main = ($0 == "[Desktop Entry]"); sections += main }
-		main && /^Exec[[:space:]]*=/ { commands++; if ($0 == ENVIRON["EXPECTED"]) matches++ }
+		main && /^Exec[[:space:]]*=/ { commands++; if ($0 == ENVIRON["EXPECTED"] || $0 == ENVIRON["EARLIER"]) matches++ }
 		END { exit !(sections == 1 && commands == 1 && matches == 1) }
 	' "$DESKTOP"
 }
@@ -133,7 +135,7 @@ check_root() {
 			fail "Choose an empty folder or an existing $NAME installation."
 		fi
 	fi
-	for f in "$DIR/.webapps-update" "$DIR/$PROGRAM" "$DIR/icon.png" "$DIR/uninstall.sh" "$DIR/.webapps-install" "$DIR/carried-files" "$DIR/apps" "$DESKTOP" "$MIME"; do
+	for f in "$DIR/.webapps-update" "$DIR/$PROGRAM" "$DIR/$WINDOW" "$DIR/icon.png" "$DIR/uninstall.sh" "$DIR/.webapps-install" "$DIR/carried-files" "$DIR/apps" "$DESKTOP" "$MIME"; do
 		[ ! -L "$f" ] || fail "Refusing to follow $f."
 	done
 }
@@ -222,7 +224,7 @@ recover_update() {
 		[ -f "$tx/path" ] && [ ! -L "$tx/path" ] && [ "$(cat "$tx/path")" = "$DIR" ] ||
 		fail "Unrecognized upgrade folder at $tx."
 	if [ -f "$tx/publishing" ]; then
-		for item in "$PROGRAM" icon.png uninstall.sh apps carried-files; do
+		for item in "$PROGRAM" "$WINDOW" icon.png uninstall.sh apps carried-files; do
 			if [ -e "$DIR/$item" ]; then
 				[ ! -e "$tx/new/$item" ] || fail "Move the unexpected $DIR/$item before recovering."
 				mv -T "$DIR/$item" "$tx/new/$item"
@@ -242,7 +244,7 @@ recover_update() {
 		fi
 		rm "$tx/publishing"
 	fi
-	for item in apps carried-files icon.png uninstall.sh "$PROGRAM"; do
+	for item in apps carried-files icon.png uninstall.sh "$WINDOW" "$PROGRAM"; do
 		if [ -e "$tx/old/$item" ]; then
 			[ ! -e "$DIR/$item" ] && [ ! -L "$tx/old/$item" ] || fail "Cannot restore $DIR/$item."
 			mv -T "$tx/old/$item" "$DIR/$item"
@@ -288,7 +290,7 @@ do_uninstall() {
 	if command -v update-mime-database >/dev/null; then update-mime-database "$MIME_DIR" >/dev/null 2>&1 || true; fi
 	if [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$DIR/$PROGRAM" ]; then rm -f "$LINK"; fi
 	rm -f "$DIR/.webapps-install"
-	rm -f "$DIR/$PROGRAM" "$DIR/icon.png" "$DIR/uninstall.sh"
+	rm -f "$DIR/$PROGRAM" "$DIR/$WINDOW" "$DIR/icon.png" "$DIR/uninstall.sh"
 	rmdir "$DIR" 2>/dev/null || echo "Kept $DIR: it holds files the installer didn't put there."
 	step "Done"
 	echo "$NAME is removed. To remove your data too: rm -r \"$DATA\""
@@ -315,10 +317,10 @@ do_install() {
 	check_root
 	[ -e "$DIR/.webapps-update" ] || check_menu
 	echo "It will add:"
-	echo "  $DIR/                 the program ($PROGRAM), its icon and what it carries"
+	echo "  $DIR/                 the program ($PROGRAM), the one that opens it ($WINDOW), its icon and what it carries"
 	echo "  $LINK   a link to it, to run it as \"$PROGRAM\""
 	echo "  $DESKTOP"
-	echo "                        the menu entry, which runs \"$PROGRAM $OPEN\""
+	echo "                        the menu entry, which runs \"$WINDOW\""
 	echo "  $MIME"
 	echo "                        .webapp files, which open with it, as $SCHEME: links do"
 
@@ -332,7 +334,7 @@ do_install() {
 	# The prompt or recovery of an older update may have changed these files.
 	check_menu
 	check_carried "$DIR"
-	for file in "$PROGRAM" icon.png uninstall.sh; do
+	for file in "$PROGRAM" "$WINDOW" icon.png uninstall.sh; do
 		[ ! -e "$DIR/$file" ] || [ -f "$DIR/$file" ] || fail "Unexpected $DIR/$file."
 	done
 	# Stage on the destination filesystem. Before moving any installed
@@ -348,7 +350,8 @@ do_install() {
 	check_carried "$tx/new"
 	[ -f "$tx/new/icon.png" ] || fail "Missing icon."
 	sed '/^__PAYLOAD__$/q' "$0" >"$tx/new/uninstall.sh"
-	chmod 755 "$tx/new/$PROGRAM" "$tx/new/uninstall.sh"
+	[ -f "$tx/new/$WINDOW" ] || fail "Missing $WINDOW."
+	chmod 755 "$tx/new/$PROGRAM" "$tx/new/$WINDOW" "$tx/new/uninstall.sh"
 
 	if [ -f "$tx/fresh" ]; then cp "$tx/path" "$tx/new/.webapps-install"; fi
 	menu_paths >"$tx/menu-paths"
@@ -365,7 +368,7 @@ Type=Application
 Version=1.0
 Name=${menu_name:-$NAME}
 Comment=Open your web apps on this computer
-Exec=$(desktop_quote "$DIR/$PROGRAM") $OPEN %u
+Exec=$(desktop_quote "$DIR/$WINDOW") $OPEN %u
 Icon=$DIR/icon.png
 Terminal=false
 Categories=Utility;
@@ -374,12 +377,13 @@ EOF_DESKTOP
 	mime_entry >"$tx/new/mime"
 	chmod 644 "$tx/new/desktop" "$tx/new/mime"
 	trap 'recover_update' EXIT
-	for item in "$PROGRAM" icon.png uninstall.sh apps carried-files; do
+	for item in "$PROGRAM" "$WINDOW" icon.png uninstall.sh apps carried-files; do
 		if [ -e "$DIR/$item" ]; then mv -T "$DIR/$item" "$tx/old/$item"; fi
 	done
 	touch "$tx/publishing"
 	if [ -f "$tx/fresh" ]; then mv -T "$tx/new/.webapps-install" "$DIR/.webapps-install"; fi
-	for item in icon.png uninstall.sh apps carried-files; do
+	# The launcher before the menu entry that runs it, and the program last.
+	for item in "$WINDOW" icon.png uninstall.sh apps carried-files; do
 		if [ -e "$tx/new/$item" ]; then mv -T "$tx/new/$item" "$DIR/$item"; fi
 	done
 	publish_file "$tx/new/desktop" "$DESKTOP"
@@ -389,6 +393,7 @@ EOF_DESKTOP
 	finish_update
 	trap - EXIT HUP INT TERM
 	echo "  program  $DIR/$PROGRAM"
+	echo "  launcher $DIR/$WINDOW"
 	echo "  link     $LINK"
 	echo "  menu     $DESKTOP"
 	if command -v update-mime-database >/dev/null; then update-mime-database "$MIME_DIR" >/dev/null 2>&1 || true; fi
@@ -403,11 +408,11 @@ EOF_DESKTOP
 	echo "  opens    .webapp files and $SCHEME: links"
 
 	step "5. Done"
-	echo "$NAME is installed. Open it from your applications menu, or run: $PROGRAM open"
+	echo "$NAME is installed. Open it from your applications menu, or run: \"$DIR/$WINDOW\""
 	[ -z "$CARRIES" ] || echo "$CARRIES is in it: open $NAME, then $CARRIES."
 	case ":$PATH:" in
 	*":$BIN_DIR:"*) ;;
-	*) echo "($BIN_DIR isn't on your PATH; run it as $LINK open, or add that folder to PATH.)" ;;
+	*) echo "($BIN_DIR isn't on your PATH: add that folder to PATH to run \"$PROGRAM\" by its name.)" ;;
 	esac
 	echo "To uninstall: sh \"$DIR/uninstall.sh\" --uninstall"
 }

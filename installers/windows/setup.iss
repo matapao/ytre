@@ -2,8 +2,8 @@
 ; Either installs the distribution, or updates the one already there (one AppId), and its Start menu entry opens it.
 ; build.sh compiles it once per architecture, with each value below given by /D:
 ; Title, Program, Window, Setup, Folder, Scheme and Files are the distribution's identity (internal/identity).
-; Stage: the folder with <Window>.exe (which opens it, with no console window), <Program>.exe (the same program
-; for the command line), icon.ico and, for an app, apps\<its id>, which the program adds to the apps it
+; Stage: the folder with <Window>.exe (the launcher, which opens it, with no console window), <Program>.exe (the
+; program that serves, for the command line too), icon.ico and, for an app, apps\<its id>, which the program adds to the apps it
 ; has as it starts. Stem and FileVersion: the setup's file name (the distribution's, or the app's id and version).
 ; FirstArgs and FirstTitle: what the Finished page opens (open, or open -app <its id>), and its name.
 ; Steps: Welcome, Select Destination, Ready, Installing, Finished (with "Open <FirstTitle>").

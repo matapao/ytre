@@ -107,7 +107,7 @@ function Check-Shell($label, $port, $real, $asked) {
     Note "$label, the background service" ([bool]$shellProc) "package: $([Pkg]::Of($shellProc.ProcessId))"
 
     Step "$label, browser window" {
-        $window = Wait-For 20 { Named 'msedge.exe' | Where-Object { $_.CommandLine -like '*--app=*' -and $_.CommandLine -like "*127.0.0.1:$port*" } | Select-Object -First 1 }
+        $window = Wait-For 20 { App-Windows | Select-Object -First 1 }
         if (-not $window) { throw 'no Edge window' }
         $dir = if ($window.CommandLine -match '--user-data-dir="?([^"]+?)"?(\s--|$)') { $Matches[1] } else { '?' }
         $leaf = Split-Path $dir -Leaf
@@ -184,11 +184,12 @@ function Open-WithKeys {
     [bool](Wait-For 30 { Listening 4721 })
 }
 function Message { Get-Process $identity.window, $identity.program -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq $identity.name } | Select-Object -First 1 }
-function Windows-Of($port) { @(Named 'msedge.exe' | Where-Object { $_.CommandLine -like '*--app=*' -and $_.CommandLine -like "*127.0.0.1:$port*" }) }
+# This version's window opens the open page in the data folder, and 0.1.9's opened the address.
+function App-Windows { @(Named 'msedge.exe' | Where-Object { $_.CommandLine -like '*--app=*' -and ($_.CommandLine -like '*open.html*' -or $_.CommandLine -like '*127.0.0.1:4721*') }) }
 # As a person closes it, with its close button.
-function Close-Window($port) {
-    foreach ($p in (Windows-Of $port)) { [void](Get-Process -Id $p.ProcessId).CloseMainWindow() }
-    [bool](Wait-For 20 { -not (Windows-Of $port) })
+function Close-Window {
+    foreach ($p in (App-Windows)) { [void](Get-Process -Id $p.ProcessId).CloseMainWindow() }
+    [bool](Wait-For 20 { -not (App-Windows) })
 }
 Step 'A, the move' {
     New-Item -ItemType Directory -Force -Path (Split-Path $installed) | Out-Null
@@ -210,7 +211,7 @@ Step 'A, the move' {
         Stop-Process -Id $box.Id -Force
     }
 
-    $closed = Close-Window 4721
+    $closed = Close-Window
     Note 'A, closing the window removes its mark' ($closed -and [bool](Wait-For 20 { -not (Test-Path "$($profileDir.FullName)\lockfile") })) "window closed: $closed"
     Open-Store
     $moved = Wait-For 40 { (Test-Path "$own\token") -and (Listening 4721) }
@@ -227,22 +228,26 @@ Step 'A, the move' {
 No-Terminal 'A'
 Stop-Shell 4721
 Stop-Browsers
+$launcher = "$(Split-Path $installed)\$($identity.window).exe"
 Step 'A, the old program afterwards' {
     Copy-Item $Program $installed -Force
-    $r = Run $installed 'open -addr 127.0.0.1:4721'
+    Copy-Item $Windowed $launcher -Force
+    $r = Run $launcher 'open -addr 127.0.0.1:4721'
     [void](Wait-For 30 { Listening 4721 })
     $service = Shells | Where-Object { $_.CommandLine -like '*serve*' } | Select-Object -First 1
     Note "A, the installer's next version goes on with the moved data" ($service.CommandLine -like "*.$($identity.data)*" -and -not (Test-Path "$local\token")) "$($service.CommandLine)"
     No-Terminal "A, the installer's next version"
 
     # A shortcut to 0.1.9 that someone keeps on the taskbar opens the command-line program, minimised. Windows makes
-    # its terminal before the program runs: it has to be gone at once.
+    # its terminal before the program runs: it has to be gone at once, and a message says to open it from its icon.
     Stop-Shell 4721
     Stop-Browsers
     $before = [Terminals]::Open
     Start-Process $installed 'open -addr 127.0.0.1:4721' -WindowStyle Minimized
     $gone = Wait-For 5 { [Terminals]::Open -le $before -and (Get-Terminals) }
-    Note "A, an old shortcut's terminal closes at once" ([bool]$gone -and [bool](Wait-For 30 { Listening 4721 })) "$gone"
+    $box = Wait-For 20 { Message }
+    if ($box) { Shot 'A-old-shortcut'; Stop-Process -Id $box.Id -Force }
+    Note "A, an old shortcut's terminal closes at once, and it says why" ([bool]$gone -and [bool]$box) "$gone"
 }
 # The move again from the start, five times. The first time a file in the folder stays open for a while, as the
 # old program's log does until it has ended.
@@ -255,8 +260,8 @@ Step 'A, the move again' {
         if (@(Get-ChildItem $local -Force -ErrorAction SilentlyContinue).Count) { throw "time ${n}: $local is not empty" }
         if (-not (Wait-For 20 { try { if (Test-Path $local) { Remove-Item $local }; [IO.Directory]::Move($own, $local); $true } catch { $false } })) { throw "time ${n}: not moved back" }
         [void](Run $installed 'open -addr 127.0.0.1:4721')
-        if (-not (Wait-For 30 { (Listening 4721) -and (Windows-Of 4721) -and (Get-ChildItem $local -Directory -Filter 'window-*' | Where-Object { Test-Path "$($_.FullName)\lockfile" }) })) { throw "time ${n}: the installer's ytre did not open" }
-        [void](Close-Window 4721)
+        if (-not (Wait-For 30 { (Listening 4721) -and (App-Windows) -and (Get-ChildItem $local -Directory -Filter 'window-*' | Where-Object { Test-Path "$($_.FullName)\lockfile" }) })) { throw "time ${n}: the installer's ytre did not open" }
+        [void](Close-Window)
         [void](Wait-For 20 { -not (Get-ChildItem $local -Directory -Filter 'window-*' | Where-Object { Test-Path "$($_.FullName)\lockfile" }) })
         $held = if ($n -eq 1) { [IO.File]::Open("$local\held", 'Create', 'ReadWrite', 'None') }
         Open-Store
@@ -285,12 +290,12 @@ Step 'new, no data before' {
     if (-not (Wait-For 20 { try { [IO.Directory]::Move($own, $aside); $true } catch { $false } })) { throw 'the data is in use' }
     $keys = Open-WithKeys
     if (-not $keys) { Open-Store }
-    if (-not (Wait-For 40 { (Listening 4721) -and (Test-Path "$own\token") -and (Windows-Of 4721) })) { throw 'not open' }
+    if (-not (Wait-For 40 { (Listening 4721) -and (Test-Path "$own\token") -and (App-Windows) })) { throw 'not open' }
     $h = @{ Authorization = "Bearer $(([IO.File]::ReadAllText("$own\token")).Trim())" }
     $first = Invoke-RestMethod 'http://127.0.0.1:4721/shell/apps' -Headers $h -TimeoutSec 30
     Start-Sleep 8; Shot 'new'
     $front = Get-CimInstance Win32_Process -Filter "ProcessId=$([Pkg]::InFront())"
-    $inFront = $front.Name -eq 'msedge.exe' -and $front.CommandLine -like '*127.0.0.1:4721*'
+    $inFront = $front.Name -eq 'msedge.exe' -and $front.CommandLine -like '*--app=*open.html*'
     # The ARM64 runner is behind Windows' own setup page, where the Start menu doesn't open.
     Note 'new, opened with the keyboard, its window is in front' $(if ($keys) { $inFront }) "by the keys: $keys, in front: $($front.Name)"
     Note 'new, it starts with apps alone' (-not $first.parts.creator -and -not @($first.parts.agents).Count -and $first.parts) ($first.parts | ConvertTo-Json -Compress)
@@ -311,12 +316,14 @@ Step 'B, data outside AppData' {
     Note 'B, data outside AppData, opens from the Start menu' $true ''
     Check-Shell 'B, data outside AppData' 4721 $own $own
 }
+# What the launcher had the open page open on, as the shell logs it: the names, never what they hold.
+function Opened($what) { (Test-Path "$own\shell.log") -and ((Get-Content -Raw "$own\shell.log") -match "next opening.*on=$what") }
 Step 'B, a webapps: link' {
     Stop-Browsers
     Start-Process "$($identity.scheme):https://apps.example.invalid/probe.webapp"
-    $page = Wait-For 25 { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*127.0.0.1:4721/*add=*' } | Select-Object -First 1 }
+    $said = Wait-For 25 { (Opened 'add') -and (App-Windows) }
     Start-Sleep 5; Shot 'B-link'
-    Note 'B, a webapps: link opens ytre on the offer' ([bool]$page) "$($page.Name)"
+    Note 'B, a webapps: link opens ytre on the offer' ([bool]$said) "
 }
 Step 'B, a .webapp file' {
     Stop-Browsers
@@ -324,9 +331,9 @@ Step 'B, a .webapp file' {
     $file = "$env:USERPROFILE\msix-probe\probe.webapp"
     Invoke-WebRequest "http://127.0.0.1:4721/shell/apps/$appId/package" -Headers @{ Authorization = "Bearer $token" } -OutFile $file -UseBasicParsing
     Start-Process $file
-    $page = Wait-For 25 { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*127.0.0.1:4721/*offer=*' } | Select-Object -First 1 }
+    $said = Wait-For 25 { (Opened 'offer') -and (App-Windows) }
     Start-Sleep 5; Shot 'B-file'
-    Note 'B, a .webapp file opens ytre on the offer' ([bool]$page) "$($page.Name)"
+    Note 'B, a .webapp file opens ytre on the offer' ([bool]$said) "
 }
 No-Terminal 'B, opening, an agent, a link and a file'
 
@@ -335,14 +342,14 @@ Step 'update' {
     Stop-Browsers
     Stop-Shell 4721 # it counts a tab of the link above as use
     Open-Store
-    if (-not (Wait-For 40 { (Listening 4721) -and (Windows-Of 4721) })) { throw 'not open' }
+    if (-not (Wait-For 40 { (Listening 4721) -and (App-Windows) })) { throw 'not open' }
     $before = [IO.File]::ReadAllText("$own\token")
     $said = 'accepted'
     try { Add-AppxPackage -Path $Second -DeferRegistrationWhenPackagesAreInUse } catch { $said = ($_.Exception.Message -split "`n")[0] }
     Note 'update, with the window open' ($said -eq 'accepted' -and (Listening 4721)) "Windows: $said, still runs: $(Listening 4721), version $((Get-AppxPackage -Name $identity.package).Version)"
     Start-Sleep 60
     Note 'ytre stays while its window is open' (Listening 4721) ''
-    $closed = Close-Window 4721
+    $closed = Close-Window
     $at = Get-Date
     Start-Sleep 60
     $early = -not (Listening 4721)
@@ -431,15 +438,15 @@ Step 'uninstall' {
     Note 'uninstall and the data in AppData' $null "in the package's folder: $(Test-Path "$cache\token"), in AppData itself: $(Test-Path "$local\token")"
 }
 
-# The same from the installer's two programs: the Start menu's, then the one for the command line.
+# The same from the installer's two programs: the Start menu's, then the one for the command line, in this terminal.
 Step "the installer's version, agents at work" {
     Copy-Item $Program $installed -Force
-    Copy-Item $Windowed "$(Split-Path $installed)\$($identity.window).exe" -Force
-    Start-Process "$(Split-Path $installed)\$($identity.window).exe" 'open -addr 127.0.0.1:4721'
+    Copy-Item $Windowed $launcher -Force
+    Start-Process $launcher 'open -addr 127.0.0.1:4721'
     Agents-Work 'installed version' @($claudeCode, $codex)
     Stop-Shell 4721
     Stop-Browsers
-    [void](Run $installed 'open -addr 127.0.0.1:4721')
+    Start-Process $installed 'serve -addr 127.0.0.1:4721' -NoNewWindow
     Agents-Work 'from the command line' @($claudeCode, $codex)
 }
 Stop-Shell 4721

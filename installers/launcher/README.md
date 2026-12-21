@@ -1,0 +1,21 @@
+# launcher
+
+The program a person opens: from the Start menu, the Dock, the applications menu, a `.webapp` file or a link of the distribution's scheme. A build names it after the distribution's `window` (internal/identity), beside the program that serves.
+
+It proves to the shell at the profile's address that it holds the profile's token, and starts the program beside it with `serve` when nothing answers. It then opens the profile's open page, `open.html` in the data folder, in an app window of the first installed Chrome, Edge, Chromium, Brave or Vivaldi, with a profile of the window's own in the data folder. With none of those, or with `-browser`, the system's own opener gives the page to the default browser. A file or a link opens on what it offers, to install at the person's word.
+
+The shell decides what to start and open ([shell.Open](../../internal/shell/serve.go)), and this program starts it ([programs.go](programs.go)).
+
+**Promises**
+
+- A browser comes only from its system installation path, never from PATH or a registry command.
+- No secret is on a command line: the window and the opener get the open page's address alone.
+- A window or opener gets the desktop's settings, and none of the shell's, connectors' or agent runtimes' credentials.
+- The shell it starts outlives it. On Windows it opens no terminal.
+- A link of an earlier version, with `open` before what it opens, still opens.
+
+**Relies on** the shell for the token check, the handover to a newer program and the open page, and on the system's opener for the default browser.
+
+**Doesn't** start a shell for an address other than loopback, or keep a window's profile outside the data folder.
+
+**Proved by** `launcher_test.go` (the browsers, the window's command, the opener, the arguments), [window_test.go](../../internal/shell/window_test.go) in the shell (what opens, and starting the shell), and [open.ps1](../windows/open.ps1) on Windows.

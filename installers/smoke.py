@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Event, Thread
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from identity import read
 
@@ -82,7 +82,9 @@ def check(program, work, data, app, child, addr):
         if result.get("error") or result.get("name") != name:
             raise SystemExit("The menu entry did not take its new name.")
     if sys.platform.startswith("linux"):
-        # Exercise automatic fallback and explicit tab launches without starting a browser.
+        # The launcher beside the program, without a display or a browser: the system's opener gets the open page,
+        # which says what it opens on and signs in exactly once.
+        launcher = Path(program).resolve().parent / IDENTITY["window"]
         opener = work / "xdg-open"
         opener.write_text(r'''#!/bin/sh
 test -z "$ANTHROPIC_API_KEY" && test "$BROWSER" = preferred || exit 1
@@ -91,20 +93,24 @@ printf '%s\n' "$1" > "$0.url"
         opener.chmod(0o700)
         env = dict(os.environ, PATH=str(work) + ":" + os.environ["PATH"], DISPLAY="", WAYLAND_DISPLAY="",
                    BROWSER="preferred", ANTHROPIC_API_KEY="not-for-browser")
-        for args, suffix in (([], ""), (["-browser", "-app", app], "&app=" + app),
-                             ([IDENTITY["scheme"] + ":example"], "&add=" + IDENTITY["scheme"] + "%3Aexample")):
-            subprocess.run([program, "open", "-data", data, "-addr", addr, *args],
-                           check=True, timeout=30, env=env)
-            page = (work / "xdg-open.url").read_text()
-            match = re.fullmatch(re.escape("http://" + addr + "/#launch=") + "([0-9a-f]{64})" + re.escape(suffix) + "\n", page)
-            if not match:
-                raise SystemExit("Invalid browser launch address.")
+        open_page = Path(os.path.abspath(data)) / "open.html"
+        for args, then in (([], ""), (["-browser", "-app", app], "app=" + app),
+                           ([IDENTITY["scheme"] + ":example"], "add=" + IDENTITY["scheme"] + "%3Aexample")):
+            subprocess.run([launcher, "open", "-data", data, "-addr", addr, *args], check=True, timeout=30, env=env)
+            page = urlsplit((work / "xdg-open.url").read_text().strip())
+            if page.scheme != "file" or unquote(page.path) != str(open_page) or page.query or page.fragment:
+                raise SystemExit("The launcher didn't open the open page.")
+            script = re.search(r"location\.replace\((\"[^\"]*\")\)", open_page.read_text())
+            target = json.loads(script[1]) if script else ""
+            match = re.fullmatch(re.escape("http://" + addr + "/#launch=") + "([0-9a-f]{64})(?:&(.*))?", target)
+            if not match or (match[2] or "") != then:
+                raise SystemExit("The open page doesn't open on what the launcher said.")
             for status in (200, 401):
                 conn = HTTPConnection(addr, timeout=10)
                 try:
                     conn.request("POST", "/shell/launch", headers={"Authorization": "Bearer " + match[1]})
                     if conn.getresponse().status != status:
-                        raise SystemExit("The browser ticket did not work exactly once.")
+                        raise SystemExit("The open page didn't sign in exactly once.")
                 finally:
                     conn.close()
 

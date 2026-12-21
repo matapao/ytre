@@ -28,7 +28,7 @@ read only as far as you need.
 | [internal/identity](internal/identity/README.md), [distributions](distributions/webapps.sh/README.md) | What a build is called, and where it is found |
 | [internal/hubconfig](internal/hubconfig/README.md), [deploy](deploy/README.md) | What each service may say on a hub, and how to set one up |
 | [internal/jsonutil](internal/jsonutil/README.md), [internal/textutil](internal/textutil/README.md) | Strict JSON, and short text for display |
-| [installers](installers/README.md) | What people download |
+| [installers](installers/README.md), [installers/launcher](installers/launcher/README.md) | What people download, and the program they open it with |
 
 ## Guides
 

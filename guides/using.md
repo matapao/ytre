@@ -3,12 +3,12 @@
 ## Install and open
 
 Install a distribution, such as [WebApps from webapps.sh](../distributions/webapps.sh/README.md), or
-[run ytre from source](../README.md#run-from-source). Each opens in its own window when possible. Otherwise, it opens
-at a local address in your default browser. The first time, it asks what you
+[run ytre from source](../README.md#run-from-source). An installed one opens in its own window when possible.
+Otherwise, it opens in your default browser. The first time, it asks what you
 want to call it, and its icon on the computer takes that name. You can change it in **Settings**.
 
 The window uses a separate profile in an installed Chrome, Edge, Chromium, Brave or Vivaldi.
-To open a regular tab, run the program with `open -browser`. Closing the window leaves the service running.
+To open a regular tab, run its launcher with `-browser`. Closing the window leaves the service running.
 
 The program signs its window in through a page in the data folder that only your computer account can read.
 Use separate accounts on a shared computer. Any other browser shows a code: open **Settings → Other devices →

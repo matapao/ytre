@@ -31,7 +31,7 @@ WEBAPPS = ROOT / "distributions/webapps.sh"
 WEBAPPS_NAMES = {
     "macos download": "WebApps.dmg",
     "macos app": "WebApps.app",
-    "macos program": "webapps-shell",
+    "macos programs": {"webapps-shell", "WebApps"},
     "macos name": "WebApps",
     "macos bundle": "sh.webapps.shell",
     "macos image": "sh.webapps.shell.dmg",
@@ -104,8 +104,9 @@ esac
 
         app, = (p for p in (kept / "image").iterdir() if p.name.endswith(".app"))
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-        program, = (app / "Contents/Helpers").iterdir()
-        assert f"Contents/Helpers/{program.name}" in (kept / "launcher").read_text()
+        programs = {p.name for p in (app / "Contents/Helpers").iterdir()}
+        window = identity.read(distribution)["window"]
+        assert f"Contents/Helpers/{window}" in (kept / "launcher").read_text() and window in programs
         assert [t["UTTypeIdentifier"] for t in info["UTExportedTypeDeclarations"]] == ["sh.webapps.app"]
 
         defines = dict(line.split("=", 1) for line in (kept / "defines").read_text().splitlines())
@@ -123,7 +124,7 @@ esac
         return {
             "macos download": image,
             "macos app": app.name,
-            "macos program": program.name,
+            "macos programs": programs,
             "macos name": info["CFBundleName"],
             "macos bundle": info["CFBundleIdentifier"],
             "macos image": info["CFBundleIdentifier"] + ".dmg",
@@ -442,7 +443,7 @@ esac
             arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
             script.write_text(linux_installer(ARCH=arch))
             with script.open("ab") as output, tarfile.open(mode="w:gz", fileobj=output) as archive:
-                for name in ("webapps-shell", "icon.png"):
+                for name in ("webapps-shell", "WebApps", "icon.png"):
                     archive.addfile(tarfile.TarInfo(name))
             for name in ("xdg-mime", "update-mime-database", "update-desktop-database"):
                 (home / name).symlink_to("/bin/true")

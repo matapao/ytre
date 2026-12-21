@@ -228,7 +228,13 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           sh dist/webapps-shell-*-linux-"$ARCH".run --yes
-          test -f ~/.local/share/applications/webapps-shell.desktop
+          menu=~/.local/share/applications/webapps-shell.desktop
+          test -f "$menu"
+          test -x ~/.local/opt/webapps-shell/WebApps
+          # The menu entry of a version before the launcher is still its own, and opens the launcher once updated.
+          sed -i "s|^Exec=.*|Exec=\"$HOME/.local/opt/webapps-shell/webapps-shell\" open %u|" "$menu"
+          sh dist/webapps-shell-*-linux-"$ARCH".run --yes
+          grep -Fxq "Exec=\"$HOME/.local/opt/webapps-shell/WebApps\" open %u" "$menu"
           installers/smoke.sh ~/.local/bin/webapps-shell
       - name: An app's own installer over it, run, and uninstalled
         env:
@@ -237,7 +243,7 @@ jobs:
           sh carried/demo-*-linux-"$ARCH".run --yes
           test -f ~/.local/opt/webapps-shell/apps/demo/app.json
           # One WebApps, updated: its one menu entry opens WebApps, and the app has none of its own.
-          grep -Fxq "Exec=\"$HOME/.local/opt/webapps-shell/webapps-shell\" open %u" ~/.local/share/applications/webapps-shell.desktop
+          grep -Fxq "Exec=\"$HOME/.local/opt/webapps-shell/WebApps\" open %u" ~/.local/share/applications/webapps-shell.desktop
           test ! -e ~/.local/opt/webapps-shell/apps/demo/.env
           test ! -e ~/.local/opt/webapps-shell/apps/demo/.git
           test ! -e ~/.local/share/applications/demo.desktop

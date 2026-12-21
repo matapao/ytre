@@ -14,9 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -181,7 +179,7 @@ func Serve(ctx context.Context, o Options) error {
 		slog.Info("MCP (Streamable HTTP)", "url", "http://"+o.Addr+"/mcp")
 		slog.Info("approvals API", "url", "http://"+o.Addr+"/boxes", "askedInClient", o.AskIn)
 		slog.Info("data", "folder", o.Data)
-		if page, err := OpenPage(o.Data, nil); err == nil {
+		if page, err := OpenPage(o.Data); err == nil {
 			slog.Info("Open "+identity.This.Name, "page", page)
 		}
 		if packaged() && !o.Stdio {
@@ -227,22 +225,31 @@ func Serve(ctx context.Context, o Options) error {
 
 // ------------------------------------------------------------- open ---
 
-// Open makes sure a shell answers at addr, starting one in the background
-// when none does, and opens a dedicated window where available.
+// Programs starts what opening a shell takes: the shell itself, a window and
+// the default browser. This package starts none of them: the launcher in
+// installers does.
+type Programs interface {
+	// Server is the program file that serves, the one Serve starts.
+	Server() string
+	// Serve starts Server with args, and env added to the caller's own
+	// environment, apart from the caller so that it outlives it, writing what
+	// it says to log.
+	Serve(args, env []string, log *os.File) error
+	// Window opens page in a window of its own, with a browser profile in
+	// data (WindowProfile), and says whether one opened.
+	Window(data, page string) bool
+	// Browse opens page in the default browser.
+	Browse(page string) error
+}
+
+// Open makes sure a shell answers at addr, having p start one when none
+// does, and has p open its open page: in a window of its own when window is
+// set and a browser opens one, and in the default browser otherwise.
 //
 // With what, a package file or an address (a package's, a catalogue's, a
 // webapps: link) opened with ytre, it opens on what that offers, to install
 // at the person's word.
-func Open(ctx context.Context, addr, data, app, what string) error {
-	return open(ctx, addr, data, app, what, true)
-}
-
-// OpenBrowser explicitly uses the person's default browser.
-func OpenBrowser(ctx context.Context, addr, data, app, what string) error {
-	return open(ctx, addr, data, app, what, false)
-}
-
-func open(ctx context.Context, addr, data, app, what string, window bool) error {
+func Open(ctx context.Context, addr, data, app, what string, window bool, p Programs) error {
 	if !localAddr(addr) {
 		return errors.New(identity.Say("{product} opens at a loopback address only"))
 	}
@@ -262,8 +269,7 @@ func open(ctx context.Context, addr, data, app, what string, window bool) error 
 	// Only the serving process installs bundled updates, before it loads
 	// tools: a shell already running steps down for them (launch.go), and
 	// for the program that replaced its own.
-	me := launcher{}
-	_, me.program = thisProgram()
+	me := launcher{program: programPrint(p.Server())}
 	pending, _ := shippedApps(data, nil, nil) // what can't be read is the shell's to say as it starts
 	me.update = len(pending) > 0
 	launch := func(ctx context.Context) error {
@@ -294,27 +300,17 @@ func open(ctx context.Context, addr, data, app, what string, window bool) error 
 		}
 	}
 	if err != nil {
-		self, err := os.Executable()
-		if err != nil {
-			return err
-		}
 		logf, _ := os.OpenFile(filepath.Join(data, "shell.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // the log in the shell's data folder
-		// The shell itself, started to outlive this command.
-		// Only this executable, with fixed flags and separate arguments, can be launched.
-		// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
-		cmd := exec.CommandContext(context.WithoutCancel(ctx), self, "serve", "-addr", addr, "-data", data) //nolint:gosec // the shell's own program
-		if fromEnv != "" {
-			cmd.Env = append(os.Environ(), "WEBAPPS_SHELL_APPROVER_TOKEN="+fromEnv)
-		}
 		if logf != nil {
 			defer func() { _ = logf.Close() }()
-			cmd.Stdout, cmd.Stderr = logf, logf
 		}
-		detach(cmd)
-		if err := cmd.Start(); err != nil {
+		var env []string
+		if fromEnv != "" {
+			env = []string{"WEBAPPS_SHELL_APPROVER_TOKEN=" + fromEnv}
+		}
+		if err := p.Serve([]string{"serve", "-addr", addr, "-data", data}, env, logf); err != nil {
 			return err
 		}
-		_ = cmd.Process.Release()
 		wait, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		for {
@@ -333,13 +329,14 @@ func open(ctx context.Context, addr, data, app, what string, window bool) error 
 			time.Sleep(200 * time.Millisecond)
 		}
 	}
-	// The open page signs the window in. Without a browser that opens one, the default browser opens it.
-	fragment := url.Values{}
+	// The open page signs the window in, and opens on what the shell wrote
+	// into it. Without a browser that opens a window, the default browser opens it.
+	then := url.Values{}
 	if app != "" {
 		if !appID.MatchString(app) || app == "shell" {
 			return fmt.Errorf("no app has the id %q", app)
 		}
-		fragment.Set("app", app)
+		then.Set("app", app)
 	}
 	switch st, err := os.Stat(what); {
 	case what == "":
@@ -349,18 +346,21 @@ func open(ctx context.Context, addr, data, app, what string, window bool) error 
 		if err != nil {
 			return err
 		}
-		fragment.Set("offer", id)
+		then.Set("offer", id)
 	default:
-		fragment.Set("add", what)
+		then.Set("add", what)
 	}
-	page, err := OpenPage(data, fragment)
+	if err := reachShell(ctx, client, addr, tok, data, launcher{opens: then}); err != nil {
+		return err
+	}
+	page, err := OpenPage(data)
 	if err != nil {
 		return err
 	}
-	if window && openWindow(ctx, data, page) {
+	if window && p.Window(data, page) {
 		return nil
 	}
-	return browse(ctx, page)
+	return p.Browse(page)
 }
 
 // webAppsAt says whether a ytre page answers at addr: one of another data
@@ -412,27 +412,6 @@ func offerFile(ctx context.Context, client *http.Client, addr, tok, file string)
 		return "", fmt.Errorf("%s isn't an app %s installs: %s", filepath.Base(file), identity.This.Name, got.Error)
 	}
 	return got.Offer.ID, nil
-}
-
-func browse(ctx context.Context, page string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.CommandContext(ctx, "open", page) //nolint:gosec // the shell's own address, opened in the person's browser
-	case "windows":
-		cmd = exec.CommandContext(ctx, "rundll32", "url.dll,FileProtocolHandler", page) //nolint:gosec // the shell's own address, as above
-	default:
-		cmd = exec.CommandContext(ctx, "xdg-open", page) //nolint:gosec // the shell's own address, as above
-	}
-	// System openers may need to find the person's preferred browser.
-	cmd.Env = windowEnv(os.Environ())
-	if path, ok := os.LookupEnv("PATH"); ok {
-		cmd.Env = append(cmd.Env, "PATH="+path)
-	}
-	if browser := os.Getenv("BROWSER"); browser != "" && runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		cmd.Env = append(cmd.Env, "BROWSER="+browser)
-	}
-	return cmd.Run()
 }
 
 // The kernel releases the profile on close, including after a crash. Never

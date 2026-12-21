@@ -7,6 +7,7 @@ A build takes its names and icons from a [distribution](../distributions/webapps
 | | |
 |---|---|
 | [build.sh](build.sh) | all targets, and `program` for a server |
+| [launcher](launcher/README.md) | the program a person opens, which starts the program that serves and opens its window |
 | [macos](macos), [windows](windows), [linux](linux), [icon](icon) | what each system's installer is made of |
 | [msix](msix) | the Windows package for the Microsoft Store, made by [pack.py](msix/pack.py) on any system, and its test |
 | [raspberrypi](raspberrypi) | the card, as layers for Raspberry Pi's own image tool, run in a container by [make.sh](raspberrypi/make.sh) |
