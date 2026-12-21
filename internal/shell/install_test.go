@@ -98,6 +98,10 @@ func TestRejectedInstallRestoresHistory(t *testing.T) {
 	folder := filepath.Join(e.data, "incoming")
 	backupWrite(t, filepath.Join(folder, "app.json"), `{"id":"demo"}`)
 	backupWrite(t, filepath.Join(folder, "index.html"), "new")
+	// What the old folder holds that is no app's is still there after a
+	// rollback, though one of its name was set aside before.
+	backupWrite(t, filepath.Join(appDir(e.data, "demo"), ".claude", "settings.json"), "mine")
+	backupWrite(t, filepath.Join(revDir(e.data, "demo"), "aside", ".claude", "settings.json"), "first")
 	late := errors.New("metadata write failed")
 	revMu.Lock()
 	err := replaceAll(e.data, "demo", []string{folder}, func() error {
@@ -117,6 +121,7 @@ func TestRejectedInstallRestoresHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
+	backupCheck(t, filepath.Join(appDir(e.data, "demo"), ".claude", "settings.json"), "mine")
 	if m := metaOf(e.data, "demo"); m.Locked || m.Kind != "folder" || exists(sealFile(e.data, "demo")) {
 		t.Fatalf("settings or seal survived rollback: %+v", m)
 	}

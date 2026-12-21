@@ -16,13 +16,14 @@ import (
 // the versions log's length, verification record and app settings. Blobs are
 // immutable. An interrupted commit may leave blobs no version names, but it
 // must not move the newest version. A journal from an earlier release has no
-// Log: the history folder stays as it is.
+// Log, and History says if the history folder was there: if not, it goes.
 type checkpoint struct {
-	Had    []bool
-	Meta   appMeta
-	Seal   []byte
-	Log    *int64 `json:",omitempty"` // -1 for none
-	Folder bool   `json:",omitempty"` // the history's folder was there
+	Had     []bool
+	Meta    appMeta
+	Seal    []byte
+	History bool   `json:",omitempty"` // an earlier release's Folder
+	Log     *int64 `json:",omitempty"` // -1 for none
+	Folder  bool   `json:",omitempty"` // the history's folder was there
 }
 
 func transactionPaths(data, id string) []string {
@@ -51,13 +52,17 @@ func saveCheckpoint(data, id string, had []bool) (checkpoint, error) {
 }
 
 func (cp checkpoint) restore(data, id string) error {
-	if len(cp.Had) != 4 && cp.Log != nil {
-		if !cp.Folder {
+	if len(cp.Had) != 4 {
+		switch {
+		case cp.Log == nil && cp.History:
+		case cp.Log == nil || !cp.Folder:
 			if err := os.RemoveAll(revDir(data, id)); err != nil {
 				return err
 			}
-		} else if err := restoreLog(data, id, *cp.Log); err != nil {
-			return err
+		default:
+			if err := restoreLog(data, id, *cp.Log); err != nil {
+				return err
+			}
 		}
 	}
 	if cp.Seal == nil {
@@ -119,13 +124,6 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 	if err := recoverUpdate(data, id); err != nil {
 		return err
 	}
-	// A new folder in place of the app's, with its history kept: what the
-	// old one held that is no app's is set aside with that history.
-	if len(src) < 4 && src[0] != "" {
-		if err := setAside(data, id); err != nil {
-			return err
-		}
-	}
 	dest := transactionPaths(data, id)[:len(src)]
 	had := make([]bool, len(src))
 	for i, p := range dest {
@@ -169,6 +167,13 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 	}
 	if err := finish(); err != nil {
 		return fail(err)
+	}
+	// A new folder in place of the app's, with its history kept: what the
+	// old one held that is no app's is set aside with that history.
+	if len(src) < 4 && src[0] != "" && had[0] {
+		if err := setAside(data, id, dest[0]+".previous"); err != nil {
+			return fail(err)
+		}
 	}
 	if len(src) == 4 && src[0] == "" {
 		if err := writeAtomic(file, []byte("deleted")); err != nil {

@@ -296,4 +296,13 @@ func TestJournalFromBefore(t *testing.T) {
 	if lines, err := readLog(e.data, "demo"); err != nil || len(lines) != 1 {
 		t.Fatalf("the versions: %v %+v", err, lines)
 	}
+	// A first install cut off: the history folder it made goes.
+	backupWrite(t, filepath.Join(revDir(e.data, "fresh"), "HEAD"), "ref: refs/heads/main\n")
+	backupWrite(t, journal(e.data, "fresh"), `{"Had":[false],"Meta":{},"Seal":null,"History":false}`)
+	if err := recoverUpdates(e.data); err != nil {
+		t.Fatal(err)
+	}
+	if exists(revDir(e.data, "fresh")) || exists(journal(e.data, "fresh")) {
+		t.Fatal("a cut-off first install left its history folder or journal")
+	}
 }

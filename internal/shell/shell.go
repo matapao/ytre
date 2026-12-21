@@ -691,15 +691,15 @@ func bareRepository(dir string) bool {
 	return err == nil && !head.IsDir()
 }
 
-// setAside moves what a name that starts with a dot holds out of the app's
-// own folder, where nothing dotted is the app's (it is never served, kept in a
-// version or copied), to aside in the app's history folder, which goes with
-// the app: a repository or a driver's settings among them would be taken as
-// more than files. An app installed from a folder before kept them, and a
-// driver may write them. What was set aside first stays: a later one of the
-// same name, a driver's, goes.
-func setAside(data, id string) error {
-	dir, to := appDir(data, id), filepath.Join(revDir(data, id), "aside")
+// setAside moves what a name that starts with a dot holds out of dir, the
+// app's own folder or the one a new folder replaced, where nothing dotted is
+// the app's (it is never served, kept in a version or copied), to aside in the
+// app's history folder, which goes with the app: a repository or a driver's
+// settings among them would be taken as more than files. An app installed from
+// a folder before kept them, and a driver may write them. What was set aside
+// first stays: a later one of the same name, a driver's, goes. revMu is held.
+func setAside(data, id, dir string) error {
+	to := filepath.Join(revDir(data, id), "aside")
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
