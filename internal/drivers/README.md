@@ -2,7 +2,7 @@
 
 Starts the drivers ytre coordinates for gen and reports what they do. A driver is an agent runtime on the computer, Claude Code or Codex, run from the program at the path the person gives in Settings. ytre looks for no program anywhere else.
 
-Each turn goes to the first driver, in the person's order, whose program is at its path; a session goes on with the driver that started it ([runtimes.go](runtimes.go)). An app names gen and never learns which driver answered; the person sees it in their own turns.
+Each turn goes to the driver the person chose for it, or to the first, in the person's order, whose program is at its path; a session goes on with the driver that started it ([runtimes.go](runtimes.go)). An app names gen and never learns which driver answered; the person sees it in their own turns.
 
 It also says which MCP servers a driver the person turned on reaches, from the driver's own config: Claude Code's settings file, or what `codex mcp list --json` prints when run from the path in Settings ([servers.go](servers.go)). It starts nothing else to find out, and the shell copies the keys without showing them. It names the files and folders a driver reads in the folder it works in, which the shell keeps out of an app's folders. No package outside this one names a driver.
 
@@ -12,6 +12,7 @@ It starts the program headless. The prompt goes in on its input, and its events 
 |---|---|---|
 | **ytre's MCP server** | in an MCP config file in the run's folder, with the turn's token as a bearer token | by `-c` settings, with the token in an environment variable they name |
 | **ytre's tools** | allowed | approved |
+| **Publishing on its maker's site** | its tools for it are withheld | it has none here |
 | **Instructions** | in a file | before the prompt |
 | **Model and session** | as asked | as asked |
 | **Partial messages** | in the person's own turns, to show a tool as it starts | none |

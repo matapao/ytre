@@ -44,7 +44,8 @@ func (ts *turns) issuer(spec turnSpec) string {
 }
 
 // pick is the driver a turn of spec goes to: the first in the person's order
-// that can run, or the one that issued its session.
+// that can run, the one the person chose for it, or the one that issued its
+// session.
 func (ts *turns) pick(spec turnSpec) (drivers.Driver, error) {
 	issuer := ""
 	if spec.Session != "" {
@@ -52,7 +53,14 @@ func (ts *turns) pick(spec turnSpec) (drivers.Driver, error) {
 			return drivers.Driver{}, errors.New("this session is not available in this folder")
 		}
 	}
-	return drivers.Pick(ts.s.order(), issuer)
+	if issuer != "" || spec.Runtime == "" || !ts.s.available() {
+		return drivers.Pick(ts.s.order(), issuer)
+	}
+	d, err := drivers.Pick(ts.s.order(), spec.Runtime)
+	if err != nil {
+		return d, errors.New("the one you chose is off or has no program at its path in Settings")
+	}
+	return d, err
 }
 
 func (ts *turns) rememberSession(spec turnSpec, id string) bool {

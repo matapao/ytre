@@ -3,12 +3,12 @@
 import { api, isRecord, listIn, profileKey, stream, text } from "./api.js";
 import { connect, definitions, ready, reviewable, validInput } from "./actions.js";
 import { Conversation, conversationDom, emptyConversation } from "./chat.js";
-import { byId as $, h, icon, nameIsId, refreshTimes, timeEl } from "./dom.js";
+import { byId as $, cardApp, h, icon, nameSaysId, refreshTimes, timeEl } from "./dom.js";
 import { icons } from "./icons.js";
 import { product, w } from "./words.js";
 function appName(app) {
     const name = app.name.replace(/[\p{Cc}\p{Bidi_Control}\u200b\u2028\u2029]/gu, "").trim();
-    return !name ? app.id : nameIsId(name, app.id) ? name : name + " · " + app.id;
+    return !name ? app.id : nameSaysId(name, app.id) ? name : name + " · " + app.id;
 }
 /** Capture the values at display time. No later change to a proposal can add or replace a field. */
 export function actionFields(action, proposal) {
@@ -224,7 +224,7 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
             else
                 resolve("");
             render();
-            review.replaceChildren(h("strong", { text: appName(t.app) }), picker, fields, controls, result);
+            review.replaceChildren(h("strong", { text: cardApp(t.app.id, t.app.name) }), picker, fields, controls, result);
             review.hidden = false;
             actions.setAttribute("aria-expanded", "true");
             (proposal ? review : picker).focus();

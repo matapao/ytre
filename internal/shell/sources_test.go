@@ -326,8 +326,8 @@ func TestAskSource(t *testing.T) {
 	finish("Done")
 }
 
-// With no source on there is no such tool. With one, the driver is told of
-// it, and of the answers' folder. Its arguments are the same either way: the
+// With no source on there is no such tool. With one, its description names
+// the sources. Its arguments are the same either way: the
 // tool is one of ytre's, which it uses without asking.
 func TestSourceToolOffered(t *testing.T) {
 	d := newOpenData(t)
@@ -339,14 +339,13 @@ func TestSourceToolOffered(t *testing.T) {
 			t.Fatal(err)
 		}
 		args := waitFile(t, filepath.Join(e.told, "args"))
-		told := waitFile(t, filepath.Join(e.told, "instructions"))
 		finish("Done")
 		for _, tool := range list.Tools {
 			if tool.Name == readSource {
-				return true, args, told + tool.Description
+				return true, args, tool.Description
 			}
 		}
-		return false, args, told
+		return false, args, ""
 	}
 	if has, args, told := start(); has || strings.Contains(args, readSource) || strings.Contains(args, "--add-dir") || strings.Contains(told, readSource) ||
 		!strings.Contains(args, "--allowedTools\nmcp__webapps\n") {
@@ -354,7 +353,7 @@ func TestSourceToolOffered(t *testing.T) {
 	}
 	e.addSource("Traffic", d.URL+"/api")
 	if has, args, told := start(); !has || !strings.Contains(args, "--allowedTools\nmcp__webapps\n") || strings.Contains(args, "--add-dir") ||
-		!strings.Contains(told, "- Traffic: "+d.URL+"/api") || !strings.Contains(told, "Read them with read_source") {
+		!strings.Contains(told, "- Traffic: "+d.URL+"/api") {
 		t.Fatalf("with one: %s %s", args, told)
 	}
 }

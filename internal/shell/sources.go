@@ -199,9 +199,6 @@ func sourceFor(all []savedSource, address string) (best savedSource, path string
 	return best, path
 }
 
-// sourceRule goes with the tool: it is the one way to a source.
-const sourceRule = " The person saved sources to read from. Read them with read_source, never with your own web access or the terminal."
-
 // addSourceTool gives the person's own turn its sources: those there are as it
 // starts are named, those there are as it calls are read. Long answers go to
 // files in dir. It says whether there are any.

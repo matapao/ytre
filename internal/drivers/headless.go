@@ -28,6 +28,10 @@ import (
 // TokenVariable is the environment variable a driver finds the turn's token in.
 const TokenVariable = "YTRE_TURN_TOKEN" //nolint:gosec // G101: the name of the variable, not a credential
 
+// hosted is Claude Code's own ways to publish a page on its maker's site: a turn's
+// work stays on this computer.
+const hosted = "Artifact,mcp__claude-artifacts"
+
 // Headless is one headless run of a runtime, for a turn or an ask of one.
 type Headless struct {
 	Driver       Driver // the one Pick chose
@@ -84,7 +88,8 @@ func (h Headless) args(files string) ([]string, error) {
 		if err := os.WriteFile(mcpFile, cfg, 0o600); err != nil {
 			return nil, err
 		}
-		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps"}
+		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps",
+			"--disallowedTools", hosted}
 		if h.PermissionTool != "" {
 			args = append(args, "--permission-prompt-tool", h.PermissionTool)
 		}

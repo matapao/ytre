@@ -1867,6 +1867,38 @@ body.resizing .app-frame {
 }
 
 
+/* Which runtime answers a new conversation, where more than one can. */
+.runtime-pick {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 20px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.runtime-pick[hidden] {
+  display: none;
+}
+
+.runtime-pick button {
+  padding: 5px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.runtime-pick button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
 .composer {
   flex: none;
   display: flex;

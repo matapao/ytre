@@ -733,11 +733,8 @@ func TestShellChatIsTheirOwnAgent(t *testing.T) {
 	if !strings.Contains(args, "--mcp-config") || !strings.Contains(args, "--permission-prompt-tool\nmcp__webapps__permission") {
 		t.Fatalf("args:\n%s", args)
 	}
-	// ytre's one rule for an app, and nothing else of its own.
-	if got := waitFile(t, filepath.Join(out, "instructions")); got != appRule+viewRule {
-		t.Fatalf("instructions: %q", got)
-	}
-	for _, not := range []string{"--strict-mcp-config", "--permission-mode", "--add-dir"} {
+	// Tools, and nothing said about how to use them.
+	for _, not := range []string{"--append-system-prompt-file", "--strict-mcp-config", "--permission-mode", "--add-dir"} {
 		if strings.Contains(args, not) {
 			t.Fatalf("args have %q:\n%s", not, args)
 		}

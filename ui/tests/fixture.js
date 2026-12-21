@@ -35,7 +35,7 @@ for (const [name, id, want] of [["Steeper", "steeper", "Steeper"], ["Tea  timer"
 // An approval card takes no name but the id's own: not another alphabet, another direction or another app.
 for (const [name, id, want] of [["Note taker", "note-taker", "Note taker"], ["St\u0435eper", "steeper", "steeper"],
   ["\u202eNotes", "notes", "notes"], ["Notes \u2192 Mail", "evil", "evil"], [undefined, "gone", "gone"],
-  [product, product.toLowerCase(), product.toLowerCase()], [w("creator"), w("creator").toLowerCase(), w("creator").toLowerCase()]]) {
+  ...[product, w("chat"), w("creator")].map((own) => [own, own.toLowerCase(), own.toLowerCase() + " (" + w("kindApp") + ")"])]) {
   if (cardApp(id, name) !== want) throw new Error("card's app of " + name + " and " + id);
 }
 // Whether an element of root names text whole, alone or among others listed with " · " or ", ".
@@ -826,10 +826,60 @@ async function composer() {
   for (const runtime of ["codex", "claude-code"]) await dialogue(runtime);
   heldInConversation();
   await genConversation();
+  await runtimeChoice();
 }
 
-// A conversation names gen, never a driver: it offers no choice of one, sends none, says of none that it
-// answered, and goes on in its one session, which keeps its turns with the driver that answered the first.
+// With two runtimes that can run, the person chooses who answers before anything is sent. The conversation then
+// goes on with that one, and the next new one starts with it chosen.
+async function runtimeChoice() {
+  const { Conversation } = await import("/shell/js/chat.js?choice");
+  const original = window.fetch, key = "choice-test", sent = [];
+  const could = [["claude-code", "Claude Code", true], ["codex", "Codex", true], ["other", "Other", false]];
+  let output;
+  window.fetch = async (path, init) => {
+    if (path === "/shell/runtimes") return json({ runtimes: could.map(([runtime, name, found]) => ({ runtime, name, on: true, found })), available: true });
+    if (path !== "/shell/turns") return original(path, init);
+    sent.push(JSON.parse(init.body));
+    return new Response(new ReadableStream({ start(controller) { output = controller; } }));
+  };
+  const { root, els } = conversationDom(key);
+  const chat = new Conversation(els, { key, body: { folder: "chat" }, isStopped: () => false, empty: () => document.createElement("p") });
+  document.body.append(root);
+  const picks = () => [...root.querySelectorAll(".runtime-pick:not([hidden]) button")];
+  const emit = (event, data) => output.enqueue(new TextEncoder().encode("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n"));
+  const type = () => { els.input.value = "Help"; els.input.dispatchEvent(new Event("input")); };
+  try {
+    chat.start();
+    await until(() => picks().length === 2, "no choice between the runtimes that can run");
+    type();
+    check(els.send.disabled && !picks().some((b) => b.getAttribute("aria-pressed") === "true"), "sent, or chose, before the person did");
+    picks()[1].click();
+    check(!els.send.disabled && picks()[1].getAttribute("aria-pressed") === "true" && els.input.placeholder === w("askAgent", "Codex"), "the choice did not take");
+    els.send.click();
+    check(sent.length === 1 && sent[0].runtime === "codex" && !sent[0].session, "sent without the choice");
+    emit("turn", { turn: key });
+    emit("done", { ok: true, text: "Ready.", session: "s" });
+    output.close();
+    await until(() => !els.newButton.disabled, "conversation remained locked");
+    check(!picks().length && els.input.placeholder === w("askAgent", "Codex"), "offered to change who answers in the middle");
+    type();
+    els.send.click();
+    check(sent[1].session === "s" && !("runtime" in sent[1]), "the session lost its runtime");
+    emit("done", { ok: true, text: "Ready.", session: "s" });
+    output.close();
+    await until(() => !els.newButton.disabled, "conversation remained locked");
+    els.newButton.click();
+    check(picks()[1]?.getAttribute("aria-pressed") === "true", "the choice was forgotten");
+  } finally {
+    window.fetch = original;
+    localStorage.removeItem(prefix + "runtime");
+    chat.dispose();
+    root.remove();
+  }
+}
+
+// With no more than one runtime a conversation offers no choice and names none, and
+// goes on in its one session, which keeps its turns with the driver that answered the first.
 async function genConversation() {
   // A fresh module, so the unavailable composer above stays as it was.
   const { Conversation } = await import("/shell/js/chat.js?gen");
@@ -1735,7 +1785,7 @@ async function freshHome() {
   await back("", "#to-chat");
   check(query("#to-chat").title === w("chat"), "the assistant kept the other name");
   query("#to-chat").click();
-  await until(() => shows("#composer") && query("#chat-input").placeholder === w("askAgent", w("agent")) && query("#chat-note").hidden, "no assistant");
+  await until(() => shows("#composer") && query("#chat-input").placeholder === w("askAgent", "Claude Code") && query("#chat-note").hidden, "no assistant");
   check(!query('#pane-chat [role="radiogroup"]'), "offered a choice of driver");
   query("#chat-close").click();
   // Off in another window: gone here as well.

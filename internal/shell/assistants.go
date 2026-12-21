@@ -488,6 +488,8 @@ func deployAppDefinition(canReviewNetwork bool) *mcp.Tool {
 	}
 	return &mcp.Tool{Name: "deploy_app", Title: "Change or make an app",
 		Description: "Write files to an app and keep the result as a new version, which the person can go back from. " +
+			"An app is a folder of static files with app.json and index.html. It loads everything from its own folder, by relative paths; " +
+			"the browser blocks other addresses. app_api says what its page can use beyond the browser. " +
 			identity.Say("Give app to change an installed one, or name alone to make a new one ({product} gives it its id). files are written ") +
 			"whole, each by its path in the app (app.json, index.html, and what it loads beside it); remove deletes files. " +
 			"Keep graph and localTools in app.json unchanged. " + network,

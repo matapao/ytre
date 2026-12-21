@@ -141,19 +141,21 @@ export interface AppIdentity {
   installation?: string;
 }
 
-/** Whether an app's id is its name as ids are written, so showing both says nothing more. */
-export const nameIsId = (name: string, id: string): boolean => name.trim().toLowerCase().replace(/\s+/g, "-") === id;
+const asId = (name: string): string => name.trim().toLowerCase().replace(/\s+/g, "-");
 
-/** An app's name, with its id where the name alone could be another app's. */
+/** Whether an app has the id a card or list gives the product itself, or the person's own conversations. */
+const takesOwnName = (id: string): boolean => [product, w("chat"), w("creator")].some((s) => asId(s) === id);
+
+/** Whether an app's name says which app it is: its id as ids are written, and not a name ytre goes by here. */
+export const nameSaysId = (name: string, id: string): boolean => asId(name) === id && !takesOwnName(id);
+
+/** An app's name, with its id where the name alone could be another's. */
 export const appLabel = (app: AppIdentity): string =>
-  !app.name ? app.id : nameIsId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
+  !app.name ? app.id : nameSaysId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
 
-/** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card,
- *  and so does one a card gives the product or the person's own conversations. */
-export function cardApp(id: string, name = ""): string {
-  const own = [product, w("chat"), w("creator")].some((s) => s.toLowerCase() === name.trim().toLowerCase());
-  return nameIsId(name, id) && !own ? name.trim() : id;
-}
+/** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card. */
+export const cardApp = (id: string, name = ""): string =>
+  takesOwnName(id) ? `${id} (${w("kindApp")})` : nameSaysId(name, id) ? name.trim() : id;
 
 /** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict. */
 export function grantButtons(apps: readonly AppIdentity[], granted: readonly string[],
