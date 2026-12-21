@@ -23,7 +23,7 @@ by them, so they never change.
 | --- | --- |
 | The app, its window, the disk image and the menu entry | `WebApps` |
 | The program, and how the installers’ file names start | `webapps-shell` |
-| On Windows, the program the menu entry, links and files open | `WebApps.exe` |
+| The launcher the menu entry, links and files open, beside the program | `WebApps`, and `WebApps.exe` on Windows |
 | macOS bundle | `sh.webapps.shell`, and `sh.webapps.shell.dmg` for the disk image |
 | Windows installer | AppId `webapps-shell`, in `{autopf}\WebApps`, with `WebApps.App` for `.webapp` files |
 | Windows package | `Matapao.WebApps`, for the Microsoft Store |

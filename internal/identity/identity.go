@@ -20,7 +20,7 @@ import (
 type Identity struct {
 	Name        string `json:"name"`        // what people read; the macOS app, the disk image and the menu entry
 	Program     string `json:"program"`     // the program on the command line; on Linux also its folder and its menu entry's file
-	Window      string `json:"window"`      // on Windows, the same program without a console, which the desktop opens
+	Window      string `json:"window"`      // the launcher beside the program, which the desktop, files and links open
 	Stem        string `json:"stem"`        // how the versioned installers' file names start
 	Bundle      string `json:"bundle"`      // the macOS bundle ID, with .dmg for the disk image
 	Setup       string `json:"setup"`       // the Windows installer's AppId

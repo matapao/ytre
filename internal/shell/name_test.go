@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -141,6 +142,38 @@ func TestRenameMenuEntry(t *testing.T) {
 	want := strings.Replace(entry, "Name=Office", "Name=Kontoret", 1)
 	if b, _ := os.ReadFile(file); string(b) != want { //nolint:gosec // the test's own folder
 		t.Fatalf("entry: %s", b)
+	}
+}
+
+// On Linux the installer's menu entry runs the launcher beside the program,
+// and takes the name; one that runs the program itself doesn't.
+func TestNameTheMenuEntry(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("the menu entry is Linux's")
+	}
+	share := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", share)
+	dir := filepath.Join(share, "applications")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, identity.This.Program+".desktop")
+	n := &namer{data: t.TempDir(), exe: "/home/p/.local/opt/office/" + identity.This.Program}
+	for _, runs := range []string{identity.This.Program, identity.This.Window} {
+		entry := "[Desktop Entry]\nType=Application\nName=Office\nExec=\"/home/p/.local/opt/office/" + runs + "\" open %u\n"
+		if err := os.WriteFile(file, []byte(entry), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := n.give("Kontoret"); err != nil {
+			t.Fatal(err)
+		}
+		want := entry
+		if runs == identity.This.Window {
+			want = strings.Replace(entry, "Name=Office", "Name=Kontoret", 1)
+		}
+		if b, _ := os.ReadFile(file); string(b) != want { //nolint:gosec // the test's own folder
+			t.Fatalf("an entry that runs %s: %s", runs, b)
+		}
 	}
 }
 

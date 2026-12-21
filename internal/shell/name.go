@@ -156,7 +156,9 @@ func (n *namer) give(name string) error {
 			}
 			apps = filepath.Join(home, ".local", "share")
 		}
-		return renameMenuEntry(filepath.Join(apps, "applications", identity.This.Program+".desktop"), n.exe, name)
+		// The menu entry runs the launcher beside the program.
+		launcher := filepath.Join(filepath.Dir(n.exe), identity.This.Window)
+		return renameMenuEntry(filepath.Join(apps, "applications", identity.This.Program+".desktop"), launcher, name)
 	}
 }
 
@@ -247,8 +249,9 @@ func desktopExec(exe string) string {
 	return `Exec="` + escape.Replace(exe) + `" open`
 }
 
-// Only the installer's single main section may be renamed. Action entries,
-// translated names and launchers for other programs are left alone.
+// renameMenuEntry names the entry when its single main section runs exe.
+// Action entries, translated names and entries for other programs are left
+// alone.
 func renameMenuEntry(file, exe, name string) error {
 	root, err := confinedRoot(filepath.Dir(file))
 	if errors.Is(err, fs.ErrNotExist) {
