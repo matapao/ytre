@@ -47,7 +47,7 @@ function flagWords(f, service = "") {
         default: return f.text;
     }
 }
-export function setupBoxes({ visible, onPending, title, isStopped }) {
+export function setupBoxes({ visible, onPending, title, isStopped, appName = (id) => id }) {
     let pending = [];
     let busy = false;
     let timer = 0;
@@ -147,7 +147,8 @@ export function setupBoxes({ visible, onPending, title, isStopped }) {
         const req = it.request || {};
         const flags = Array.isArray(it.flags) ? it.flags : [];
         const errLine = h("p", { class: "error-line small", role: "alert", hidden: true });
-        const source = it.app && it.app !== "shell" ? [it.app, it.folder].filter(Boolean).join(" / ") : product;
+        const where = it.app ? [appName(it.app), it.folder].filter(Boolean).join(" / ") : "";
+        const source = it.app && it.app !== "shell" ? where : product;
         const service = req.service || req.client || it.node;
         const direction = (box === "outbox" ? [source, service] : [service, source]).join(" → ");
         const head = h("header", { class: "card-head" }, h("div", { class: "card-what" }, h("span", { class: "action action-" + effectClass(req), text: actionOf(req, box) }), h("span", { class: "dot", "aria-hidden": "true", text: "·" }), h("span", { class: "service", text: req.service || req.client || "" })), timeEl(it.created));
@@ -164,11 +165,13 @@ export function setupBoxes({ visible, onPending, title, isStopped }) {
             content = contentBlock(it.content);
         // The person's own conversations aren't an app's: Assistant's, or Creator's on an app.
         const own = it.app === "shell" && it.folder ? w(it.folder.startsWith("make:") ? "creator" : "chat") : "";
-        const where = [it.app, it.folder].filter(Boolean).join(" / ");
+        // An app's own call is asked by the app, as the line before already says.
+        const self = it.folder ? `${it.app} (${it.folder})` : it.app;
+        const askedBy = !own && req.askedBy !== self ? req.askedBy : "";
         const chain = Array.isArray(req.chain) && req.chain.length > 1 ? req.chain.join(" → ") : "";
         const meta = [
             own ? h("span", { text: own }) : where ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
-            req.askedBy && !own ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), req.askedBy) : null,
+            askedBy ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), askedBy) : null,
             it.node ? h("span", {}, h("span", { class: "k", text: w("cardTool") + " " }), h("code", { text: it.node })) : null,
             chain ? h("span", { title: w("cardChainHint") }, h("span", { class: "k", text: w("cardChain") + " " }), chain) : null,
         ].filter(Boolean);

@@ -663,14 +663,25 @@ async function catalogue() {
 }
 
 async function approvals() {
-  cards = ["inbox", "outbox"].map((box) => ({
+  const held = ["inbox", "outbox"].map((box) => ({
     id: box, box, status: "pending", created: "2026-01-01", node: "fixture",
     request: { effect: "read", action: "Look up", digest: "a", payload: { ref: rawJSON("9007199254740993") } },
     flags: [{ level: "warn", code: "secret" }],
     content: box === "inbox" ? { text: "demo", digest: "b" } : undefined,
   }));
   let open = true;
-  const boxes = setupBoxes({ visible: () => open, onPending() {}, title: () => w("chat"), isStopped: () => false });
+  const boxes = setupBoxes({ visible: () => open, onPending() {}, title: () => w("chat"), isStopped: () => false, appName: (id) => "App " + id.toUpperCase() });
+  // An app's own call says the app once, by its name; someone else asking for it is named.
+  cards = [["own", "a", "", "a"], ["found", "b", "goal-1", "the person"]].map(([id, app, folder, askedBy]) => ({
+    id, box: "outbox", status: "pending", created: "2026-01-01", node: "fixture", app, folder,
+    request: { effect: "write", digest: id, askedBy } }));
+  await boxes.poll();
+  await until(() => query("#held-cards").querySelectorAll(".card-meta").length === 2, "app calls not shown: " + query("#held-cards").textContent);
+  const metas = [...query("#held-cards").querySelectorAll(".card-meta")].map((m) => m.textContent);
+  check(metas.length === 2 && metas[0].includes("App A") && !metas[0].includes(w("cardAskedBy")),
+    "an app's own call named its app twice or by its id: " + JSON.stringify(metas));
+  check(metas[1].includes("App B / goal-1") && metas[1].includes(w("cardAskedBy") + " the person"), "lost who asked: " + metas[1]);
+  cards = held;
   await boxes.poll();
   const shown = query("#held").textContent;
   if (role === "legacy") check(shown.includes(w("reviewNumbers")), "rounded request number without warning");

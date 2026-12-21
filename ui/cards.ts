@@ -129,6 +129,8 @@ interface BoxesOptions {
   /** What the panel they show in is called now. */
   title: () => string;
   isStopped: () => boolean;
+  /** An app by the label the person knows it by. */
+  appName?: (id: string) => string;
 }
 
 interface Boxes {
@@ -137,7 +139,7 @@ interface Boxes {
   viewChanged: () => void;
 }
 
-export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOptions): Boxes {
+export function setupBoxes({ visible, onPending, title, isStopped, appName = (id) => id }: BoxesOptions): Boxes {
   let pending: BoxItem[] = [];
   let busy = false;
   let timer = 0;
@@ -235,7 +237,8 @@ export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOption
     const flags = Array.isArray(it.flags) ? it.flags : [];
     const errLine = h("p", { class: "error-line small", role: "alert", hidden: true });
 
-    const source = it.app && it.app !== "shell" ? [it.app, it.folder].filter(Boolean).join(" / ") : product;
+    const where = it.app ? [appName(it.app), it.folder].filter(Boolean).join(" / ") : "";
+    const source = it.app && it.app !== "shell" ? where : product;
     const service = req.service || req.client || it.node;
     const direction = (box === "outbox" ? [source, service] : [service, source]).join(" → ");
     const head = h(
@@ -276,11 +279,13 @@ export function setupBoxes({ visible, onPending, title, isStopped }: BoxesOption
 
     // The person's own conversations aren't an app's: Assistant's, or Creator's on an app.
     const own = it.app === "shell" && it.folder ? w(it.folder.startsWith("make:") ? "creator" : "chat") : "";
-    const where = [it.app, it.folder].filter(Boolean).join(" / ");
+    // An app's own call is asked by the app, as the line before already says.
+    const self = it.folder ? `${it.app} (${it.folder})` : it.app;
+    const askedBy = !own && req.askedBy !== self ? req.askedBy : "";
     const chain = Array.isArray(req.chain) && req.chain.length > 1 ? req.chain.join(" → ") : "";
     const meta = [
       own ? h("span", { text: own }) : where ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
-      req.askedBy && !own ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), req.askedBy) : null,
+      askedBy ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), askedBy) : null,
       it.node ? h("span", {}, h("span", { class: "k", text: w("cardTool") + " " }), h("code", { text: it.node })) : null,
       chain ? h("span", { title: w("cardChainHint") }, h("span", { class: "k", text: w("cardChain") + " " }), chain) : null,
     ].filter(Boolean);
