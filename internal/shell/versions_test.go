@@ -281,6 +281,24 @@ func TestUndoneTransactionTakesBackVersions(t *testing.T) {
 
 // A journal an earlier release left is finished, and the history folder
 // stays as it is.
+// An update cut off after it took effect is finished at the next start: what
+// the old folder held that is no app's is set aside, and the old files go.
+func TestCommittedUpdateFinishes(t *testing.T) {
+	e := newShell(t)
+	old := appDir(e.data, "demo") + ".previous"
+	backupWrite(t, filepath.Join(old, ".git", "config"), "[core]")
+	backupWrite(t, filepath.Join(old, "index.html"), "old")
+	backupWrite(t, journal(e.data, "demo"), committedAside)
+	if err := recoverUpdates(e.data); err != nil {
+		t.Fatal(err)
+	}
+	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", ".git", "config"), "[core]")
+	if exists(old) || exists(journal(e.data, "demo")) {
+		t.Fatal("the old folder or the journal stayed")
+	}
+	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
+}
+
 func TestJournalFromBefore(t *testing.T) {
 	e := newShell(t)
 	repo := revDir(e.data, "demo")

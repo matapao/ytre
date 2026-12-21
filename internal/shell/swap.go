@@ -168,13 +168,6 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 	if err := finish(); err != nil {
 		return fail(err)
 	}
-	// A new folder in place of the app's, with its history kept: what the
-	// old one held that is no app's is set aside with that history.
-	if len(src) < 4 && src[0] != "" && had[0] {
-		if err := setAside(data, id, dest[0]+".previous"); err != nil {
-			return fail(err)
-		}
-	}
 	if len(src) == 4 && src[0] == "" {
 		if err := writeAtomic(file, []byte("deleted")); err != nil {
 			return fail(err)
@@ -185,14 +178,46 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 		forgetBlobs(data, had)
 		return nil
 	}
-	if err := os.Remove(file); err != nil {
+	// Committed: the journal now says what is left to do, and recovery does it.
+	// A new folder in place of the app's, with its history kept: what the old
+	// one held that is no app's is set aside with that history.
+	next := committed
+	if len(src) < 4 && src[0] != "" && had[0] {
+		next = committedAside
+	}
+	if err := writeAtomic(file, []byte(next)); err != nil {
 		return fail(err)
 	}
-	for _, p := range dest {
-		_ = os.RemoveAll(p + ".previous")
+	if err := finishUpdate(data, id, next); err != nil {
+		slog.Warn("an update took effect and its old files are left to remove", "app", id, "err", err)
 	}
 	forgetBlobs(data, had)
 	return nil
+}
+
+// A committed update's journal: what is left is to remove the old files,
+// after setting aside what the app's old folder held that is no app's.
+const (
+	committed      = "committed"
+	committedAside = "committed, set aside"
+)
+
+// finishUpdate finishes a committed update, and can be run again.
+func finishUpdate(data, id, state string) error {
+	if err := checkDeletePaths(data, id); err != nil {
+		return err
+	}
+	if state == committedAside {
+		if err := setAside(data, id, appDir(data, id)+".previous"); err != nil {
+			return err
+		}
+	}
+	for _, p := range transactionPaths(data, id) {
+		if err := os.RemoveAll(p + ".previous"); err != nil {
+			return err
+		}
+	}
+	return os.Remove(journal(data, id))
 }
 
 // forgetBlobs removes what only a history that went, as a whole, named.
@@ -226,8 +251,11 @@ func recoverUpdate(data, id string) error {
 	if err != nil {
 		return err
 	}
-	if string(b) == "deleted" {
+	switch string(b) {
+	case "deleted":
 		return finishDeletion(data, id)
+	case committed, committedAside:
+		return finishUpdate(data, id, string(b))
 	}
 	var cp checkpoint
 	legacy := len(b) > 0 && b[0] == '['

@@ -29,6 +29,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -696,8 +697,9 @@ func bareRepository(dir string) bool {
 // the app's (it is never served, kept in a version or copied), to aside in the
 // app's history folder, which goes with the app: a repository or a driver's
 // settings among them would be taken as more than files. An app installed from
-// a folder before kept them, and a driver may write them. What was set aside
-// first stays: a later one of the same name, a driver's, goes. revMu is held.
+// a folder before kept them, and a driver may write them. Nothing set aside
+// goes before the app: one whose name is there already is kept under that
+// name with a number. revMu is held.
 func setAside(data, id, dir string) error {
 	to := filepath.Join(revDir(data, id), "aside")
 	entries, err := os.ReadDir(dir)
@@ -713,14 +715,15 @@ func setAside(data, id, dir string) error {
 			continue
 		}
 		from, kept := filepath.Join(dir, name), filepath.Join(to, name)
-		if there, err := existsForSwap(kept); err != nil {
-			return err
-		} else if there {
-			slog.Info("removed from an app's folder what a name that starts with a dot holds, as one is set aside", "app", id, "name", name)
-			if err := os.RemoveAll(from); err != nil {
+		for n := 2; ; n++ {
+			there, err := existsForSwap(kept)
+			if err != nil {
 				return err
 			}
-			continue
+			if !there {
+				break
+			}
+			kept = filepath.Join(to, name+"."+strconv.Itoa(n))
 		}
 		if err := os.MkdirAll(to, 0o700); err != nil {
 			return err
