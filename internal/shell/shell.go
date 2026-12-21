@@ -739,7 +739,7 @@ func setAside(data, id, dir string) error {
 // removeTree removes p, making its folders writable first if it must: a tool
 // may leave them read-only, as Go's module cache does. Removing a file needs
 // only its folder to be. The folders are changed through a root at p's
-// parent, so no link takes a change outside it.
+// parent, so no link takes a change outside that parent.
 func removeTree(p string) error {
 	if os.RemoveAll(p) == nil {
 		return nil
