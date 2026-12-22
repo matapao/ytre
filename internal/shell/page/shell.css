@@ -2763,7 +2763,8 @@ body.resizing .app-frame {
   gap: 2px;
 }
 
-.scope-edit strong {
+.scope-edit strong,
+.scope-serve strong {
   font-weight: 600;
 }
 
@@ -2778,6 +2779,9 @@ body.resizing .app-frame {
 }
 
 .scope-serve > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 0 12px;
 }
 
@@ -2868,8 +2872,14 @@ body.resizing .app-frame {
   border-radius: 6px;
 }
 
+.remote-qr code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .remote-qr {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 6px;
   align-items: center;

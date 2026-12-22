@@ -948,7 +948,7 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 		return
 	}
 	if status := rm.attachStatus(r, d, deviceHome); status != http.StatusOK {
-		devicePage(w, status, words.cantOpen, "", "")
+		rm.cantOpen(w, r, status, via)
 		return
 	}
 	rm.saw(d)
@@ -965,6 +965,18 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 		return
 	}
 	rm.seat(w, r, d, via)
+}
+
+// cantOpen says so. A browser paired again may still use the connection of the
+// device it was: that connection ends here, and the page asks again on another.
+// A wrapped reply can't end the connection that carries it.
+func (rm *remote) cantOpen(w http.ResponseWriter, r *http.Request, status int, via deviceRoute) {
+	script := ""
+	if status == http.StatusMisdirectedRequest && via.proof == "" {
+		w.Header().Set("Connection", "close")
+		script = againScript
+	}
+	devicePage(w, status, pageWords(r).cantOpen, "", script)
 }
 
 // open gives the device a pass to app, at the app's own address: its port
@@ -1208,7 +1220,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	}
 	if status := rm.attachStatus(r, d, app); status != http.StatusOK {
 		lease.RUnlock()
-		devicePage(w, status, pageWords(r).cantOpen, "", "")
+		rm.cantOpen(w, r, status, via)
 		return
 	}
 	token := rm.deviceToken(d.ID, app, via.direct)
@@ -2124,10 +2136,11 @@ func pageWords(r *http.Request) deviceWords {
 }
 
 // The device's pages' scripts, at most one a page: waitScript asks again
-// the moment the person decides (web.Wait); submitScript sends the page's
-// form once it is read.
+// the moment the person decides (web.Wait); againScript asks again shortly;
+// submitScript sends the page's form once it is read.
 const (
 	waitScript   = `new EventSource("` + web.Wait + `").onmessage = () => location.reload();`
+	againScript  = `setTimeout(() => location.reload(), 300);`
 	submitScript = `addEventListener("DOMContentLoaded", () => document.forms[0].submit());`
 )
 
