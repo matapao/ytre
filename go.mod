@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.16
-	github.com/matapao/indre v0.0.0-20261219145320-da571666012d
+	github.com/matapao/indre v0.0.0-20261222063248-a29fec50ff93
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nats-io/jwt/v2 v2.9.1
 	github.com/nats-io/nats-server/v2 v2.15.3
@@ -30,5 +30,3 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 )
-
-replace github.com/matapao/indre => ../indre
