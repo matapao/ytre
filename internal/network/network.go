@@ -123,6 +123,8 @@ func (m *Manager) nmcli(ctx context.Context, args ...string) (string, error) {
 }
 
 func run(ctx context.Context, stdin, program string, args ...string) (string, error) {
+	// The program is nmcli or systemctl, never one a request names, and no shell reads the arguments.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // nmcli or systemctl, the arguments apart
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "LC_ALL=C.UTF-8"}
 	cmd.Stdin = strings.NewReader(stdin)

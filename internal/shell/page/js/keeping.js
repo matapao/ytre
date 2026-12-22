@@ -84,6 +84,8 @@ export function drop() {
 }
 // At an app's address, in the home's frame. The messages say only which build is there, so any page may read them.
 if (typeof location !== "undefined" && location.pathname === "/.webapps/keeping" && parent !== window) {
+    // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration
     parent.postMessage("webapps:keeping", "*");
+    // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration
     store().then((build) => parent.postMessage("webapps:kept " + build, "*"), () => parent.postMessage("webapps:kept ", "*"));
 }

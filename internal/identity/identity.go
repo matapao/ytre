@@ -100,6 +100,8 @@ func Parse(b []byte) (Identity, error) {
 		"Site": domainIs, "Pages": domainIs, "Privacy": pageIs, "Terms": pageIs,
 		"Package": packageIs, "Publisher": subjectIs, "PublisherName": nameIs,
 	} {
+		// field is a name in this file's own table.
+		// nosemgrep: go.lang.security.audit.unsafe-reflect-by-name.unsafe-reflect-by-name
 		if v := reflect.ValueOf(id).FieldByName(field).String(); !want.MatchString(v) {
 			return Identity{}, fmt.Errorf("%s can't be %q", field, v)
 		}

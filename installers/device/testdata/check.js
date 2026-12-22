@@ -69,6 +69,8 @@ async function first() {
   await attempt("socket", async () => {
     const sent = new Uint8Array(512);
     for (let i = 0; i < sent.length; i++) sent[i] = i % 256;
+    // The test page of a server on 127.0.0.1, without TLS.
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket
     const ws = new WebSocket("ws://" + location.host + "/socket");
     ws.binaryType = "arraybuffer";
     const got = await new Promise((resolve, reject) => {

@@ -193,6 +193,8 @@ func keeping(w http.ResponseWriter, r *http.Request, list func() *keepList) bool
 	case web.Keeping:
 		web.KeepPage(h)
 		h.Set("Content-Type", "text/html; charset=utf-8")
+		// The page is constant.
+		// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 		_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><script type="module" src="` + web.KeepModule + `"></script>`))
 	default:
 		file := "keeping.js"
