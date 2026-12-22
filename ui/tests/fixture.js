@@ -80,6 +80,14 @@ async function loadedApp(why) {
   return frame;
 }
 
+// Going back in the history is done by the browser's own process, in its own time: no number of queued tasks waits for it.
+async function wentBack(leave) {
+  const went = new Promise((done) => window.addEventListener("popstate", done, { once: true }));
+  leave();
+  await went;
+}
+const closeAssistant = () => wentBack(() => query("#chat-close").click());
+
 const shows = (selector) => !!query(selector)?.getClientRects().length;
 const json = (x, status = 200) => Response.json(x, { status });
 const seat = role === "seat" || role === "seat-pwa";
@@ -1589,7 +1597,7 @@ async function assistantPanel() {
     form.scrollWidth <= form.clientWidth + 1, "action review clipped values or scrolled inside a field");
   form.hidden = true;
   form.replaceChildren();
-  query("#chat-close").click();
+  await closeAssistant();
   await until(() => !drawer.open && document.activeElement === open, "Assistant did not return focus");
 }
 
@@ -1811,10 +1819,7 @@ async function freshHome() {
   poll();
   await until(() => query("#badge-chat").hidden, "the decided request still waits");
   check(query("#chat-drawer").open, "the panel closed by itself");
-  // It goes back in the history, which the browser does in its own time: no number of queued tasks waits for that.
-  const went = new Promise((done) => window.addEventListener("popstate", done, { once: true }));
-  query("#chat-close").click();
-  await went;
+  await closeAssistant();
   await until(() => !query("#chat-drawer").open && !shows("#to-chat") && document.activeElement === query("#to-settings"), "the panel did not go with its last request");
   check(!asked(), "looked for agents before the settings opened");
   // Creator, in the settings.
@@ -1861,7 +1866,7 @@ async function freshHome() {
   query("#to-chat").click();
   await until(() => shows("#composer") && query("#chat-input").placeholder === w("askAgent", "Claude Code") && query("#chat-note").hidden, "no assistant");
   check(!query('#pane-chat [role="radiogroup"]'), "offered a choice of driver");
-  query("#chat-close").click();
+  await closeAssistant();
   // Off in another window: gone here as well.
   parts = { creator: false, agents: [] };
   refresh();
@@ -2027,7 +2032,7 @@ async function pairedWindow() {
   check(query(".app-frame").src === location.origin + "/apps/b/", "a kept app opened from elsewhere");
   awayApp = false;
   localStorage.removeItem("webapps-kept");
-  history.back();
+  await wentBack(() => history.back());
   await until(() => !query("#home").hidden, "did not return from the kept app");
   location.hash = "split=rows&p=a,b";
   await until(() => document.querySelectorAll(".app-frame").length === 2, "no device split");
