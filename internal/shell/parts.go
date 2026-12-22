@@ -5,7 +5,8 @@ package shell
 // uses them, and turns on the rest in Settings. Each driver runs from the
 // program whose path the person gives in Settings: ytre looks for none. Work
 // for gen goes to the first driver, in the person's order, that is on and has
-// its program (internal/drivers).
+// its program (internal/drivers). One in the cloud starts from the program of
+// the same maker's driver here.
 
 import (
 	"encoding/json"
@@ -47,7 +48,7 @@ func startParts(data string) error {
 func readParts(data string) parts {
 	b, err := os.ReadFile(filepath.Join(data, partsFile)) //nolint:gosec // fixed name inside the selected profile
 	if errors.Is(err, fs.ErrNotExist) {
-		return parts{Creator: true, Agents: drivers.Kinds()}
+		return parts{Creator: true, Agents: drivers.Programs()}
 	}
 	var kept parts
 	if err != nil || json.Unmarshal(b, &kept) != nil {
@@ -60,7 +61,7 @@ func readParts(data string) parts {
 		}
 	}
 	for name, path := range kept.Paths {
-		if slices.Contains(drivers.Kinds(), name) && programPath(path) {
+		if slices.Contains(drivers.Programs(), name) && programPath(path) {
 			if p.Paths == nil {
 				p.Paths = map[string]string{}
 			}
@@ -90,7 +91,7 @@ func (s *shell) order() []drivers.Driver {
 	p := readParts(s.data)
 	out := make([]drivers.Driver, 0, len(p.Agents))
 	for _, kind := range p.Agents {
-		out = append(out, drivers.Driver{Kind: kind, Program: p.Paths[kind]})
+		out = append(out, drivers.Driver{Kind: kind, Program: p.Paths[drivers.ProgramOf(kind)]})
 	}
 	return out
 }
@@ -105,8 +106,10 @@ func (s *shell) available() bool {
 type runtimeStatus struct {
 	Runtime string `json:"runtime"` // its kind
 	Name    string `json:"name"`
-	Program string `json:"program"` // the path the person gave, or ""
-	Found   bool   `json:"found"`   // a program is at that path
+	Program string `json:"program"`         // the path the person gave, or ""
+	Found   bool   `json:"found"`           // a program is at that path
+	Cloud   string `json:"cloud,omitempty"` // for one in the cloud, the name of the driver whose program starts it
+	Chat    bool   `json:"chat,omitempty"`  // and whether an AI chat may take part in its turns
 	Detail  string `json:"detail,omitempty"`
 	On      bool   `json:"on"`
 }
@@ -123,7 +126,10 @@ func (s *shell) Runtimes() []runtimeStatus {
 	}
 	out := make([]runtimeStatus, 0, len(kinds))
 	for _, kind := range kinds {
-		st := runtimeStatus{Runtime: kind, Name: drivers.Name(kind), Program: p.Paths[kind], On: slices.Contains(p.Agents, kind)}
+		st := runtimeStatus{Runtime: kind, Name: drivers.Name(kind), Program: p.Paths[drivers.ProgramOf(kind)], On: slices.Contains(p.Agents, kind)}
+		if drivers.Cloud(kind) {
+			st.Cloud, st.Chat = drivers.Name(drivers.ProgramOf(kind)), s.remote.takesTurns("")
+		}
 		if err := drivers.Usable(st.Program); err != nil {
 			st.Detail = err.Error()
 		} else {
@@ -156,7 +162,7 @@ func (s *shell) partRoutes(mux *http.ServeMux) {
 				p.Creator = *change.Creator
 			}
 			for name, path := range change.Paths {
-				if !slices.Contains(drivers.Kinds(), name) {
+				if !slices.Contains(drivers.Programs(), name) {
 					return 400, map[string]any{"error": "no such driver"}
 				}
 				if path = strings.TrimSpace(path); path != "" && !programPath(path) {

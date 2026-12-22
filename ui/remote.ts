@@ -55,6 +55,8 @@ interface Assistant {
   version: number;
   manage?: string[];
   create?: boolean;
+  /** It may take part in turns this computer starts in the cloud. */
+  turns?: boolean;
 }
 
 interface Remote {
@@ -144,7 +146,7 @@ let switchingHub: boolean | undefined;
 /** An AI chat just added: its address, shown here once, until the person is done with it. */
 let made: { id: string; url: string; listed?: boolean } | null = null;
 let creating = false;
-type Permissions = { manage: string[]; create: boolean };
+type Permissions = { manage: string[]; create: boolean; turns: boolean };
 const drafts = new Map<string, Permissions>();
 const saving = new Set<string>();
 
@@ -229,16 +231,17 @@ function confirmation(label: "aiCodeLabel" | "remoteCodeLabel", name: string, da
     h("button", { type: "button", class: "button", text: w("remoteDecline"), "aria-label": w("remoteDecline") + " " + name, onclick: decline }));
 }
 
-/** What the chat may do: change the apps chosen, and make new ones. It never reads or changes an app's data. */
+/** What the chat may do: change the apps chosen, and make new ones. Taking part in turns, it uses what each turn was given. */
 function chatApps(a: Assistant, apps: AppIdentity[]): HTMLElement | null {
   if (!a.approved && !a.asked) return null;
   const draft = a.approved ? undefined : drafts.get(a.id);
   const manage = draft?.manage ?? a.manage ?? [];
   const create = draft?.create ?? a.create ?? false;
+  const turns = draft?.turns ?? a.turns ?? false;
   const busy = saving.has(a.id);
   const change = async (patch: Partial<Permissions>): Promise<void> => {
     if (saving.has(a.id)) return;
-    const next = { manage, create, ...patch };
+    const next = { manage, create, turns, ...patch };
     if (!a.approved) {
       drafts.set(a.id, next);
       render(last);
@@ -255,7 +258,10 @@ function chatApps(a: Assistant, apps: AppIdentity[]): HTMLElement | null {
     h("p", { class: "muted small", text: w("aiManage") }),
     grantButtons(apps, manage, (next) => void change({ manage: next }), busy),
     h("button", { type: "button", class: "conn-chip", disabled: busy, "aria-pressed": String(create),
-      text: w("aiCreate"), onclick: () => void change({ create: !create }) }));
+      text: w("aiCreate"), onclick: () => void change({ create: !create }) }),
+    h("button", { type: "button", class: "conn-chip", disabled: busy, "aria-pressed": String(turns),
+      text: w("aiTurns"), onclick: () => void change({ turns: !turns }) }),
+    h("p", { class: "muted small", text: w("aiTurnsAbout") }));
 }
 
 function assistantRow(a: Assistant, apps: AppIdentity[]): HTMLElement {

@@ -256,6 +256,8 @@ function pattern(src: string, bad: (why: string) => Error): RegExp {
     }
   }
   try {
+    // Only what is checked above gets here, and it runs in the page of the app that wrote it.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     return new RegExp(src, "u");
   } catch {
     throw bad("invalid pattern");

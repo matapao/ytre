@@ -576,6 +576,8 @@ func (u *setup) setupHandler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		web.OwnFiles(w.Header())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// The page is embedded in the program.
+		// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 		_, _ = w.Write(namedPages["setup.html"])
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

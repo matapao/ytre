@@ -599,8 +599,8 @@ async function chatSignIn() {
   push({ ...state, connecting: accepted, assistants: [first, { id: "second", label: "Second chat", version: 1, approved: true }] });
   const row = () => query('#remote-ai [data-row="ai:second:1"]');
   await until(row, "new chat missing after sign-in");
-  check(firstGrant() && row().querySelectorAll(".conn-chip[aria-pressed=false]").length === apps.length + 1,
-    "new chat inherited app or creation rights");
+  check(firstGrant() && row().querySelectorAll(".conn-chip[aria-pressed=false]").length === apps.length + 2,
+    "new chat inherited app, creation or turn rights");
   query("#remote-ai .ai-by-address button").click();
   check(body("/shell/remote/assistants"), "legacy address unavailable");
   await until(() => query("#remote-ai .ai-url")?.textContent === "https://example.invalid/legacy", "legacy address missing");

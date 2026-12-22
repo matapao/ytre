@@ -67,6 +67,12 @@ func TestHeadlessArguments(t *testing.T) {
 	if !slices.Equal(args, want) {
 		t.Fatalf("codex: %q", args)
 	}
+	h.Driver.Kind = "codex-cloud"
+	args, _ = h.args(files)
+	want = []string{"exec", "--cloud", "--json", "--skip-git-repo-check", "-m", "m-1", "resume", "s-1", "-"}
+	if !slices.Equal(args, want) {
+		t.Fatalf("codex-cloud: %q", args)
+	}
 	for _, a := range args {
 		if strings.ContainsAny(a, "\"\n") {
 			t.Fatalf("an argument with quotes or lines: %q", a)
@@ -107,7 +113,11 @@ echo '{"type":"result","subtype":"success","result":"Done"}'`)
 			if len(args) == 0 || strings.Contains(string(args), token) {
 				t.Fatalf("the token is in the arguments: %q", args)
 			}
-			if string(env) != token || string(own) != "mine" {
+			want := token
+			if Cloud(kind) {
+				want = ""
+			}
+			if string(env) != want || string(own) != "mine" {
 				t.Fatalf("environment: token %q, own %q", env, own)
 			}
 			if kind == "claude-code" {

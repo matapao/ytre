@@ -1,6 +1,6 @@
 # drivers
 
-Starts the drivers ytre coordinates for gen and reports what they do. A driver is an agent runtime on the computer, Claude Code or Codex, run from the program at the path the person gives in Settings. ytre looks for no program anywhere else.
+Starts the drivers ytre coordinates for gen and reports what they do. A driver is an agent runtime on the computer, Claude Code or Codex, run from the program at the path the person gives in Settings. ytre looks for no program anywhere else. Codex Cloud is Codex working in its maker's cloud: the same program starts the turn there, signed in as the person, and brings back what it says.
 
 Each turn goes to the driver the person chose for it, or to the first, in the person's order, whose program is at its path; a session goes on with the driver that started it ([runtimes.go](runtimes.go)). An app names gen and never learns which driver answered; the person sees it in their own turns.
 
@@ -17,6 +17,8 @@ It starts the program headless. The prompt goes in on its input, and its events 
 | **Model and session** | as asked | as asked |
 | **Partial messages** | in the person's own turns, to show a tool as it starts | none |
 
+A turn in the cloud is given no address and no token of this computer. When it has tools, its message names the turn, and the driver reaches them through the AI chat the person connected in the same account ([cloudturns.go](../shell/cloudturns.go)). It starts in an empty folder, with the model and session as asked.
+
 Everything else comes from the person's own config for the driver: its sandbox, its permission mode, its other tools and MCP servers. In the shell's own turns, the chat and Creator, Claude Code's permission questions go to the person through the shell. In an app's turn nobody answers them, so Claude Code refuses what would need an answer. The arguments are in `args` in [headless.go](headless.go).
 
 **Promises**
@@ -25,6 +27,7 @@ Everything else comes from the person's own config for the driver: its sandbox, 
 - The turn's token is never on the command line. The run's files are in ytre's data folder, and go with the run.
 - Stopping a turn ends everything it started: its process group, or on Windows its Job Object.
 - No window opens on Windows.
+- What starts a turn in the cloud gets nothing of this computer but the message: no folder, no token in its environment.
 - A model or session is a plain ID, never a flag. On Windows, arguments `cmd.exe` would interpret are refused.
 - An error says what failed, never which driver.
 - What an app sees of a turn is one line at a time: what the driver says, or which tool it uses. The person sees records made for display, the first naming the driver, without reasoning, and commands that seem to have credentials are hidden.
@@ -35,6 +38,7 @@ Everything else comes from the person's own config for the driver: its sandbox, 
 
 - install a driver, look for its program, or read or keep its sign-in;
 - promise a sandbox: a driver's built-in tools run as the person's account on the computer, under the limits the driver itself and the person's config for it set;
-- check how a driver started.
+- check how a driver started;
+- promise that a turn stopped here stops in the cloud at once: its tools do.
 
 **Proved by** `headless_test.go` (arguments, token, input, files), `pick_test.go` (the order), `servers_test.go` (what a driver reaches), [kinds_test.go](../../kinds_test.go) at the root (no driver named outside this package), `stream_test.go` (completion, errors), `progress_test.go`, `subagents_test.go`, `command_test.go` (the program's folder on PATH), `command_privacy_test.go` and `command_windows_test.go`. A fake plays the driver. Signed-in drivers are tried by hand.

@@ -300,6 +300,8 @@ function pattern(src, bad) {
         }
     }
     try {
+        // Only what is checked above gets here, and it runs in the page of the app that wrote it.
+        // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
         return new RegExp(src, "u");
     }
     catch (_a) {

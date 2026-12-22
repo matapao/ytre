@@ -23,6 +23,8 @@ import (
 type appTool struct {
 	tool *mcp.Tool
 	run  func(args map[string]any) *mcp.CallToolResult
+	// runIn: in place of run, for one that waits as long as its request does and checks for itself who may use it.
+	runIn func(ctx context.Context, args map[string]any) *mcp.CallToolResult
 }
 
 // appTools are the shell's own tools: an app installed from a folder, the apps

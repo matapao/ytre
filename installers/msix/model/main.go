@@ -72,6 +72,8 @@ func read(w http.ResponseWriter, r *http.Request) (request, map[string]tool, boo
 func send(w http.ResponseWriter, typ string, data map[string]any) {
 	data["type"] = typ
 	b, _ := json.Marshal(data)
+	// An event stream of a stand-in for a model, in a test. Never a page.
+	// nosemgrep: go.lang.security.audit.xss.no-fprintf-to-responsewriter.no-fprintf-to-responsewriter
 	_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", typ, b)
 }
 

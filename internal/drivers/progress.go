@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // reporter belongs to one owner turn. Build new display records, never expose
@@ -489,3 +490,37 @@ func (p *reporter) codex(event string, ev fields) {
 
 // Runtime identifiers may include a model provider prefix, never a URL.
 func displayID(id string) bool { return plainID.MatchString(id) && !strings.Contains(id, "://") }
+
+// Calls shows the calls of a turn whose driver doesn't tell of them itself:
+// one in its maker's cloud, which makes them by the person's AI chat there.
+type Calls struct {
+	mu sync.Mutex
+	p  reporter
+}
+
+// NewCalls tells emit of each call, as a driver on this computer would.
+func NewCalls(emit func(map[string]any)) *Calls {
+	return &Calls{p: reporter{emit: emit, tools: make(map[string]string)}}
+}
+
+// Start tells that a tool of ytre's is called.
+func (c *Calls) Start(id, tool string, args map[string]any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	d := fields{}
+	c.p.start(id, "mcp__webapps__"+tool, args, d)
+	c.p.send("tool", "call", id, "started", tool, "", d)
+}
+
+// End tells how it went; text is what it answered.
+func (c *Calls) End(id, text string, failed bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	d := fields{}
+	name := c.p.finish(id, text, d)
+	state := "completed"
+	if failed {
+		state = "failed"
+	}
+	c.p.send("tool", "call", id, state, name, "", d)
+}

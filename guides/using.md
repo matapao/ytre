@@ -58,6 +58,11 @@ on, you choose who answers a new conversation, above its text field, and the con
 an app starts goes to the first one that is on and has its program, in the order shown; **Use first** moves one to the top. With one on, **Assistant** works, Creator has a conversation for editing files, and
 an app can delegate a task.
 
+Codex can also work in its maker's cloud, on the account Codex is signed in to. Turn on **Codex Cloud**; the Codex
+program on the computer starts it. To use your apps and files it needs an AI chat from the same account, connected under
+**Other devices** with **Take part in ytre's turns** on. The computer has to be on, as the conversation, the apps and
+their data stay there. What a turn is given is read in that cloud.
+
 An agent runtime keeps the permissions your user has on the computer. ytre provides no OS sandbox.
 An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
 [drivers](../internal/drivers/README.md) says what ytre asks of each runtime.

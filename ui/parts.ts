@@ -1,5 +1,5 @@
 // The parts of ytre the person can do without, in the settings: Creator, and the drivers that may work here:
-// Claude Code and Codex, each run from the program whose path the person gives. ytre installs and looks for none.
+// Claude Code and Codex, each run from the program whose path the person gives, and one in the cloud, which the same program starts. ytre installs and looks for none.
 // Work goes to the first one that is on and has its program; the person puts one first.
 
 import { api, errorMessage, isRecord, listIn } from "./api.js";
@@ -17,6 +17,10 @@ interface Agent {
   runtime: string;
   name: string;
   program: string;
+  /** For one in the cloud, the name of the driver whose program starts it. */
+  cloud?: string;
+  /** And whether an AI chat may take part in its turns. */
+  chat?: boolean;
   found: boolean;
   on: boolean;
 }
@@ -54,15 +58,19 @@ export function setupParts(now: () => Parts, changed: (parts: Parts) => void, fi
   };
 
   const driver = (a: Agent, first: boolean): HTMLElement => {
-    const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [w(a.found ? "partAgent" : a.program ? "partMissing" : "partNoPath", a.name)],
-      (on) => ({ agents: { [a.runtime]: on } }));
+    const about = a.cloud
+      ? w(a.found ? "partCloud" : "partCloudNoPath", a.cloud) + (a.chat ? "" : " " + w("partCloudChat"))
+      : w(a.found ? "partAgent" : a.program ? "partMissing" : "partNoPath", a.name);
+    const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [about], (on) => ({ agents: { [a.runtime]: on } }));
+    const goFirst = (): HTMLElement => h("button", { type: "button", class: "button", text: w("partFirst"), onclick: () => void change({ first: a.runtime }) });
+    if (a.cloud) return a.on && !first && !fixed ? h("div", { class: "part-driver" }, sw, h("div", { class: "name-field" }, goFirst())) : sw;
     if (fixed) return sw;
     const id = "part-" + a.runtime + "-program";
     const path = h("input", { type: "text", id, value: a.program, dir: "ltr", spellcheck: false, autocomplete: "off",
       "aria-describedby": "part-" + a.runtime + "-about" });
     path.onchange = () => void change({ paths: { [a.runtime]: path.value.trim() } });
     const field = h("div", { class: "name-field" }, h("label", { for: id, text: w("partProgram") }), path);
-    if (a.on && !first) field.append(h("button", { type: "button", class: "button", text: w("partFirst"), onclick: () => void change({ first: a.runtime }) }));
+    if (a.on && !first) field.append(goFirst());
     return h("div", { class: "part-driver" }, sw, field);
   };
 
