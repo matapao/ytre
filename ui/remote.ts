@@ -442,13 +442,14 @@ function scopePicker(apps: AppIdentity[], editing: Device | null): { el: HTMLEle
   const editBox = h("input", { type: "checkbox", checked: !!editing?.edit });
   const edit = h("label", { class: "scope-edit" }, editBox,
     h("span", {}, h("strong", { text: w("scopeEdit") }), h("span", { class: "muted small", text: w("scopeEditHelp") })));
+  const tasks = h("p", { class: "muted small", text: w("scopeTasks") });
   // What its pages serve: of the apps it opens, those the person checks.
   const serving = editing?.serve ?? [];
   const serveChecks = apps.map((a) =>
     h("input", { type: "checkbox", value: a.id, checked: serving.includes(a.id), "aria-label": appLabel(a) }));
   const serveItems = apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, serveChecks[i] ?? null, h("span", { text: appLabel(a) }))));
   const serve = h("div", { class: "scope-serve" },
-    h("span", {}, h("strong", { text: w("scopeServe") }), " ", h("span", { class: "muted small", text: w("scopeServeHelp") })),
+    h("span", {}, h("strong", { text: w("scopeServe") }), h("span", { class: "muted small", text: w("scopeServeHelp") })),
     h("ul", { class: "scope-apps" }, serveItems));
   // A device with no one at it: approved as the code is made, by the name given here.
   const readyBox = h("input", { type: "checkbox" });
@@ -466,13 +467,14 @@ function scopePicker(apps: AppIdentity[], editing: Device | null): { el: HTMLEle
       h("label", { class: "scope-choice" }, someBox, h("span", { text: w("scopeChosen") })),
       list,
       h("label", { class: "scope-choice" }, allBox, h("span", { text: w("scopeAll") }))),
-    edit, serve, ready);
+    tasks, edit, serve, ready);
   let requested = false;
   const sync = (): void => {
     list.hidden = !someBox.checked;
     edit.hidden = !allBox.checked && !someBox.checked;
-    serve.hidden = edit.hidden;
+    tasks.hidden = edit.hidden;
     serveItems.forEach((item, i) => { item.hidden = !allBox.checked && !checks[i]?.checked; });
+    serve.hidden = edit.hidden || serveItems.every((item) => item.hidden);
     if (ready) ready.hidden = guest.checked;
     readyName.hidden = !readyBox.checked;
     options.hidden = !guest.checked;
@@ -507,6 +509,9 @@ function scopePicker(apps: AppIdentity[], editing: Device | null): { el: HTMLEle
   };
 }
 
+/** A link that has to be opened whole: its page has no field for the letters. */
+const wholeLink = (l: Code["links"][number]): boolean => l.link.includes("#") || l.way === "relay" && !!last.wrappedRelay;
+
 /** Keep each fingerprint together with the QR codes that use it. */
 function pairing(c: Code, way: Way): HTMLElement {
   const direct = way === "direct";
@@ -521,7 +526,7 @@ function pairing(c: Code, way: Way): HTMLElement {
         onclick: () => download(certificate, product + ".cer") }),
       c.links.filter((l) => l.way === way).map((l) =>
         h("figure", { class: "remote-qr" }, h("img", { src: qrImage(l.link, "#fff"), alt: w("pairQR"), width: 200, height: 200 }),
-          !direct && last.wrappedRelay ? copyAddress(l.link, true) : null))));
+          wholeLink(l) ? copyAddress(l.link, true) : h("code", { text: l.link.replace(/[?#].*/s, "") })))));
 }
 
 function showCode(code: Code, again: () => Promise<Code | null>): void {
@@ -599,10 +604,10 @@ function showStep(next: Step | null, changed = false): void {
     body = [
       h("h2", { id: "device-dialog-title", text: w("scopeAddTitle"), tabindex: -1, autofocus: true, "aria-describedby": "device-scope" }),
       h("p", { id: "device-scope", text: scopeSummary(c.scope, ways, c) }),
-      h("p", { class: "muted small", text: w(c.scope.guestView ? "guestHelp" : "scopeEditHelp") }),
+      h("p", { class: "muted small", text: w(c.scope.guestView ? "guestHelp" : "scopeTasks") }),
       ...ways.map((way) => pairing(c, way)),
       ...(!last.wrappedRelay || ways.includes("direct") ? [h("code", { class: "remote-letters", text: c.code })] : []),
-      h("p", { class: "muted small" }, w(last.wrappedRelay && ways.includes("relay") ? "scanLink" : "remoteScan"), " ", timeEl(c.until), ". ", w("pairNext")),
+      h("p", { class: "muted small" }, w(c.links.some(wholeLink) ? "scanLink" : "remoteScan"), " ", timeEl(c.until), ". ", w("pairNext")),
       h("div", { class: "dialog-actions" }, button(w("close"), () => showStep(null))),
     ];
     ending = window.setTimeout(endCode, Math.max(0, Date.parse(c.until) - Date.now()), next);
