@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"os/user"
@@ -92,8 +94,9 @@ var windowBrowsers = map[string][]windowBrowser{
 
 // Window opens page, the profile's open page, in an app window of the first
 // browser that starts one. The page's address, and never a secret, is in the
-// browser's arguments.
-func (p programs) Window(data, page string) bool {
+// browser's arguments. On a Mac the window is the browser's own app and has
+// its icon, but for the app installed from home, which that opens instead.
+func (p programs) Window(data, page, home string) bool {
 	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return false
 	}
@@ -110,7 +113,11 @@ func (p programs) Window(data, page string) bool {
 		if dir == "" {
 			return false
 		}
-		return startWindow(windowCommand(p.ctx, browser, dir, page, os.Environ()))
+		app := ""
+		if runtime.GOOS == "darwin" {
+			app = installedApp(dir, home)
+		}
+		return startWindow(windowCommand(p.ctx, browser, dir, page, app, os.Environ()))
 	})
 }
 
@@ -144,10 +151,37 @@ func windowEnv(env []string) []string {
 	return out
 }
 
-func windowCommand(ctx context.Context, browser windowBrowser, dir, page string, env []string) *exec.Cmd {
+// installedApp is the id Chromium gives the app at home, when the profile in
+// dir has it installed, or "". The id is the hash of the hash of the app's
+// own, which is its start address, in the letters a to p.
+func installedApp(dir, home string) string {
+	if home == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(home))
+	sum = sha256.Sum256(sum[:])
+	id := []byte(hex.EncodeToString(sum[:16]))
+	for i, c := range id {
+		if c <= '9' {
+			id[i] = c - '0' + 'a'
+		} else {
+			id[i] = c + 10
+		}
+	}
+	if st, err := os.Stat(filepath.Join(dir, "Default", "Web Applications", "Manifest Resources", string(id))); err != nil || !st.IsDir() {
+		return ""
+	}
+	return string(id)
+}
+
+func windowCommand(ctx context.Context, browser windowBrowser, dir, page, app string, env []string) *exec.Cmd {
+	open := "--app=" + page
+	if app != "" {
+		open = "--app-id=" + app
+	}
 	//nolint:gosec // G204: the executable is from the fixed system paths above, with separate arguments.
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), browser.path, "--no-first-run", "--no-default-browser-check", "--user-data-dir="+dir, "--app="+page)
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), browser.path, "--no-first-run", "--no-default-browser-check", "--user-data-dir="+dir, open)
 	cmd.Dir, cmd.Env = filepath.Dir(browser.path), windowEnv(env)
 	if runtime.GOOS != "windows" {
 		detach(cmd)

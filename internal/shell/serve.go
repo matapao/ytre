@@ -249,8 +249,10 @@ type Programs interface {
 	// it says to log.
 	Serve(args, env []string, log *os.File) error
 	// Window opens page in a window of its own, with a browser profile in
-	// data (WindowProfile), and says whether one opened.
-	Window(data, page string) bool
+	// data (WindowProfile), and says whether one opened. With home, the
+	// shell's own address, it opens the app installed from there instead, if
+	// that profile has it.
+	Window(data, page, home string) bool
 	// Browse opens page in the default browser.
 	Browse(page string) error
 }
@@ -370,7 +372,12 @@ func Open(ctx context.Context, addr, data, app, what string, window bool, p Prog
 	if err != nil {
 		return err
 	}
-	if window && p.Window(data, page) {
+	// An installed app opens on its own page: with something else to open, the open page does it.
+	home := ""
+	if len(then) == 0 && windowSignsIn(data, tok, time.Now()) {
+		home = "http://" + addr + "/"
+	}
+	if window && p.Window(data, page, home) {
 		return nil
 	}
 	return p.Browse(page)

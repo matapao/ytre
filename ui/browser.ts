@@ -4,7 +4,7 @@ import { browserAccess, profileKey, redeemLaunch, text } from "./api.js";
 import { byId as $, h } from "./dom.js";
 import { w } from "./words.js";
 
-function remember(value: string): void {
+export function rememberBrowser(value: string): void {
   try {
     if (value) localStorage.setItem(profileKey("browser"), value);
     else localStorage.removeItem(profileKey("browser"));
@@ -19,7 +19,7 @@ export async function openLocalBrowser(): Promise<boolean> {
   try {
     let reply = key ? await browserAccess({ op: "resume", browser: key }) : null;
     if (!reply) {
-      if (key) remember("");
+      if (key) rememberBrowser("");
       reply = await browserAccess({ op: "start" });
     }
     const code = text(reply?.code);
@@ -36,7 +36,7 @@ export async function openLocalBrowser(): Promise<boolean> {
       } while (reply?.waiting && Date.now() < deadline);
     }
     if (!text(reply?.ticket) || !(await redeemLaunch(text(reply?.ticket)))) throw new Error();
-    if (text(reply?.browser)) remember(text(reply?.browser));
+    if (text(reply?.browser)) rememberBrowser(text(reply?.browser));
     panel.hidden = true;
     return true;
   } catch {
@@ -71,7 +71,7 @@ export function setupBrowsers(): void {
         input.select();
         return;
       }
-      if (clear) remember("");
+      if (clear) rememberBrowser("");
       input.value = "";
       status.textContent = w(clear ? "browserForgot" : "browserPaired");
     } catch {

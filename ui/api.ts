@@ -44,6 +44,11 @@ export async function takeToken(): Promise<string> {
   return token();
 }
 
+let launcher = false;
+
+/** Whether the launcher opened this page, and opens the page as an installed app once it is one. */
+export const openedByLauncher = (): boolean => launcher;
+
 /** Exchange a one-time launch ticket without putting it in history or storage. */
 export async function redeemLaunch(launch: string): Promise<string> {
   try {
@@ -55,6 +60,7 @@ export async function redeemLaunch(launch: string): Promise<string> {
     const got: unknown = await res.json();
     if (!isRecord(got) || !text(got.token)) return "";
     useToken(text(got.token));
+    launcher = got.installs === true;
   } catch {
     return "";
   }
@@ -63,7 +69,7 @@ export async function redeemLaunch(launch: string): Promise<string> {
 
 /** These 401s can mean an expired code. They must not end the owner's session. */
 export async function browserAccess(body: { op: "start" } | { op: "resume"; browser: string } |
-  { op: "poll"; pending: string } | { op: "approve"; code: string } | { op: "forget" }) {
+  { op: "poll"; pending: string } | { op: "approve"; code: string; window?: true } | { op: "forget" }) {
   const headers: Record<string, string> = { "Content-Type": "application/json", "X-WebApps-Browser": "1" };
   if (body.op === "approve" || body.op === "forget") headers.Authorization = "Bearer " + token();
   requireHomeWorker();

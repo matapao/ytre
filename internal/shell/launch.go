@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -143,7 +144,10 @@ func (s *shell) launch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	delete(s.launches.tickets, ticket)
-	writeJSON(w, 200, map[string]string{"token": s.token})
+	// Only a launcher's window comes with the page's secret, and only on a Mac
+	// does the launcher open the app installed from it: elsewhere the window
+	// has the page's icon already.
+	writeJSON(w, 200, map[string]any{"token": s.token, "installs": page && runtime.GOOS == "darwin"})
 }
 
 // openingOf is what a launcher says the next opening opens on: an installed

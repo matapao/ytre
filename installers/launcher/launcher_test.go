@@ -78,7 +78,7 @@ func TestNoDisplayNoWindow(t *testing.T) {
 	}
 	t.Setenv("DISPLAY", "")
 	t.Setenv("WAYLAND_DISPLAY", "")
-	if (programs{}).Window(t.TempDir(), "http://127.0.0.1:1/open") {
+	if (programs{}).Window(t.TempDir(), "http://127.0.0.1:1/open", "") {
 		t.Fatal("a window without a display")
 	}
 }
@@ -87,13 +87,35 @@ func TestWindowCommand(t *testing.T) {
 	browser := windowBrowser{"chrome", filepath.Join(t.TempDir(), "chrome")}
 	dir := t.TempDir()
 	const page = "file:///home/person/.config/ytre/open.html"
-	cmd := windowCommand(t.Context(), browser, dir, page, []string{"WEBAPPS_SHELL_APPROVER_TOKEN=not-for-browser", "ANTHROPIC_API_KEY=not-for-browser",
+	cmd := windowCommand(t.Context(), browser, dir, page, "", []string{"WEBAPPS_SHELL_APPROVER_TOKEN=not-for-browser", "ANTHROPIC_API_KEY=not-for-browser",
 		"CODEX_HOME=not-for-browser", "PATH=not-for-browser", "LD_PRELOAD=not-for-browser", "DISPLAY=:5"})
 	if cmd.Path != browser.path || !slices.Equal(cmd.Args[1:], []string{"--no-first-run", "--no-default-browser-check", "--user-data-dir=" + dir, "--app=" + page}) {
 		t.Fatalf("unexpected window arguments %v", cmd.Args)
 	}
 	if !slices.Contains(cmd.Env, "DISPLAY=:5") || strings.Contains(strings.Join(cmd.Env, "\n"), "not-for-browser") || windowEnv(nil) == nil {
 		t.Fatal("window inherited credentials or lost desktop settings")
+	}
+}
+
+// The app installed from the window's profile opens by the id Chromium gave it.
+func TestInstalledApp(t *testing.T) {
+	const home, id = "http://127.0.0.1:8099/", "eomiochfalbolgnipgadonbmcdkefndj"
+	dir := t.TempDir()
+	if got := installedApp(dir, home); got != "" {
+		t.Fatalf("not installed: %q", got)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "Default", "Web Applications", "Manifest Resources", id), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := installedApp(dir, home); got != id {
+		t.Fatalf("got %q", got)
+	}
+	if installedApp(dir, "") != "" || installedApp(dir, "http://127.0.0.1:8098/") != "" {
+		t.Fatal("another address has it")
+	}
+	cmd := windowCommand(t.Context(), windowBrowser{"chrome", "/chrome"}, dir, "file:///open.html", id, nil)
+	if got := cmd.Args[len(cmd.Args)-1]; got != "--app-id="+id {
+		t.Fatalf("opens %q", got)
 	}
 }
 

@@ -8,6 +8,7 @@ Otherwise, it opens in your default browser. The first time, it asks what you
 want to call it, and its icon on the computer takes that name. You can change it in **Settings**.
 
 The window uses a separate profile in an installed Chrome, Edge, Chromium, Brave or Vivaldi.
+On a Mac, choose **Install** in it to give it its own icon in the Dock; it opens that way from then on.
 To open a regular tab, run its launcher with `-browser`. Closing the window leaves the service running.
 
 The program signs its window in through a page in the data folder that only your computer account can read.
