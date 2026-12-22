@@ -75,6 +75,15 @@ test("device access, approvals, connectors, offers and installation changes in t
   const cases = ["en", "nb", "nn", "en&seat", "en&legacy", "en&offline", "en&pwa", "en&seat-pwa", "en&desktop", "en&work", "en&pair", "en&guest", "en&fresh", "nb&fresh",
     "en&setup", "nb&setup", "en&host", "en&manage", "en&site"];
   if (process.env.CI) cases.push("en&display", "en&steer", "en&mobile");
+  // On a machine that never ran it, reading the browser from the disk can take most of a minute. No case is timed on that.
+  await t.test("the browser starts", async () => {
+    const profile = await mkdtemp(join(tmpdir(), "ytre-page-"));
+    try {
+      await promisify(execFile)(browser, ["--headless", "--use-mock-keychain", "--no-first-run", "--user-data-dir=" + profile, "--dump-dom", "about:blank"], { timeout: 120000 });
+    } finally {
+      await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
   for (const lang of cases) {
     await t.test(lang, async () => {
       const script = lang === "en&guest" ? "guest-view.js" : /&(host|manage|site)$/.test(lang) ? "setup-fixture.js" : "fixture.js";
@@ -93,7 +102,8 @@ test("device access, approvals, connectors, offers and installation changes in t
           ...(pwa || lang === "en&steer" ? ["--window-size=393,852"] : []),
           "--dump-dom", ...(lang === "en&work" ? [] : ["--virtual-time-budget=3000"]),
           "http://127.0.0.1:" + server.address().port + "/?" + lang,
-        ], { timeout: 30000 });
+        ], { timeout: 60000 });
+        assert.ok(stdout, "the browser was stopped after a minute with nothing printed");
         assert.equal(stdout.match(/<pre id="result">([\s\S]*?)<\/pre>/)?.[1], "passed");
       } finally {
         await rm(profile, { recursive: true, force: true, maxRetries: 3 });
