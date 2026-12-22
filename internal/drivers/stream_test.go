@@ -81,3 +81,16 @@ func TestActivityNamesTools(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexDirectivesLeftOut(t *testing.T) {
+	for said, want := range map[string]string{
+		"::browser-complete{title=\"Checked\"}":                  "",
+		"Ready.\n::browser-complete{title=\"Checked\"}\nUse it.": "Ready.\nUse it.",
+		"Use std::vector{1}.":                                    "Use std::vector{1}.",
+		"a::b{c}":                                                "a::b{c}",
+	} {
+		if got := withoutDirectives(said); got != want {
+			t.Errorf("%q: %q, want %q", said, got, want)
+		}
+	}
+}

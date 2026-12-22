@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/matapao/ytre/internal/textutil"
@@ -233,6 +234,14 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 	return Result{Err: "The driver ended without completing the turn", Text: last}
 }
 
+// directive is a line Codex writes for its own window to act on, such as
+// ::browser-complete{title="Checked"}: nothing it says to the person.
+var directive = regexp.MustCompile(`(?m)^::[a-z][a-z-]*\{.*\}[ \t]*$\n?`)
+
+func withoutDirectives(said string) string {
+	return strings.TrimSpace(directive.ReplaceAllString(said, ""))
+}
+
 // readEvent reads one line of a runtime's JSON events.
 func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 	say := func(s string) {
@@ -256,8 +265,10 @@ func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 			}
 		case "item.completed":
 			if str(item, "type") == "agent_message" {
-				*last = str(item, "text")
-				say(*last)
+				if said := withoutDirectives(str(item, "text")); said != "" {
+					*last = said
+					say(said)
+				}
 			}
 		case "turn.completed":
 			end.OK, end.Text = true, *last

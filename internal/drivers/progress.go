@@ -392,8 +392,8 @@ func (p *reporter) codex(event string, ev fields) {
 		numbers(d, item, "duration_ms", "exit_code")
 		switch name {
 		case "agent_message":
-			if event == "item.completed" {
-				p.send("message", event, id, state, "", str(item, "text"), nil)
+			if said := withoutDirectives(str(item, "text")); event == "item.completed" && said != "" {
+				p.send("message", event, id, state, "", said, nil)
 			}
 			return
 		case "mcp_tool_call", "command_execution":
