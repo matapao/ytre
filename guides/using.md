@@ -43,6 +43,8 @@ folder. Browser storage stays with the profile that created it.
   Open it alone or side by side with apps. A layout with a View can’t be saved. **Convert to web app** makes an app
   with the content in `view.json` and the code that draws it.
 - **Activity** shows work in progress, questions and requests for approval.
+- Closing the window does not stop work in Creator. Open the web app in Creator again to see its last conversation, for
+  as long as ytre keeps running and has room for it.
 
 A new profile starts with your apps and **Add a web app** only. Turn on Creator under **Settings → Creator and AI**.
 **New** comes with Creator or an agent runtime. Requests that wait for approval always show.

@@ -268,6 +268,13 @@ func TestMakerTurn(t *testing.T) {
 	if done.data["ok"] != true || done.data["revision"] != revs[0].Hash || revs[0].Message != "Add a heading" {
 		t.Fatalf("done: %v, revisions: %+v", done.data, revs)
 	}
+	// A window opened later finds it, with what the person asked. An app doesn't.
+	if _, list := e.do("GET", "/shell/turns?app=shell", "", nil); !strings.Contains(list, `"prompt":"Add a heading\nand more"`) {
+		t.Fatalf("turns: %s", list)
+	}
+	if _, list := e.do("GET", "/shell/turns", "", e.as("demo", nil)); strings.Contains(list, "Add a heading") {
+		t.Fatalf("an app read the person's conversation: %s", list)
+	}
 
 	// A turn whose agent installed the app itself (install_app): that install is the turn's revision.
 	if err := os.Remove(filepath.Join(out, "ready")); err != nil {

@@ -827,6 +827,51 @@ async function composer() {
   heldInConversation();
   await genConversation();
   await runtimeChoice();
+  await laterWindow();
+}
+
+// A window opened after another was closed has nothing stored: Creator shows the app's last conversation again,
+// with the turn that still runs, and leaves out other apps, other installations and earlier conversations.
+async function laterWindow() {
+  const { Conversation } = await import("/shell/js/chat.js?later");
+  const original = window.fetch, key = "later-test", read = [];
+  const turn = (id, folder, installation, session, prompt, endedAt) => ({ turn: id, app: "shell", folder, installation, session, prompt, endedAt, startedAt: new Date().toISOString() });
+  const at = new Date().toISOString();
+  const turns = [turn("a", "make:demo", "one", "old", "Earlier", at), turn("b", "make:demo", "one", "s", "Build it", at),
+    turn("c", "make:other", "two", "s", "Another app", at), turn("d", "make:demo", "gone", "s", "Removed", at), turn("e", "make:demo", "one", "s", "Go on")];
+  let last, ends = 0;
+  window.fetch = async (path, init) => {
+    if (path === "/shell/runtimes") return json({ runtimes: [], available: true });
+    if (path === "/shell/turns?app=shell") return json({ turns });
+    const id = String(path).match(/^\/shell\/turns\?turn=(\w)&after=0$/)?.[1];
+    if (!id) return original(path, init);
+    read.push(id);
+    return new Response(new ReadableStream({ start(controller) {
+      const emit = (n, event, data) => controller.enqueue(new TextEncoder().encode("event: " + event + "\nid: " + n + "\ndata: " + JSON.stringify(data) + "\n\n"));
+      emit(1, "turn", { turn: id });
+      const end = () => { emit(2, "done", { ok: true, text: "Did " + id, session: "s" }); controller.close(); };
+      if (id === "e") last = end; else end();
+    } }));
+  };
+  sessionStorage.removeItem(key);
+  const { root, els } = conversationDom(key);
+  const chat = new Conversation(els, { key, body: { make: "demo", installation: "one" }, isStopped: () => false, empty: () => document.createElement("p"), onDone: () => ends++ });
+  document.body.append(root);
+  try {
+    chat.start();
+    await until(() => last, "the turn that runs was not read");
+    check(read.join() === "b,e" && els.newButton.disabled && ends === 0, "wrong turns shown again: " + read);
+    last();
+    await until(() => !els.newButton.disabled, "conversation remained locked");
+    const shown = els.messages.textContent;
+    check(["Build it", "Did b", "Go on", "Did e"].every((t) => shown.includes(t)) && !/Earlier|Another app|Removed/.test(shown) && ends === 1, "the conversation did not come back: " + shown);
+  } finally {
+    window.fetch = original;
+    chat.dispose();
+    sessionStorage.removeItem(key);
+    sessionStorage.removeItem(key + "/messages");
+    root.remove();
+  }
 }
 
 // With two runtimes that can run, the person chooses who answers before anything is sent. The conversation then
