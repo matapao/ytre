@@ -7,6 +7,7 @@
 
 import { lang, privacy, product, site, terms, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
+import { isKept, keepUp } from "./keep.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
 import { appLabel, byId as $, cardApp, h, icon } from "./dom.js";
@@ -423,7 +424,7 @@ async function pollStatus(): Promise<void> {
     statusBusy = true;
     try {
       const before = apps;
-      const got = await api("/shell/apps");
+      const got = await api("/shell/apps?status");
       const now = indexApps(listIn<App>(got, "apps"));
       if (before === apps) {
         previewUpdates(now);
@@ -590,6 +591,8 @@ function renderApps(): void {
       app.locked ? h("span", { class: "visually-hidden", text: ", " + w("locked") }) : null,
       app.changed ? h("span", { class: "app-changed", text: w("changedOutside") }) : null,
       statusOf(app),
+      isKept(app) ? h("span", { class: "app-kept", title: w("keptHere") }, icon(icons.download),
+        h("span", { class: "visually-hidden", text: ", " + w("keptHere") })) : null,
     );
     link.dataset.app = app.id;
     if (mode === "split") {
@@ -963,6 +966,7 @@ async function loadApps(): Promise<void> {
       picked = picked.filter(key => !isWebView(key) || documents.has(key));
     }
     appsLoaded = true;
+    if (seat && isRecord(got)) void keepUp(apps, text(got.keep), renderApps);
     $("apps-error").hidden = true;
   } catch (err) {
     if (request !== loading || errorStatus(err) === 401) return;

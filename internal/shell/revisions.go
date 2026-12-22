@@ -59,8 +59,8 @@ func commitApp(data, id, message string) (string, error) {
 
 // head is the app's newest version, "" before its first.
 func head(data, id string) string {
-	revMu.Lock()
-	defer revMu.Unlock()
+	revMu.RLock()
+	defer revMu.RUnlock()
 	newest, _ := newestOf(data, id)
 	return newest
 }
@@ -85,17 +85,17 @@ func revisions(data, id string, n int) ([]revision, error) {
 	return out, nil
 }
 
-// changes are the files a version changed from the one before it, with their
+// changes are the files a version, saved at at, changed from the one before it, with their
 // text when with is true.
-func changes(data, id, version string, with bool) ([]fileChange, error) {
-	revMu.Lock()
-	defer revMu.Unlock()
-	return changesOf(data, id, version, with)
+func changes(data, id, version, at string, with bool) ([]fileChange, error) {
+	revMu.RLock()
+	defer revMu.RUnlock()
+	return changesOf(data, id, version, at, with)
 }
 
 // fileAt is the text of the file at path before and after version changed it.
 func fileAt(data, id, version, path string) (fileChange, error) {
-	files, err := changes(data, id, version, true)
+	files, err := changes(data, id, version, "", true)
 	if err != nil {
 		return fileChange{}, err
 	}
@@ -118,7 +118,7 @@ func restoreRevision(data, id, version string, live *shell, check func(AppInfo) 
 	if err != nil {
 		return "", err
 	}
-	i, _, err := versionAt(data, lines, version)
+	i, _, err := versionAt(data, lines, version, "")
 	if err != nil {
 		return "", err
 	}

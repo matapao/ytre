@@ -324,7 +324,7 @@ Step 'B, a webapps: link' {
     Start-Process "$($identity.scheme):https://apps.example.invalid/probe.webapp"
     $said = Wait-For 25 { (Opened 'add') -and (App-Windows) }
     Start-Sleep 5; Shot 'B-link'
-    Note 'B, a webapps: link opens ytre on the offer' ([bool]$said) "
+    Note 'B, a webapps: link opens ytre on the offer' ([bool]$said)
 }
 Step 'B, a .webapp file' {
     Stop-Browsers
@@ -334,7 +334,7 @@ Step 'B, a .webapp file' {
     Start-Process $file
     $said = Wait-For 25 { (Opened 'offer') -and (App-Windows) }
     Start-Sleep 5; Shot 'B-file'
-    Note 'B, a .webapp file opens ytre on the offer' ([bool]$said) "
+    Note 'B, a .webapp file opens ytre on the offer' ([bool]$said)
 }
 No-Terminal 'B, opening, an agent, a link and a file'
 

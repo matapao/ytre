@@ -5,7 +5,7 @@ package shell
 // computer's password (setup.go) stands in for it: it adds and removes apps,
 // answers what waits for the person, pairs devices and AI chats, and changes
 // the settings. It still starts no turn and no program, and it adds no
-// connector, because one can be a program.
+// connector.
 
 import (
 	"net/http"

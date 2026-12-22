@@ -1,0 +1,7 @@
+{
+  "//": "The worker that answers for the computer while it is away: a classic script, with a worker's names.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2022", "WebWorker"] },
+  "include": ["keep-worker.ts"],
+  "exclude": []
+}

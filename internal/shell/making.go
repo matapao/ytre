@@ -58,7 +58,7 @@ func (s *shell) appHistory(w http.ResponseWriter, r *http.Request) {
 			return code, reason
 		}
 		if hash := r.PathValue("hash"); hash != "" {
-			files, err := changes(s.data, id, hash, true)
+			files, err := changes(s.data, id, hash, r.URL.Query().Get("at"), true)
 			if err != nil {
 				return 404, err
 			}

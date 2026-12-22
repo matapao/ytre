@@ -7,8 +7,8 @@ package shell
 // blobs (blobs/sha256/<hex>), whichever apps share it. revisions/<id>/log
 // lists an app's versions, the oldest first, one JSON line each; it is the
 // only part that changes, and only by a line added at its end. An app's
-// history from before (a git repository in the same folder) becomes versions
-// the first time it is read (convert.go), and is left as it was.
+// history from before (a git repository in the same folder) isn't read, and is
+// left as it was.
 
 import (
 	"bytes"
@@ -437,9 +437,14 @@ func commitTo(profile, data, id, message string) (string, error) {
 	return version, appendLog(data, id, l)
 }
 
-// versionAt is where version is in lines, and the files before it.
-func versionAt(profile string, lines []logLine, version string) (int, []entry, error) {
-	i := slices.IndexFunc(lines, func(l logLine) bool { return l.Version == version })
+// versionAt is where version is in lines, and the files before it. The same
+// files have the same version each time the app goes back to them, so at is the
+// time it was saved, or "" for the latest.
+func versionAt(profile string, lines []logLine, version, at string) (int, []entry, error) {
+	i := len(lines) - 1
+	for i >= 0 && (lines[i].Version != version || at != "" && lines[i].At.Format(time.RFC3339Nano) != at) {
+		i--
+	}
 	if !isSum(version) || i < 0 {
 		return 0, nil, errNoVersion
 	}
@@ -483,14 +488,14 @@ type fileChange struct {
 	After  string `json:"after,omitempty"`
 }
 
-// changesOf are the files version changed from the one before it, each with
+// changesOf are the files version, saved at at, changed from the one before it, each with
 // its text when with is true and it fits. revMu is held.
-func changesOf(data, id, version string, with bool) ([]fileChange, error) {
+func changesOf(data, id, version, at string, with bool) ([]fileChange, error) {
 	lines, err := logOf(data, id)
 	if err != nil {
 		return nil, err
 	}
-	_, before, err := versionAt(data, lines, version)
+	_, before, err := versionAt(data, lines, version, at)
 	if err != nil {
 		return nil, err
 	}
@@ -570,7 +575,8 @@ func putFiles(profile, version, dir string) error {
 
 // collectBlobs removes each blob that no app's version names any more, as
 // after an app and its history are gone. What a transaction moved aside
-// (swap.go) still counts. revMu is held.
+// (swap.go) still counts. revMu is held, for reading at least: whatever writes
+// a blob holds it alone.
 func collectBlobs(data string) error {
 	dirs, err := os.ReadDir(filepath.Join(data, "revisions"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

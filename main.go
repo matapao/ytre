@@ -5,7 +5,7 @@
 //
 //	ytre install ./some-app    install a folder with its app.json, a package (.webapp) or an address
 //	ytre serve                 serve in the foreground
-//	ytre runtimes              which agent runtimes are installed and signed in
+//	ytre runtimes              how to use the MCP server from each agent runtime
 //	ytre remote join ...       reach apps from remote devices, through a hub
 //	ytre gateway               pass remote devices' TLS to their hosts (run on a public server)
 //	ytre enroll-service        give each new shell its credentials at the hub (run beside it)

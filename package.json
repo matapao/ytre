@@ -7,8 +7,8 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "tsc -p ui && tsc -p ui/tsconfig.rooms.json",
-    "check": "tsc -p ui --noEmit && tsc -p ui/tsconfig.rooms.json --noEmit",
+    "build": "tsc -p ui && tsc -p ui/tsconfig.rooms.json && tsc -p ui/tsconfig.worker.json",
+    "check": "tsc -p ui --noEmit && tsc -p ui/tsconfig.rooms.json --noEmit && tsc -p ui/tsconfig.worker.json --noEmit",
     "test": "node --test ui/tests/*.mjs"
   },
   "devDependencies": {

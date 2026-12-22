@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <!-- What this build and its program are called. The shell fills the names in (page.go). -->
+    <meta name="product" content="@NAME@" />
+    <meta name="program" content="@PROGRAM@" />
+    <meta name="site" content="@SITE@" />
+    <meta name="privacy" content="@PRIVACY@" />
+    <meta name="terms" content="@TERMS@" />
+    <title>@NAME@</title>
+    <link rel="icon" id="favicon" href="/shell/icon.svg" type="image/svg+xml" />
+    <!-- Added to a phone's home screen or installed, the page opens as an app of its own. -->
+    <link rel="manifest" href="/shell/manifest.json" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="apple-touch-icon" href="/shell/apple-touch-icon.png" />
+    <meta name="theme-color" content="#f3f2f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0c10" media="(prefers-color-scheme: dark)" />
+    <link rel="stylesheet" href="/shell/shell.css" />
+    <script type="module" src="/shell/js/kept.js"></script>
+  </head>
+  <body>
+    <div class="shell">
+    <!-- A device's home while the computer is away: the apps kept on the device (kept.ts), from the device alone. -->
+    <main class="home" id="kept-home" aria-labelledby="kept-title">
+      <div class="home-main">
+        <header class="kept-head">
+          <h1 id="kept-title">Your computer can’t be reached</h1>
+          <p id="kept-help"></p>
+          <button type="button" class="button" id="kept-retry">Retry</button>
+        </header>
+        <ul class="app-grid" id="kept-apps" aria-labelledby="kept-title"></ul>
+      </div>
+    </main>
+    <main class="kept-app" id="kept-app" aria-labelledby="kept-name" hidden>
+      <header>
+        <a class="pill" id="kept-back" href="#"></a>
+        <strong id="kept-name" dir="auto"></strong>
+      </header>
+    </main>
+    </div>
+  </body>
+</html>

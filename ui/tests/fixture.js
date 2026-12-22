@@ -156,7 +156,8 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       if (role === "offline") throw new Error("offline");
       return new Response(null, { status: 204, headers: { "X-WebApps-Profile": profile } });
     case "/shell/webviews": return json({ views: [] });
-    case "/shell/apps": return json(seat ? { apps, edit } : { apps, parts });
+    case "/shell/apps":
+    case "/shell/apps?status": return json(seat ? { apps, edit } : { apps, parts });
     case "/shell/parts": {
       if (refusing) return json({ error: refusing }, 409);
       const { creator = parts.creator, agents = {} } = JSON.parse(body);

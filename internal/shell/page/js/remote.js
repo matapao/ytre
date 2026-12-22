@@ -270,30 +270,45 @@ function scopePicker(apps, editing) {
     const views = h("select", { disabled: true, "aria-label": w("guestPick") }, h("option", { value: "", text: w("guestPick") }));
     const hint = h("p", { class: "muted small", role: "status", text: w("guestHelp") });
     const options = h("div", { class: "scope-guest", hidden: true }, views, hint);
-    const chosen = editing?.apps ?? [];
-    const checks = apps.map((a) => h("input", { type: "checkbox", value: a.id, checked: chosen.includes(a.id), "aria-label": appLabel(a) }));
-    const list = h("ul", { class: "scope-apps" }, apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, checks[i] ?? null, h("span", { text: appLabel(a) })))));
+    const appChecks = (chosen) => {
+        const boxes = apps.map((a) => h("input", { type: "checkbox", value: a.id, checked: chosen.includes(a.id), "aria-label": appLabel(a) }));
+        const items = apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, boxes[i] ?? null, h("span", { text: appLabel(a) }))));
+        return { boxes, items };
+    };
+    const { boxes: checks, items: rows } = appChecks(editing?.apps ?? []);
+    const list = h("ul", { class: "scope-apps" }, rows);
     const editBox = h("input", { type: "checkbox", checked: !!editing?.edit });
     const edit = h("label", { class: "scope-edit" }, editBox, h("span", {}, h("strong", { text: w("scopeEdit") }), h("span", { class: "muted small", text: w("scopeEditHelp") })));
     const tasks = h("p", { class: "muted small", text: w("scopeTasks") });
-    // What its pages serve: of the apps it opens, those the person checks.
-    const serving = editing?.serve ?? [];
-    const serveChecks = apps.map((a) => h("input", { type: "checkbox", value: a.id, checked: serving.includes(a.id), "aria-label": appLabel(a) }));
-    const serveItems = apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, serveChecks[i] ?? null, h("span", { text: appLabel(a) }))));
-    const serve = h("div", { class: "scope-serve" }, h("span", {}, h("strong", { text: w("scopeServe") }), h("span", { class: "muted small", text: w("scopeServeHelp") })), h("ul", { class: "scope-apps" }, serveItems));
+    // Of the apps it opens, those the person checks: what it keeps to open without the computer, and what its pages serve.
+    const reached = (i) => allBox.checked || !!checks[i]?.checked;
+    const some = (title, help, chosen) => {
+        const { boxes, items } = appChecks(chosen);
+        return {
+            el: h("div", { class: "scope-serve", role: "group", "aria-label": title }, h("span", {}, h("strong", { text: title }), h("span", { class: "muted small", text: help })), h("ul", { class: "scope-apps" }, items)),
+            sync(hidden) {
+                items.forEach((item, i) => { item.hidden = !reached(i); });
+                this.el.hidden = hidden || items.every((item) => item.hidden);
+            },
+            value: () => boxes.filter((box, i) => box.checked && reached(i)).map((box) => box.value),
+        };
+    };
+    const serve = some(w("scopeServe"), w("scopeServeHelp"), editing?.serve ?? []);
+    const keep = some(w("scopeKeep"), w("scopeKeepHelp"), editing?.keep ?? []);
+    const canKeep = editing?.direct || (!editing && last.direct) ? !!last.directTLS : !last.wrappedRelay;
     // A device with no one at it: approved as the code is made, by the name given here.
     const readyBox = h("input", { type: "checkbox" });
     const readyName = h("input", { type: "text", maxlength: 40, autocomplete: "off", "aria-label": w("scopeReadyName"),
         placeholder: w("scopeReadyName"), hidden: true });
     const ready = !editing && !away ? h("div", { class: "scope-ready" }, h("label", { class: "scope-edit" }, readyBox, h("span", {}, h("strong", { text: w("scopeReady") }), h("span", { class: "muted small", text: w("scopeReadyHelp") }))), readyName) : null;
-    const el = h("div", { class: "scope-body" }, h("fieldset", { class: "scope" }, h("legend", { text: w("scopeQuestion") }), !editing && !away && h("label", { class: "scope-choice" }, guest, h("span", { text: w("scopeGuest") })), !editing && !away && options, h("label", { class: "scope-choice" }, someBox, h("span", { text: w("scopeChosen") })), list, h("label", { class: "scope-choice" }, allBox, h("span", { text: w("scopeAll") }))), tasks, edit, serve, ready);
+    const el = h("div", { class: "scope-body" }, h("fieldset", { class: "scope" }, h("legend", { text: w("scopeQuestion") }), !editing && !away && h("label", { class: "scope-choice" }, guest, h("span", { text: w("scopeGuest") })), !editing && !away && options, h("label", { class: "scope-choice" }, someBox, h("span", { text: w("scopeChosen") })), list, h("label", { class: "scope-choice" }, allBox, h("span", { text: w("scopeAll") }))), tasks, edit, keep.el, serve.el, ready);
     let requested = false;
     const sync = () => {
         list.hidden = !someBox.checked;
         edit.hidden = !allBox.checked && !someBox.checked;
         tasks.hidden = edit.hidden;
-        serveItems.forEach((item, i) => { item.hidden = !allBox.checked && !checks[i]?.checked; });
-        serve.hidden = edit.hidden || serveItems.every((item) => item.hidden);
+        serve.sync(edit.hidden);
+        keep.sync(edit.hidden || !canKeep);
         if (ready)
             ready.hidden = guest.checked;
         readyName.hidden = !readyBox.checked;
@@ -324,15 +339,15 @@ function scopePicker(apps, editing) {
             }
             if (!allBox.checked && !someBox.checked)
                 return w("scopeQuestion");
-            const serve = serveChecks.filter((c, i) => c.checked && (allBox.checked || checks[i]?.checked)).map((c) => c.value);
+            const chosen = { serve: serve.value(), keep: keep.value() };
             const label = readyName.value.trim();
             if (ready && readyBox.checked && !label)
                 return w("scopeReadyNoName");
             const approved = ready && readyBox.checked ? { approved: true, label } : {};
             if (allBox.checked)
-                return { all: true, apps: [], edit: editBox.checked, serve, ...approved };
+                return { all: true, apps: [], edit: editBox.checked, ...chosen, ...approved };
             const picked = checks.filter((c) => c.checked).map((c) => c.value);
-            return picked.length ? { all: false, apps: picked, edit: editBox.checked, serve, ...approved } : w("scopeNone");
+            return picked.length ? { all: false, apps: picked, edit: editBox.checked, ...chosen, ...approved } : w("scopeNone");
         },
     };
 }
@@ -526,7 +541,7 @@ async function requestCode(scope, apps) {
 }
 /** A code for a device that opens the apps given: one that may change them is the person's own choice, in the dialog. */
 export async function showDeviceCode(scope, apps = last.apps ?? []) {
-    const again = () => requestCode({ all: scope.all, apps: scope.apps, edit: false, serve: [] }, apps);
+    const again = () => requestCode({ all: scope.all, apps: scope.apps, edit: false, serve: [], keep: [] }, apps);
     const c = await again();
     if (!c)
         throw new Error("The computer gave no code.");
@@ -567,9 +582,10 @@ function scopeSummary(d, ways, code) {
         return [...routes, w("scopeGuest"), guestName(d.guestView, d.guestTitle || w("guestUnavailable"))].join(" · ");
     const names = new Map((last.apps ?? []).map((a) => [a.id, appLabel(a)]));
     const apps = d.all ? w("scopeAll") : (d.apps ?? []).map((id) => names.get(id) ?? id).join(", ");
-    const serves = (d.serve ?? []).map((id) => names.get(id) ?? id).join(", ");
+    const named = (ids = []) => ids.map((id) => names.get(id) ?? id).join(", ");
+    const serves = named(d.serve), keeps = named(d.keep);
     return [...routes, apps || w("deviceNoApps"), w(d.manage ? "deviceManages" : d.edit ? "deviceEdits" : "deviceNoEdit"),
-        ...(serves ? [w("deviceServes", serves)] : [])].join(" · ");
+        ...(keeps ? [w("deviceKeeps", keeps)] : []), ...(serves ? [w("deviceServes", serves)] : [])].join(" · ");
 }
 function deviceSummary(d) {
     return scopeSummary(d, [d.direct ? "direct" : "relay"]);

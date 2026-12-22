@@ -2,6 +2,9 @@
 import { h, initial } from "./dom.js";
 import { makeOf } from "./layout.js";
 import { w } from "./words.js";
+/** What an app's frame may do: fill the screen, take a gamepad, play sound, copy to the clipboard and share, as it can in
+ *  a tab of its own. */
+export const APP_ALLOW = "fullscreen; gamepad; autoplay; screen-wake-lock; clipboard-write; web-share";
 /** An app's status on its tile: one mark, the most pressing first, its words for whoever doesn't see it. */
 export function statusOf(app) {
     const st = app.status;

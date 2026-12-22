@@ -82,7 +82,8 @@ async function answer(path, { method = "GET", body } = {}) {
     case "/shell/public": return role === "site" ? json({ name: "Site", apps: [],
       installers: [{ system: "raspberrypi", arch: "arm64", url: "https://example.invalid/card.img.xz", version: "1.0.0" }] }) : json({}, 404);
     case "/shell/name": return json({ name: "Box", named: true });
-    case "/shell/apps": return json({ apps: [{ id: "a", installation: "i", build: "b", name: "Notes", url: "/frame" }], ...(manage ? { edit: true } : { parts: { creator: false, agents: [] } }) });
+    case "/shell/apps":
+    case "/shell/apps?status": return json({ apps: [{ id: "a", installation: "i", build: "b", name: "Notes", url: "/frame" }], ...(manage ? { edit: true } : { parts: { creator: false, agents: [] } }) });
     case "/shell/runtimes": return json({ runtimes: [{ runtime: "codex", name: "Codex", installed: false, signedIn: false }] });
     case "/shell/remote/events": return new Response(new ReadableStream({ start(c) {
       c.enqueue(new TextEncoder().encode("data: " + JSON.stringify({ direct: true, directTLS: true, joined: true, on: true, connected: true, ai: true, apps: [],

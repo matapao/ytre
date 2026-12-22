@@ -11,6 +11,8 @@ export interface App extends AppIdentity {
   starter?: boolean;
   icon?: string;
   url: string;
+  /** On a device that keeps it: where, and the build of its files (keep.ts). */
+  keep?: { origin: string; build: string };
   /** What the shell keeps of it: the person's lock, and the app it is a copy of. */
   locked?: boolean;
   maker?: boolean;
@@ -19,6 +21,10 @@ export interface App extends AppIdentity {
   /** What waits for the person, works or ended since they last opened it (the person's home only). */
   status?: AppStatus;
 }
+
+/** What an app's frame may do: fill the screen, take a gamepad, play sound, copy to the clipboard and share, as it can in
+ *  a tab of its own. */
+export const APP_ALLOW = "fullscreen; gamepad; autoplay; screen-wake-lock; clipboard-write; web-share";
 
 interface AppStatus {
   waiting?: number;

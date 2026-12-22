@@ -4344,6 +4344,70 @@ body.resizing .editor-frame { pointer-events: none; }
   text-align: center;
 }
 
+/* On a device: its files are there, so it opens without the computer. */
+.app-kept {
+  position: absolute;
+  top: calc(var(--app-size) - 12px);
+  right: max(0px, calc(50% - var(--app-size) / 2 - 6px));
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  color: var(--wall-ink);
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--border);
+  pointer-events: none;
+}
+
+.app-kept .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* A device's home while the computer is away (kept.html). */
+.kept-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.kept-head h1,
+.kept-head p {
+  margin: 0;
+}
+
+.kept-head h1 {
+  font-size: 1.375rem;
+}
+
+.kept-app {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.kept-app[hidden] {
+  display: none;
+}
+
+.kept-app > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.kept-app > .app-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+
 /* An app's status on its tile: waiting for the person (a count), working (a ring), done (a dot), failed. */
 .app-status {
   position: absolute;

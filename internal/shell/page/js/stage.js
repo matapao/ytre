@@ -6,6 +6,8 @@ import { byId as $, h, icon, reloadFrame } from "./dom.js";
 import { starterPreview } from "./creator.js";
 import { icons } from "./icons.js";
 import { CREATOR, MIN_SHARE, arrange, isWebView, makeOf, roomPage, viewOf } from "./layout.js";
+import { APP_ALLOW } from "./home.js";
+import { keptPage } from "./keep.js";
 import { w } from "./words.js";
 /** The same name in the tab title and the split controls. */
 export function paneLabel(key, { app, viewTitle }) {
@@ -128,18 +130,37 @@ function launchPage(status, app, origin, failed, room) {
 }
 /** A frame hides TLS and network errors from Home. Follow the same route
  *  without an app credential before navigating. An opaque response means
- *  the other address answered. The real launch still checks every grant. */
+ *  the other address answered. The real launch still checks every grant.
+ *  An app kept on this device opens from it when nothing answers. */
 async function openOnDevice(slot, frame, room) {
     const status = h("div", { class: "app-opening", role: "status" }, w("openingApp", frame.title));
     slot.replaceChildren(status);
     let message = w("appUnreachable");
     const failed = () => status.replaceChildren(h("strong", { text: frame.title }), h("span", { text: message }), h("button", { type: "button", class: "button", text: w("retry"), onclick: () => void openOnDevice(slot, frame, room) }));
+    const kept = room ? undefined : keptPage(frame.dataset.app ?? "");
+    let slow = 0;
+    let early;
+    if (kept)
+        slow = window.setTimeout(() => {
+            if (!status.isConnected)
+                return;
+            // Its own copy meanwhile. If the computer answers after all, and nobody has used the copy, it opens as it does there.
+            const copy = frame.cloneNode();
+            copy.src = kept;
+            status.replaceWith(copy);
+            early = copy;
+        }, 4000);
     try {
         requireHomeWorker();
         const response = await fetch(frame.src, {
             method: "HEAD", mode: "no-cors", credentials: "same-origin", cache: "no-store",
             referrerPolicy: "no-referrer", signal: AbortSignal.timeout?.(15000),
         });
+        if (early) {
+            if (early.isConnected && document.activeElement !== early && response.type === "opaque")
+                early.replaceWith(frame);
+            return;
+        }
         if (response.type === "opaque" || response.status === 204) {
             const target = response.headers.get("X-WebApps-Page");
             if (!status.isConnected)
@@ -158,6 +179,16 @@ async function openOnDevice(slot, frame, room) {
     }
     catch {
         // The browser cannot disclose whether DNS, TLS or the connection failed.
+        if (early)
+            return;
+        if (kept && status.isConnected) {
+            frame.src = kept;
+            status.replaceWith(frame);
+            return;
+        }
+    }
+    finally {
+        clearTimeout(slow);
     }
     failed();
 }
@@ -166,9 +197,7 @@ function appFrame(key, app) {
         class: "app-frame", dataset: { app: key },
         src: app?.url ?? "about:blank",
         title: app?.name || key,
-        // An app may fill the screen, take a gamepad, play sound, copy to the clipboard and share, as it can in a tab
-        // of its own.
-        allow: "fullscreen; gamepad; autoplay; screen-wake-lock; clipboard-write; web-share",
+        allow: APP_ALLOW,
     });
 }
 /** Opens app's page in slot as the stage of a device's home opens it, for the home to hold (holding.ts). Once more,

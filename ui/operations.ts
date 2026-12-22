@@ -753,6 +753,7 @@ const runs = new Map<string, Run>();
 const memo = new Map<string, Promise<unknown>>();
 const followers = new Set<(e: StateEvent) => void>();
 let following = false;
+let state: StateEvent | undefined; // the document as last heard, which a later follower gets first
 let serving: ((names: string[]) => void)[] = [];
 let servePending = false;
 let seq = 0;
@@ -787,9 +788,20 @@ export function end(): void {
   handlers.clear();
   followers.clear();
   following = false;
+  state = undefined;
   memo.clear();
   current?.end(fail("cancelled", "The page ended its connection."));
   current = null;
+}
+
+/** Ends a call this page carries out: its handler hears it on the signal, and on the streams it reads and writes. */
+function drop(id: string, why: OperationError): void {
+  const r = runs.get(id);
+  if (!r) return;
+  runs.delete(id);
+  r.abort.abort();
+  r.input?.end(why);
+  r.credit?.fail();
 }
 
 function stopped(e: OperationError): void {
@@ -797,10 +809,7 @@ function stopped(e: OperationError): void {
     calls.delete(id);
     p.reject(e);
   }
-  for (const [id, r] of runs) {
-    runs.delete(id);
-    r.abort.abort();
-  }
+  for (const id of [...runs.keys()]) drop(id, e);
   for (const f of serving) f([]);
   serving = [];
   tools = null;
@@ -819,10 +828,7 @@ function started(fresh: boolean): void {
     p.credit?.fail();
     p.reject(lost);
   }
-  for (const [id, r] of runs) {
-    runs.delete(id);
-    r.abort.abort();
-  }
+  for (const id of [...runs.keys()]) drop(id, lost);
   if (handlers.size) sendServe();
   if (following) link().send({ op: "follow" });
 }
@@ -851,6 +857,7 @@ function heard(h: Head, body: Uint8Array): void {
     case "state":
       try {
         const e = JSON.parse(decoder.decode(body)) as StateEvent;
+        if (e.subject === "document") state = e;
         for (const f of followers) {
           try {
             f(e);
@@ -876,10 +883,7 @@ function heard(h: Head, body: Uint8Array): void {
       void run(h, body);
       break;
     case "cancel":
-      if (h.id) {
-        runs.get(h.id)?.abort.abort();
-        runs.delete(h.id);
-      }
+      if (h.id) drop(h.id, fail("cancelled", "The call was cancelled."));
       break;
     case "data":
     case "end":
@@ -1053,6 +1057,9 @@ export function follow(f: (e: StateEvent) => void): () => void {
   if (!following) {
     following = true;
     link().send({ op: "follow" });
+  } else if (state) {
+    const e = state;
+    void Promise.resolve().then(() => { if (followers.has(f) && state === e) f(e); });
   }
   return () => { followers.delete(f); };
 }

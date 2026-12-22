@@ -761,6 +761,7 @@ const runs = new Map();
 const memo = new Map();
 const followers = new Set();
 let following = false;
+let state; // the document as last heard, which a later follower gets first
 let serving = [];
 let servePending = false;
 let seq = 0;
@@ -795,19 +796,29 @@ export function end() {
     handlers.clear();
     followers.clear();
     following = false;
+    state = undefined;
     memo.clear();
     current === null || current === void 0 ? void 0 : current.end(fail("cancelled", "The page ended its connection."));
     current = null;
+}
+/** Ends a call this page carries out: its handler hears it on the signal, and on the streams it reads and writes. */
+function drop(id, why) {
+    var _a, _b;
+    const r = runs.get(id);
+    if (!r)
+        return;
+    runs.delete(id);
+    r.abort.abort();
+    (_a = r.input) === null || _a === void 0 ? void 0 : _a.end(why);
+    (_b = r.credit) === null || _b === void 0 ? void 0 : _b.fail();
 }
 function stopped(e) {
     for (const [id, p] of calls) {
         calls.delete(id);
         p.reject(e);
     }
-    for (const [id, r] of runs) {
-        runs.delete(id);
-        r.abort.abort();
-    }
+    for (const id of [...runs.keys()])
+        drop(id, e);
     for (const f of serving)
         f([]);
     serving = [];
@@ -828,10 +839,8 @@ function started(fresh) {
         (_a = p.credit) === null || _a === void 0 ? void 0 : _a.fail();
         p.reject(lost);
     }
-    for (const [id, r] of runs) {
-        runs.delete(id);
-        r.abort.abort();
-    }
+    for (const id of [...runs.keys()])
+        drop(id, lost);
     if (handlers.size)
         sendServe();
     if (following)
@@ -839,7 +848,6 @@ function started(fresh) {
 }
 function heard(h, body) {
     var _a;
-    var _b;
     switch (h.op) {
         case "declared": {
             const next = new Map();
@@ -849,7 +857,7 @@ function heard(h, body) {
                     for (const t of list)
                         next.set(t.name, know(t));
             }
-            catch (_c) {
+            catch (_b) {
                 // A list the page can't read is no list.
             }
             tools = next;
@@ -857,7 +865,7 @@ function heard(h, body) {
             break;
         }
         case "serving": {
-            const names = (_b = h.names) !== null && _b !== void 0 ? _b : [];
+            const names = (_a = h.names) !== null && _a !== void 0 ? _a : [];
             const waiters = serving;
             serving = [];
             for (const f of waiters)
@@ -867,6 +875,8 @@ function heard(h, body) {
         case "state":
             try {
                 const e = JSON.parse(decoder.decode(body));
+                if (e.subject === "document")
+                    state = e;
                 for (const f of followers) {
                     try {
                         f(e);
@@ -876,7 +886,7 @@ function heard(h, body) {
                     }
                 }
             }
-            catch (_d) {
+            catch (_c) {
                 // Not an event.
             }
             break;
@@ -894,10 +904,8 @@ function heard(h, body) {
             void run(h, body);
             break;
         case "cancel":
-            if (h.id) {
-                (_a = runs.get(h.id)) === null || _a === void 0 ? void 0 : _a.abort.abort();
-                runs.delete(h.id);
-            }
+            if (h.id)
+                drop(h.id, fail("cancelled", "The call was cancelled."));
             break;
         case "data":
         case "end":
@@ -1114,6 +1122,11 @@ export function follow(f) {
     if (!following) {
         following = true;
         link().send({ op: "follow" });
+    }
+    else if (state) {
+        const e = state;
+        void Promise.resolve().then(() => { if (followers.has(f) && state === e)
+            f(e); });
     }
     return () => { followers.delete(f); };
 }

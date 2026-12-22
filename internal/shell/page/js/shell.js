@@ -6,6 +6,7 @@
 // their own navigation handle because the browser toolbar is absent.
 import { lang, privacy, product, site, terms, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
+import { isKept, keepUp } from "./keep.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
 import { appLabel, byId as $, cardApp, h, icon } from "./dom.js";
@@ -447,7 +448,7 @@ async function pollStatus() {
         statusBusy = true;
         try {
             const before = apps;
-            const got = await api("/shell/apps");
+            const got = await api("/shell/apps?status");
             const now = indexApps(listIn(got, "apps"));
             if (before === apps) {
                 previewUpdates(now);
@@ -594,7 +595,7 @@ function renderApps() {
         const change = mode === "edit" && (canMake() || !canEdit());
         const href = change ? "#make=" + encodeURIComponent(app.id) : "#app=" + encodeURIComponent(app.id);
         const link = h("a", { class: "app-tile" + (chosen >= 0 ? " picked" : ""), href, title: app.version ? `${app.name} ${app.version}` : app.name,
-            "aria-pressed": mode === "split" ? String(chosen >= 0) : null, role: mode === "split" ? "button" : null }, tileFor(app, publicMode), h("span", { class: "app-name", text: app.name || app.id }), pickMark(chosen), change ? h("span", { class: "edit-mark" }, icon(icons.pencil), w("changeShort")) : null, app.locked ? h("span", { class: "visually-hidden", text: ", " + w("locked") }) : null, app.changed ? h("span", { class: "app-changed", text: w("changedOutside") }) : null, statusOf(app));
+            "aria-pressed": mode === "split" ? String(chosen >= 0) : null, role: mode === "split" ? "button" : null }, tileFor(app, publicMode), h("span", { class: "app-name", text: app.name || app.id }), pickMark(chosen), change ? h("span", { class: "edit-mark" }, icon(icons.pencil), w("changeShort")) : null, app.locked ? h("span", { class: "visually-hidden", text: ", " + w("locked") }) : null, app.changed ? h("span", { class: "app-changed", text: w("changedOutside") }) : null, statusOf(app), isKept(app) ? h("span", { class: "app-kept", title: w("keptHere") }, icon(icons.download), h("span", { class: "visually-hidden", text: ", " + w("keptHere") })) : null);
         link.dataset.app = app.id;
         if (mode === "split") {
             link.addEventListener("keydown", (e) => {
@@ -974,6 +975,8 @@ async function loadApps() {
             picked = picked.filter(key => !isWebView(key) || documents.has(key));
         }
         appsLoaded = true;
+        if (seat && isRecord(got))
+            void keepUp(apps, text(got.keep), renderApps);
         $("apps-error").hidden = true;
     }
     catch (err) {
