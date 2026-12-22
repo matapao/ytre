@@ -835,11 +835,12 @@ async function runtimeChoice() {
   const { Conversation } = await import("/shell/js/chat.js?choice");
   const original = window.fetch, key = "choice-test", sent = [];
   const could = [["claude-code", "Claude Code", true], ["codex", "Codex", true], ["other", "Other", false]];
-  let output;
+  let output, refuse = false;
   window.fetch = async (path, init) => {
     if (path === "/shell/runtimes") return json({ runtimes: could.map(([runtime, name, found]) => ({ runtime, name, on: true, found })), available: true });
     if (path !== "/shell/turns") return original(path, init);
     sent.push(JSON.parse(init.body));
+    if (refuse) return json({ error: "off" }, 400);
     return new Response(new ReadableStream({ start(controller) { output = controller; } }));
   };
   const { root, els } = conversationDom(key);
@@ -870,6 +871,18 @@ async function runtimeChoice() {
     await until(() => !els.newButton.disabled, "conversation remained locked");
     els.newButton.click();
     check(picks()[1]?.getAttribute("aria-pressed") === "true", "the choice was forgotten");
+    could[1][2] = false; // Turned off in another window.
+    refuse = true;
+    type();
+    els.send.click();
+    await until(() => !picks().length && !els.newButton.disabled, "still offered a runtime that no longer runs");
+    refuse = false;
+    type();
+    els.send.click();
+    check(sent.length === 4 && !("runtime" in sent[3]), "named the only runtime there is");
+    emit("done", { ok: true, text: "Ready." });
+    output.close();
+    await until(() => !els.newButton.disabled, "conversation remained locked");
   } finally {
     window.fetch = original;
     localStorage.removeItem(prefix + "runtime");

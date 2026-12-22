@@ -800,7 +800,8 @@ export class Conversation {
     else {
       const r = chosenRuntime();
       this.runtime = r?.name ?? "";
-      if (r) body.runtime = r.id;
+      // With one there was nothing to choose, and the shell picks what runs now.
+      if (r && runtimes.length > 1) body.runtime = r.id;
     }
     if (this.o.functions?.length) body.functions = this.o.functions.map(({ name, description, input }) => ({ name, description, input }));
     this.state.running = { turn: "", lastId: "" };
@@ -920,6 +921,7 @@ export class Conversation {
         // The shell refused the turn, or no longer keeps it: nothing to attach to.
         if (code === 404 || (code !== 0 && !known)) {
           finished = true;
+          if (!known) void loadAvailable(); // Settings may have changed in another window.
           this.finish({ ok: false, error: code === 404 && known ? w("turnGone") : errorMessage(err) });
           break;
         }

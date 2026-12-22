@@ -235,8 +235,9 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 }
 
 // directive is a line Codex writes for its own window to act on, such as
-// ::browser-complete{title="Checked"}: nothing it says to the person.
-var directive = regexp.MustCompile(`(?m)^::[a-z][a-z-]*\{.*\}[ \t]*$\n?`)
+// ::browser-complete{title="Checked"}: nothing it says to the person. Only that
+// name is taken out, as an answer may hold other lines of the same form.
+var directive = regexp.MustCompile(`(?m)^::browser-complete\{.*\}[ \t]*$\n?`)
 
 func withoutDirectives(said string) string {
 	return strings.TrimSpace(directive.ReplaceAllString(said, ""))
