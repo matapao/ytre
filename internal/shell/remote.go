@@ -680,9 +680,9 @@ func (rm *remote) forgetApp(id string) error {
 			delete(rm.devices, d.ID)
 			continue
 		}
-		d.Apps = slices.DeleteFunc(d.Apps, func(app string) bool { return app == id })
-		d.Serve = slices.DeleteFunc(d.Serve, func(app string) bool { return app == id })
-		d.Keep = slices.DeleteFunc(d.Keep, func(app string) bool { return app == id })
+		for _, list := range []*[]string{&d.Apps, &d.Serve, &d.Keep} {
+			*list = slices.DeleteFunc(*list, func(app string) bool { return app == id })
+		}
 		delete(d.Keys, id)
 	}
 	for _, a := range rm.assistants {
@@ -1260,7 +1260,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		}
 		revMu.RLock()
 		defer revMu.RUnlock()
-		if a, ok := rm.s.verifiedApp(app); !ok || a.ID != app {
+		if _, ok := rm.s.verifiedApp(app); !ok {
 			return nil
 		}
 		l, _ := rm.s.keptFiles(app)

@@ -22,6 +22,10 @@ export interface App extends AppIdentity {
   status?: AppStatus;
 }
 
+/** What an app's frame may do: fill the screen, take a gamepad, play sound, copy to the clipboard and share, as it can in
+ *  a tab of its own. */
+export const APP_ALLOW = "fullscreen; gamepad; autoplay; screen-wake-lock; clipboard-write; web-share";
+
 interface AppStatus {
   waiting?: number;
   working?: number;

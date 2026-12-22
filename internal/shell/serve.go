@@ -192,8 +192,8 @@ func Serve(ctx context.Context, o Options) error {
 	tidied := make(chan struct{})
 	go func() {
 		defer close(tidied)
-		revMu.Lock()
-		defer revMu.Unlock()
+		revMu.RLock()
+		defer revMu.RUnlock()
 		tidyBlobs(o.Data)
 	}()
 

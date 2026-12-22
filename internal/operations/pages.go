@@ -405,6 +405,7 @@ func (s *session) ackLocked(n uint64) {
 		drop++
 	}
 	s.outSize -= freed
+	clear(s.out[:drop]) // the array behind it lives on
 	s.out = s.out[drop:]
 	s.written = max(0, s.written-drop)
 	s.p.unacked.Add(-int64(freed))

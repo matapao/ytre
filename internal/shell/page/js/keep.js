@@ -68,7 +68,7 @@ export function keepUp(apps, home, changed) {
     if (typeof caches === "undefined" || !navigator.serviceWorker || !navigator.locks)
         return Promise.resolve();
     last = last.then(async () => {
-        const wanted = new Map(apps.filter((app) => app.keep).map((app) => [app.id, app.keep]));
+        const wanted = new Map(apps.flatMap((app) => app.keep ? [[app.id, app.keep]] : []));
         for (const [id, { origin }] of Object.entries(record())) {
             if (wanted.get(id)?.origin === origin)
                 continue;
@@ -89,9 +89,10 @@ export function keepUp(apps, home, changed) {
                 await drop();
         }
         for (const [id, keep] of wanted) {
-            if (!keep || seen.has(id + "\n" + keep.build))
+            const at = id + "\n" + keep.build;
+            if (seen.has(at))
                 continue;
-            seen.add(id + "\n" + keep.build);
+            seen.add(at);
             const before = record()[id]?.build ?? "";
             note(id, { origin: keep.origin, build: before });
             const build = await ask(keep.origin, "/.webapps/keeping", "webapps:kept");

@@ -270,17 +270,20 @@ function scopePicker(apps, editing) {
     const views = h("select", { disabled: true, "aria-label": w("guestPick") }, h("option", { value: "", text: w("guestPick") }));
     const hint = h("p", { class: "muted small", role: "status", text: w("guestHelp") });
     const options = h("div", { class: "scope-guest", hidden: true }, views, hint);
-    const chosen = editing?.apps ?? [];
-    const checks = apps.map((a) => h("input", { type: "checkbox", value: a.id, checked: chosen.includes(a.id), "aria-label": appLabel(a) }));
-    const list = h("ul", { class: "scope-apps" }, apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, checks[i] ?? null, h("span", { text: appLabel(a) })))));
+    const appChecks = (chosen) => {
+        const boxes = apps.map((a) => h("input", { type: "checkbox", value: a.id, checked: chosen.includes(a.id), "aria-label": appLabel(a) }));
+        const items = apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, boxes[i] ?? null, h("span", { text: appLabel(a) }))));
+        return { boxes, items };
+    };
+    const { boxes: checks, items: rows } = appChecks(editing?.apps ?? []);
+    const list = h("ul", { class: "scope-apps" }, rows);
     const editBox = h("input", { type: "checkbox", checked: !!editing?.edit });
     const edit = h("label", { class: "scope-edit" }, editBox, h("span", {}, h("strong", { text: w("scopeEdit") }), h("span", { class: "muted small", text: w("scopeEditHelp") })));
     const tasks = h("p", { class: "muted small", text: w("scopeTasks") });
     // Of the apps it opens, those the person checks: what it keeps to open without the computer, and what its pages serve.
     const reached = (i) => allBox.checked || !!checks[i]?.checked;
     const some = (title, help, chosen) => {
-        const boxes = apps.map((a) => h("input", { type: "checkbox", value: a.id, checked: chosen.includes(a.id), "aria-label": appLabel(a) }));
-        const items = apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, boxes[i] ?? null, h("span", { text: appLabel(a) }))));
+        const { boxes, items } = appChecks(chosen);
         return {
             el: h("div", { class: "scope-serve", role: "group", "aria-label": title }, h("span", {}, h("strong", { text: title }), h("span", { class: "muted small", text: help })), h("ul", { class: "scope-apps" }, items)),
             sync(hidden) {

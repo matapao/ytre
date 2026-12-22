@@ -65,17 +65,21 @@ func ServeModules(mux *http.ServeMux, files fs.FS) {
 
 func module(files fs.FS, file string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		b, err := fs.ReadFile(files, file)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		h := w.Header()
-		h.Set("Content-Type", "text/javascript; charset=utf-8")
-		h.Set("Cache-Control", "no-cache")
-		NoSniff(h)
-		// The response is a fixed, embedded script. The request supplies no bytes.
-		// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
-		_, _ = w.Write(b)
+		w.Header().Set("Cache-Control", "no-cache")
+		NoSniff(w.Header())
+		Script(w, r, files, file)
 	}
+}
+
+// Script serves the script files has as file, with the headers w has.
+func Script(w http.ResponseWriter, r *http.Request, files fs.FS, file string) {
+	b, err := fs.ReadFile(files, file)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	// The response is a fixed, embedded script. The request supplies no bytes.
+	// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
+	_, _ = w.Write(b)
 }

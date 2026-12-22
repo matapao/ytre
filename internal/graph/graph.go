@@ -6,9 +6,8 @@ package graph
 // The graph has one kind of thing: a node. A node is an MCP tool — a name, a
 // description, an input schema, an output schema and annotations — and
 // nothing else is visible from outside. Calling it activates whatever is
-// behind it (private configuration): a REST call, an upstream MCP tool, a
-// process given templated input, or revealing other nodes. The caller sees
-// only the result: data, or more tools.
+// behind it (private configuration): a REST call, an upstream MCP tool, or
+// revealing other nodes. The caller sees only the result: data, or more tools.
 //
 // A node's name is a set of terms written like a path with "_" separators:
 // "shop_orders_get" = {shop, orders, get}. The name is identity and meaning

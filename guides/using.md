@@ -154,7 +154,7 @@ install `chromium-headless-shell`, and the files in [installers/device](../insta
 
 1. Run `sudo systemd-sysusers` and `sudo install -d -o ytre-device -g ytre-device -m 0700 /var/lib/ytre-device`.
 2. In **Settings → Other devices**, choose **Add device**, its web apps, those to keep open, and **No one will be at
-   it: approve it now**, with its name.
+   it**, with its name.
 3. Run `sudo -u ytre-device sh -c 'umask 077; cat >/var/lib/ytre-device/ticket'`, paste the two lines the window
    shows, and press Ctrl-D. The link works once, until the time the window gives.
 4. Run `sudo systemctl enable --now ytre-device`.

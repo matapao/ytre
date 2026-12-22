@@ -54,7 +54,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 		}
 	}
 	if !guest && keeping(w, r, func() *keepList {
-		apps, ok := rm.seatList(d, r.Host, via)
+		apps, ok := rm.seatList(d, r.Host, via, true)
 		if !ok {
 			return nil
 		}
@@ -183,9 +183,10 @@ type seatKeep struct {
 }
 
 // seatApps answers the apps d reaches; with what the shell keeps of each
-// (locks, copies) when it may change them.
+// (locks, copies) when it may change them. A home that only follows them asks
+// with ?status, and gets nothing of what the device keeps.
 func (rm *remote) seatApps(w http.ResponseWriter, r *http.Request, d *Device, via deviceRoute) {
-	apps, ok := rm.seatList(d, r.Host, via)
+	apps, ok := rm.seatList(d, r.Host, via, r.URL.RawQuery != "status")
 	if !ok {
 		http.Error(w, "the device changed", http.StatusForbidden)
 		return
@@ -198,8 +199,9 @@ func (rm *remote) seatApps(w http.ResponseWriter, r *http.Request, d *Device, vi
 }
 
 // seatList is the apps d reaches, for one that reached this computer at host.
+// With keep, also what it keeps of them, for which each one's files are read.
 // ok is false when the person changed the device meanwhile.
-func (rm *remote) seatList(d *Device, host string, via deviceRoute) (apps []seatApp, ok bool) {
+func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (apps []seatApp, ok bool) {
 	revMu.RLock()
 	rm.mu.Lock()
 	current := rm.devices[d.ID]
@@ -230,7 +232,7 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute) (apps []seat
 		if a.Icon != "" {
 			sa.Icon = via.origin + web.Icon + a.ID
 		}
-		if via.canKeep() && d.keeps(a.ID) {
+		if keep && via.canKeep() && d.keeps(a.ID) {
 			if l, err := rm.s.keptFiles(a.ID); err == nil {
 				sa.Keep = &seatKeep{Build: l.Build, icon: iconTypes[lowerExt(a.Icon)] && l.Files[(&url.URL{Path: a.Icon}).EscapedPath()] != ""}
 			}

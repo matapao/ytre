@@ -40,7 +40,7 @@ read only as far as you need.
 
 ## Run from source
 
-Use the Go version in [go.mod](go.mod) and Node.js 26 or later. Build the page first so Go embeds it.
+Use the Go version in [go.mod](go.mod), Node.js 26 or later and pnpm 12. Build the page first so Go embeds it.
 Create a `counter` folder with an `index.html` and this `app.json`, and run it with a temporary profile.
 
 ```json

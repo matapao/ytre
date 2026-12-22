@@ -1,7 +1,7 @@
 // A device's home while the computer is away: the apps kept on the device (keep.ts), and nothing else. The worker answers
 // with this page in place of the home's own, and it asks for the computer now and then, to go back to that.
 import { byId as $, h, icon } from "./dom.js";
-import { tileFor } from "./home.js";
+import { APP_ALLOW, tileFor } from "./home.js";
 import { icons } from "./icons.js";
 import { kept } from "./keeping.js";
 import { viewOf } from "./layout.js";
@@ -21,7 +21,7 @@ function route() {
     $("kept-app").querySelector("iframe")?.remove();
     if (app) {
         $("kept-app").append(h("iframe", { class: "app-frame", title: app.name, src: app.page,
-            allow: "fullscreen; gamepad; autoplay; screen-wake-lock; clipboard-write; web-share" }));
+            allow: APP_ALLOW }));
     }
     else
         void look();

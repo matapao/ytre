@@ -200,15 +200,7 @@ func keeping(w http.ResponseWriter, r *http.Request, list func() *keepList) bool
 			file = "keep-worker.js"
 			h.Set("Service-Worker-Allowed", "/")
 		}
-		b, err := pageFiles.ReadFile("page/js/" + file)
-		if err != nil {
-			http.NotFound(w, r)
-			return true
-		}
-		h.Set("Content-Type", "text/javascript; charset=utf-8")
-		// The response is a fixed, embedded script. The request supplies no bytes.
-		// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
-		_, _ = w.Write(b)
+		web.Script(w, r, pageFiles, "page/js/"+file)
 	}
 	return true
 }

@@ -7,8 +7,8 @@ package shell
 // blobs (blobs/sha256/<hex>), whichever apps share it. revisions/<id>/log
 // lists an app's versions, the oldest first, one JSON line each; it is the
 // only part that changes, and only by a line added at its end. An app's
-// history from before (a git repository in the same folder) becomes versions
-// the first time it is read (convert.go), and is left as it was.
+// history from before (a git repository in the same folder) isn't read, and is
+// left as it was.
 
 import (
 	"bytes"
@@ -575,7 +575,8 @@ func putFiles(profile, version, dir string) error {
 
 // collectBlobs removes each blob that no app's version names any more, as
 // after an app and its history are gone. What a transaction moved aside
-// (swap.go) still counts. revMu is held.
+// (swap.go) still counts. revMu is held, for reading at least: whatever writes
+// a blob holds it alone.
 func collectBlobs(data string) error {
 	dirs, err := os.ReadDir(filepath.Join(data, "revisions"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

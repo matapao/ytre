@@ -59,8 +59,8 @@ func commitApp(data, id, message string) (string, error) {
 
 // head is the app's newest version, "" before its first.
 func head(data, id string) string {
-	revMu.Lock()
-	defer revMu.Unlock()
+	revMu.RLock()
+	defer revMu.RUnlock()
 	newest, _ := newestOf(data, id)
 	return newest
 }
@@ -88,8 +88,8 @@ func revisions(data, id string, n int) ([]revision, error) {
 // changes are the files a version, saved at at, changed from the one before it, with their
 // text when with is true.
 func changes(data, id, version, at string, with bool) ([]fileChange, error) {
-	revMu.Lock()
-	defer revMu.Unlock()
+	revMu.RLock()
+	defer revMu.RUnlock()
 	return changesOf(data, id, version, at, with)
 }
 

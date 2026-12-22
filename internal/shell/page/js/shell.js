@@ -448,7 +448,7 @@ async function pollStatus() {
         statusBusy = true;
         try {
             const before = apps;
-            const got = await api("/shell/apps");
+            const got = await api("/shell/apps?status");
             const now = indexApps(listIn(got, "apps"));
             if (before === apps) {
                 previewUpdates(now);

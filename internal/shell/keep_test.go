@@ -75,14 +75,16 @@ type seatKept struct {
 	Apps []seatApp
 }
 
-func (d *directEnv) seatApps(home string) (got seatKept) {
+func (d *directEnv) seatApps(home string) seatKept { return d.seatAppsAt(home, "/shell/apps") }
+
+func (d *directEnv) seatAppsAt(home, path string) (got seatKept) {
 	d.t.Helper()
 	_, b, _ := d.read(home, "/shell/seat", "")
 	var seat struct{ Token string }
 	if json.Unmarshal([]byte(b), &seat) != nil || seat.Token == "" {
 		d.t.Fatalf("its seat: %s", b)
 	}
-	if st, b, _ := d.read(home, "/shell/apps", seat.Token); st != 200 || json.Unmarshal([]byte(b), &got) != nil {
+	if st, b, _ := d.read(home, path, seat.Token); st != 200 || json.Unmarshal([]byte(b), &got) != nil {
 		d.t.Fatalf("its apps: %d %s", st, b)
 	}
 	return got
@@ -135,6 +137,10 @@ func TestKeepOnDevice(t *testing.T) {
 	base := "https://127.0.0.1:" + strconv.Itoa(d.port("demo"))
 	if keep == nil || got.Keep == "" || keep.Build == "" || keep.Origin != base {
 		t.Fatalf("demo kept: %+v %+v", got, keep)
+	}
+	// A home that only follows its apps is told nothing of it.
+	if got := d.seatAppsAt(home, "/shell/apps?status"); got.Keep != "" || len(got.Apps) != 2 || got.Apps[0].Keep != nil || got.Apps[1].Keep != nil {
+		t.Fatalf("followed: %+v", got)
 	}
 
 	// The page that stores it, by the pass its home gives.
