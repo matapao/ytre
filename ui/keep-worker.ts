@@ -7,6 +7,7 @@ const scope = self as unknown as ServiceWorkerGlobalScope;
 const STORED = "webapps-kept-";
 const LISTED = "/.webapps/keep";
 const DROP = "/.webapps/drop";
+const STORING = "X-WebApps-Keep"; // on what keeping.ts asks for, which only the computer answers
 /** How long the computer has to begin its answer. */
 const PATIENCE = 3000;
 /** For how long after a stored answer the next is stored too, without waiting: one page's files come together. */
@@ -86,7 +87,7 @@ scope.addEventListener("install", () => void scope.skipWaiting());
 scope.addEventListener("fetch", (event) => {
   const { request } = event;
   const { origin, pathname } = new URL(request.url);
-  if (origin !== scope.location.origin || request.method !== "GET" || request.headers.has("Authorization")) return;
+  if (origin !== scope.location.origin || request.method !== "GET" || request.headers.has("Authorization") || request.headers.has(STORING)) return;
   if (pathname === DROP) event.respondWith(drop());
   else if (pathname === "/" || /^\/(apps|shell\/js|\.webapps\/icon)\//.test(pathname) || /^\/shell\/[^/]+\.\w+$|^\/\.webapps\/\w+\.js$/.test(pathname)) {
     event.respondWith(answer(request, pathname));

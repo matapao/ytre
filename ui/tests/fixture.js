@@ -91,6 +91,7 @@ window.BroadcastChannel = class extends BroadcastChannel {
 };
 let edit = false;
 let offlineApp = role === "seat-pwa";
+let awayApp = false;
 const app = (id, installation) => ({ id, installation, build: "original", name: id.toUpperCase(), url: "/frame?" + installation });
 let apps = [app("a", "first"), app("b", "second")];
 if (role === "seat-pwa") apps[1].url = location.origin + "/.webapps/open/b";
@@ -129,6 +130,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
   if (seat && method === "HEAD") {
     check(!headers?.Authorization && path.startsWith(location.origin + "/"), "unsafe app connection check");
     if (offlineApp) throw new TypeError("connection failed");
+    if (awayApp) return new Response("", { status: 503 }); // a gateway, for a computer that is away
     return new Response(null, { status: 204 });
   }
   if (path.startsWith("/shell/setup?")) return json({}, 404); // this computer's network is its system's
@@ -2011,6 +2013,15 @@ async function pairedWindow() {
   edge.click();
   query(".stage-home").click();
   check(!query("#home").hidden && !menu.open && !query(".app-frame"), "device could not return to All apps");
+  awayApp = true;
+  localStorage.setItem("webapps-kept", JSON.stringify({ b: { origin: location.origin, build: "1" } }));
+  query('[data-app="b"]').click();
+  await until(() => query('.app-frame[data-app="b"]'), "a kept app did not open while a gateway said its computer was away");
+  check(query(".app-frame").src === location.origin + "/apps/b/", "a kept app opened from elsewhere");
+  awayApp = false;
+  localStorage.removeItem("webapps-kept");
+  history.back();
+  await until(() => !query("#home").hidden, "did not return from the kept app");
   location.hash = "split=rows&p=a,b";
   await until(() => document.querySelectorAll(".app-frame").length === 2, "no device split");
   edge.click();

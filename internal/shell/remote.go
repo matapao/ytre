@@ -1658,7 +1658,8 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 			continue
 		}
 		cp := *d
-		cp.Keys, cp.Apps, cp.Live = nil, slices.Clone(d.Apps), rm.live[d.ID] > 0
+		cp.Keys, cp.Live = nil, rm.live[d.ID] > 0
+		cp.Apps, cp.Serve, cp.Keep = slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
 		devices = append(devices, &cp)
 	}
 	sort.Slice(devices, func(i, j int) bool { return devices[i].Added.Before(devices[j].Added) })

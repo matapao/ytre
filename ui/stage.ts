@@ -196,9 +196,11 @@ async function openOnDevice(slot: HTMLElement, frame: HTMLIFrameElement, room?: 
       else status.replaceWith(frame);
       return;
     }
+    // A gateway answers for a computer that is away.
+    if (response.status >= 502 && response.status <= 504) throw new Error("away");
     if (response.status === 403 || response.status === 404) message = w("viewGone");
   } catch {
-    // The browser cannot disclose whether DNS, TLS or the connection failed.
+    // Away, or the browser cannot disclose whether DNS, TLS or the connection failed.
     if (early) return;
     if (kept && status.isConnected) {
       frame.src = kept;

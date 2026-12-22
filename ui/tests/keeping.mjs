@@ -81,6 +81,22 @@ test("while the computer is away, only what is whole and kept is answered", asyn
   assert.equal(w.ask("/apps/a/", { method: "POST" }), undefined);
 });
 
+test("the next build is stored from the computer, never from the one before", async (t) => {
+  const { store } = await import(new URL("keeping.js", js));
+  const caches = await filled();
+  const w = worker(t, caches, async () => { throw new TypeError("offline"); });
+  assert.equal(await (await w.ask("/apps/a/", { mode: "navigate" })).text(), "page"); // the computer was away just now
+  globalThis.caches = caches;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: {
+    locks: { request: (_name, run) => run() }, serviceWorker: { register: async () => {} } } });
+  t.after(() => { delete globalThis.caches; });
+  // As a browser has it: what the page asks for goes by the worker.
+  t.mock.method(globalThis, "fetch", async (path, init = {}) => await w.ask(path, { headers: init.headers })
+    ?? (path === "/.webapps/keep" ? Response.json({ build: "3", files: { "/apps/a/": "/apps/a/" } }) : new Response("new")));
+  assert.equal(await store(), "3");
+  assert.equal(await caches.all.get("webapps-kept-3").get("/apps/a/").text(), "new");
+});
+
 test("a computer that is asleep, or a gateway in its place, is away too", async (t) => {
   let answer = () => new Promise(() => {});
   const w = worker(t, await filled(), () => answer());
