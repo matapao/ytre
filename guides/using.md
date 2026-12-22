@@ -63,6 +63,14 @@ program on the computer starts it. To use your apps and files it needs an AI cha
 **Other devices** with **Take part in ytre's turns** on. The computer has to be on, as the conversation, the apps and
 their data stay there. What a turn is given is read in that cloud.
 
+Claude Code can do the same. At claude.ai/code/routines, save a task with ytre's connector and no other, with a text such
+as: "ytre starts this task for a conversation. The messages come next. Until the first one, answer only: ready." Turn its
+schedule off. Then give the link to it under **Claude Code in the cloud** and turn that on. ytre asks you, in
+**Activity**, before each new conversation there.
+
+In ChatGPT, the app's **Permissions** decide what Codex may use in the cloud, where nobody is there to approve. It
+refuses what it would ask about.
+
 An agent runtime keeps the permissions your user has on the computer. ytre provides no OS sandbox.
 It reads, edits and writes files in the folder a task works in without asking. In your own conversations it asks before
 what needs approval elsewhere.

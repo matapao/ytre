@@ -111,7 +111,7 @@ func TestChooseParts(t *testing.T) {
 			t.Fatalf("%s: %d %s", step.change, res.StatusCode, b)
 		}
 	}
-	if b := runtimes(nil); strings.Count(b, `"runtime"`) != 3 || strings.Count(b, `"on":false`) != 3 || !strings.Contains(b, `"available":false`) {
+	if b := runtimes(nil); strings.Count(b, `"runtime"`) != 4 || strings.Count(b, `"on":false`) != 4 || !strings.Contains(b, `"available":false`) {
 		t.Fatalf("Settings doesn't show those that are off: %s", b)
 	}
 	if _, b := e.do("GET", "/shell/work", "", app()); strings.TrimSpace(b) != `{"available":false}` {

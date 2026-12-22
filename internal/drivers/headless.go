@@ -45,8 +45,10 @@ type Headless struct {
 	Instructions []string
 	Session      string // the session it goes on in, or ""
 	Model        string
-	MCPURL       string // ytre's MCP server on loopback: http://127.0.0.1:<port>/mcp
-	Token        string // the turn's token there; for a cloud run, the turn as the person's AI chat names it, or "" with no tools
+	MCPURL       string        // ytre's MCP server on loopback: http://127.0.0.1:<port>/mcp
+	Token        string        // the turn's token there; for a cloud run, the turn as the person's AI chat names it, or "" with no tools
+	StartToken   string        // for a driver that begins by a saved task: the token for the PermissionTool alone
+	Answers      <-chan string // and where its answer comes, as the person's AI chat gives it
 	// PermissionTool: the MCP tool that answers Claude Code's permission questions, or "".
 	PermissionTool string
 	OnSession      func(id string)      // told its session, as it starts
@@ -99,10 +101,8 @@ func (h Headless) args(files string) ([]string, error) {
 		}
 		return append(args, "-"), nil
 	default:
-		server := map[string]any{"type": "http", "url": h.MCPURL, "headers": map[string]string{"Authorization": "Bearer " + h.Token}}
-		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"webapps": server}})
 		mcpFile := filepath.Join(files, "mcp.json")
-		if err := os.WriteFile(mcpFile, cfg, 0o600); err != nil {
+		if err := os.WriteFile(mcpFile, h.mcpConfig(h.Token), 0o600); err != nil {
 			return nil, err
 		}
 		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps"}
@@ -134,6 +134,13 @@ func (h Headless) args(files string) ([]string, error) {
 	}
 }
 
+// mcpConfig is Claude Code's MCP config with ytre's server, for token.
+func (h Headless) mcpConfig(token string) []byte {
+	server := map[string]any{"type": "http", "url": h.MCPURL, "headers": map[string]string{"Authorization": "Bearer " + token}}
+	cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"webapps": server}})
+	return cfg
+}
+
 // Run runs the runtime to its end, telling what it does as it goes.
 func (h Headless) Run(ctx context.Context) Result {
 	return h.run(ctx, 64<<20)
@@ -142,14 +149,18 @@ func (h Headless) Run(ctx context.Context) Result {
 func (h Headless) input() string {
 	// Codex has no file for instructions: they go before the prompt, each run, as Claude Code reads its file each run.
 	var before []string
-	if ProgramOf(h.Driver.Kind) == "codex" {
+	if ProgramOf(h.Driver.Kind) == "codex" || Cloud(h.Driver.Kind) {
 		before = h.Instructions
 	}
 	if Cloud(h.Driver.Kind) && h.Token != "" {
 		// No MCP server can be named for a cloud run: it has those of the
 		// person's account there, and is told which turn it is in.
+		answer := ""
+		if Saved(h.Driver.Kind) {
+			answer = " Give your answer with turn_answer: nothing else said here is read."
+		}
 		before = append([]string{identity.Say("This message comes from {product}. Its tools for this message are behind the connected {product} app: "+
-			"turn_tools lists them, turn_read calls one that only reads and turn_call any, each with turn ") + h.Token + "."}, before...)
+			"turn_tools lists them and says which of turn_read, turn_call and turn_change calls each, all with turn ") + h.Token + "." + answer}, before...)
 	}
 	return strings.Join(append(slices.Clone(before), h.Prompt), "\n\n")
 }
@@ -158,7 +169,7 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 	if !known(h.Driver.Kind) {
 		return Result{Err: "Unknown driver"}
 	}
-	if err := Usable(h.Driver.Program); err != nil {
+	if err := h.Driver.Ready(); err != nil {
 		return Result{Err: "The driver can't start: " + err.Error()}
 	}
 	files, err := os.MkdirTemp(h.Files, "run-")
@@ -166,6 +177,12 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 		return Result{Err: "Could not create the driver's folder"}
 	}
 	defer func() { _ = os.RemoveAll(files) }()
+	if Saved(h.Driver.Kind) {
+		if h.Session != "" && !plainID.MatchString(h.Session) {
+			return Result{Err: "Could not prepare the driver's settings"}
+		}
+		return h.runSaved(ctx, files)
+	}
 	argv, err := h.args(files)
 	if err != nil {
 		return Result{Err: "Could not prepare the driver's settings"}

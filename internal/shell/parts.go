@@ -30,6 +30,7 @@ type parts struct {
 	Creator bool              `json:"creator"`
 	Agents  []string          `json:"agents"`          // the drivers that are on, in the person's order
 	Paths   map[string]string `json:"paths,omitempty"` // each driver's program, as the person gave it
+	Tasks   map[string]string `json:"tasks,omitempty"` // for a driver that begins by a task the person saved in the cloud, a link to it
 }
 
 // startParts gives a profile that was never opened none of the parts. One
@@ -68,6 +69,14 @@ func readParts(data string) parts {
 			p.Paths[name] = path
 		}
 	}
+	for name, link := range kept.Tasks {
+		if drivers.Saved(name) && drivers.TaskOf(link) != "" {
+			if p.Tasks == nil {
+				p.Tasks = map[string]string{}
+			}
+			p.Tasks[name] = link
+		}
+	}
 	return p
 }
 
@@ -91,7 +100,7 @@ func (s *shell) order() []drivers.Driver {
 	p := readParts(s.data)
 	out := make([]drivers.Driver, 0, len(p.Agents))
 	for _, kind := range p.Agents {
-		out = append(out, drivers.Driver{Kind: kind, Program: p.Paths[drivers.ProgramOf(kind)]})
+		out = append(out, drivers.Driver{Kind: kind, Program: p.Paths[drivers.ProgramOf(kind)], Task: p.Tasks[kind]})
 	}
 	return out
 }
@@ -110,6 +119,8 @@ type runtimeStatus struct {
 	Found   bool   `json:"found"`           // a program is at that path
 	Cloud   string `json:"cloud,omitempty"` // for one in the cloud, the name of the driver whose program starts it
 	Chat    bool   `json:"chat,omitempty"`  // and whether an AI chat may take part in its turns
+	Saved   bool   `json:"saved,omitempty"` // it begins by a task the person saved there
+	Task    string `json:"task,omitempty"`  // the link to it they gave
 	Detail  string `json:"detail,omitempty"`
 	On      bool   `json:"on"`
 }
@@ -126,11 +137,12 @@ func (s *shell) Runtimes() []runtimeStatus {
 	}
 	out := make([]runtimeStatus, 0, len(kinds))
 	for _, kind := range kinds {
-		st := runtimeStatus{Runtime: kind, Name: drivers.Name(kind), Program: p.Paths[drivers.ProgramOf(kind)], On: slices.Contains(p.Agents, kind)}
+		st := runtimeStatus{Runtime: kind, Name: drivers.Name(kind), Program: p.Paths[drivers.ProgramOf(kind)], On: slices.Contains(p.Agents, kind),
+			Saved: drivers.Saved(kind), Task: p.Tasks[kind]}
 		if drivers.Cloud(kind) {
 			st.Cloud, st.Chat = drivers.Name(drivers.ProgramOf(kind)), s.remote.takesTurns("")
 		}
-		if err := drivers.Usable(st.Program); err != nil {
+		if err := (drivers.Driver{Kind: kind, Program: st.Program, Task: st.Task}).Ready(); err != nil {
 			st.Detail = err.Error()
 		} else {
 			st.Found = true
@@ -141,7 +153,8 @@ func (s *shell) Runtimes() []runtimeStatus {
 }
 
 // partRoutes: PUT /shell/parts {creator?, agents?: {name: on}, paths?: {name:
-// path}, first?: name} changes what it names and answers all of it. A driver
+// path}, tasks?:
+// {name: link}, first?: name} changes what it names and answers all of it. A driver
 // turned on goes last; first puts one that is on first. GET /shell/apps tells
 // the person's page.
 func (s *shell) partRoutes(mux *http.ServeMux) {
@@ -150,6 +163,7 @@ func (s *shell) partRoutes(mux *http.ServeMux) {
 			Creator *bool             `json:"creator"`
 			Agents  map[string]bool   `json:"agents"`
 			Paths   map[string]string `json:"paths"`
+			Tasks   map[string]string `json:"tasks"`
 			First   string            `json:"first"`
 		}
 		if !readObject(w, r, 16<<10, &change) {
@@ -175,6 +189,20 @@ func (s *shell) partRoutes(mux *http.ServeMux) {
 					delete(p.Paths, name)
 				} else {
 					p.Paths[name] = path
+				}
+			}
+			for name, link := range change.Tasks {
+				link = strings.TrimSpace(link)
+				if !drivers.Saved(name) || link != "" && drivers.TaskOf(link) == "" {
+					return 400, map[string]any{"error": "give the link to the saved task"}
+				}
+				if p.Tasks == nil {
+					p.Tasks = map[string]string{}
+				}
+				if link == "" {
+					delete(p.Tasks, name)
+				} else {
+					p.Tasks[name] = link
 				}
 			}
 			for _, name := range slices.Sorted(maps.Keys(change.Agents)) {

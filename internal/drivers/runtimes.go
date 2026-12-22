@@ -30,6 +30,7 @@ type Runtime struct {
 	Name   string
 	AddMCP string // how to connect it to the shell as an MCP client (%s = MCP URL)
 	Cloud  string // the kind whose program starts it in its maker's cloud, or "" for one that works on this computer
+	Saved  bool   // it begins a conversation there by a task the person saved (savedtask.go)
 }
 
 // runtimes are the drivers ytre knows, in the order Settings lists them.
@@ -37,6 +38,7 @@ var runtimes = []Runtime{
 	{Kind: "claude-code", Name: "Claude Code", AddMCP: "claude mcp add --transport http webapps %s"},
 	{Kind: "codex", Name: "Codex", AddMCP: "codex mcp add webapps --url %s"},
 	{Kind: "codex-cloud", Name: "Codex Cloud", Cloud: "codex"},
+	{Kind: "claude-cloud", Name: "Claude Code in the cloud", Cloud: "claude-code", Saved: true},
 }
 
 // Kinds are the drivers ytre knows, by the names Settings keeps.
@@ -74,10 +76,12 @@ func known(kind string) bool { return Name(kind) != "" }
 func Name(kind string) string { return runtimeOf(kind).Name }
 
 // Driver is one driver as the person set it up in Settings: its kind, and
-// the path of its program.
+// the path of its program, and for one that needs it (Saved), a link to the
+// task the person saved.
 type Driver struct {
 	Kind    string
 	Program string
+	Task    string
 }
 
 // Prompts says whether the driver asks a permission tool (Headless) before
@@ -94,7 +98,7 @@ var ErrThread = errors.New("the driver of this thread is off or has no program a
 // now, or, to go on in a session, the one of the kind that issued it.
 func Pick(order []Driver, issuer string) (Driver, error) {
 	for _, d := range order {
-		if !known(d.Kind) || issuer != "" && d.Kind != issuer || Usable(d.Program) != nil {
+		if !known(d.Kind) || issuer != "" && d.Kind != issuer || d.Ready() != nil {
 			continue
 		}
 		return d, nil

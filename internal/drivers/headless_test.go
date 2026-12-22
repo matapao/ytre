@@ -98,6 +98,9 @@ func TestTokenNeverInArguments(t *testing.T) {
 	t.Setenv("SHELL_OWN_VALUE", "mine")
 	t.Setenv(TokenVariable, "stale")
 	for _, kind := range Kinds() {
+		if Saved(kind) {
+			continue // savedtask_test.go
+		}
 		t.Run(kind, func(t *testing.T) {
 			out, files := t.TempDir(), t.TempDir()
 			d := fakeDriver(t, kind, `printf '%s\n' "$@" > "`+out+`/args"

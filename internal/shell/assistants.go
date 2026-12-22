@@ -492,7 +492,8 @@ func deployAppDefinition(canReviewNetwork bool) *mcp.Tool {
 	if canReviewNetwork {
 		network = identity.Say("To change https grants, include the exact HTTPS URLs and GET or POST methods in app.json. {product} asks the owner for approval before saving.")
 	}
-	return &mcp.Tool{Name: "deploy_app", Title: "Change or make an app",
+	no := false // every version before it is kept, and it reaches nothing outside
+	return &mcp.Tool{Name: "deploy_app", Title: "Change or make an app", Annotations: &mcp.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no},
 		Description: "Write files to an app and keep the result as a new version, which the person can go back from. " +
 			"An app is a folder of static files with app.json and index.html. It loads everything from its own folder, by relative paths; " +
 			"the browser blocks other addresses. app_api says what its page can use beyond the browser. " +
