@@ -399,7 +399,7 @@ function Agents-Work($label, $agents) {
     $settings = @{ creator = $true; agents = @{ 'claude-code' = $true; codex = $true }; paths = $npm } | ConvertTo-Json -Compress
     [void](Invoke-RestMethod "$base/shell/parts" -Method Put -Headers $h -ContentType 'application/json' -Body $settings -TimeoutSec 30)
     $found = (Invoke-WebRequest "$base/shell/runtimes" -Headers $h -UseBasicParsing -TimeoutSec 90).Content
-    Note "$label, Settings finds Claude Code and Codex at their paths" (([regex]::Matches($found, '"found":true')).Count -eq 2) $found.Substring(0, [Math]::Min(300, $found.Length))
+    Note "$label, Settings finds Claude Code and Codex at their paths" (@(($found | ConvertFrom-Json).runtimes | Where-Object { $_.found -and $_.runtime -in 'claude-code', 'codex' }).Count -eq 2) $found.Substring(0, [Math]::Min(300, $found.Length))
     No-Terminal "$label, ytre looks for the agents"
     foreach ($a in $agents) {
         # A turn runs on the first driver in the person's order.

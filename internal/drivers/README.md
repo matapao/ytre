@@ -12,7 +12,7 @@ It starts the program headless. The prompt goes in on its input, and its events 
 |---|---|---|
 | **ytre's MCP server** | in an MCP config file in the run's folder, with the turn's token as a bearer token | by `-c` settings, with the token in an environment variable they name |
 | **ytre's tools** | allowed | approved |
-| **Files in the turn's folder** | written without asking, by a rule for that folder | written without asking, in its own sandbox: that folder and the temporary ones |
+| **Files in the turn's folder** | written without asking, by a rule for that folder | written without asking, in its own sandbox: that folder and the temporary ones. On Windows, as the person's config for it says |
 | **Publishing on its maker's site** | its tools for it are withheld | it has none here |
 | **Instructions** | in a file | before the prompt |
 | **Model and session** | as asked | as asked |

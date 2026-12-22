@@ -72,7 +72,8 @@ In ChatGPT, the app's **Permissions** decide what Codex may use in the cloud, wh
 refuses what it would ask about.
 
 An agent runtime keeps the permissions your user has on the computer. ytre provides no OS sandbox.
-It reads, edits and writes files in the folder a task works in without asking. In your own conversations it asks before
+It reads, edits and writes files in the folder a task works in without asking. Codex on Windows does so
+only if its own settings allow it. In your own conversations it asks before
 what needs approval elsewhere.
 An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
 [drivers](../internal/drivers/README.md) says what ytre asks of each runtime.

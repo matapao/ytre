@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -89,8 +90,9 @@ func (h Headless) args(files string) ([]string, error) {
 			"-c", "mcp_servers.webapps.url=" + h.MCPURL,
 			"-c", "mcp_servers.webapps.bearer_token_env_var=" + TokenVariable,
 			"-c", "mcp_servers.webapps.default_tools_approval_mode=approve"}
-		if h.Edits {
-			// Its own sandbox confines what it writes to the folder and the temporary ones.
+		if h.Edits && runtime.GOOS != "windows" {
+			// Its own sandbox confines what it writes to the folder and the temporary ones. On Windows that sandbox
+			// runs no command until the person has chosen its kind, so there their own config decides.
 			args = append(args, "-s", "workspace-write")
 		}
 		if h.Model != "" {

@@ -73,7 +73,11 @@ func TestHeadlessArguments(t *testing.T) {
 		t.Fatalf("codex: %q", args)
 	}
 	h.Edits = true
-	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 9, "-s", "workspace-write")) {
+	writes := slices.Insert(slices.Clone(want), 9, "-s", "workspace-write")
+	if runtime.GOOS == "windows" {
+		writes = want // as the person's own config says
+	}
+	if args, _ = h.args(files); !slices.Equal(args, writes) {
 		t.Fatalf("codex, writing in its folder: %q", args)
 	}
 	h.Driver.Kind = "codex-cloud"
