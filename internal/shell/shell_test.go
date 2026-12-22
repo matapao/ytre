@@ -739,8 +739,8 @@ func TestShellChatIsTheirOwnAgent(t *testing.T) {
 			t.Fatalf("args have %q:\n%s", not, args)
 		}
 	}
-	if _, rest, _ := strings.Cut(args, "--allowedTools\n"); !strings.HasPrefix(rest, "mcp__webapps\n--") || strings.Contains(rest, "--allowedTools") {
-		t.Fatalf("allowed other than ytre's tools:\n%s", args)
+	if _, rest, _ := strings.Cut(args, "--allowedTools\n"); !strings.HasPrefix(rest, "mcp__webapps\nEdit(./**)\n--") || strings.Contains(rest, "--allowedTools") {
+		t.Fatalf("allowed other than ytre's tools and files in its folder:\n%s", args)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

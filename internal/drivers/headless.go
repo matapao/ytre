@@ -39,6 +39,7 @@ const hosted = "Artifact,mcp__claude-artifacts"
 type Headless struct {
 	Driver       Driver // the one Pick chose
 	Dir          string // the folder it works in
+	Edits        bool   // it may write files in Dir without asking
 	Files        string // a folder in ytre's data for the run's own files
 	Prompt       string
 	Instructions []string
@@ -86,6 +87,10 @@ func (h Headless) args(files string) ([]string, error) {
 			"-c", "mcp_servers.webapps.url=" + h.MCPURL,
 			"-c", "mcp_servers.webapps.bearer_token_env_var=" + TokenVariable,
 			"-c", "mcp_servers.webapps.default_tools_approval_mode=approve"}
+		if h.Edits {
+			// Its own sandbox confines what it writes to the folder and the temporary ones.
+			args = append(args, "-s", "workspace-write")
+		}
 		if h.Model != "" {
 			args = append(args, "-m", h.Model)
 		}
@@ -100,8 +105,11 @@ func (h Headless) args(files string) ([]string, error) {
 		if err := os.WriteFile(mcpFile, cfg, 0o600); err != nil {
 			return nil, err
 		}
-		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps",
-			"--disallowedTools", hosted}
+		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps"}
+		if h.Edits {
+			args = append(args, "Edit(./**)") // every tool of its own that writes files, in the folder it works in
+		}
+		args = append(args, "--disallowedTools", hosted)
 		if h.PermissionTool != "" {
 			args = append(args, "--permission-prompt-tool", h.PermissionTool)
 		}

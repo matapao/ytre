@@ -57,6 +57,11 @@ func TestHeadlessArguments(t *testing.T) {
 		t.Fatalf("claude, the person's own turn: %q", args)
 	}
 	h.OnProgress = nil
+	h.Edits = true
+	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 8, "Edit(./**)")) {
+		t.Fatalf("claude, writing in its folder: %q", args)
+	}
+	h.Edits = false
 
 	h.Driver.Kind = "codex"
 	args, _ = h.args(files)
@@ -66,6 +71,10 @@ func TestHeadlessArguments(t *testing.T) {
 		"-c", "mcp_servers.webapps.default_tools_approval_mode=approve", "-m", "m-1", "resume", "s-1", "-"}
 	if !slices.Equal(args, want) {
 		t.Fatalf("codex: %q", args)
+	}
+	h.Edits = true
+	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 9, "-s", "workspace-write")) {
+		t.Fatalf("codex, writing in its folder: %q", args)
 	}
 	h.Driver.Kind = "codex-cloud"
 	args, _ = h.args(files)

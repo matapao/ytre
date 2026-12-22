@@ -64,6 +64,8 @@ program on the computer starts it. To use your apps and files it needs an AI cha
 their data stay there. What a turn is given is read in that cloud.
 
 An agent runtime keeps the permissions your user has on the computer. ytre provides no OS sandbox.
+It reads, edits and writes files in the folder a task works in without asking. In your own conversations it asks before
+what needs approval elsewhere.
 An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
 [drivers](../internal/drivers/README.md) says what ytre asks of each runtime.
 

@@ -79,6 +79,10 @@ func (s *turnSpec) origin() string {
 	return s.Folder
 }
 
+// edits says whether the turn's driver may write in the turn's folder without
+// asking: any but one that only picks an app's action or one of its choices.
+func (s *turnSpec) edits() bool { return !s.ownerChat && s.choice == nil }
+
 type turnFile struct {
 	Path string `json:"path"`
 	Name string `json:"name,omitempty"`
@@ -685,6 +689,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	}
 	run := drivers.Headless{Driver: spec.driver, Dir: dir, Files: ts.s.runs(), Prompt: prompt, Instructions: instructions,
 		Session: spec.Session, Model: spec.Model, MCPURL: ts.s.mcpURL(), Token: key, PermissionTool: permissionTool,
+		Edits: spec.edits(),
 		OnSession: func(id string) {
 			if spec.Folder != "none" && !spec.ownerChat && ts.rememberSession(spec, id) {
 				t.emit("session", map[string]any{"session": id})
@@ -913,7 +918,7 @@ func (ts *turns) askNode(ctx context.Context, t *turn, origin *graph.Origin, n g
 		dir = tmp
 	}
 	res := drivers.Headless{Driver: t.spec.driver, Dir: dir, Files: ts.s.runs(), Prompt: question, Instructions: n.Instructions,
-		MCPURL: ts.s.mcpURL(), Token: key, OnActivity: t.say}.Run(ctx)
+		MCPURL: ts.s.mcpURL(), Token: key, Edits: t.spec.edits(), OnActivity: t.say}.Run(ctx)
 	t.emit("ask", map[string]any{"state": "done", "node": n.ID, "ask": id, "text": res.Text, "ok": res.OK, "error": res.Err})
 	if !res.OK {
 		return errorResult("%s couldn't answer: %s", n.ID, res.Err)

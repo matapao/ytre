@@ -12,6 +12,7 @@ It starts the program headless. The prompt goes in on its input, and its events 
 |---|---|---|
 | **ytre's MCP server** | in an MCP config file in the run's folder, with the turn's token as a bearer token | by `-c` settings, with the token in an environment variable they name |
 | **ytre's tools** | allowed | approved |
+| **Files in the turn's folder** | written without asking, by a rule for that folder | written without asking, in its own sandbox: that folder and the temporary ones |
 | **Publishing on its maker's site** | its tools for it are withheld | it has none here |
 | **Instructions** | in a file | before the prompt |
 | **Model and session** | as asked | as asked |
@@ -19,7 +20,7 @@ It starts the program headless. The prompt goes in on its input, and its events 
 
 A turn in the cloud is given no address and no token of this computer. When it has tools, its message names the turn, and the driver reaches them through the AI chat the person connected in the same account ([cloudturns.go](../shell/cloudturns.go)). It starts in an empty folder, with the model and session as asked.
 
-Everything else comes from the person's own config for the driver: its sandbox, its permission mode, its other tools and MCP servers. In the shell's own turns, the chat and Creator, Claude Code's permission questions go to the person through the shell. In an app's turn nobody answers them, so Claude Code refuses what would need an answer. The arguments are in `args` in [headless.go](headless.go).
+Everything else comes from the person's own config for the driver: its permission mode, its other tools and MCP servers. In the shell's own turns, the chat and Creator, Claude Code's permission questions go to the person through the shell. In an app's turn nobody answers them, so Claude Code refuses what would need an answer. The arguments are in `args` in [headless.go](headless.go).
 
 **Promises**
 
