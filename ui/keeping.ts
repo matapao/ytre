@@ -6,6 +6,8 @@
 const STORE = "webapps-kept-";
 export const LIST = "/.webapps/keep";
 const WORKER = "/.webapps/keep.js";
+/** Marks what is asked for to be stored: the worker leaves it to the computer. */
+const STORING = "X-WebApps-Keep";
 
 interface List {
   build: string;
@@ -55,7 +57,8 @@ export function store(): Promise<string> {
         const left = Object.entries(list.files);
         const take = async (): Promise<void> => {
           for (let next = left.pop(); next; next = left.pop()) {
-            const res = await fetch(next[1], { cache: "no-store", credentials: "same-origin", redirect: "error" });
+            // The worker of the build before answers for this page too: a file it has stored is none of this build.
+            const res = await fetch(next[1], { cache: "no-store", credentials: "same-origin", redirect: "error", headers: { [STORING]: "1" } });
             if (res.status !== 200) throw new Error(next[1] + ": " + res.status);
             await cache.put(plain(next[0]), res);
           }
