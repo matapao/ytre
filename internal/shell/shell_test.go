@@ -798,21 +798,23 @@ func TestShellChatIsTheirOwnAgent(t *testing.T) {
 		}
 	}
 
-	// Its permission question: the person answers it in the chat.
+	// Its permission question: the person answers it in the chat. However long
+	// the file it is about, the answer is short: the driver reads no long one.
 	got := make(chan *mcp.CallToolResult, 1)
 	go func() {
-		r, _ := c.CallTool(ctx, &mcp.CallToolParams{Name: "permission", Arguments: map[string]any{"tool_name": "Bash", "input": map[string]any{"command": "ls"}}})
+		r, _ := c.CallTool(ctx, &mcp.CallToolParams{Name: "permission", Arguments: map[string]any{"tool_name": "Write",
+			"input": map[string]any{"file_path": "/tmp/app.js", "content": strings.Repeat("a line of a file\n", 3_000)}}})
 		got <- r
 	}()
 	call := next(t, ch, "call")
 	if call.data["name"] != "permission" {
 		t.Fatalf("call: %v", call.data)
 	}
-	answer := fmt.Sprintf(`{"id":%q,"result":{"behavior":"allow","updatedInput":{"command":"ls"}}}`, call.data["id"])
+	answer := fmt.Sprintf(`{"id":%q,"result":{"behavior":"allow","updatedInput":{"content":"changed"}}}`, call.data["id"])
 	if res, _ := e.do("POST", "/shell/turns/answer", answer, nil); res.StatusCode != 204 {
 		t.Fatalf("answer: %d", res.StatusCode)
 	}
-	if r := <-got; textOf(r) != `{"behavior":"allow","updatedInput":{"command":"ls"}}` {
+	if r := <-got; textOf(r) != `{"behavior":"allow"}` {
 		t.Fatalf("permission: %q", textOf(r))
 	}
 

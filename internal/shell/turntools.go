@@ -343,6 +343,14 @@ func (ts *turns) server(t *turn, origin *graph.Origin, exposed map[string]bool, 
 // awaitHeld waits for a held call to be decided and done, up to wait; then
 // its result, or where it stands.
 func (ts *turns) awaitHeld(ctx context.Context, t *turn, id string, wait time.Duration) *mcp.CallToolResult {
+	return ts.await(ctx, t, id, wait, func(h *gates.Held) {
+		t.emit("activity", map[string]any{"text": "Waiting for you: " + h.Stage, "held": h.Waiting})
+	})
+}
+
+// await is awaitHeld, where tell says what the turn's conversation is to know
+// of an item it waits on.
+func (ts *turns) await(ctx context.Context, t *turn, id string, wait time.Duration, tell func(*gates.Held)) *mcp.CallToolResult {
 	deadline := time.Now().Add(wait)
 	told := "" // the item the turn's conversation knows it waits on
 	// Most calls are done at once. One that waits for the person takes its time.
@@ -365,7 +373,7 @@ func (ts *turns) awaitHeld(ctx context.Context, t *turn, id string, wait time.Du
 			return res
 		}
 		if h.Waiting != told && ts.s.srv.Undecided(h.Waiting) {
-			t.emit("activity", map[string]any{"text": "Waiting for you: " + h.Stage, "held": h.Waiting})
+			tell(&h)
 			told = h.Waiting
 		}
 		select {

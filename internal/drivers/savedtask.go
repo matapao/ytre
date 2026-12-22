@@ -48,10 +48,10 @@ func (d Driver) Ready() error {
 }
 
 // Begins says whether what the program asks to do, as a permission tool gets
-// it, is to run the driver's saved task and nothing else, and gives its input.
-func (d Driver) Begins(question map[string]any) (map[string]any, bool) {
+// it, is to run the driver's saved task and nothing else.
+func (d Driver) Begins(question map[string]any) bool {
 	input, _ := question["input"].(map[string]any)
-	return input, Saved(d.Kind) && TaskOf(d.Task) != "" && str(question, "tool_name") == "RemoteTrigger" &&
+	return Saved(d.Kind) && TaskOf(d.Task) != "" && str(question, "tool_name") == "RemoteTrigger" &&
 		len(input) == 2 && str(input, "action") == "run" && str(input, "trigger_id") == TaskOf(d.Task)
 }
 

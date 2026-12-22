@@ -26,8 +26,7 @@ func TestSavedTaskLinks(t *testing.T) {
 func TestSavedTaskQuestion(t *testing.T) {
 	d := Driver{Kind: "claude-cloud", Task: "trig_abcDEF123456"}
 	ask := func(tool string, input map[string]any) bool {
-		_, ok := d.Begins(map[string]any{"tool_name": tool, "input": input})
-		return ok
+		return d.Begins(map[string]any{"tool_name": tool, "input": input})
 	}
 	if !ask("RemoteTrigger", map[string]any{"action": "run", "trigger_id": "trig_abcDEF123456"}) {
 		t.Error("the start isn't one")
@@ -45,7 +44,7 @@ func TestSavedTaskQuestion(t *testing.T) {
 	if ask("Bash", map[string]any{"action": "run", "trigger_id": "trig_abcDEF123456"}) {
 		t.Error("another tool is a start")
 	}
-	if _, ok := (Driver{Kind: "claude-code", Task: d.Task}).Begins(map[string]any{"tool_name": "RemoteTrigger", "input": map[string]any{"action": "run", "trigger_id": d.Task}}); ok {
+	if (Driver{Kind: "claude-code", Task: d.Task}).Begins(map[string]any{"tool_name": "RemoteTrigger", "input": map[string]any{"action": "run", "trigger_id": d.Task}}) {
 		t.Error("another driver begins by it")
 	}
 }

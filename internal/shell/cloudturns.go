@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/ytre/internal/drivers"
+	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
 )
@@ -122,24 +123,40 @@ func (ts *turns) startServer(t *turn) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "webapps", Version: graph.Version}, nil)
 	srv.AddTool(&mcp.Tool{Name: permissionFunc.Name, Description: permissionFunc.Description, InputSchema: permissionFunc.Input},
 		toolHandler(func(ctx context.Context, args map[string]any) *mcp.CallToolResult {
-			input, ok := t.spec.driver.Begins(args)
-			if !ok || !ts.mayBegin(ctx, t) {
+			if !t.spec.driver.Begins(args) || !ts.mayBegin(ctx, t) {
 				return textResult(`{"behavior":"deny","message":"Not approved."}`)
 			}
-			b, _ := json.Marshal(map[string]any{"behavior": "allow", "updatedInput": input})
+			b, _ := json.Marshal(permissionAnswer(args, map[string]any{"behavior": "allow"}))
 			return textResult(string(b))
 		}))
 	return srv
 }
 
-// mayBegin asks the person whether the turn may begin a conversation in the cloud.
+// mayBegin asks the person whether the turn may begin a conversation in the
+// cloud. The question is the shell's own: an app whose turn it is learns only
+// that it waits, and never which driver answers.
 func (ts *turns) mayBegin(ctx context.Context, t *turn) bool {
-	r := graph.Inside("cloud_conversation", t.spec.App, drivers.Name(t.spec.driver.Kind),
-		"Begin a conversation in the provider's cloud, on your own account and plan there. The messages in it then go without asking.",
+	who := t.spec.App
+	if a, ok := ts.s.installed(who); ok && a.Name != "" {
+		who = a.Name
+	} else if who == "shell" {
+		who = identity.This.Name
+	}
+	r := graph.Inside("cloud_conversation", "shell", drivers.Name(t.spec.driver.Kind),
+		"Begin a conversation for "+who+" in the provider's cloud, on your own account and plan there. The messages in it then go without asking.",
 		map[string]any{}, []byte("{}"), "write", func() bool { return ctx.Err() == nil })
-	r.Origin = &graph.Origin{App: t.spec.App, Folder: t.spec.origin(), Turn: t.ID, Device: t.spec.device}
+	r.Origin = &graph.Origin{App: "shell", Turn: t.ID, Device: t.spec.device}
+	if t.spec.App == "shell" {
+		r.Origin.Folder = t.spec.origin()
+	}
 	h := ts.s.srv.HoldInside(r, func(context.Context) *mcp.CallToolResult { return textResult("Approved") })
-	res := ts.awaitHeld(ctx, t, h.ID, maxWait*time.Second)
+	res := ts.await(ctx, t, h.ID, maxWait*time.Second, func(h *gates.Held) {
+		waits := map[string]any{"text": identity.Say("Waiting for you in {product}")}
+		if t.spec.App == "shell" {
+			waits["held"] = h.Waiting
+		}
+		t.emit("activity", waits)
+	})
 	return !res.IsError && resultText(res) == "Approved"
 }
 
