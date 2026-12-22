@@ -920,8 +920,12 @@ func (ts *turns) askNode(ctx context.Context, t *turn, origin *graph.Origin, n g
 		defer func() { _ = os.RemoveAll(tmp) }()
 		dir = tmp
 	}
+	permissionTool := "" // nobody answers for an ask, but for the start of a saved task (cloudturns.go)
+	if drivers.Saved(t.spec.driver.Kind) {
+		permissionTool = permissionName
+	}
 	res := drivers.Headless{Driver: t.spec.driver, Dir: dir, Files: ts.s.runs(), Prompt: question, Instructions: n.Instructions,
-		MCPURL: ts.s.mcpURL(), Token: way.key, StartToken: way.start, Answers: way.answers, PermissionTool: permissionName, Edits: t.spec.edits(), OnActivity: t.say}.Run(ctx)
+		MCPURL: ts.s.mcpURL(), Token: way.key, StartToken: way.start, Answers: way.answers, PermissionTool: permissionTool, Edits: t.spec.edits(), OnActivity: t.say}.Run(ctx)
 	t.emit("ask", map[string]any{"state": "done", "node": n.ID, "ask": id, "text": res.Text, "ok": res.OK, "error": res.Err})
 	if !res.OK {
 		return errorResult("%s couldn't answer: %s", n.ID, res.Err)

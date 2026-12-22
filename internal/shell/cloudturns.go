@@ -157,6 +157,7 @@ func (ts *turns) mayBegin(ctx context.Context, t *turn) bool {
 		}
 		t.emit("activity", waits)
 	})
+	ts.s.srv.CancelHeld(h.ID, t.ID) // undecided, it would stay in Activity for nothing
 	return !res.IsError && resultText(res) == "Approved"
 }
 

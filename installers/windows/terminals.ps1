@@ -81,6 +81,7 @@ function Get-Line($id, $at, $program) {
         if (-not $logged) { Start-Sleep -Milliseconds 250 }
     } until ($logged -or (Get-Date) -gt $until)
     $line = @(); $commands = @(); $parent = $null
+    if (-not $logged) { $starts = @() }
     while ($line.Count -lt 20) {
         $start = $starts | Where-Object { [uint32]$_.Properties[4].Value -eq $id -and $_.TimeCreated -le $at } | Select-Object -First 1
         if (-not $start) { break }

@@ -727,6 +727,9 @@ func TestAskedAgentWorksInTheTurnsFolder(t *testing.T) {
 	}()
 	waitFile(t, filepath.Join(out, "ready"))
 	cwd := strings.TrimSpace(waitFile(t, filepath.Join(out, "cwd")))
+	if args := waitFile(t, filepath.Join(out, "args")); strings.Contains(args, "--permission-prompt-tool") {
+		t.Fatalf("an asked agent's permission questions go somewhere: %s", args)
+	}
 	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Notes\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

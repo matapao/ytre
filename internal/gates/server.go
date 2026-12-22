@@ -263,6 +263,11 @@ func (s *Server) CancelTurn(turn string) {
 	s.boxes.cancelAll(turn, "the turn (stopped)", "The turn was stopped.")
 }
 
+// CancelHeld ends one call a turn has held, which nobody waits for any longer.
+func (s *Server) CancelHeld(id, turn string) {
+	s.boxes.cancelCall(id, turn, "the turn (no longer waiting)", "The turn no longer waits for it.")
+}
+
 // SetMCPAuth authenticates a local MCP credential before the SDK sees it.
 func (s *Server) SetMCPAuth(f func(*http.Request) (string, bool)) { s.mcpAuth = f }
 

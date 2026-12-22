@@ -1,6 +1,6 @@
 # drivers
 
-Starts the drivers ytre coordinates for gen and reports what they do. A driver is an agent runtime on the computer, Claude Code or Codex, run from the program at its path in Settings. The person gives the path, or turns the driver on without one: ytre then looks in the folders that installers and package managers use and on PATH, starts nothing, and writes the path it found in Settings ([look.go](look.go)). It looks at no other time, but for a profile from before that choice, once. Codex Cloud is Codex working in its maker's cloud: the same program starts the turn there, signed in as the person, and brings back what it says. Claude Code works in its maker's cloud too, by a task the person saved there ([savedtask.go](savedtask.go)).
+Starts the drivers ytre coordinates for gen and reports what they do. A driver is an agent runtime on the computer, Claude Code or Codex, run from the program at its path in Settings. The person gives the path, or turns the driver on without one: ytre then looks in the folders that installers and package managers use and on PATH, starts nothing, and writes the path it found in Settings ([look.go](look.go)). It looks at no other time, but as it starts with a profile from before that choice, until it has found one. Codex Cloud is Codex working in its maker's cloud: the same program starts the turn there, signed in as the person, and brings back what it says. Claude Code works in its maker's cloud too, by a task the person saved there ([savedtask.go](savedtask.go)).
 
 Each turn goes to the driver the person chose for it, or to the first, in the person's order, whose program is at its path; a session goes on with the driver that started it ([runtimes.go](runtimes.go)). An app names gen and never learns which driver answered; the person sees it in their own turns.
 
@@ -27,7 +27,7 @@ Everything else comes from the person's own config for the driver: its permissio
 **Promises**
 
 - A turn starts only a program at the absolute path in Settings, of a file that is there. It runs with that program's folder first on its PATH, so a driver npm installed finds the node beside it, however ytre was opened.
-- A Codex Cloud turn whose program loses its connection stays open: ytre waits while the conversation still works there, then resumes it and asks for the rest ([cloudrun.go](cloudrun.go)). A message sent to one that still works waits the same way. After three failures in a row of another kind the turn ends as failed.
+- A Codex Cloud turn whose program loses its connection stays open: ytre waits while the conversation still works there, then resumes it and asks for the rest ([cloudrun.go](cloudrun.go)). A message sent to one that still works waits the same way. A program that fails in another way, as with no network, is tried again for about five minutes, and then the turn ends as failed.
 - The turn's token is never on the command line. The run's files are in ytre's data folder, and go with the run.
 - Stopping a turn ends everything it started: its process group, or on Windows its Job Object.
 - No window opens on Windows.
@@ -40,7 +40,7 @@ Everything else comes from the person's own config for the driver: its permissio
 
 **Doesn't**
 
-- install a driver, look for its program, or read or keep its sign-in;
+- install a driver, or read or keep its sign-in;
 - promise a sandbox: a driver's built-in tools run as the person's account on the computer, under the limits the driver itself and the person's config for it set;
 - check how a driver started;
 - promise that a turn stopped here stops in the cloud at once: its tools do;
