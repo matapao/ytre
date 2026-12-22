@@ -1229,7 +1229,7 @@ async function dialogue(runtime) {
     emit("call", { id, name: "review_network", arguments: { app: "timer", addresses: [{ method: "POST", host: "api.example.test" }] } });
     const card = root.querySelector(".network-review");
     check(els.statusText.textContent.includes(w("approvalNeeded")) && card?.dataset.ask === id && card.textContent.includes(w("networkReview", "timer")) &&
-      card.textContent.includes("https://api.example.test") && card.querySelector(".primary").textContent === w("networkApprove"),
+      labelled(card, "POST  https://api.example.test") && card.querySelector(".primary").textContent === w("networkApprove"),
       "persistent access shown as an ordinary request");
     const decision = card.querySelector(allow ? ".primary" : "button:not(.primary)");
     const context = decision.getAttribute("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent);
