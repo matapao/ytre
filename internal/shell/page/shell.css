@@ -2494,8 +2494,9 @@ body.resizing .app-frame {
 
 .ask-command,
 .ask-detail {
+  max-height: 240px;
   margin: 0;
-
+  overflow-y: auto;
   padding: 8px 10px;
   background: var(--surface-3);
   border-radius: var(--radius-sm);

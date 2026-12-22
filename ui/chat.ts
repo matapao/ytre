@@ -778,12 +778,12 @@ export class Conversation {
 
   private renderPicker(): void {
     const { picker } = this;
-    picker.hidden = runtimes.length < 2 || this.settled() || this.els.form.hidden;
+    picker.hidden = runtimes.length < 2 || this.busy || this.settled() || this.els.form.hidden;
     if (picker.hidden) return;
     const now = chosenRuntime()?.id;
     const focused = picker.querySelector<HTMLElement>(":focus")?.dataset.runtime;
     picker.replaceChildren(h("span", { text: w("chooseRuntime") }), ...runtimes.map((r) =>
-      h("button", { type: "button", dataset: { runtime: r.id }, "aria-pressed": String(r.id === now), disabled: this.busy,
+      h("button", { type: "button", dataset: { runtime: r.id }, "aria-pressed": String(r.id === now),
         text: r.name, onclick: () => { chooseRuntime(r.id); this.els.input.focus(); } })));
     if (focused) picker.querySelector<HTMLElement>(`[data-runtime="${CSS.escape(focused)}"]`)?.focus();
   }
