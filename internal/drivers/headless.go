@@ -149,7 +149,7 @@ func (h Headless) input() string {
 		// No MCP server can be named for a cloud run: it has those of the
 		// person's account there, and is told which turn it is in.
 		before = append([]string{identity.Say("This message comes from {product}. Its tools for this message are behind the connected {product} app: "+
-			"turn_tools lists them and turn_call calls one, both with turn ") + h.Token + "."}, before...)
+			"turn_tools lists them, turn_read calls one that only reads and turn_call any, each with turn ") + h.Token + "."}, before...)
 	}
 	return strings.Join(append(slices.Clone(before), h.Prompt), "\n\n")
 }

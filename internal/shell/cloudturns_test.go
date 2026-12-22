@@ -51,7 +51,7 @@ func finishCloud(t *testing.T, out string) {
 	_ = os.Remove(filepath.Join(out, "prompt"))
 }
 
-var turnNamed = regexp.MustCompile(`both with turn ([0-9a-f]{32,})\.`)
+var turnNamed = regexp.MustCompile(`each with turn ([0-9a-f]{32,})\.`)
 
 func cloudKey(t *testing.T, out string) string {
 	t.Helper()
@@ -128,6 +128,12 @@ func TestCloudTurn(t *testing.T) {
 	if text, bad := call(t, cs, "turn_call", map[string]any{"turn": key, "tool": "list_apps"}); bad || !strings.Contains(text, "demo") {
 		t.Fatalf("a call: %s", text)
 	}
+	if text, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "list_apps"}); bad || !strings.Contains(text, "demo") {
+		t.Fatalf("reading: %s", text)
+	}
+	if text, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "deploy_app"}); !bad || !strings.Contains(text, "turn_call") {
+		t.Fatalf("reading with a tool that writes: %s", text)
+	}
 	if _, bad := call(t, cs, "turn_call", map[string]any{"turn": key, "tool": "no_such"}); !bad {
 		t.Error("called a tool it hasn't")
 	}
@@ -151,7 +157,7 @@ func TestCloudTurn(t *testing.T) {
 			break
 		}
 	}
-	if strings.Join(states, " ") != "started completed" {
+	if strings.Join(states, " ") != "started completed started completed" {
 		t.Errorf("shown: %v", states)
 	}
 	if _, bad := call(t, cs, "turn_tools", map[string]any{"turn": key}); !bad {
@@ -199,6 +205,12 @@ func TestCloudAppTurn(t *testing.T) {
 	key := cloudKey(t, out)
 	if text, bad := call(t, cs, "turn_call", map[string]any{"turn": key, "tool": "folder_write", "arguments": map[string]any{"path": "notes/a.txt", "text": "Kept"}}); bad {
 		t.Fatal(text)
+	}
+	if text, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "folder_read", "arguments": map[string]any{"path": "notes/a.txt"}}); bad || text != "Kept" {
+		t.Errorf("read back: %s", text)
+	}
+	if _, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "folder_write", "arguments": map[string]any{"path": "b.txt", "text": "No"}}); !bad {
+		t.Error("wrote by the tool that only reads")
 	}
 	if b, _ := os.ReadFile(filepath.Join(r.data, "folders", "demo", "work", "notes", "a.txt")); string(b) != "Kept" {
 		t.Errorf("the file: %q", b)

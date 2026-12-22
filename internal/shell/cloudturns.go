@@ -2,9 +2,10 @@ package shell
 
 // A driver in its maker's cloud can't reach /mcp on this computer. It reaches
 // a turn's tools through the AI chat the person connected there (assistants.go),
-// once they let that chat take part in turns: turn_tools lists them, turn_call
-// calls one, and turn_wait goes on waiting for a call that takes long. The
-// turn's key only says which turn: without that chat it opens nothing. Each
+// once they let that chat take part in turns: turn_tools lists them, turn_read
+// calls one that only reads, turn_call any, and turn_wait goes on waiting for a
+// call that takes long. Reading has a tool of its own because a provider asks
+// the person by what a tool is marked as. The turn's key only says which turn: without that chat it opens nothing. Each
 // call goes through the turn's own MCP server, so every rule there holds.
 
 import (
@@ -117,6 +118,7 @@ func (c *cloudTurn) list(ctx context.Context) *mcp.CallToolResult {
 	type tool struct {
 		Name        string `json:"name"`
 		Description string `json:"description,omitempty"`
+		ReadOnly    bool   `json:"readOnly"`
 		Input       any    `json:"inputSchema,omitempty"`
 	}
 	tools := []tool{}
@@ -124,13 +126,28 @@ func (c *cloudTurn) list(ctx context.Context) *mcp.CallToolResult {
 		if err != nil {
 			return errorResult("The turn's tools can't be listed now.")
 		}
-		tools = append(tools, tool{t.Name, t.Description, t.InputSchema})
+		tools = append(tools, tool{t.Name, t.Description, onlyReads(t), t.InputSchema})
 	}
 	b, err := json.Marshal(tools)
 	if err != nil {
 		return errorResult("The turn's tools can't be listed now.")
 	}
 	return textResult(string(b))
+}
+
+func onlyReads(t *mcp.Tool) bool { return t.Annotations != nil && t.Annotations.ReadOnlyHint }
+
+// read calls a tool that is marked as only reading, and refuses any other.
+func (c *cloudTurn) read(ctx context.Context, tool string, args map[string]any) *mcp.CallToolResult {
+	for t, err := range c.tools.Tools(ctx, nil) {
+		if err != nil {
+			return errorResult("The turn's tools can't be listed now.")
+		}
+		if t.Name == tool && onlyReads(t) {
+			return c.call(ctx, tool, args)
+		}
+	}
+	return errorResult("%s isn't one of this turn's tools that only read. Use turn_call.", tool)
 }
 
 // call starts a call, which lasts as long as the turn does, and waits for it.
@@ -217,21 +234,25 @@ func (s *shell) cloudTools(id string) []appTool {
 				return run(ctx, c, args)
 			}}
 	}
-	return []appTool{
-		tool("turn_tools", "A turn's tools", identity.Say("The tools of a turn {product} started, each with its name, description and input schema. For a message from {product} that names a turn."), true,
-			map[string]any{}, nil,
-			func(ctx context.Context, c *cloudTurn, _ map[string]any) *mcp.CallToolResult { return c.list(ctx) }),
-		tool("turn_call", "Use a turn's tool", "Call one of the tools turn_tools lists for the turn, and get what it answers.", false,
+	call := func(name, title, about string, readOnly bool, run func(*cloudTurn, context.Context, string, map[string]any) *mcp.CallToolResult) appTool {
+		return tool(name, title, about, readOnly,
 			map[string]any{"tool": strProp("The tool's name"), "arguments": map[string]any{"type": "object", "description": "Its input, by its schema", "additionalProperties": true}}, []string{"tool"},
 			func(ctx context.Context, c *cloudTurn, args map[string]any) *mcp.CallToolResult {
 				input, _ := args["arguments"].(map[string]any)
 				if input == nil {
 					input = map[string]any{}
 				}
-				return c.call(ctx, str(args, "tool"), input)
-			}),
-		tool("turn_wait", "Wait for a turn's call", "Go on waiting for a call turn_call said isn't finished.", true,
-			map[string]any{"call": strProp("The call, as turn_call names it")}, []string{"call"},
+				return run(c, ctx, str(args, "tool"), input)
+			})
+	}
+	return []appTool{
+		tool("turn_tools", "A turn's tools", identity.Say("The tools of a turn {product} started, each with its name, description, input schema and whether it only reads. For a message from {product} that names a turn."), true,
+			map[string]any{}, nil,
+			func(ctx context.Context, c *cloudTurn, _ map[string]any) *mcp.CallToolResult { return c.list(ctx) }),
+		call("turn_read", "Read with a turn's tool", "Call one of the tools turn_tools lists for the turn as readOnly, and get what it answers.", true, (*cloudTurn).read),
+		call("turn_call", "Use a turn's tool", "Call one of the tools turn_tools lists for the turn, and get what it answers.", false, (*cloudTurn).call),
+		tool("turn_wait", "Wait for a turn's call", "Go on waiting for a call turn_read or turn_call said isn't finished.", true,
+			map[string]any{"call": strProp("The call, as that answer names it")}, []string{"call"},
 			func(ctx context.Context, c *cloudTurn, args map[string]any) *mcp.CallToolResult {
 				return c.wait(ctx, str(args, "call"))
 			}),

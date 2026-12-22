@@ -110,7 +110,7 @@ func TestAssistant(t *testing.T) {
 			t.Errorf("invalid required field for %s", tl.Name)
 		}
 	}
-	for _, want := range []string{"app_api", "list_apps", "read_app", "deploy_app", "app_history", "app_changes", "restore_version", "turn_tools", "turn_call", "turn_wait"} {
+	for _, want := range []string{"app_api", "list_apps", "read_app", "deploy_app", "app_history", "app_changes", "restore_version", "turn_tools", "turn_read", "turn_call", "turn_wait"} {
 		if !names[want] {
 			t.Errorf("no tool %s", want)
 		}
