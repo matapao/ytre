@@ -27,6 +27,7 @@ Everything else comes from the person's own config for the driver: its permissio
 **Promises**
 
 - A turn starts only a program at the absolute path in Settings, of a file that is there. It runs with that program's folder first on its PATH, so a driver npm installed finds the node beside it, however ytre was opened.
+- A Codex Cloud turn whose program loses its connection stays open: ytre waits while the conversation still works there, then resumes it and asks for the rest ([cloudrun.go](cloudrun.go)). A message sent to one that still works waits the same way. After three failures in a row of another kind the turn ends as failed.
 - The turn's token is never on the command line. The run's files are in ytre's data folder, and go with the run.
 - Stopping a turn ends everything it started: its process group, or on Windows its Job Object.
 - No window opens on Windows.

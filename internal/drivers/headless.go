@@ -61,6 +61,9 @@ type Headless struct {
 type Result struct {
 	OK        bool
 	Text, Err string
+
+	lost  bool // the program ended without saying how the turn did
+	began bool // the turn had begun by then
 }
 
 // args is how ytre starts each runtime headless for a turn: its program's
@@ -185,6 +188,17 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 		}
 		return h.runSaved(ctx, files)
 	}
+	if Cloud(h.Driver.Kind) {
+		return h.runCloud(ctx, func(h Headless) (Result, *lastBytes) {
+			said := &lastBytes{}
+			return h.once(ctx, files, maxEvent, said), said
+		})
+	}
+	return h.once(ctx, files, maxEvent, nil)
+}
+
+// once is one run of the program, with what it says of itself going to said.
+func (h Headless) once(ctx context.Context, files string, maxEvent int, said *lastBytes) Result {
 	argv, err := h.args(files)
 	if err != nil {
 		return Result{Err: "Could not prepare the driver's settings"}
@@ -205,6 +219,9 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 		token = "" // it is in the message, and none of ytre's own goes along
 	}
 	cmd.Env = withEnv(cmd.Env, TokenVariable, token)
+	if said != nil {
+		cmd.Stderr = said
+	}
 	return h.events(ctx, cmd, maxEvent, cancel)
 }
 
@@ -244,7 +261,7 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 	}
 	sc := bufio.NewScanner(out)
 	sc.Buffer(make([]byte, min(1<<20, maxEvent)), maxEvent)
-	var malformed bool
+	var malformed, began bool
 	for sc.Scan() {
 		var ev map[string]any
 		if json.Unmarshal(sc.Bytes(), &ev) != nil {
@@ -256,6 +273,7 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 		if progress != nil {
 			progress.read(ProgramOf(h.Driver.Kind), ev)
 		}
+		began = began || str(ev, "type") == "turn.started"
 		h.readEvent(ev, &end, &last)
 	}
 	scanErr := sc.Err()
@@ -282,9 +300,9 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 		}
 		return end
 	case werr != nil:
-		return Result{Text: last, Err: fmt.Sprintf("The driver ended with exit status %d", cmd.ProcessState.ExitCode())}
+		return Result{Text: last, Err: fmt.Sprintf("The driver ended with exit status %d", cmd.ProcessState.ExitCode()), lost: true, began: began}
 	}
-	return Result{Err: "The driver ended without completing the turn", Text: last}
+	return Result{Err: "The driver ended without completing the turn", Text: last, lost: true, began: began}
 }
 
 // directive is a line Codex writes for its own window to act on, such as
