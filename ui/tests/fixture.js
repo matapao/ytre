@@ -838,8 +838,8 @@ async function laterWindow() {
   const turn = (id, folder, installation, session, prompt, endedAt) => ({ turn: id, app: "shell", folder, installation, session, prompt, endedAt, startedAt: new Date().toISOString() });
   const at = new Date().toISOString();
   const turns = [turn("a", "make:demo", "one", "old", "Earlier", at), turn("b", "make:demo", "one", "s", "Build it", at),
-    turn("c", "make:other", "two", "s", "Another app", at), turn("d", "make:demo", "gone", "s", "Removed", at), turn("e", "make:demo", "one", "s", "Go on")];
-  let last, ends = 0;
+    turn("f", "make:demo", "one", "old", "Earlier again", at), turn("c", "make:other", "two", "s", "Another app", at), turn("d", "make:demo", "gone", "s", "Removed", at), turn("e", "make:demo", "one", "s", "Go on")];
+  let last, kept = null, ends = 0;
   window.fetch = async (path, init) => {
     if (path === "/shell/runtimes") return json({ runtimes: [], available: true });
     if (path === "/shell/turns?app=shell") return json({ turns });
@@ -850,7 +850,11 @@ async function laterWindow() {
       const emit = (n, event, data) => controller.enqueue(new TextEncoder().encode("event: " + event + "\nid: " + n + "\ndata: " + JSON.stringify(data) + "\n\n"));
       emit(1, "turn", { turn: id });
       const end = () => { emit(2, "done", { ok: true, text: "Did " + id, session: "s" }); controller.close(); };
-      if (id === "e") last = end; else end();
+      if (id === "e") last = end;
+      else {
+        kept ||= sessionStorage.getItem(key);
+        end();
+      }
     } }));
   };
   sessionStorage.removeItem(key);
@@ -861,6 +865,7 @@ async function laterWindow() {
     chat.start();
     await until(() => last, "the turn that runs was not read");
     check(read.join() === "b,e" && els.newButton.disabled && ends === 0, "wrong turns shown again: " + read);
+    check(!kept && sessionStorage.getItem(key), "a reload in the middle would lose the rest");
     last();
     await until(() => !els.newButton.disabled, "conversation remained locked");
     const shown = els.messages.textContent;
@@ -924,7 +929,7 @@ async function runtimeChoice() {
     refuse = false;
     type();
     els.send.click();
-    check(sent.length === 4 && !("runtime" in sent[3]), "named the only runtime there is");
+    check(sent.length === 4 && sent[3].runtime === "claude-code", "did not go to the runtime shown");
     emit("done", { ok: true, text: "Ready." });
     output.close();
     await until(() => !els.newButton.disabled, "conversation remained locked");

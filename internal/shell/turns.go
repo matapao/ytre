@@ -1072,6 +1072,7 @@ func (ts *turns) Routes(mux *http.ServeMux) {
 			if who == "" && t.spec.Make != "" {
 				// What Creator shows of it again in a window opened later.
 				item["prompt"] = t.spec.Prompt
+				item["session"] = t.spec.Session // until the runtime names its own
 				if t.spec.Installation != nil {
 					item["installation"] = *t.spec.Installation
 				}
