@@ -157,13 +157,10 @@ Its document
   new ETag, or 412 when another page saved first (read it again and make the change again).
 
 Actions and optional work
-- Build ordinary controls that work without assistance. Do not put a provider, prompt, chat, or model selector in the app.
-  To offer the same data operations to the owner's sidebar, import { registerActions } from "/.webapps/actions.js".
-  Once the controls are ready call registerActions([{name:"add_note", description:"Save a note.", fields:["text"],
-  run:async ({text}) => saveNote(text)}]). Reuse the same handlers, validation and permission checks as the controls.
-  Register once per page. Names use lowercase letters, digits and underscores and start with a letter. Inputs are strings.
-  Return only the data needed for that step. Never offer an approval, evaluation of arbitrary code, credentials or raw storage.
-- GET /shell/work returns {available}. Only for work the person chose to send to {product}, POST /shell/work with
+- import { registerActions } from "/.webapps/actions.js" offers what the page can do to the assistant beside the app:
+  registerActions([{name:"add_note", description:"Save a note.", fields:["text"], run:async ({text}) => saveNote(text)}]),
+  once per page. Names use lowercase letters, digits and underscores and start with a letter. Inputs are strings.
+- GET /shell/work returns {available}. POST /shell/work gives a task to an agent runtime on the person's computer, with
   {"description":text, "context"?:[text, which the driver reads as "Context item 1:", "Context item 2:" and so on],
    "label"?:text, "destination"?:text, "folder"?:folder ("none" for temporary), "thread"?:earlier session in this folder,
    "resources"?:[tool names], "actions"?:[{"name","description","input":JSON Schema}],

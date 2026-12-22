@@ -13,8 +13,9 @@ import (
 )
 
 // Every call to gen reaches a driver through internal/drivers, in the
-// person's order (§10): the first that is on and has its program, or the one
-// that issued the thread it goes on in. A caller names no driver, and a turn's
+// person's order (§10): the first that is on and has its program, the one the
+// person chose for a turn of their own, or the one that issued the thread it
+// goes on in. What an app says of a driver counts for nothing, and a turn's
 // nested asks stay on its driver. The fakes count every start.
 func TestGenInThePersonsOrder(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -66,8 +67,11 @@ esac
 		order       []drivers.Driver
 		body, reply string
 	}{
-		{[]drivers.Driver{claude, codex}, `{"app":"shell","prompt":"Test","runtime":"codex","folder":"chat"}`, "Claude"},
-		{[]drivers.Driver{codex, claude}, `{"app":"shell","prompt":"Test","runtime":"claude-code","make":"demo"}`, "Codex"},
+		{[]drivers.Driver{codex, claude}, `{"app":"shell","prompt":"Test","runtime":"claude-code","folder":"chat"}`, "Claude"},
+		{[]drivers.Driver{claude, codex}, `{"app":"shell","prompt":"Test","runtime":"codex","make":"demo"}`, "Codex"},
+		{[]drivers.Driver{codex, claude}, `{"app":"shell","prompt":"Test","folder":"chat"}`, "Codex"},
+		{[]drivers.Driver{codex, claude}, `{"app":"demo","prompt":"Test","runtime":"claude-code"}`, "Codex"},
+		{[]drivers.Driver{codex, claude}, `{"app":"shell","prompt":"Again","runtime":"codex","folder":"chat","session":"s-claude"}`, "Claude"},
 		{[]drivers.Driver{codex, claude}, `{"app":"shell","prompt":"Again","folder":"chat","session":"s-claude"}`, "Claude"},
 		{[]drivers.Driver{missing, codex}, `{"app":"demo","prompt":"Test",` + nodes + `}`, "Codex"},
 	} {
@@ -81,6 +85,11 @@ esac
 	if res, _ := e.do("POST", "/shell/turns", `{"app":"shell","prompt":"Again","folder":"chat","session":"s-claude"}`, nil); res.StatusCode != 400 {
 		t.Fatalf("a thread went on with another driver: %d", res.StatusCode)
 	}
+	for _, kind := range []string{"claude-code", "other"} {
+		if res, _ := e.do("POST", "/shell/turns", `{"app":"shell","prompt":"Test","folder":"chat","runtime":"`+kind+`"}`, nil); res.StatusCode != 400 {
+			t.Fatalf("a turn went to another driver than the one chosen: %d", res.StatusCode)
+		}
+	}
 	// A turn's nested ask stays on the turn's driver, whatever the order is now.
 	tr, node := progressTurn(t), askedNode(t)
 	tr.ID, tr.dir, tr.asks = "test", t.TempDir(), make(chan struct{}, 1)
@@ -89,7 +98,7 @@ esac
 	if reply.IsError || textOf(reply) != "Claude" {
 		t.Fatal("nested work changed drivers")
 	}
-	if got := waitFile(t, starts); got != "claude\ncodex\nclaude\ncodex\nclaude\n" {
+	if got := waitFile(t, starts); got != "claude\ncodex\ncodex\ncodex\nclaude\nclaude\ncodex\nclaude\n" {
 		t.Fatalf("drivers ran out of the person's order: %q", got)
 	}
 }

@@ -3,7 +3,7 @@
 // permission questions come as calls of the turn's "permission" function, asked here and answered with the
 // person's word; the page's own functions (what the assistant may do in this window) are answered by the page.
 import { w } from "./words.js";
-import { api, errorMessage, errorStatus, isRecord, parseReview, profileKey, stream, text } from "./api.js";
+import { api, errorMessage, errorStatus, isRecord, listIn, parseReview, profileKey, stream, text } from "./api.js";
 import { byId as $, h, icon, timeEl, refreshTimes, reconcile } from "./dom.js";
 import { icons } from "./icons.js";
 import { appendDecision, describeActions, networkCard, permissionTitle, reviewInput } from "./permissions.js";
@@ -13,6 +13,9 @@ import { subagentCount, elapsed, eventDetails, progressLabel, Timeline } from ".
 // ----------------------------------------------------------------- gen ---
 // Whether gen has a driver that can run now (GET /shell/runtimes). A turn's first record names the one that answers.
 let available = false;
+/** The runtimes that can run now, by the names Settings shows. With several, the person chooses who answers. */
+let runtimes = [];
+let chosen = "";
 let availableKnown = false;
 let availableError = "";
 let availableAt = 0;
@@ -25,6 +28,12 @@ async function loadAvailable() {
     try {
         const got = await api("/shell/runtimes");
         available = isRecord(got) && got.available === true;
+        runtimes = listIn(got, "runtimes").filter((r) => r.on === true && r.found === true)
+            .map((r) => ({ id: text(r.runtime), name: text(r.name) }));
+        try {
+            chosen ||= localStorage.getItem(profileKey("runtime")) ?? "";
+        }
+        catch { /* Private window. */ }
         availableKnown = true;
         availableError = "";
     }
@@ -37,6 +46,19 @@ async function loadAvailable() {
         loadingAvailable = false;
     }
     availableAt = Date.now();
+    for (const c of conversations)
+        c.availableChanged();
+}
+/** The runtime a new conversation goes to: the only one, or the one the person chose. */
+function chosenRuntime() {
+    return runtimes.length === 1 ? runtimes[0] : runtimes.find((r) => r.id === chosen);
+}
+function chooseRuntime(id) {
+    chosen = id;
+    try {
+        localStorage.setItem(profileKey("runtime"), id);
+    }
+    catch { /* Private window. */ }
     for (const c of conversations)
         c.availableChanged();
 }
@@ -97,6 +119,7 @@ export class Conversation {
         this.disconnected = false;
         this.clock = h("span", { class: "turn-clock", "aria-hidden": "true" });
         this.storageWarning = h("p", { class: "conv-note warn", role: "alert", text: w("historyFull"), hidden: true });
+        this.picker = h("div", { class: "runtime-pick", role: "group", "aria-label": w("chooseRuntime"), hidden: true });
         this.timer = 0;
         this.painted = 0;
         this.timeline = new Timeline();
@@ -128,6 +151,7 @@ export class Conversation {
             "aria-controls": els.messages.id, hidden: true, onclick: () => this.focusRequest() });
         els.status.append(this.clock, this.requestButton, this.retryButton);
         els.note.after(this.storageWarning);
+        els.form.before(this.picker);
         this.latest = h("button", { type: "button", class: "jump-latest", "aria-controls": els.messages.id,
             "aria-label": w("jumpLatest"), text: "↓ " + w("jumpLatest"), hidden: true, onclick: () => {
                 els.messages.scrollTop = els.messages.scrollHeight;
@@ -607,8 +631,24 @@ export class Conversation {
             this.timer = window.setInterval(tick, 1000);
         }
     }
+    /** Whether its turns go on in a session, with the runtime that started it. */
+    settled() {
+        return !!this.state.session && !this.o.body.app;
+    }
+    renderPicker() {
+        const { picker } = this;
+        picker.hidden = runtimes.length < 2 || this.settled() || this.els.form.hidden;
+        if (picker.hidden)
+            return;
+        const now = chosenRuntime()?.id;
+        const focused = picker.querySelector(":focus")?.dataset.runtime;
+        picker.replaceChildren(h("span", { text: w("chooseRuntime") }), ...runtimes.map((r) => h("button", { type: "button", dataset: { runtime: r.id }, "aria-pressed": String(r.id === now), disabled: this.busy,
+            text: r.name, onclick: () => { chooseRuntime(r.id); this.els.input.focus(); } })));
+        if (focused)
+            picker.querySelector(`[data-runtime="${CSS.escape(focused)}"]`)?.focus();
+    }
     canSend() {
-        return !this.busy && !this.o.isStopped() && !this.o.blocked?.() && !availableError &&
+        return (this.settled() || runtimes.length < 2 || !!chosenRuntime()) && !this.busy && !this.o.isStopped() && !this.o.blocked?.() && !availableError &&
             available && !!this.els.input.value.trim();
     }
     updateComposer() {
@@ -623,7 +663,8 @@ export class Conversation {
         stop.disabled = Boolean(this.state.running?.stopping);
         send.disabled = !this.canSend();
         input.disabled = Boolean(this.o.blocked?.());
-        input.placeholder = w("askAgent", this.state.session && !this.o.body.app ? this.who() : w("agent"));
+        input.placeholder = w("askAgent", this.settled() ? this.who() : chosenRuntime()?.name ?? w("agent"));
+        this.renderPicker();
         newButton.disabled = this.busy;
     }
     setBusy(on) {
@@ -654,8 +695,12 @@ export class Conversation {
         const session = this.state.session;
         if (session && !this.o.body.app)
             body.session = session;
-        else
-            this.runtime = ""; // Settings choose who answers this one
+        else {
+            const r = chosenRuntime();
+            this.runtime = r?.name ?? "";
+            if (r)
+                body.runtime = r.id;
+        }
         if (this.o.functions?.length)
             body.functions = this.o.functions.map(({ name, description, input }) => ({ name, description, input }));
         this.state.running = { turn: "", lastId: "" };

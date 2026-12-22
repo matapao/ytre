@@ -122,16 +122,15 @@ export function refreshTimes(root) {
             t.textContent = text;
     }
 }
-/** Whether an app's id is its name as ids are written, so showing both says nothing more. */
-export const nameIsId = (name, id) => name.trim().toLowerCase().replace(/\s+/g, "-") === id;
-/** An app's name, with its id where the name alone could be another app's. */
-export const appLabel = (app) => !app.name ? app.id : nameIsId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
-/** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card,
- *  and so does one a card gives the product or the person's own conversations. */
-export function cardApp(id, name = "") {
-    const own = [product, w("chat"), w("creator")].some((s) => s.toLowerCase() === name.trim().toLowerCase());
-    return nameIsId(name, id) && !own ? name.trim() : id;
-}
+const asId = (name) => name.trim().toLowerCase().replace(/\s+/g, "-");
+/** Whether an app has the id a card or list gives the product itself, or the person's own conversations. */
+const takesOwnName = (id) => [product, w("chat"), w("creator")].some((s) => asId(s) === id);
+/** Whether an app's name says which app it is: its id as ids are written, and not a name ytre goes by here. */
+export const nameSaysId = (name, id) => asId(name) === id && !takesOwnName(id);
+/** An app's name, with its id where the name alone could be another's. */
+export const appLabel = (app) => !app.name ? app.id : nameSaysId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
+/** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card. */
+export const cardApp = (id, name = "") => takesOwnName(id) ? `${id} (${w("kindApp")})` : nameSaysId(name, id) ? name.trim() : id;
 /** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict. */
 export function grantButtons(apps, granted, change, busy = false) {
     return h("span", { class: "conn-chips" }, apps.map((app) => {

@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/matapao/ytre/internal/textutil"
@@ -27,6 +28,10 @@ import (
 
 // TokenVariable is the environment variable a driver finds the turn's token in.
 const TokenVariable = "YTRE_TURN_TOKEN" //nolint:gosec // G101: the name of the variable, not a credential
+
+// hosted is Claude Code's own ways to publish a page on its maker's site: a turn's
+// work stays on this computer.
+const hosted = "Artifact,mcp__claude-artifacts"
 
 // Headless is one headless run of a runtime, for a turn or an ask of one.
 type Headless struct {
@@ -84,7 +89,8 @@ func (h Headless) args(files string) ([]string, error) {
 		if err := os.WriteFile(mcpFile, cfg, 0o600); err != nil {
 			return nil, err
 		}
-		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps"}
+		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps",
+			"--disallowedTools", hosted}
 		if h.PermissionTool != "" {
 			args = append(args, "--permission-prompt-tool", h.PermissionTool)
 		}
@@ -228,6 +234,14 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 	return Result{Err: "The driver ended without completing the turn", Text: last}
 }
 
+// directive is a line Codex writes for its own window to act on, such as
+// ::browser-complete{title="Checked"}: nothing it says to the person.
+var directive = regexp.MustCompile(`(?m)^::[a-z][a-z-]*\{.*\}[ \t]*$\n?`)
+
+func withoutDirectives(said string) string {
+	return strings.TrimSpace(directive.ReplaceAllString(said, ""))
+}
+
 // readEvent reads one line of a runtime's JSON events.
 func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 	say := func(s string) {
@@ -251,8 +265,10 @@ func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 			}
 		case "item.completed":
 			if str(item, "type") == "agent_message" {
-				*last = str(item, "text")
-				say(*last)
+				if said := withoutDirectives(str(item, "text")); said != "" {
+					*last = said
+					say(said)
+				}
 			}
 		case "turn.completed":
 			end.OK, end.Text = true, *last

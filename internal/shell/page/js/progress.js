@@ -41,6 +41,7 @@ export function progressLabel(p, agent) {
         case "model_metadata_fallback": return w("stepFallback");
         case "AskUserQuestion":
         case "ask_user": return w("questionForYou");
+        case "mcp_tool_call": return w("stepOwnTool");
         case "thread.started": return w("stepContext");
         case "turn.started":
         case "init": return isRecord(p.details) && text(p.details.runtime) || agent;

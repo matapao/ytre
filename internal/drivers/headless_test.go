@@ -37,7 +37,7 @@ func TestHeadlessArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", filepath.Join(files, "mcp.json"),
-		"--allowedTools", "mcp__webapps", "--permission-prompt-tool", "mcp__webapps__permission",
+		"--allowedTools", "mcp__webapps", "--disallowedTools", "Artifact,mcp__claude-artifacts", "--permission-prompt-tool", "mcp__webapps__permission",
 		"--append-system-prompt-file", filepath.Join(files, "instructions.md"), "--model", "m-1", "--resume", "s-1"}
 	if !slices.Equal(args, want) {
 		t.Fatalf("claude: %q", args)
@@ -53,7 +53,7 @@ func TestHeadlessArguments(t *testing.T) {
 		t.Fatalf("instructions: %q", text)
 	}
 	h.OnProgress = func(map[string]any) {}
-	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 10, "--include-partial-messages")) {
+	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 12, "--include-partial-messages")) {
 		t.Fatalf("claude, the person's own turn: %q", args)
 	}
 	h.OnProgress = nil
