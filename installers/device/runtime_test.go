@@ -115,7 +115,7 @@ func TestRuntimeCheck(t *testing.T) {
 	profile := t.TempDir()
 	b64 := base64.StdEncoding.EncodeToString
 	first := device + "/check.html?" + url.Values{"run": {"1"}, "role": {"device"}, "worker": {workerPath},
-		"ikm": {b64(ikm)}, "salt": {b64(salt)}, "iv": {b64(iv)}, "other": {other + "/check.html?run=1&role=other"}}.Encode()
+		"ikm": {b64(ikm)}, "salt": {b64(salt)}, "iv": {b64(iv)}}.Encode()
 	got := open(t, browser, profile, first, reports, "device", "other")
 	for role, names := range map[string][]string{"device": {"csp", "worker", "key", "socket", "cipher", "apart"}, "other": {"apart"}} {
 		for _, name := range names {

@@ -449,10 +449,8 @@ func (ts *turns) Start(spec turnSpec) (*turn, error) {
 	t := &turn{requestBytes: len(encoded), ID: "turn-" + randID()[:12], spec: spec, Started: time.Now(), calls: map[string]chan funcAnswer{}}
 	t.cond = sync.NewCond(&t.mu)
 	most := 4 // asks at once: four, or as many as the app asks for up to maxAsks
-	if g := spec.Graph; g != nil && g.MostAsks > maxAsks {
-		most = maxAsks
-	} else if g != nil && g.MostAsks > 0 {
-		most = g.MostAsks
+	if g := spec.Graph; g != nil && g.MostAsks > 0 {
+		most = min(g.MostAsks, maxAsks)
 	}
 	t.asks = make(chan struct{}, most)
 	ctx, cancel := context.WithTimeout(ts.base, ts.life)

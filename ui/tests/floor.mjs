@@ -18,7 +18,7 @@ const SCRIPT = {
   "a Set method": /\.(union|intersection|difference|symmetricDifference|isSubsetOf|isSupersetOf|isDisjointFrom)\(/,
   "an iterator's helper": /(\.(values|keys|entries)\(\)|\.matchAll\([^()]*\))\.(map|filter|take|drop|flatMap|reduce|toArray|forEach|some|every|find)\(|\bIterator\.from\b/,
   "using": /^\s*(await )?using \w+ =/m,
-  "a regular expression's v flag": /(?<=[=(,:[]\s*)\/(?![/*])(\\.|\[(\\.|[^\]\n])*\]|[^/\n\\[])+\/[dgimsuy]*v/,
+  "a regular expression's v flag": /(?<=[=(,:[]\s*)\/(?![/*])(\\.|\[(\\.|[^\]\\\n])*\]|[^/\n\\[])+\/[dgimsuy]*v/,
   "a regular expression that looks behind": /\(\?<[=!]/,
   "a class's static block": /^\s*static \{/m,
   "Ed25519 or X25519": /\bX?(Ed)?25519\b/,

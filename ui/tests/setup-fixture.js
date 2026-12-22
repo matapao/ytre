@@ -120,7 +120,7 @@ async function setupPage() {
   fill("#setup-key", "router password");
   fill("#setup-password", "refused-password");
   button("setupNext").click();
-  check(query(".setup-steps") && query(".setup-steps").textContent.includes("http://box.local") && !sent.length, "the next steps come too late");
+  check(query(".setup-steps strong")?.textContent === "http://box.local" && !sent.length, "the next steps come too late");
   button("setupJoin").click();
   await until(() => query(".error-line:not([hidden])")?.textContent === "refused", "the computer's reason isn't shown");
   button("setupBack").click();

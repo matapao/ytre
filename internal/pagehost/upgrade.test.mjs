@@ -5,7 +5,7 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { Script } from "node:vm"
 
-const [, source] = readFileSync(0, "utf8").match(/<script>([\s\S]*?)<\/script>/)
+const source = readFileSync(0, "utf8").split("<script>")[1].split("</script>")[0]
 const loader = new Script(source, { filename: "index.html" })
 const origin = "https://habcdefghijklmnopqrstuvwxyz.p.example.test"
 const digest = bytes => createHash("sha256").update(bytes).digest("base64url")
