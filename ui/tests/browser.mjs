@@ -243,7 +243,7 @@ test("a queued reconnect cannot displace a manually reopened room socket", async
 });
 
 function conversation() {
-  return Object.assign(Object.create(Conversation.prototype), {
+  return Object.assign(Object.create(Conversation.prototype), { rereading: false,
     state: { running: { turn: "" }, asks: [], sessions: {} },
     answering: new Set(), o: { isStopped: () => false },
     save() { return true; }, renderMessages() {}, add() {}, setBusy(on) { this.busy = on; },

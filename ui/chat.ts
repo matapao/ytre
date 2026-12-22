@@ -241,8 +241,10 @@ export class Conversation {
   private painted = 0;
   private readonly timeline = new Timeline();
   private savedMessages = 0;
-  /** Nothing of it was kept in this window. */
+  /** This window kept no session or turn of it. */
   private fresh = false;
+  /** Reads turns from before this window. Until the last of them nothing is stored, so a reload reads them all again. */
+  private rereading = false;
   /** What the status line says when nothing waits. */
   private doing = "";
   /** The runtime the turns named: a session goes on with the one that started it. */
@@ -344,15 +346,28 @@ export class Conversation {
 
   /** A window without the conversation, opened after another was closed: the last one the shell still has of the app. */
   private async resume(): Promise<void> {
-    const { state } = this;
+    const before = this.state;
+    const count = before.messages.length;
     const { make, installation } = this.o.body;
     const found = await api("/shell/turns?app=shell").catch(() => undefined);
     const turns = listIn<Record<string, unknown>>(found, "turns")
       .filter((t) => t.folder === "make:" + make && t.installation === installation);
-    let from = turns.length - 1;
-    while (from > 0 && turns[from]?.session && turns[from - 1]?.session === turns[from]?.session) from--;
-    for (const t of turns.slice(Math.max(from, 0))) {
-      if (this.state !== state || state.running || this.o.isStopped() || !conversations.has(this)) return;
+    // Without the list, or once the person went on, what is shown stays, and Retry with it.
+    if (!found || this.state !== before || before.messages.length !== count || before.running && !this.rereading ||
+      this.o.isStopped() || !conversations.has(this)) return;
+    const last = turns.at(-1);
+    if (!last) {
+      const lost = this.rereading;
+      this.rereading = this.disconnected = false;
+      if (lost) this.finish({ ok: false, error: w("turnGone") });
+      return;
+    }
+    const state: ConvState = this.state = { messages: [], running: null, asks: [] };
+    this.renderMessages();
+    for (const t of turns.filter((t) => t === last || t.session && t.session === last?.session)) {
+      if (state.running || this.o.isStopped() || !conversations.has(this)) return;
+      this.rereading = t !== last;
+      if (t.session) state.session = text(t.session);
       this.add("user", text(t.prompt), { at: text(t.startedAt) });
       state.running = { turn: text(t.turn), lastId: "", past: !!t.endedAt };
       this.save();
@@ -385,11 +400,11 @@ export class Conversation {
     try {
       const key = this.o.key;
       const stored = parseReview(sessionStorage.getItem(key) || "null");
-      this.fresh = !stored;
       const s = isRecord(stored) ? stored : {};
       // Older versions saved the message history with the turn. Migrate it on the next save.
       const messages: unknown = s.messages ?? JSON.parse(sessionStorage.getItem(key + "/messages") || "[]");
       if (Array.isArray(messages)) {
+        this.fresh = !stored;
         this.savedMessages = s.messages ? -1 : messages.length;
         return { session: text(s.session) || undefined, running: s.running ?? null,
           asks: s.asks ?? [], messages } as ConvState;
@@ -403,7 +418,7 @@ export class Conversation {
   /** The replay cursor and any pending replies must fit together even in a long conversation. */
   private save(): boolean {
     if (!conversations.has(this)) return false;
-    if (this.o.body?.app) return true;
+    if (this.o.body?.app || this.rereading) return true;
     const { messages, ...checkpoint } = this.state;
     const key = this.o.key;
     try {
@@ -823,8 +838,7 @@ export class Conversation {
     else {
       const r = chosenRuntime();
       this.runtime = r?.name ?? "";
-      // With one there was nothing to choose, and the shell picks what runs now.
-      if (r && runtimes.length > 1) body.runtime = r.id;
+      if (r) body.runtime = r.id;
     }
     if (this.o.functions?.length) body.functions = this.o.functions.map(({ name, description, input }) => ({ name, description, input }));
     this.state.running = { turn: "", lastId: "" };
@@ -834,7 +848,8 @@ export class Conversation {
 
   private async retry(): Promise<void> {
     const r = this.state.running;
-    if (this.disconnected && r?.turn) await this.follow(reattach(r.turn, r.lastId || "0"));
+    if (this.disconnected && this.rereading) await this.resume();
+    else if (this.disconnected && r?.turn) await this.follow(reattach(r.turn, r.lastId || "0"));
   }
 
   /** Reads one turn's stream until its done event, attaching again if it drops. */
@@ -1025,7 +1040,7 @@ export class Conversation {
     } });
     this.save();
     this.renderMessages();
-    this.setBusy(false);
+    this.setBusy(this.rereading);
     if (past) return; // What it changed is on screen already.
     this.o.onDone?.(d);
     if (d.ok && !d.cancelled && d.savedApp && d.savedBuild && this.o.onAppSaved) {
