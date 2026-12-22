@@ -35,10 +35,19 @@ export function setupParts(now, changed, fixed) {
     };
     const driver = (a, first) => {
         const about = a.cloud
-            ? w(a.found ? "partCloud" : "partCloudNoPath", a.cloud) + (a.chat ? "" : " " + w("partCloudChat"))
+            ? w(a.program ? "partCloud" : "partCloudNoPath", a.cloud) + (a.chat ? "" : " " + w("partCloudChat"))
             : w(a.found ? "partAgent" : a.program ? "partMissing" : "partNoPath", a.name);
         const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [about], (on) => ({ agents: { [a.runtime]: on } }));
         const goFirst = () => h("button", { type: "button", class: "button", text: w("partFirst"), onclick: () => void change({ first: a.runtime }) });
+        if (a.saved && !fixed) {
+            const id = "part-" + a.runtime + "-task";
+            const link = h("input", { type: "url", id, value: a.task ?? "", dir: "ltr", spellcheck: false, autocomplete: "off", "aria-describedby": id + "-about" });
+            link.onchange = () => void change({ tasks: { [a.runtime]: link.value.trim() } });
+            const field = h("div", { class: "name-field" }, h("label", { for: id, text: w("partTask") }), link, h("p", { class: "muted", id: id + "-about", text: w("partTaskAbout") }));
+            if (a.on && !first)
+                field.append(goFirst());
+            return h("div", { class: "part-driver" }, sw, field);
+        }
         if (a.cloud)
             return a.on && !first && !fixed ? h("div", { class: "part-driver" }, sw, h("div", { class: "name-field" }, goFirst())) : sw;
         if (fixed)

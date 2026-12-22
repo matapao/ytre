@@ -51,7 +51,7 @@ func finishCloud(t *testing.T, out string) {
 	_ = os.Remove(filepath.Join(out, "prompt"))
 }
 
-var turnNamed = regexp.MustCompile(`both with turn ([0-9a-f]{32,})\.`)
+var turnNamed = regexp.MustCompile(`all with turn ([0-9a-f]{32,})\.`)
 
 func cloudKey(t *testing.T, out string) string {
 	t.Helper()
@@ -128,11 +128,20 @@ func TestCloudTurn(t *testing.T) {
 	if text, bad := call(t, cs, "turn_call", map[string]any{"turn": key, "tool": "list_apps"}); bad || !strings.Contains(text, "demo") {
 		t.Fatalf("a call: %s", text)
 	}
-	if _, bad := call(t, cs, "turn_call", map[string]any{"turn": key, "tool": "no_such"}); !bad {
+	if text, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "list_apps"}); bad || !strings.Contains(text, "demo") {
+		t.Fatalf("reading: %s", text)
+	}
+	if text, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "deploy_app"}); !bad || !strings.Contains(text, "turn_call") {
+		t.Fatalf("reading with a tool that writes: %s", text)
+	}
+	if _, bad := call(t, cs, "turn_change", map[string]any{"turn": key, "tool": "no_such"}); !bad {
 		t.Error("called a tool it hasn't")
 	}
 	if _, bad := call(t, cs, "turn_tools", map[string]any{"turn": randID() + randID()}); !bad {
 		t.Error("another key opened something")
+	}
+	if _, bad := call(t, cs, "turn_answer", map[string]any{"turn": key, "text": "No"}); !bad {
+		t.Error("answered a turn whose driver does")
 	}
 	// The key is no token on this computer.
 	if _, ok := r.s.turns.caller(key); ok {
@@ -151,7 +160,7 @@ func TestCloudTurn(t *testing.T) {
 			break
 		}
 	}
-	if strings.Join(states, " ") != "started completed" {
+	if strings.Join(states, " ") != "started completed started completed" {
 		t.Errorf("shown: %v", states)
 	}
 	if _, bad := call(t, cs, "turn_tools", map[string]any{"turn": key}); !bad {
@@ -197,8 +206,17 @@ func TestCloudAppTurn(t *testing.T) {
 	r.letChat(id, true)
 	ch = r.startTurn(`{"app":"demo","prompt":"Test","folder":"work"}`)
 	key := cloudKey(t, out)
-	if text, bad := call(t, cs, "turn_call", map[string]any{"turn": key, "tool": "folder_write", "arguments": map[string]any{"path": "notes/a.txt", "text": "Kept"}}); bad {
+	if text, bad := call(t, cs, "turn_change", map[string]any{"turn": key, "tool": "folder_write", "arguments": map[string]any{"path": "notes/a.txt", "text": "Kept"}}); bad {
 		t.Fatal(text)
+	}
+	if text, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "folder_read", "arguments": map[string]any{"path": "notes/a.txt"}}); bad || text != "Kept" {
+		t.Errorf("read back: %s", text)
+	}
+	if text, bad := call(t, cs, "turn_call", map[string]any{"turn": key, "tool": "folder_write", "arguments": map[string]any{"path": "b.txt", "text": "No"}}); !bad || !strings.Contains(text, "turn_change") {
+		t.Errorf("overwrote by the tool that doesn't: %s", text)
+	}
+	if _, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "folder_write", "arguments": map[string]any{"path": "b.txt", "text": "No"}}); !bad {
+		t.Error("wrote by the tool that only reads")
 	}
 	if b, _ := os.ReadFile(filepath.Join(r.data, "folders", "demo", "work", "notes", "a.txt")); string(b) != "Kept" {
 		t.Errorf("the file: %q", b)
@@ -242,5 +260,134 @@ func TestCloudCallWaits(t *testing.T) {
 	}
 	if !c.call(t.Context(), "slow", map[string]any{}).IsError {
 		t.Error("no limit on what waits")
+	}
+}
+
+// Which tool calls which: by the marks, and anything unmarked by the widest.
+func TestCallWith(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		want  string
+		marks *mcp.ToolAnnotations
+	}{
+		{turnRead, &mcp.ToolAnnotations{ReadOnlyHint: true}},
+		{turnCall, &mcp.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no}},
+		{turnChange, &mcp.ToolAnnotations{DestructiveHint: &no}},
+		{turnChange, &mcp.ToolAnnotations{OpenWorldHint: &no}},
+		{turnChange, &mcp.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no}},
+		{turnChange, &mcp.ToolAnnotations{}},
+		{turnChange, nil},
+	} {
+		if got := callWith(&mcp.Tool{Annotations: c.marks}); got != c.want {
+			t.Errorf("%+v: %s, not %s", c.marks, got, c.want)
+		}
+	}
+	if got := callWith(deployAppDefinition(true)); got != turnCall {
+		t.Errorf("deploy_app: %s", got)
+	}
+}
+
+// A driver that begins by the person's saved task: the start waits for them,
+// the message goes after it, and the answer comes by the AI chat.
+func TestCloudSavedTurn(t *testing.T) {
+	r := newRemote(t)
+	out := fakeDriver(t, r.shellEnv) // its pipe, and no turn on Windows
+	program := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+out="` + out + `"
+case " $* " in
+*" --cloud "*)
+	cat > "$out/prompt.part"
+	mv "$out/prompt.part" "$out/prompt"
+	echo '{"ok":true}' ;;
+*)
+	prev=""
+	for a in "$@"; do
+		if [ "$prev" = --mcp-config ]; then cp "$a" "$out/mcp.part"; mv "$out/mcp.part" "$out/mcp.json"; fi
+		prev="$a"
+	done
+	IFS= read -r answer < "$out/go"
+	printf '{"type":"user","message":{"content":[{"type":"tool_result","content":"%s"}]}}\n' "$answer" ;;
+esac
+`
+	if err := os.WriteFile(program, []byte(script), 0o755); err != nil { //nolint:gosec // the fake must be executable
+		t.Fatal(err)
+	}
+	if err := writeParts(r.data, parts{Creator: true, Agents: []string{"claude-cloud"}, Paths: map[string]string{"claude-code": program}}); err != nil {
+		t.Fatal(err)
+	}
+	if r.s.available() {
+		t.Fatal("it runs without a saved task")
+	}
+	if res, _ := r.do("PUT", "/shell/parts", `{"tasks":{"claude-cloud":"https://example.com/trig_abcDEF123456"}}`, nil); res.StatusCode != 400 {
+		t.Fatalf("a link to something else: %d", res.StatusCode)
+	}
+	if res, _ := r.do("PUT", "/shell/parts", `{"tasks":{"codex-cloud":"trig_abcDEF123456"}}`, nil); res.StatusCode != 400 {
+		t.Fatalf("a task for one that has none: %d", res.StatusCode)
+	}
+	if res, b := r.do("PUT", "/shell/parts", `{"tasks":{"claude-cloud":"https://claude.ai/code/routines/trig_abcDEF123456"}}`, nil); res.StatusCode != 200 || !r.s.available() {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	id, address := r.addAssistant("Chat")
+	cs := r.chat(address)
+	r.letChat(id, true)
+
+	ch := r.startTurn(`{"app":"shell","prompt":"Test","folder":"chat"}`)
+	asking := editClient(t, fakeDriverTransport(t, out))
+	if tools, err := asking.ListTools(t.Context(), nil); err != nil || len(tools.Tools) != 1 {
+		t.Fatalf("what the start can reach: %+v %v", tools, err)
+	}
+	if text, _ := call(t, asking, "permission", map[string]any{"tool_name": "RemoteTrigger", "input": map[string]any{"action": "create"}}); !strings.Contains(text, `"deny"`) {
+		t.Fatalf("something else than the start: %s", text)
+	}
+	answered := make(chan string, 1)
+	go func() {
+		res, err := asking.CallTool(t.Context(), &mcp.CallToolParams{Name: "permission", Arguments: map[string]any{"tool_name": "RemoteTrigger",
+			"input": map[string]any{"action": "run", "trigger_id": "trig_abcDEF123456"}}})
+		if err != nil {
+			answered <- err.Error()
+			return
+		}
+		answered <- resultText(res)
+	}()
+	var held string
+	for held == "" {
+		if ev := next(t, ch, "activity"); ev.data["held"] != nil {
+			held = fmt.Sprint(ev.data["held"])
+		}
+	}
+	if exists(filepath.Join(out, "prompt")) {
+		t.Fatal("the message went before the person said yes")
+	}
+	if res, b := r.do("POST", "/boxes/"+held+"/approve", `{}`, nil); res.StatusCode != 200 {
+		t.Fatalf("approving: %d %s", res.StatusCode, b)
+	}
+	if text := <-answered; !strings.Contains(text, `"allow"`) || !strings.Contains(text, "trig_abcDEF123456") {
+		t.Fatalf("after yes: %s", text)
+	}
+	if err := os.WriteFile(filepath.Join(out, "go"), []byte(`HTTP 200 {\"session_id\":\"cse_abcDEF123456\"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := cloudKey(t, out)
+	if text, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "list_apps"}); bad || !strings.Contains(text, "demo") {
+		t.Fatalf("a tool: %s", text)
+	}
+	if text, bad := call(t, cs, "turn_answer", map[string]any{"turn": key, "text": "Finished"}); bad {
+		t.Fatalf("its answer: %s", text)
+	}
+	if done := next(t, ch, "done").data; done["ok"] != true || done["text"] != "Finished" || done["session"] != "cse_abcDEF123456" {
+		t.Fatalf("%v", done)
+	}
+
+	// It goes on in the same conversation, and nothing asks.
+	_ = os.Remove(filepath.Join(out, "prompt"))
+	_ = os.Remove(filepath.Join(out, "mcp.json"))
+	ch = r.startTurn(`{"app":"shell","prompt":"More","folder":"chat","session":"cse_abcDEF123456"}`)
+	key = cloudKey(t, out)
+	if _, bad := call(t, cs, "turn_answer", map[string]any{"turn": key, "text": "Again"}); bad {
+		t.Error("no second answer")
+	}
+	if done := next(t, ch, "done").data; done["text"] != "Again" || exists(filepath.Join(out, "mcp.json")) {
+		t.Fatalf("again: %v", done)
 	}
 }

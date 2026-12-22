@@ -31,7 +31,7 @@ func (ts *turns) addQuestionTool(srv toolServer, t *turn) {
 		"multiple": map[string]any{"type": "boolean"},
 	}, "question")
 	schema["additionalProperties"] = false
-	srv.AddTool(&mcp.Tool{Name: askUserTool, Title: "Ask the person", InputSchema: schema,
+	srv.AddTool(&mcp.Tool{Name: askUserTool, Title: "Ask the person", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, InputSchema: schema,
 		Description: "Ask one clarifying question and wait for the person's reply. Optionally offer choices, with multiple true to allow several. The person can always write an answer. Never request secrets or permission to run a tool."},
 		toolHandler(func(ctx context.Context, args map[string]any) *mcp.CallToolResult {
 			if !validQuestion(args) {

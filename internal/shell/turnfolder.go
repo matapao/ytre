@@ -40,8 +40,8 @@ func (ts *turns) seesFolder(t *turn) bool {
 
 func addFolderTools(srv *mcp.Server, t *turn) {
 	file := strProp("The file, as folder_list names it")
-	tool := func(name, about string, properties map[string]any, required []string, do func(root *os.Root, args map[string]any) *mcp.CallToolResult) {
-		srv.AddTool(&mcp.Tool{Name: name, Description: about, InputSchema: map[string]any{"type": "object", "properties": properties, "required": required}},
+	tool := func(name, about string, readOnly bool, properties map[string]any, required []string, do func(root *os.Root, args map[string]any) *mcp.CallToolResult) {
+		srv.AddTool(&mcp.Tool{Name: name, Description: about, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}, InputSchema: map[string]any{"type": "object", "properties": properties, "required": required}},
 			toolHandler(func(ctx context.Context, args map[string]any) *mcp.CallToolResult {
 				t.mu.Lock()
 				dir, answers := t.dir, t.answers
@@ -59,11 +59,11 @@ func addFolderTools(srv *mcp.Server, t *turn) {
 				return do(root, args)
 			}))
 	}
-	tool("folder_list", "List the files in this task's working folder, with their sizes in bytes.", map[string]any{}, []string{},
+	tool("folder_list", "List the files in this task's working folder, with their sizes in bytes.", true, map[string]any{}, []string{},
 		func(root *os.Root, _ map[string]any) *mcp.CallToolResult { return folderList(root) })
-	tool("folder_read", "Read a file in this task's working folder: text, or a picture.", map[string]any{
+	tool("folder_read", "Read a file in this task's working folder: text, or a picture.", true, map[string]any{
 		"path": file, "offset": map[string]any{"type": "integer", "minimum": 0, "description": "The byte to begin at, for a long file"}}, []string{"path"}, folderRead)
-	tool("folder_write", "Write a file in this task's working folder, in place of any there by that name.", map[string]any{
+	tool("folder_write", "Write a file in this task's working folder, in place of any there by that name.", false, map[string]any{
 		"path": file, "text": strProp("What it holds"), "base64": strProp("What it holds, in base64, when it isn't text")}, []string{"path"}, folderWrite)
 }
 
