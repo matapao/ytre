@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/matapao/ytre/internal/gates"
 )
 
 // fakeCloud makes a fake Codex the program of the one driver, in the cloud: it
@@ -362,7 +364,7 @@ esac
 	if res, b := r.do("POST", "/boxes/"+held+"/approve", `{}`, nil); res.StatusCode != 200 {
 		t.Fatalf("approving: %d %s", res.StatusCode, b)
 	}
-	if text := <-answered; !strings.Contains(text, `"allow"`) || !strings.Contains(text, "trig_abcDEF123456") {
+	if text := <-answered; !strings.Contains(text, `"behavior":"allow"`) {
 		t.Fatalf("after yes: %s", text)
 	}
 	if err := os.WriteFile(filepath.Join(out, "go"), []byte(`HTTP 200 {\"session_id\":\"cse_abcDEF123456\"}`+"\n"), 0o600); err != nil {
@@ -389,5 +391,40 @@ esac
 	}
 	if done := next(t, ch, "done").data; done["text"] != "Again" || exists(filepath.Join(out, "mcp.json")) {
 		t.Fatalf("again: %v", done)
+	}
+
+	// An app's turn waits too, and the app learns no more than that.
+	ch = r.startTurn(`{"app":"demo","prompt":"Test","folder":"work"}`)
+	asking = editClient(t, fakeDriverTransport(t, out))
+	go func() {
+		_, _ = asking.CallTool(t.Context(), &mcp.CallToolParams{Name: "permission", Arguments: map[string]any{"tool_name": "RemoteTrigger",
+			"input": map[string]any{"action": "run", "trigger_id": "trig_abcDEF123456"}}})
+		answered <- ""
+	}()
+	for {
+		if ev := next(t, ch, "activity"); strings.Contains(fmt.Sprint(ev.data["text"]), "Waiting for you") {
+			if ev.data["held"] != nil {
+				t.Errorf("the app was given the question: %v", ev.data)
+			}
+			break
+		}
+	}
+	if _, b := r.do("GET", "/boxes?all=1", "", r.as("demo", nil)); strings.Contains(b, "cloud_conversation") {
+		t.Errorf("the app sees the question: %s", b)
+	}
+	_, b := r.do("GET", "/boxes", "", nil)
+	var boxes []gates.BoxItem
+	if err := json.Unmarshal([]byte(b), &boxes); err != nil || len(boxes) != 1 || !strings.Contains(b, "for Demo") {
+		t.Fatalf("what the person sees: %s", b)
+	}
+	if res, b := r.do("POST", "/boxes/"+boxes[0].ID+"/reject", `{}`, nil); res.StatusCode != 200 {
+		t.Fatalf("declining: %d %s", res.StatusCode, b)
+	}
+	<-answered
+	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Not approved.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if done := next(t, ch, "done").data; done["ok"] == true || !strings.Contains(fmt.Sprint(done["error"]), "wasn't started") {
+		t.Fatalf("declined: %v", done)
 	}
 }

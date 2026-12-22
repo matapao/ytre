@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"strings"
 	"unicode/utf8"
@@ -117,6 +118,12 @@ func answerState(question, accepted bool) string {
 	return "denied"
 }
 
+// maxEcho is how much of a call a yes repeats. Claude Code reads no answer of
+// a tool over 50,000 characters or 25,000 tokens, and a call that writes files
+// is often longer. Without it, it runs the call as it asked it; versions from
+// before that need it repeated, and get it while it is short.
+const maxEcho = 10_000
+
 // Only Claude's AskUserQuestion accepts extra input from the page. Claude
 // keys answers by the original question. The page sees the redacted text,
 // so two questions that look the same cannot safely be answered.
@@ -125,7 +132,10 @@ func permissionAnswer(args, answer map[string]any) map[string]any {
 	if answer["behavior"] != "allow" {
 		return deny
 	}
-	allow := map[string]any{"behavior": "allow", "updatedInput": args["input"]}
+	allow := map[string]any{"behavior": "allow"}
+	if b, err := json.Marshal(args["input"]); err == nil && len(b) <= maxEcho {
+		allow["updatedInput"] = args["input"]
+	}
 	if args["tool_name"] != "AskUserQuestion" {
 		return allow
 	}

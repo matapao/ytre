@@ -760,7 +760,7 @@ var permissionName = "mcp__webapps__" + permissionFunc.Name
 
 // permissionFunc answers Claude Code's permission questions in the shell's
 // chat (--permission-prompt-tool): the page asks the person, and answers
-// {"behavior": "allow", "updatedInput": …} or {"behavior": "deny", "message": …}.
+// {"behavior": "allow", "updatedInput": …} (permissionAnswer) or {"behavior": "deny", "message": …}.
 var permissionFunc = funcSpec{Name: "permission", Description: "Asks the person whether a tool may run.",
 	Input: map[string]any{"type": "object", "properties": map[string]any{
 		"tool_name": strProp("The tool"), "input": map[string]any{"type": "object", "description": "Its input"},
