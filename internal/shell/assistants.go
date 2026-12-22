@@ -925,7 +925,7 @@ func (s *shell) changesTool(args map[string]any) *mcp.CallToolResult {
 		b, _ := json.Marshal(map[string]string{"path": f.Path, "from": f.From, "status": f.Status, "before": f.Before, "after": f.After})
 		return textResult(string(b))
 	}
-	files, err := changes(s.data, app.ID, str(args, "revision"), false)
+	files, err := changes(s.data, app.ID, str(args, "revision"), "", false)
 	if err != nil {
 		return errorResult("%s", err.Error())
 	}

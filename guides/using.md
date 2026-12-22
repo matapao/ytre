@@ -133,6 +133,12 @@ policy applies.
 
 Choose **Add device**, select the apps and scan the QR code. The same window then asks for the number
 the device shows. Change its access or choose **Forget** there at any time.
+
+**Keep on this device** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
+off until you choose an app, and suits apps that don't need the computer. Once a mark shows on the app's icon, its files
+are there. **Forget** removes them when the device next reaches your computer, and can't remove them from one that is
+offline. The device's browser may remove them itself, and a private window keeps none.
+
 **Share read-only** gives a guest one saved View. Each device keeps its own layouts.
 Saving a layout grants no app access.
 

@@ -135,6 +135,9 @@ type Device struct {
 	// Serve: the apps whose operations its pages may serve, each one it
 	// reaches. Its home keeps each one's page open (seat.go).
 	Serve []string `json:"serve,omitempty"`
+	// Keep: the apps whose files it keeps, to open while this computer is
+	// away (keep.go), each one it reaches.
+	Keep []string `json:"keep,omitempty"`
 	// Manage: it stands in for this computer's own screen (managing.go), and
 	// reaches every app. Only a computer set up from its card gives it.
 	Manage bool `json:"manage,omitempty"`
@@ -202,6 +205,7 @@ type pairCode struct {
 // entryTokenLife, at the app's own address, as the URL parameter pass.
 type entryToken struct {
 	device, app string
+	keep        bool // to the page that keeps the app's files, not to the app
 	revision    uint64
 	until       time.Time
 }
@@ -640,7 +644,7 @@ func (rm *remote) forgetApp(id string) error {
 	rm.switching.Lock()
 	defer rm.switching.Unlock()
 	rm.mu.Lock()
-	if !rm.code.All && slices.Contains(rm.code.Apps, id) || slices.Contains(rm.code.Serve, id) {
+	if !rm.code.All && slices.Contains(rm.code.Apps, id) || slices.Contains(rm.code.Serve, id) || slices.Contains(rm.code.Keep, id) {
 		rm.code = pairCode{}
 	}
 	// Pending OAuth grants have no chat yet. Used codes stay until expiry
@@ -678,6 +682,7 @@ func (rm *remote) forgetApp(id string) error {
 		}
 		d.Apps = slices.DeleteFunc(d.Apps, func(app string) bool { return app == id })
 		d.Serve = slices.DeleteFunc(d.Serve, func(app string) bool { return app == id })
+		d.Keep = slices.DeleteFunc(d.Keep, func(app string) bool { return app == id })
 		delete(d.Keys, id)
 	}
 	for _, a := range rm.assistants {
@@ -940,7 +945,11 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 	words := pageWords(r)
 	switch {
 	case d == nil:
-		devicePage(w, http.StatusUnauthorized, words.scan, "", "")
+		script := ""
+		if via.canKeep() {
+			script = dropScript
+		}
+		devicePage(w, http.StatusUnauthorized, words.scan, "", script)
 		return
 	case !d.Approved:
 		devicePage(w, http.StatusForbidden, rm.fill(words.waiting, d.Label),
@@ -979,8 +988,34 @@ func (rm *remote) cantOpen(w http.ResponseWriter, r *http.Request, status int, v
 	devicePage(w, status, pageWords(r).cantOpen, "", script)
 }
 
-// open gives the device a pass to app, at the app's own address: its port
-// here, or its random name, given now if it has none.
+// appOrigin is app's own address for a device that reached this computer at
+// host: its port here, or its random name, given now if it has none. "" when
+// it can't have one.
+func (rm *remote) appOrigin(app, host string, via deviceRoute) string {
+	if via.direct {
+		port := rm.listenerFor(app)
+		if port == 0 {
+			return ""
+		}
+		host, _, _ = net.SplitHostPort(host) // the address it reached this computer at, which directHost checked
+		return via.directOrigin(host, port)
+	}
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	if rm.names[app] == "" || rm.persistFailed {
+		rm.nameLocked(app)
+		if rm.saveLocked() != nil {
+			return ""
+		}
+	}
+	if rm.names[app] == "" {
+		return ""
+	}
+	return "https://" + rm.names[app]
+}
+
+// open gives the device a pass to app, at the app's own address. Asked with
+// ?keep, the pass is to the page there that keeps the app's files.
 func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked string, via deviceRoute) {
 	web.FramedBy(w.Header())
 	a, ok := rm.s.verifiedApp(asked)
@@ -993,24 +1028,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		return
 	}
 	app := a.ID
-	origin := ""
-	if via.direct {
-		if port := rm.listenerFor(app); port != 0 {
-			host, _, _ := net.SplitHostPort(r.Host) // the address it reached this computer at, which directHost checked
-			origin = via.directOrigin(host, port)
-		}
-	} else {
-		rm.mu.Lock()
-		var err error
-		if rm.names[app] == "" || rm.persistFailed {
-			rm.nameLocked(app)
-			err = rm.saveLocked()
-		}
-		if n := rm.names[app]; n != "" && err == nil {
-			origin = "https://" + n
-		}
-		rm.mu.Unlock()
-	}
+	origin := rm.appOrigin(app, r.Host, via)
 	if origin == "" {
 		devicePage(w, http.StatusServiceUnavailable, pageWords(r).cantOpen, "", "")
 		return
@@ -1038,7 +1056,8 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 			}
 		}
 		p := randID() + randID()
-		rm.entryTokens[p] = entryToken{device: d.ID, app: app, revision: d.Revision, until: now.Add(entryTokenLife)}
+		rm.entryTokens[p] = entryToken{device: d.ID, app: app, keep: r.URL.RawQuery == "keep" && via.canKeep() && d.keeps(app),
+			revision: d.Revision, until: now.Add(entryTokenLife)}
 		if via.proof != "" {
 			target = rm.wrapped.fragment(rm.conn, url.Values{"p": {p}, "o": {via.origin}, "b": {hashOf(d.ID + "\x00" + origin)}})
 		} else {
@@ -1132,6 +1151,10 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 		return
 	}
 	via.issueCookie(w, app, id, secret)
+	if ps.keep {
+		http.Redirect(w, r, web.Keeping, http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, web.Launch, http.StatusSeeOther)
 }
 
@@ -1181,7 +1204,8 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		rm.enter(w, r, app, via)
 		return
 	}
-	if r.Method == http.MethodHead && r.URL.Path == web.Launch {
+	// The worker that keeps an app's files answers web.Drop itself. Here, there is none.
+	if r.Method == http.MethodHead && r.URL.Path == web.Launch || r.URL.Path == web.Drop {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -1209,13 +1233,17 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 			devicePage(w, http.StatusUnauthorized, words.noSession, `<a href="/">`+words.retry+`</a>`, "")
 			return
 		}
+		again := home + web.Open + app
+		if r.URL.Path == web.Keeping {
+			again += "?keep"
+		}
 		if home == "" || r.Method != http.MethodGet || r.Header.Get("Authorization") != "" || r.Header.Get("Upgrade") != "" {
 			devicePage(w, http.StatusUnauthorized, pageWords(r).scan, "", "")
 			return
 		}
 		//nolint:gosec // G710: home is this computer's own address, which directHost checked, or a random name of the shell's own
 		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
-		http.Redirect(w, r, home+web.Open+app, http.StatusSeeOther)
+		http.Redirect(w, r, again, http.StatusSeeOther)
 		return
 	}
 	if status := rm.attachStatus(r, d, app); status != http.StatusOK {
@@ -1226,6 +1254,20 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	token := rm.deviceToken(d.ID, app, via.direct)
 	lease.RUnlock()
 	rm.saw(d)
+	if keeping(w, r, func() *keepList {
+		if !via.canKeep() || !d.keeps(app) {
+			return nil
+		}
+		revMu.RLock()
+		defer revMu.RUnlock()
+		if a, ok := rm.s.verifiedApp(app); !ok || a.ID != app {
+			return nil
+		}
+		l, _ := rm.s.keptFiles(app)
+		return l
+	}) {
+		return
+	}
 	if r.URL.Path == "/" || r.URL.Path == web.Launch {
 		// The app's page, as the shell opens it, with the device's token.
 		http.Redirect(w, r, "/apps/"+app+"/#token="+token, http.StatusFound)
@@ -1327,8 +1369,9 @@ func events(w http.ResponseWriter, r *http.Request, event func() (data string, r
 	}
 }
 
-// noStore keeps what a device is sent out of its disk: whatever the handler
-// said of caching, the response is no-store.
+// noStore keeps what a device is sent out of its browser's cache: whatever
+// the handler said of caching, the response is no-store. The files of an app
+// the person chose to keep on it are stored apart, by the pages of keep.go.
 type noStore struct{ http.ResponseWriter }
 
 func (n noStore) WriteHeader(code int) {
@@ -1377,7 +1420,7 @@ func (rm *remote) deviceOf(r *http.Request, key string, via deviceRoute) *Device
 		return nil
 	}
 	cp := *d
-	cp.Keys, cp.Apps = nil, slices.Clone(d.Apps)
+	cp.Keys, cp.Apps, cp.Serve, cp.Keep = nil, slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
 	return &cp
 }
 
@@ -1576,7 +1619,7 @@ func (rm *remote) redeem(code, label string, via deviceRoute) (id, secret string
 		label = pc.Label // the person named it as they approved it
 	}
 	rm.devices[id] = &Device{ID: id, Revision: 1, Label: label, All: pc.All, Apps: slices.Clone(pc.Apps), Edit: pc.Edit, GuestView: pc.GuestView,
-		Serve: slices.Clone(pc.Serve), Keys: map[string]string{deviceHome: credential}, Added: time.Now(), Direct: via.direct,
+		Serve: slices.Clone(pc.Serve), Keep: slices.Clone(pc.Keep), Keys: map[string]string{deviceHome: credential}, Added: time.Now(), Direct: via.direct,
 		Manage: pc.manage, Approved: pc.manage || pc.Approved} // manage: it showed the password, and no one else could approve it
 	if err := rm.saveLocked(); err != nil {
 		delete(rm.devices, id)
@@ -1668,6 +1711,7 @@ type scope struct {
 	Apps      []string `json:"apps"`
 	Edit      bool     `json:"edit"`
 	Serve     []string `json:"serve"`
+	Keep      []string `json:"keep"`
 	// Approved: the person approves the device as they make the code, for
 	// one with no one at it, by the name they give it here.
 	Approved      bool              `json:"approved,omitempty"`
@@ -1706,7 +1750,7 @@ func (s *shell) readScope(w http.ResponseWriter, r *http.Request) (scope, bool) 
 	if sc.All {
 		sc.Apps = nil
 	}
-	for _, list := range []*[]string{&sc.Apps, &sc.Serve} {
+	for _, list := range []*[]string{&sc.Apps, &sc.Serve, &sc.Keep} {
 		slices.Sort(*list)
 		*list = slices.Compact(*list)
 		for _, app := range *list {
@@ -1720,9 +1764,9 @@ func (s *shell) readScope(w http.ResponseWriter, r *http.Request) (scope, bool) 
 		writeJSON(w, 400, map[string]any{"error": "choose every app, or one at least"})
 		return sc, false
 	}
-	for _, app := range sc.Serve {
+	for _, app := range slices.Concat(sc.Serve, sc.Keep) {
 		if !sc.All && !slices.Contains(sc.Apps, app) {
-			writeJSON(w, 400, map[string]any{"error": "a device serves only apps it opens: " + app})
+			writeJSON(w, 400, map[string]any{"error": "a device serves and keeps only apps it opens: " + app})
 			return sc, false
 		}
 	}
@@ -1994,7 +2038,7 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 			if d.Manage {
 				return errors.New("a device that manages this computer reaches every app")
 			}
-			d.All, d.Apps, d.Edit, d.Serve = sc.All, sc.Apps, sc.Edit, sc.Serve
+			d.All, d.Apps, d.Edit, d.Serve, d.Keep = sc.All, sc.Apps, sc.Edit, sc.Serve, sc.Keep
 			for app := range d.Keys {
 				if app != deviceHome && !d.reaches(app) {
 					delete(d.Keys, app)
@@ -2065,6 +2109,7 @@ func (rm *remote) change(w http.ResponseWriter, id string, revision uint64, f fu
 				d.Approved = d.Approved && before.Approved
 				d.Edit = d.Edit && before.Edit
 				d.Serve = slices.DeleteFunc(slices.Clone(d.Serve), func(app string) bool { return !before.serves(app) })
+				d.Keep = slices.DeleteFunc(slices.Clone(d.Keep), func(app string) bool { return !before.keeps(app) })
 				if !before.All {
 					if d.All {
 						d.Apps = before.Apps

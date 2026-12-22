@@ -67,7 +67,7 @@ func TestVersionsByContent(t *testing.T) {
 	if got := len(blobs(t, e.data)); got != before+1 {
 		t.Fatalf("a file kept again, or the manifest not kept: %d blobs, then %d", before, got)
 	}
-	files, err := changes(e.data, "demo", rev, true)
+	files, err := changes(e.data, "demo", rev, "", true)
 	if err != nil || len(files) != 1 || files[0].Path != "same.html" || files[0].Status != "added" || files[0].After != "<p>demo</p>" {
 		t.Fatalf("what the second version changed: %v %+v", err, files)
 	}
@@ -85,16 +85,41 @@ func TestVersionsByContent(t *testing.T) {
 	if all, rerr := readLog(e.data, "demo"); err != nil || rerr != nil || len(all) != 3 || all[2].Version != third {
 		t.Fatalf("the version after a line cut short: %v %v %+v", err, rerr, all)
 	}
-	if _, err := changes(e.data, "demo", lines[0].Version[:63]+"x", true); !errors.Is(err, errNoVersion) {
+	if _, err := changes(e.data, "demo", lines[0].Version[:63]+"x", "", true); !errors.Is(err, errNoVersion) {
 		t.Fatalf("a name that isn't a version: %v", err)
 	}
-	if _, err := changes(e.data, "other", rev, true); err == nil {
+	if _, err := changes(e.data, "other", rev, "", true); err == nil {
 		t.Fatal("another app's version")
 	}
 }
 
 // What a version changed carries each file's text for the page to compare,
 // except what isn't text or is too large; a file moved, the same, is one.
+// Going back saves the same files again, so the same version is in the log
+// twice. Each says what it changed from the one before it.
+func TestChangesOfAVersionGoneBackTo(t *testing.T) {
+	e := newShell(t)
+	page := filepath.Join(appDir(e.data, "demo"), "index.html")
+	for _, body := range []string{"<p>other</p>", "<p>demo</p>"} {
+		backupWrite(t, page, body)
+		if _, err := commitApp(e.data, "demo", body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines, err := readLog(e.data, "demo")
+	if err != nil || len(lines) != 3 || lines[0].Version != lines[2].Version {
+		t.Fatalf("back to the first version: %v %+v", err, lines)
+	}
+	for at, want := range map[string]int{"": 1, lines[2].At.Format(time.RFC3339Nano): 1, lines[0].At.Format(time.RFC3339Nano): 3} {
+		if files, err := changes(e.data, "demo", lines[0].Version, at, false); err != nil || len(files) != want {
+			t.Errorf("saved at %q, it changed %d files, not %d: %v", at, len(files), want, err)
+		}
+	}
+	if _, err := changes(e.data, "demo", lines[0].Version, "yesterday", false); !errors.Is(err, errNoVersion) {
+		t.Errorf("a time it wasn't saved: %v", err)
+	}
+}
+
 func TestChangedFiles(t *testing.T) {
 	e := newShell(t)
 	dir := appDir(e.data, "demo")
@@ -108,7 +133,7 @@ func TestChangedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := changes(e.data, "demo", rev, true)
+	files, err := changes(e.data, "demo", rev, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

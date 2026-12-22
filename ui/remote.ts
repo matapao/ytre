@@ -26,6 +26,8 @@ interface Device {
   edit?: boolean;
   /** The apps whose pages it keeps open, to answer requests to them: each one it reaches. */
   serve?: string[];
+  /** The apps it keeps, to open while the computer is away. */
+  keep?: string[];
   /** It stands in for this computer's own screen. */
   manage?: boolean;
   /** A guest can only read one saved WebView. */
@@ -397,8 +399,8 @@ interface CodeStep {
 }
 let step: Step | null = null;
 
-type Access = Pick<Device, "all" | "apps" | "edit" | "serve" | "manage" | "guestView" | "guestTitle"> & { approved?: boolean };
-type Scope = { all: boolean; apps: string[]; edit: boolean; serve: string[]; approved?: boolean; label?: string } |
+type Access = Pick<Device, "all" | "apps" | "edit" | "serve" | "keep" | "manage" | "guestView" | "guestTitle"> & { approved?: boolean };
+type Scope = { all: boolean; apps: string[]; edit: boolean; serve: string[]; keep: string[]; approved?: boolean; label?: string } |
   { guestView: string; guestTitle: string };
 
 function guestWay(r: Remote): boolean {
@@ -443,14 +445,24 @@ function scopePicker(apps: AppIdentity[], editing: Device | null): { el: HTMLEle
   const edit = h("label", { class: "scope-edit" }, editBox,
     h("span", {}, h("strong", { text: w("scopeEdit") }), h("span", { class: "muted small", text: w("scopeEditHelp") })));
   const tasks = h("p", { class: "muted small", text: w("scopeTasks") });
-  // What its pages serve: of the apps it opens, those the person checks.
-  const serving = editing?.serve ?? [];
-  const serveChecks = apps.map((a) =>
-    h("input", { type: "checkbox", value: a.id, checked: serving.includes(a.id), "aria-label": appLabel(a) }));
-  const serveItems = apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, serveChecks[i] ?? null, h("span", { text: appLabel(a) }))));
-  const serve = h("div", { class: "scope-serve" },
-    h("span", {}, h("strong", { text: w("scopeServe") }), h("span", { class: "muted small", text: w("scopeServeHelp") })),
-    h("ul", { class: "scope-apps" }, serveItems));
+  // Of the apps it opens, those the person checks: what it keeps to open without the computer, and what its pages serve.
+  const reached = (i: number): boolean => allBox.checked || !!checks[i]?.checked;
+  const some = (title: string, help: string, chosen: string[]) => {
+    const boxes = apps.map((a) => h("input", { type: "checkbox", value: a.id, checked: chosen.includes(a.id), "aria-label": appLabel(a) }));
+    const items = apps.map((a, i) => h("li", null, h("label", { class: "scope-app" }, boxes[i] ?? null, h("span", { text: appLabel(a) }))));
+    return {
+      el: h("div", { class: "scope-serve", role: "group", "aria-label": title },
+        h("span", {}, h("strong", { text: title }), h("span", { class: "muted small", text: help })), h("ul", { class: "scope-apps" }, items)),
+      sync(hidden: boolean) {
+        items.forEach((item, i) => { item.hidden = !reached(i); });
+        this.el.hidden = hidden || items.every((item) => item.hidden);
+      },
+      value: () => boxes.filter((box, i) => box.checked && reached(i)).map((box) => box.value),
+    };
+  };
+  const serve = some(w("scopeServe"), w("scopeServeHelp"), editing?.serve ?? []);
+  const keep = some(w("scopeKeep"), w("scopeKeepHelp"), editing?.keep ?? []);
+  const canKeep = editing?.direct || (!editing && last.direct) ? !!last.directTLS : !last.wrappedRelay;
   // A device with no one at it: approved as the code is made, by the name given here.
   const readyBox = h("input", { type: "checkbox" });
   const readyName = h("input", { type: "text", maxlength: 40, autocomplete: "off", "aria-label": w("scopeReadyName"),
@@ -467,14 +479,14 @@ function scopePicker(apps: AppIdentity[], editing: Device | null): { el: HTMLEle
       h("label", { class: "scope-choice" }, someBox, h("span", { text: w("scopeChosen") })),
       list,
       h("label", { class: "scope-choice" }, allBox, h("span", { text: w("scopeAll") }))),
-    tasks, edit, serve, ready);
+    tasks, edit, keep.el, serve.el, ready);
   let requested = false;
   const sync = (): void => {
     list.hidden = !someBox.checked;
     edit.hidden = !allBox.checked && !someBox.checked;
     tasks.hidden = edit.hidden;
-    serveItems.forEach((item, i) => { item.hidden = !allBox.checked && !checks[i]?.checked; });
-    serve.hidden = edit.hidden || serveItems.every((item) => item.hidden);
+    serve.sync(edit.hidden);
+    keep.sync(edit.hidden || !canKeep);
     if (ready) ready.hidden = guest.checked;
     readyName.hidden = !readyBox.checked;
     options.hidden = !guest.checked;
@@ -498,13 +510,13 @@ function scopePicker(apps: AppIdentity[], editing: Device | null): { el: HTMLEle
         return { guestView: views.value, guestTitle: title };
       }
       if (!allBox.checked && !someBox.checked) return w("scopeQuestion");
-      const serve = serveChecks.filter((c, i) => c.checked && (allBox.checked || checks[i]?.checked)).map((c) => c.value);
+      const chosen = { serve: serve.value(), keep: keep.value() };
       const label = readyName.value.trim();
       if (ready && readyBox.checked && !label) return w("scopeReadyNoName");
       const approved = ready && readyBox.checked ? { approved: true, label } : {};
-      if (allBox.checked) return { all: true, apps: [], edit: editBox.checked, serve, ...approved };
+      if (allBox.checked) return { all: true, apps: [], edit: editBox.checked, ...chosen, ...approved };
       const picked = checks.filter((c) => c.checked).map((c) => c.value);
-      return picked.length ? { all: false, apps: picked, edit: editBox.checked, serve, ...approved } : w("scopeNone");
+      return picked.length ? { all: false, apps: picked, edit: editBox.checked, ...chosen, ...approved } : w("scopeNone");
     },
   };
 }
@@ -686,7 +698,7 @@ async function requestCode(scope: Scope, apps: AppIdentity[]): Promise<Code | nu
 
 /** A code for a device that opens the apps given: one that may change them is the person's own choice, in the dialog. */
 export async function showDeviceCode(scope: { all: boolean; apps: string[] }, apps = last.apps ?? []): Promise<void> {
-  const again = () => requestCode({ all: scope.all, apps: scope.apps, edit: false, serve: [] }, apps);
+  const again = () => requestCode({ all: scope.all, apps: scope.apps, edit: false, serve: [], keep: [] }, apps);
   const c = await again();
   if (!c) throw new Error("The computer gave no code.");
   showCode(c, again);
@@ -730,9 +742,10 @@ function scopeSummary(d: Access, ways: Way[], code?: Code): string {
   if (d.guestView) return [...routes, w("scopeGuest"), guestName(d.guestView, d.guestTitle || w("guestUnavailable"))].join(" · ");
   const names = new Map((last.apps ?? []).map((a) => [a.id, appLabel(a)]));
   const apps = d.all ? w("scopeAll") : (d.apps ?? []).map((id) => names.get(id) ?? id).join(", ");
-  const serves = (d.serve ?? []).map((id) => names.get(id) ?? id).join(", ");
+  const named = (ids: string[] = []): string => ids.map((id) => names.get(id) ?? id).join(", ");
+  const serves = named(d.serve), keeps = named(d.keep);
   return [...routes, apps || w("deviceNoApps"), w(d.manage ? "deviceManages" : d.edit ? "deviceEdits" : "deviceNoEdit"),
-    ...(serves ? [w("deviceServes", serves)] : [])].join(" · ");
+    ...(keeps ? [w("deviceKeeps", keeps)] : []), ...(serves ? [w("deviceServes", serves)] : [])].join(" · ");
 }
 
 function deviceSummary(d: Device): string {

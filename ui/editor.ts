@@ -151,7 +151,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   let historyRequest = 0;
   let changesRequest = 0;
   let tab: Tab = !o.agent ? "history" : o.ask() ? "chat" : "files";
-  let selected = ""; // the version whose changes show; "" the newest
+  let selected = ""; // when the version whose changes show was saved; "" the newest
   let versions: Revision[] = [];
 
   // ------------------------------------------------------------ the app ---
@@ -365,7 +365,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
               type: "button",
               text: w("seeChanges"),
               onclick: () => {
-                selected = v.hash;
+                selected = v.at;
                 showTab("changes");
                 tabButtons.get("changes")?.focus();
               },
@@ -399,13 +399,13 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
     const request = ++changesRequest;
     if ((!selected || !versions.length) && !(await loadVersions(panel))) return;
     if (request !== changesRequest) return;
-    const v = versions.find((x) => x.hash === selected) ?? versions[0];
+    const v = versions.find((x) => x.at === selected) ?? versions[0];
     if (!v) {
       panel.replaceChildren(h("p", { class: "empty small", text: w("changesNone") }));
       return;
     }
     try {
-      const files = listIn<FileChange>(await api(`/shell/apps/${encodeURIComponent(id)}/revisions/${v.hash}`, { installation }), "files");
+      const files = listIn<FileChange>(await api(`/shell/apps/${encodeURIComponent(id)}/revisions/${v.hash}?at=${encodeURIComponent(v.at)}`, { installation }), "files");
       if (request !== changesRequest) return;
       const diffs = files.map(compared);
       const added = diffs.reduce((n, d) => n + (d?.added ?? 0), 0), removed = diffs.reduce((n, d) => n + (d?.removed ?? 0), 0);

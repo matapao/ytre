@@ -16,6 +16,7 @@ import (
 	"errors"
 	"github.com/matapao/ytre/internal/web"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -51,6 +52,15 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 			http.NotFound(w, r)
 			return
 		}
+	}
+	if !guest && keeping(w, r, func() *keepList {
+		apps, ok := rm.seatList(d, r.Host, via)
+		if !ok {
+			return nil
+		}
+		return keptHome(apps, via)
+	}) {
+		return
 	}
 	switch {
 	case get && homeFile(p):
@@ -94,7 +104,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 	case r.Method == http.MethodGet && p == "/shell/name":
 		writeJSON(w, 200, map[string]any{"name": rm.s.namer.Name(), "named": true})
 	case r.Method == http.MethodGet && p == "/shell/apps":
-		rm.seatApps(w, d, via)
+		rm.seatApps(w, r, d, via)
 	case r.Method == http.MethodGet && p == "/shell/serving":
 		// The whole of it each time: what the home keeps open, and what of
 		// that a page serves now.
@@ -161,11 +171,35 @@ type seatApp struct {
 	Locked       bool   `json:"locked,omitempty"`
 	Maker        bool   `json:"maker,omitempty"`
 	CopyOf       string `json:"copyOf,omitempty"`
+	// Keep: the device keeps its files (keep.go). Nil when it doesn't.
+	Keep *seatKeep `json:"keep,omitempty"`
+}
+
+// seatKeep is where a device keeps an app, and which build of its files.
+type seatKeep struct {
+	Origin string `json:"origin"`
+	Build  string `json:"build"`
+	icon   bool   // its icon is among them
 }
 
 // seatApps answers the apps d reaches; with what the shell keeps of each
 // (locks, copies) when it may change them.
-func (rm *remote) seatApps(w http.ResponseWriter, d *Device, via deviceRoute) {
+func (rm *remote) seatApps(w http.ResponseWriter, r *http.Request, d *Device, via deviceRoute) {
+	apps, ok := rm.seatList(d, r.Host, via)
+	if !ok {
+		http.Error(w, "the device changed", http.StatusForbidden)
+		return
+	}
+	got := map[string]any{"apps": apps, "edit": d.Edit}
+	if home := keptHome(apps, via); home != nil {
+		got["keep"] = home.Build
+	}
+	writeJSON(w, 200, got)
+}
+
+// seatList is the apps d reaches, for one that reached this computer at host.
+// ok is false when the person changed the device meanwhile.
+func (rm *remote) seatList(d *Device, host string, via deviceRoute) (apps []seatApp, ok bool) {
 	revMu.RLock()
 	rm.mu.Lock()
 	current := rm.devices[d.ID]
@@ -173,11 +207,10 @@ func (rm *remote) seatApps(w http.ResponseWriter, d *Device, via deviceRoute) {
 	rm.mu.Unlock()
 	if !valid {
 		revMu.RUnlock()
-		http.Error(w, "the device changed", http.StatusForbidden)
-		return
+		return nil, false
 	}
 	meta := rm.s.metaSnapshot()
-	apps := []seatApp{}
+	apps = []seatApp{}
 	for _, a := range rm.s.Apps() {
 		if !d.reaches(a.ID) {
 			continue
@@ -197,10 +230,24 @@ func (rm *remote) seatApps(w http.ResponseWriter, d *Device, via deviceRoute) {
 		if a.Icon != "" {
 			sa.Icon = via.origin + web.Icon + a.ID
 		}
+		if via.canKeep() && d.keeps(a.ID) {
+			if l, err := rm.s.keptFiles(a.ID); err == nil {
+				sa.Keep = &seatKeep{Build: l.Build, icon: iconTypes[lowerExt(a.Icon)] && l.Files[(&url.URL{Path: a.Icon}).EscapedPath()] != ""}
+			}
+		}
 		apps = append(apps, sa)
 	}
 	revMu.RUnlock()
-	writeJSON(w, 200, map[string]any{"apps": apps, "edit": d.Edit})
+	// An app may be given its address first now, which waits for the listeners.
+	for i, a := range apps {
+		if a.Keep == nil {
+			continue
+		}
+		if a.Keep.Origin = rm.appOrigin(a.ID, host, via); a.Keep.Origin == "" {
+			apps[i].Keep = nil
+		}
+	}
+	return apps, true
 }
 
 // seatEdit serves a device that may change apps: the versions of the apps it

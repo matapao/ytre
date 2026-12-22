@@ -2,7 +2,9 @@ package web
 
 import (
 	"io/fs"
+	"maps"
 	"net/http"
+	"slices"
 )
 
 // What every origin ytre serves has under /.webapps/: the modules any app's
@@ -25,6 +27,13 @@ const (
 	Icon             = "/.webapps/icon/"  // + an app: its icon, on its home
 	Enter            = "/.webapps/enter"  // the app's own address takes the pass
 	Launch           = "/.webapps/launch" // the app's cookie is checked before a page token is given
+	// What a device keeps, to open while the computer is away: at its home,
+	// and at each app kept on it.
+	Keep       = "/.webapps/keep"       // the whole of it there: its files, and their build
+	Keeping    = "/.webapps/keeping"    // the page that stores an app's
+	KeepModule = "/.webapps/keeping.js" // what that page runs
+	Keeper     = "/.webapps/keep.js"    // answers with them while the computer is away
+	Drop       = "/.webapps/drop"       // that worker, asked this, drops them and itself
 )
 
 // modules are the files of each module.
@@ -32,6 +41,9 @@ var modules = map[string]string{
 	RoomsModule: "rooms.js", QRModule: "qr.js", OperationsModule: "operations.js",
 	WiresModule: "wires.js", ResourcesModule: "resources.js", ActionsModule: "actions.js",
 }
+
+// Modules are the paths of every module, in order.
+func Modules() []string { return slices.Sorted(maps.Keys(modules)) }
 
 // RoomsClient says whether p is a module of the rooms' client, which public
 // pages load too.

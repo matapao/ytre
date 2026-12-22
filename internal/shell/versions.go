@@ -437,9 +437,14 @@ func commitTo(profile, data, id, message string) (string, error) {
 	return version, appendLog(data, id, l)
 }
 
-// versionAt is where version is in lines, and the files before it.
-func versionAt(profile string, lines []logLine, version string) (int, []entry, error) {
-	i := slices.IndexFunc(lines, func(l logLine) bool { return l.Version == version })
+// versionAt is where version is in lines, and the files before it. The same
+// files have the same version each time the app goes back to them, so at is the
+// time it was saved, or "" for the latest.
+func versionAt(profile string, lines []logLine, version, at string) (int, []entry, error) {
+	i := len(lines) - 1
+	for i >= 0 && (lines[i].Version != version || at != "" && lines[i].At.Format(time.RFC3339Nano) != at) {
+		i--
+	}
 	if !isSum(version) || i < 0 {
 		return 0, nil, errNoVersion
 	}
@@ -483,14 +488,14 @@ type fileChange struct {
 	After  string `json:"after,omitempty"`
 }
 
-// changesOf are the files version changed from the one before it, each with
+// changesOf are the files version, saved at at, changed from the one before it, each with
 // its text when with is true and it fits. revMu is held.
-func changesOf(data, id, version string, with bool) ([]fileChange, error) {
+func changesOf(data, id, version, at string, with bool) ([]fileChange, error) {
 	lines, err := logOf(data, id)
 	if err != nil {
 		return nil, err
 	}
-	_, before, err := versionAt(data, lines, version)
+	_, before, err := versionAt(data, lines, version, at)
 	if err != nil {
 		return nil, err
 	}

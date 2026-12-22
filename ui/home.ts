@@ -11,6 +11,8 @@ export interface App extends AppIdentity {
   starter?: boolean;
   icon?: string;
   url: string;
+  /** On a device that keeps it: where, and the build of its files (keep.ts). */
+  keep?: { origin: string; build: string };
   /** What the shell keeps of it: the person's lock, and the app it is a copy of. */
   locked?: boolean;
   maker?: boolean;

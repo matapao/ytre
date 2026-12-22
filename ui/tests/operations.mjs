@@ -211,6 +211,39 @@ test("a page follows its app's state", async t => {
   await host.next("follow");
   host.deliver({ n: 2, op: "state" }, JSON.stringify({ specversion: "1.0", type: "webapps.state.changed", subject: "document", data: { etag: "\"1\"" } }));
   assert.deepEqual(events.map(e => e.data.etag), ["\"1\""]);
+  // One that follows later gets the document as it is, first, and a change to a folder isn't it.
+  host.deliver({ n: 3, op: "state" }, JSON.stringify({ specversion: "1.0", type: "webapps.state.changed", subject: "folders/x", data: {} }));
+  const later = [];
+  follow(e => later.push(e));
+  await Promise.resolve();
+  assert.deepEqual(later.map(e => e.subject), ["document"]);
+});
+
+test("a call that is cancelled ends what its handler reads", async t => {
+  t.after(end);
+  const host = await connect();
+  let ended;
+  const over = new Promise(resolve => { ended = resolve; });
+  const serving = serve("copy", async (_args, { input }) => {
+    try {
+      for await (const _ of input) { /* until it ends */ }
+    } catch (e) {
+      ended(e.code);
+      throw e;
+    }
+    return {};
+  });
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  host.deliver({ n: 3, op: "offer", id: "c1", name: "copy" });
+  await host.next("take");
+  host.deliver({ n: 4, op: "run", id: "c1", name: "demo.copy", streams: ["in"] },
+    JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "demo.copy", arguments: {} } }));
+  host.deliver({ n: 5, op: "data", id: "c1", stream: "in" }, new Uint8Array(3));
+  await new Promise(resolve => setImmediate(resolve));
+  host.deliver({ n: 6, op: "cancel", id: "c1" });
+  assert.equal(await over, "cancelled");
 });
 
 test("streams go both ways within their window", async t => {
