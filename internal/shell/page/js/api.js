@@ -40,6 +40,9 @@ export async function takeToken() {
     }
     return token();
 }
+let launcher = false;
+/** Whether the launcher opened this page, and opens the page as an installed app once it is one. */
+export const openedByLauncher = () => launcher;
 /** Exchange a one-time launch ticket without putting it in history or storage. */
 export async function redeemLaunch(launch) {
     try {
@@ -53,6 +56,7 @@ export async function redeemLaunch(launch) {
         if (!isRecord(got) || !text(got.token))
             return "";
         useToken(text(got.token));
+        launcher = got.installs === true;
     }
     catch {
         return "";

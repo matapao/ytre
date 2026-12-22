@@ -6,6 +6,7 @@
 // their own navigation handle because the browser toolbar is absent.
 import { lang, privacy, product, site, terms, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
+import { nameChosen, setupInstall } from "./install.js";
 import { isKept, keepUp } from "./keep.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
@@ -280,6 +281,8 @@ let named = false;
 function showName() {
     $("home-title").textContent = shellName;
     $("welcome").hidden = named || seat !== null;
+    if (named)
+        nameChosen();
     $("welcome-keep").textContent = w("keep", shellName);
     setTitle();
     updateTour();
@@ -1036,8 +1039,10 @@ async function start() {
         holdServed();
     }
     if (owns()) {
-        if (local)
+        if (local) {
             setupBrowsers();
+            setupInstall();
+        }
         const host = await hostSetup().catch(() => null);
         if (host?.step === "setup") {
             firstSetup(host);

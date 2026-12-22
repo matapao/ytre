@@ -57,6 +57,8 @@
             </span>
           </form>
           <p class="error-line" id="welcome-error" role="alert" hidden></p>
+          <!-- An icon of its own for the window, by installing the page in the browser (install.ts). -->
+          <section class="welcome" id="install" aria-labelledby="install-title" hidden></section>
           <!-- Each tile opens one app or a saved group. -->
           <section class="home-apps" aria-labelledby="apps-title">
             <h2 class="visually-hidden" id="apps-title">Web apps</h2>
@@ -240,6 +242,7 @@
               <span class="muted small" id="name-saved" role="status"></span>
             </form>
             <p class="error-line" id="name-error" role="alert" hidden></p>
+            <div id="install-again" hidden></div>
           </section>
           <section class="settings-block" data-page="general" aria-labelledby="tour-again-title">
             <header class="settings-head"><h2 id="tour-again-title">Getting started</h2></header>

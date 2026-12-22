@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakePrograms plays the launcher: it starts no program, and keeps what it
@@ -19,6 +20,7 @@ import (
 type fakePrograms struct {
 	opens         bool // whether a window opens
 	windows, tabs []string
+	home          string // the address given with the last window
 	served        [][]string
 	serve         func(args []string) error
 }
@@ -33,7 +35,8 @@ func (f *fakePrograms) Serve(args, _ []string, _ *os.File) error {
 	return f.serve(args)
 }
 
-func (f *fakePrograms) Window(_, page string) bool {
+func (f *fakePrograms) Window(_, page, home string) bool {
+	f.home = home
 	f.windows = append(f.windows, page)
 	return f.opens
 }
@@ -101,6 +104,55 @@ func TestOpenGivesTheOpenPage(t *testing.T) {
 	}
 	if err := Open(t.Context(), e.s.addr, e.data, "shell", "", true, &fakePrograms{}); err == nil {
 		t.Fatal("opened on the shell's own id as an app")
+	}
+}
+
+// The app installed from the window opens in its place while it can sign in,
+// and nothing else is to be opened.
+func TestOpenInstalled(t *testing.T) {
+	e := newShell(t)
+	home := func(app string) string {
+		t.Helper()
+		t.Setenv("WEBAPPS_SHELL_APPROVER_TOKEN", e.token)
+		p := &fakePrograms{opens: true}
+		if err := Open(t.Context(), e.s.addr, e.data, app, "", true, p); err != nil {
+			t.Fatal(err)
+		}
+		return p.home
+	}
+	pair := func(window bool) {
+		t.Helper()
+		now := time.Now()
+		_, got := e.s.browserReply(browserRequest{Op: "start"}, now)
+		p, _ := got.(map[string]string)
+		if status, _ := e.s.browserReply(browserRequest{Op: "approve", Code: p["code"], Window: window}, now); status != 200 {
+			t.Fatal("not approved")
+		}
+		if status, _ := e.s.browserReply(browserRequest{Op: "poll", Pending: p["pending"]}, now); status != 200 {
+			t.Fatal("not paired")
+		}
+	}
+	pair(false)
+	if got := home(""); got != "" {
+		t.Fatalf("opened an app that can't sign in: %q", got)
+	}
+	pair(true)
+	pair(true)
+	if got := home(""); got != "http://"+e.s.addr+"/" {
+		t.Fatalf("the installed app: %q", got)
+	}
+	if got := home("demo"); got != "" {
+		t.Fatalf("what is to be opened was lost: %q", got)
+	}
+	if raw, _ := readProfileFile(filepath.Join(e.data, "browsers.json")); strings.Count(string(raw), `"digest"`) != 2 {
+		t.Fatalf("each pairing of the window is kept: %s", raw)
+	}
+	if status, _ := e.s.browserReply(browserRequest{Op: "start"}, time.Now()); status != 200 || home("") != "" {
+		t.Fatal("an app that lost its key is opened again")
+	}
+	pair(true)
+	if windowSignsIn(e.data, e.token, time.Now().Add(91*24*time.Hour)) || windowSignsIn(e.data, randID(), time.Now()) {
+		t.Fatal("signs in after its time, or with another token")
 	}
 }
 

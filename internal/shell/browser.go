@@ -38,6 +38,7 @@ type browserRequest struct {
 	Code    string `json:"code"`
 	Pending string `json:"pending"`
 	Browser string `json:"browser"`
+	Window  bool   `json:"window"` // with approve: the launcher's window pairs itself, for the app installed from it
 }
 
 // The comparison code goes from the new window to an authenticated one.
@@ -46,12 +47,16 @@ type browserPair struct {
 	pending, code string
 	until         time.Time
 	approved      bool
+	window        bool
 	tries         int
 }
 
 type browserGrant struct {
 	Digest string    `json:"digest"`
 	Until  time.Time `json:"until"`
+	// Window marks the one the app installed from the launcher's window signs
+	// in with (windowSignsIn).
+	Window string `json:"window,omitempty"`
 }
 
 // Loopback and a browser-looking header are not proof of a user. Also
@@ -156,7 +161,7 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 		for i := range l.pending {
 			p := &l.pending[i]
 			if !p.approved && sameCode(r.Code, p.code) {
-				p.approved = true
+				p.approved, p.window = true, r.Window
 				return 200, map[string]bool{"ok": true}
 			}
 		}
@@ -171,6 +176,11 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 		}
 		return 401, nil
 	case "start":
+		// A browser that starts over may be the installed app, its key gone:
+		// the launcher opens its own window next, which pairs it again.
+		if !s.forgetWindow(file) {
+			return 500, nil
+		}
 		return l.newBrowserPair(now)
 	case "poll":
 		pair = slices.IndexFunc(l.pending, func(p browserPair) bool {
@@ -222,7 +232,11 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 		if len(grants) >= 32 {
 			return 429, nil
 		}
-		grants = append(grants, browserGrant{Digest: digest, Until: now.Add(90 * 24 * time.Hour)})
+		grant := browserGrant{Digest: digest, Until: now.Add(90 * 24 * time.Hour)}
+		if l.pending[pair].window {
+			grant.Window = launchMAC(s.token, s.data, "window", digest)
+		}
+		grants = append(grants, grant)
 		b, err := json.Marshal(grants)
 		if err != nil || writeStored(file, b) != nil {
 			return 500, nil
@@ -232,4 +246,37 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 	}
 	result["ticket"] = l.issue(now)
 	return 200, result
+}
+
+// forgetWindow ends the pairing of the launcher's window (windowSignsIn), of
+// which there is one at most.
+func (s *shell) forgetWindow(file string) bool {
+	raw, err := readStored(file, 8192)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	var grants []browserGrant
+	if err != nil || jsonutil.Decode(raw, &grants) != nil {
+		return false
+	}
+	kept := slices.DeleteFunc(slices.Clone(grants), func(g browserGrant) bool { return g.Window != "" })
+	if len(kept) == len(grants) {
+		return true
+	}
+	b, err := json.Marshal(kept)
+	return err == nil && writeStored(file, b) == nil
+}
+
+// windowSignsIn says whether the app installed from the launcher's window can
+// sign in to data's shell at now: its pairing holds, and is of this token.
+func windowSignsIn(data, token string, now time.Time) bool {
+	raw, err := readStored(filepath.Join(data, "browsers.json"), 8192)
+	var grants []browserGrant
+	if err != nil || jsonutil.Decode(raw, &grants) != nil {
+		return false
+	}
+	return slices.ContainsFunc(grants, func(g browserGrant) bool {
+		want := launchMAC(token, data, "window", g.Digest)
+		return want != "" && g.Until.After(now) && subtle.ConstantTimeCompare([]byte(g.Window), []byte(want)) == 1
+	})
 }
