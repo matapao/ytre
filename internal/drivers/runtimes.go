@@ -23,8 +23,8 @@ import (
 )
 
 // Runtime is one agent runtime, by the kind Settings keeps: what it is called
-// and how it is connected to the shell. Its program is the path the person
-// gives in Settings: ytre looks for none.
+// and how it is connected to the shell. Its program is at the path in
+// Settings, which the person gives or Look found when they turned it on.
 type Runtime struct {
 	Kind   string
 	Name   string

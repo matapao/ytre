@@ -16,8 +16,9 @@ import (
 // was opened before there was a choice keeps every part. A choice that can't
 // be read turns no agent on.
 func TestPartsByDefault(t *testing.T) {
+	none := func(string) string { return "" }
 	data := t.TempDir()
-	if err := startParts(data); err != nil {
+	if err := startParts(data, none); err != nil {
 		t.Fatal(err)
 	}
 	if p := readParts(data); p.Creator || len(p.Agents) != 0 {
@@ -26,7 +27,7 @@ func TestPartsByDefault(t *testing.T) {
 	if err := writeParts(data, parts{Creator: true, Agents: []string{"codex"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := startParts(data); err != nil {
+	if err := startParts(data, none); err != nil {
 		t.Fatal(err)
 	}
 	if p := readParts(data); !p.Creator || len(p.Agents) != 1 {
@@ -34,12 +35,26 @@ func TestPartsByDefault(t *testing.T) {
 	}
 	for _, name := range []string{"token", "log.jsonl"} {
 		old := appFolder(t, map[string]string{name: "kept"})
-		if err := startParts(old); err != nil {
+		if err := startParts(old, none); err != nil {
 			t.Fatal(err)
 		}
 		if p := readParts(old); !p.Creator || len(p.Agents) != 2 {
 			t.Fatalf("an earlier profile with its %s: %+v", name, p)
 		}
+	}
+	// It keeps the drivers it ran, with their programs.
+	found := appFolder(t, map[string]string{"token": "kept"})
+	at := fullPath(t, "codex")
+	if err := startParts(found, func(kind string) string {
+		if kind == "codex" {
+			return at
+		}
+		return ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p := readParts(found); !p.Creator || strings.Join(p.Agents, " ") != "codex" || p.Paths["codex"] != at {
+		t.Fatalf("an earlier profile with a program found: %+v", p)
 	}
 	// The person's order stays; a driver named twice, or one ytre doesn't know, doesn't; nor does a path that isn't a full one.
 	codex, other := fullPath(t, "codex"), fullPath(t, "other")
@@ -82,11 +97,25 @@ func TestChooseParts(t *testing.T) {
 		t.Fatalf("an app read the drivers: %d", res.StatusCode)
 	}
 	codex := quoted(fullPath(t, "codex"))
+	claude := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(claude, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, bad := range []string{`{"agents":{"other":true}}`, `{"agents":["codex"]}`, `[]`, `{"paths":{"codex":"codex"}}`,
 		`{"paths":{"other":` + quoted(fullPath(t, "other")) + `}}`, `{"paths":{"codex":` + quoted(fullPath(t, "co\ndex")) + `}}`, `{"first":"other"}`} {
 		if res, _ := e.do("PUT", "/shell/parts", bad, nil); res.StatusCode != 400 {
 			t.Errorf("%s: %d", bad, res.StatusCode)
 		}
+	}
+	// Turned on without a program at its path, a driver gets the one found here, or stays off.
+	if res, b := e.do("PUT", "/shell/parts", `{"agents":{"codex-cloud":true}}`, nil); res.StatusCode != 404 || !strings.Contains(b, "Codex wasn't found") || len(readParts(e.data).Agents) != 2 {
+		t.Fatalf("no program: %d %s", res.StatusCode, b)
+	}
+	e.s.look = func(kind string) string {
+		if kind == "claude-code" {
+			return claude
+		}
+		return ""
 	}
 	// Each change leaves the rest as it was.
 	for _, step := range []struct{ change, want string }{
@@ -94,9 +123,8 @@ func TestChooseParts(t *testing.T) {
 		{`{"first":"codex"}`, `{"creator":false,"agents":["codex","claude-code"]}`},
 		{`{"paths":{"codex":` + quoted(" "+fullPath(t, "codex")+" ") + `}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":` + codex + `}}`},
 		{`{"agents":{"claude-code":false}}`, `{"creator":false,"agents":["codex"],"paths":{"codex":` + codex + `}}`},
-		{`{"agents":{"claude-code":true}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":` + codex + `}}`},
-		{`{"agents":{"codex":true}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"codex":` + codex + `}}`},
-		{`{"paths":{"codex":""}}`, `{"creator":false,"agents":["codex","claude-code"]}`},
+		{`{"agents":{"claude-code":true}}`, `{"creator":false,"agents":["codex","claude-code"],"paths":{"claude-code":` + quoted(claude) + `,"codex":` + codex + `}}`},
+		{`{"paths":{"codex":"","claude-code":""}}`, `{"creator":false,"agents":["codex","claude-code"]}`},
 		{`{"agents":{"codex":false,"claude-code":false}}`, `{"creator":false,"agents":[]}`},
 		{`{"first":"codex"}`, ``},
 		{`{}`, `{"creator":false,"agents":[]}`},

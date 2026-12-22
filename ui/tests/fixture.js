@@ -100,6 +100,7 @@ const fresh = role === "fresh";
 if (fresh) apps = [];
 let parts = fresh ? { creator: false, agents: [] } : { creator: true, agents: ["claude-code", "codex"] };
 let refusing;
+let missing = false;
 let views = [];
 const requests = [];
 const body = (path, method = "POST") => requests.find((r) => r.path === path && r.method === method)?.body;
@@ -162,6 +163,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/apps?status": return json(seat ? { apps, edit } : { apps, parts });
     case "/shell/parts": {
       if (refusing) return json({ error: refusing }, 409);
+      if (missing) return json({ error: "Codex wasn't found on this computer" }, 404);
       const { creator = parts.creator, agents = {} } = JSON.parse(body);
       parts = { creator, agents: [...parts.agents.filter((name) => !(name in agents)), ...Object.keys(agents).filter((name) => agents[name])] };
       return json(parts);
@@ -1822,10 +1824,15 @@ async function freshHome() {
   };
   await back("settings", "#part-codex");
   check(!query("#part-creator").checked && !query("#part-claude-code").checked && !query("#part-claude-code").disabled, "wrong switches");
-  check(query("#part-codex").disabled && query("#part-codex-about").textContent === w("partNoPath", "Codex"), "offered an agent that isn't here");
+  check(!query("#part-codex").disabled && query("#part-codex-about").textContent === w("partNoPath", "Codex"), "wrong words for an agent without a path");
+  missing = true;
+  query("#part-codex").click();
+  await until(() => !query("#parts-error").hidden && !query("#part-codex").checked, "an agent that isn't here shows as on");
+  check(query("#parts-error").textContent === w("partNotFound", "Codex"), "wrong words for a program that wasn't found");
+  missing = false;
   query("#part-creator").click();
   await until(() => query("#part-creator").checked && !query("#part-creator").disabled, "Creator stayed off");
-  check(JSON.stringify(body("/shell/parts", "PUT")) === '{"creator":true}', "another part was changed");
+  check(JSON.stringify(requests.findLast((r) => r.path === "/shell/parts" && r.method === "PUT")?.body) === '{"creator":true}', "another part was changed");
   apps = [app("a", "first")];
   await back("", "#to-creator");
   check(shows("#to-make") && !shows("#to-chat"), "Creator did not show by itself");

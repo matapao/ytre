@@ -1,8 +1,9 @@
 // The parts of ytre the person can do without, in the settings: Creator, and the drivers that may work here:
-// Claude Code and Codex, each run from the program whose path the person gives, and one in the cloud, which the same program starts. ytre installs and looks for none.
+// Claude Code and Codex, each run from the program at its path, and those in the cloud, which the same programs start. ytre installs none. Turned on without a path,
+// a driver gets the program the shell finds in the usual places, and the person can give another.
 // Work goes to the first one that is on and has its program; the person puts one first.
 
-import { api, errorMessage, isRecord, listIn } from "./api.js";
+import { api, errorMessage, errorStatus, isRecord, listIn } from "./api.js";
 import { byId as $, h } from "./dom.js";
 import { w } from "./words.js";
 
@@ -41,21 +42,23 @@ export function setupParts(now: () => Parts, changed: (parts: Parts) => void, fi
   const rows = $("parts");
   let request = 0;
 
-  const change = async (body: Record<string, unknown>): Promise<void> => {
+  /** missing: the program to name when the shell found none for what is turned on. */
+  const change = async (body: Record<string, unknown>, missing = ""): Promise<void> => {
     error.hidden = true;
     for (const input of rows.querySelectorAll("input, button")) (input as HTMLInputElement | HTMLButtonElement).disabled = true;
     try {
       changed(partsIn({ parts: await api("/shell/parts", { method: "PUT", body }) }));
     } catch (err) {
-      error.textContent = errorMessage(err);
+      error.textContent = missing && errorStatus(err) === 404 ? w("partNotFound", missing) : errorMessage(err);
       error.hidden = false;
     }
     await show();
+    if (!error.hidden) error.scrollIntoView({ block: "nearest" });
   };
 
-  const row = (id: string, on: boolean, usable: boolean, name: string, about: (string | HTMLElement)[], body: (on: boolean) => Record<string, unknown>) => {
+  const row = (id: string, on: boolean, usable: boolean, name: string, about: (string | HTMLElement)[], body: (on: boolean) => Record<string, unknown>, program = "") => {
     const input = h("input", { type: "checkbox", role: "switch", id, checked: on, disabled: !usable, "aria-describedby": id + "-about" });
-    input.onchange = () => void change(body(input.checked));
+    input.onchange = () => void change(body(input.checked), input.checked ? program : "");
     return h("label", { class: "switch-row" + (usable ? "" : " disabled") }, input,
       h("span", {}, h("strong", { text: name }), h("span", { class: "muted", id: id + "-about" }, about)));
   };
@@ -64,7 +67,7 @@ export function setupParts(now: () => Parts, changed: (parts: Parts) => void, fi
     const about = a.cloud
       ? w(a.program ? "partCloud" : "partCloudNoPath", a.cloud) + (a.chat ? "" : " " + w("partCloudChat"))
       : w(a.found ? "partAgent" : a.program ? "partMissing" : "partNoPath", a.name);
-    const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [about], (on) => ({ agents: { [a.runtime]: on } }));
+    const sw = row("part-" + a.runtime, a.on, a.on || a.found || !fixed && (!a.saved || !!a.task), a.name, [about], (on) => ({ agents: { [a.runtime]: on } }), a.cloud ?? a.name);
     const goFirst = (): HTMLElement => h("button", { type: "button", class: "button", text: w("partFirst"), onclick: () => void change({ first: a.runtime }) });
     if (a.saved && !fixed) {
       const id = "part-" + a.runtime + "-task";

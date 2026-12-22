@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/matapao/indre/x/reach"
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
@@ -92,7 +93,7 @@ func Serve(ctx context.Context, o Options) error {
 	if err := recoverUpdates(o.Data); err != nil {
 		return err
 	}
-	if err := startParts(o.Data); err != nil {
+	if err := startParts(o.Data, drivers.Look); err != nil {
 		return err
 	}
 	if o.Rules == "" {
@@ -124,6 +125,7 @@ func Serve(ctx context.Context, o Options) error {
 	}
 	s.exe, s.program = thisProgram()
 	s.stepDown = stop
+	s.look = drivers.Look
 	// The person opens the shell through its open page: a launcher, a link or the screen of a computer that runs nothing else.
 	s.launches.mu.Lock()
 	err = s.writeOpenPageLocked()
