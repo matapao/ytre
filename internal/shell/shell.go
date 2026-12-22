@@ -71,6 +71,8 @@ type shell struct {
 
 	namer *namer
 
+	look func(kind string) string // a driver's program on this computer, or "" (drivers.Look; none in tests)
+
 	vmu sync.Mutex // the saved views (views.go)
 
 	enroll *EnrollConf // where it enrolls at a hub, when it was never at one (enroll.go)
@@ -193,7 +195,8 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 	if err != nil {
 		return nil, err
 	}
-	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers}
+	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers,
+		look: func(string) string { return "" }}
 	if err := s.initReach(); err != nil {
 		return nil, err
 	}

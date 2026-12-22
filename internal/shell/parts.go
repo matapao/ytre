@@ -3,7 +3,8 @@ package shell
 // The parts of ytre the person can do without: Creator, and the drivers
 // that may work here. A new ytre starts with none: the person adds apps and
 // uses them, and turns on the rest in Settings. Each driver runs from the
-// program whose path the person gives in Settings: ytre looks for none. Work
+// program at its path in Settings, which the person gives, or which ytre looks
+// for in the usual places when they turn the driver on without one. Work
 // for gen goes to the first driver, in the person's order, that is on and has
 // its program (internal/drivers). One in the cloud starts from the program of
 // the same maker's driver here.
@@ -34,14 +35,26 @@ type parts struct {
 }
 
 // startParts gives a profile that was never opened none of the parts. One
-// from before there was a choice has no file, and keeps them all.
-func startParts(data string) error {
-	for _, name := range []string{partsFile, "token", "log.jsonl"} {
-		if exists(filepath.Join(data, name)) {
-			return nil
+// from before there was a choice has no file, and keeps them all: the
+// drivers with the programs look finds, as it ran those without asking for
+// their paths.
+func startParts(data string, look func(kind string) string) error {
+	if exists(filepath.Join(data, partsFile)) {
+		return nil
+	}
+	if !exists(filepath.Join(data, "token")) && !exists(filepath.Join(data, "log.jsonl")) {
+		return writeParts(data, parts{Agents: []string{}})
+	}
+	p := parts{Creator: true, Agents: []string{}, Paths: map[string]string{}}
+	for _, kind := range drivers.Programs() {
+		if path := look(kind); programPath(path) {
+			p.Agents, p.Paths[kind] = append(p.Agents, kind), path
 		}
 	}
-	return writeParts(data, parts{Agents: []string{}})
+	if len(p.Agents) == 0 {
+		return nil
+	}
+	return writeParts(data, p)
 }
 
 // readParts is what the person chose. A choice that can't be read turns no
@@ -155,7 +168,8 @@ func (s *shell) Runtimes() []runtimeStatus {
 // partRoutes: PUT /shell/parts {creator?, agents?: {name: on}, paths?: {name:
 // path}, tasks?:
 // {name: link}, first?: name} changes what it names and answers all of it. A driver
-// turned on goes last; first puts one that is on first. GET /shell/apps tells
+// turned on goes last, and gets the program found for it when none is at its
+// path: 404 when there is none. first puts one that is on first. GET /shell/apps tells
 // the person's page.
 func (s *shell) partRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /shell/parts", s.personal(func(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +226,16 @@ func (s *shell) partRoutes(mux *http.ServeMux) {
 				}
 				if !on && s.turns.worksLocked(name) {
 					return 409, map[string]any{"error": fmt.Sprintf("%s is working. Let it finish or stop it first", drivers.Name(name))}
+				}
+				if kind := drivers.ProgramOf(name); on && drivers.Usable(p.Paths[kind]) != nil {
+					path := s.look(kind)
+					if !programPath(path) {
+						return 404, map[string]any{"error": fmt.Sprintf("%s wasn't found on this computer", drivers.Name(kind))}
+					}
+					if p.Paths == nil {
+						p.Paths = map[string]string{}
+					}
+					p.Paths[kind] = path
 				}
 				if on != slices.Contains(p.Agents, name) {
 					p.Agents = slices.DeleteFunc(p.Agents, func(a string) bool { return a == name })

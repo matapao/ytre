@@ -1,6 +1,6 @@
 # drivers
 
-Starts the drivers ytre coordinates for gen and reports what they do. A driver is an agent runtime on the computer, Claude Code or Codex, run from the program at the path the person gives in Settings. ytre looks for no program anywhere else. Codex Cloud is Codex working in its maker's cloud: the same program starts the turn there, signed in as the person, and brings back what it says. Claude Code works in its maker's cloud too, by a task the person saved there ([savedtask.go](savedtask.go)).
+Starts the drivers ytre coordinates for gen and reports what they do. A driver is an agent runtime on the computer, Claude Code or Codex, run from the program at its path in Settings. The person gives the path, or turns the driver on without one: ytre then looks in the folders that installers and package managers use and on PATH, starts nothing, and writes the path it found in Settings ([look.go](look.go)). It looks at no other time, but for a profile from before that choice, once. Codex Cloud is Codex working in its maker's cloud: the same program starts the turn there, signed in as the person, and brings back what it says. Claude Code works in its maker's cloud too, by a task the person saved there ([savedtask.go](savedtask.go)).
 
 Each turn goes to the driver the person chose for it, or to the first, in the person's order, whose program is at its path; a session goes on with the driver that started it ([runtimes.go](runtimes.go)). An app names gen and never learns which driver answered; the person sees it in their own turns.
 
@@ -26,7 +26,7 @@ Everything else comes from the person's own config for the driver: its permissio
 
 **Promises**
 
-- A turn starts only a program at an absolute path the person gave, of a file that is there. It runs with that program's folder first on its PATH, so a driver npm installed finds the node beside it, however ytre was opened.
+- A turn starts only a program at the absolute path in Settings, of a file that is there. It runs with that program's folder first on its PATH, so a driver npm installed finds the node beside it, however ytre was opened.
 - The turn's token is never on the command line. The run's files are in ytre's data folder, and go with the run.
 - Stopping a turn ends everything it started: its process group, or on Windows its Job Object.
 - No window opens on Windows.
