@@ -20,6 +20,10 @@ func TestFolderTools(t *testing.T) {
 		}
 	}
 	linked := os.Symlink(outside, filepath.Join(dir, "link")) == nil
+	if err := os.Mkdir(filepath.Join(dir, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Symlink(".claude", filepath.Join(dir, "notes"))
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test"}, nil)
 	addFolderTools(srv, &turn{dir: dir, answers: answers})
 	here, there := mcp.NewInMemoryTransports()
@@ -49,7 +53,11 @@ func TestFolderTools(t *testing.T) {
 			t.Errorf("read %q: %s", p, textOf(res))
 		}
 	}
-	for _, p := range []string{"", ".", "../out", outside, ".claude/x", "a/.b", `a\b`, "c:x", "link/x", filepath.Join(answers, "x.json")} {
+	unwritable := []string{"", ".", "../out", outside, ".claude/x", "a/.b", `a\b`, "c:x", "link/x", filepath.Join(answers, "x.json")}
+	if linked {
+		unwritable = append(unwritable, "notes/x", "notes/deep/x")
+	}
+	for _, p := range unwritable {
 		if res := call("folder_write", map[string]any{"path": p, "text": "x"}); !res.IsError {
 			t.Errorf("wrote %q", p)
 		}

@@ -40,6 +40,13 @@ esac`)
 	if res, said = run(t, `echo no >&2; exit 1`); res.OK || strings.Contains(said, "resume") {
 		t.Fatalf("a conversation that never began: %+v\n%s", res, said)
 	}
+	if res, said = run(t, `if [ -z "$n" ] || [ "$n" = 0 ]; then echo '{"type":"thread.started","thread_id":"s-1"}'; exit 1; fi
+`+started+`; echo '{"type":"turn.completed"}'`); !res.OK || strings.Count(said, "Make it") != 2 || strings.Count(said, goOn) != 1 {
+		t.Fatalf("lost before the turn began: %+v\n%s", res, said)
+	}
+	if res, said = run(t, `echo "error: unexpected argument '--cloud' found" >&2; exit 2`); !strings.Contains(res.Err, "too old") || strings.Contains(said, "resume") {
+		t.Fatalf("a program too old for it: %+v\n%s", res, said)
+	}
 	if res, said = run(t, started+`; echo '{"type":"turn.failed"}'; exit 1`); res.Err != "The turn failed" || strings.Contains(said, "resume") {
 		t.Fatalf("a turn that failed there: %+v\n%s", res, said)
 	}

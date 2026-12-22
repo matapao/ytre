@@ -81,10 +81,10 @@ func (ts *turns) turnToolName(n *graph.Node, app string) string {
 }
 
 func (ts *turns) validateTurnTools(spec *turnSpec) error {
-	names := map[string]bool{"graph_result": true}
+	names := map[string]bool{"graph_result": true, permissionFunc.Name: true} // no app answers for the person
 	if spec.App == "shell" {
 		names["read_app"], names["deploy_app"], names[askUserTool] = true, true, true
-		names[reviewNetwork], names[readSource], names[permissionFunc.Name] = true, true, true
+		names[reviewNetwork], names[readSource] = true, true
 		for _, t := range ts.s.appTools(nil) {
 			names[t.tool.Name] = true
 		}

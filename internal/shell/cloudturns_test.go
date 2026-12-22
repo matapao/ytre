@@ -427,4 +427,14 @@ esac
 	if done := next(t, ch, "done").data; done["ok"] == true || !strings.Contains(fmt.Sprint(done["error"]), "wasn't started") {
 		t.Fatalf("declined: %v", done)
 	}
+
+	// A question nobody answers in time goes from Activity.
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if r.s.turns.mayBegin(gone, &turn{ID: "late", spec: turnSpec{App: "demo", driver: r.s.order()[0]}}) {
+		t.Fatal("it began unasked")
+	}
+	if _, b := r.do("GET", "/boxes", "", nil); strings.Contains(b, "cloud_conversation") {
+		t.Fatalf("the question stays: %s", b)
+	}
 }

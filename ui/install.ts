@@ -1,6 +1,7 @@
 // The launcher's window belongs to the browser, and has its icon. Installed, the page is an app of its own there, with
 // this one's icon and name, and the launcher opens that one (installers/launcher). A browser installs only at a person's
-// click. The installed app opens without the open page, so each window the launcher opens pairs its browser for it.
+// click. The installed app opens without the open page, so its browser is paired, and anew in each window the launcher
+// opens: only once it is installed, as the pairing's key stays in the browser.
 
 import { browserAccess, openedByLauncher, text } from "./api.js";
 import { rememberBrowser } from "./browser.js";
@@ -13,6 +14,7 @@ interface InstallEvent extends Event {
 }
 
 const LATER = "install-later";
+const INSTALLED = "installed";
 let offered: InstallEvent | null = null;
 let ready = false;
 let named = false;
@@ -25,20 +27,27 @@ addEventListener("beforeinstallprompt", (e) => {
 addEventListener("appinstalled", () => {
   offered = null;
   show();
+  if (ready) keepPaired();
 });
 
-function dismissed(): boolean {
+function stored(name: string): boolean {
   try {
-    return localStorage.getItem(LATER) !== null;
+    return localStorage.getItem(name) !== null;
   } catch {
     return false;
   }
 }
 
+function store(name: string): void {
+  try {
+    localStorage.setItem(name, "1");
+  } catch { /* It is asked or done again next time. */ }
+}
+
 function show(): void {
   if (!ready || !named) return;
   const can = offered !== null;
-  $("install").hidden = !can || dismissed();
+  $("install").hidden = !can || stored(LATER);
   $("install-again").hidden = !can;
 }
 
@@ -50,12 +59,26 @@ async function pair(): Promise<void> {
   if (text(paired?.browser)) rememberBrowser(text(paired?.browser));
 }
 
+function keepPaired(): void {
+  store(INSTALLED);
+  void pair().catch(() => { /* The launcher opens this window until one is paired. */ });
+}
+
+/** Ends what pair did: starting anew forgets the window's pairing. */
+async function unpair(): Promise<void> {
+  rememberBrowser("");
+  await browserAccess({ op: "start" });
+}
+
 async function install(): Promise<void> {
   const event = offered;
   if (!event) return;
   for (const id of ["install-error", "install-again-error"]) $(id).hidden = true;
   try {
-    await event.prompt();
+    await pair().catch(() => { /* Tried again once it is installed. */ }); // the browser opens the app at once
+    const { outcome } = await event.prompt();
+    if (outcome === "accepted") store(INSTALLED);
+    else void unpair().catch(() => { /* The next pairing takes its place. */ });
     offered = null; // an event asks once; the browser sends another when it can
   } catch {
     for (const id of ["install-error", "install-again-error"]) {
@@ -80,11 +103,11 @@ export function setupInstall(): void {
   const button = (primary: boolean) => h("button", { type: "button", class: "button" + (primary ? " primary" : ""), text: w("install"), onclick: () => void install() });
   $("install").append(h("h2", { id: "install-title", text: w("installTitle") }), h("p", { text: w("installAbout") }),
     h("span", { class: "name-field" }, button(true), h("button", { type: "button", class: "button", text: w("installLater"), onclick: () => {
-      try { localStorage.setItem(LATER, "1"); } catch { /* It is offered again next time. */ }
+      store(LATER);
       $("install").hidden = true;
     } })), h("p", { class: "error-line", id: "install-error", role: "alert", hidden: true }));
   $("install-again").append(h("div", { class: "name-row" }, h("span", {}, h("strong", { text: w("installTitle") }), h("span", { class: "muted", text: w("installAbout") })),
     h("span", { class: "name-field" }, button(false))), h("p", { class: "error-line", id: "install-again-error", role: "alert", hidden: true }));
   show();
-  void pair().catch(() => { /* The launcher opens this window until one is paired. */ });
+  if (stored(INSTALLED)) keepPaired();
 }

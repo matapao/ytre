@@ -161,6 +161,11 @@ func folderWrite(root *os.Root, args map[string]any) *mcp.CallToolResult {
 	if len(b) > maxFolderFile {
 		return errorResult("A file is at most %d MB.", maxFolderFile>>20)
 	}
+	for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) { // a link could lead to a hidden folder
+		if fi, err := root.Lstat(dir); err == nil && !fi.IsDir() {
+			return errorResult("That isn't a folder here.")
+		}
+	}
 	if fi, err := root.Lstat(name); err == nil && !fi.Mode().IsRegular() {
 		return errorResult("There is something else by that name.")
 	}

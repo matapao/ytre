@@ -356,6 +356,9 @@ func TestTurnAdmissionRejectsAmbiguousTools(t *testing.T) {
 		{Tools: raws(`"demo_send"`, `{"name":"demo_send","mode":"ask"}`)},
 		{Functions: []funcSpec{{Name: "save"}, {Name: "save"}}},
 		{App: "shell", Functions: []funcSpec{{Name: "install_app"}}},
+		// The name Claude Code's own questions go to: an app would answer for the person.
+		{App: "demo", Functions: []funcSpec{{Name: "permission"}}},
+		{App: "demo", Graph: &turnGraph{Nodes: []graphNode{{ID: "permission", Run: &nodeRun{}}}}},
 	} {
 		if err := e.s.turns.validateTurnTools(&spec); err == nil {
 			t.Errorf("accepted ambiguous tool set %s / %v", spec.Tools, spec.Functions)
