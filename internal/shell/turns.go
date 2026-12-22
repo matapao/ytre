@@ -1069,6 +1069,13 @@ func (ts *turns) Routes(mux *http.ServeMux) {
 					item["destination"] = t.spec.Destination
 				}
 			}
+			if who == "" && t.spec.Make != "" {
+				// What Creator shows of it again in a window opened later.
+				item["prompt"] = t.spec.Prompt
+				if t.spec.Installation != nil {
+					item["installation"] = *t.spec.Installation
+				}
+			}
 			if t.session != "" {
 				item["session"] = t.session
 			}

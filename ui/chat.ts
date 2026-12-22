@@ -36,6 +36,8 @@ interface Running {
   lastReply?: number;
   callReceipts?: boolean;
   activeAgents?: number;
+  /** Ended before this window read it. */
+  past?: boolean;
 }
 
 interface PageReply {
@@ -239,6 +241,8 @@ export class Conversation {
   private painted = 0;
   private readonly timeline = new Timeline();
   private savedMessages = 0;
+  /** Nothing of it was kept in this window. */
+  private fresh = false;
   /** What the status line says when nothing waits. */
   private doing = "";
   /** The runtime the turns named: a session goes on with the one that started it. */
@@ -335,6 +339,24 @@ export class Conversation {
       if (r.stopping) void this.sendStop(r);
     } else if (r) {
       this.finish({ ok: false, error: w("notStarted") });
+    } else if (this.fresh && this.o.body.make) void this.resume();
+  }
+
+  /** A window without the conversation, opened after another was closed: the last one the shell still has of the app. */
+  private async resume(): Promise<void> {
+    const { state } = this;
+    const { make, installation } = this.o.body;
+    const found = await api("/shell/turns?app=shell").catch(() => undefined);
+    const turns = listIn<Record<string, unknown>>(found, "turns")
+      .filter((t) => t.folder === "make:" + make && t.installation === installation);
+    let from = turns.length - 1;
+    while (from > 0 && turns[from]?.session && turns[from - 1]?.session === turns[from]?.session) from--;
+    for (const t of turns.slice(Math.max(from, 0))) {
+      if (this.state !== state || state.running || this.o.isStopped() || !conversations.has(this)) return;
+      this.add("user", text(t.prompt), { at: text(t.startedAt) });
+      state.running = { turn: text(t.turn), lastId: "", past: !!t.endedAt };
+      this.save();
+      await this.follow(reattach(text(t.turn), "0"));
     }
   }
 
@@ -363,6 +385,7 @@ export class Conversation {
     try {
       const key = this.o.key;
       const stored = parseReview(sessionStorage.getItem(key) || "null");
+      this.fresh = !stored;
       const s = isRecord(stored) ? stored : {};
       // Older versions saved the message history with the turn. Migrate it on the next save.
       const messages: unknown = s.messages ?? JSON.parse(sessionStorage.getItem(key + "/messages") || "[]");
@@ -800,7 +823,8 @@ export class Conversation {
     else {
       const r = chosenRuntime();
       this.runtime = r?.name ?? "";
-      if (r) body.runtime = r.id;
+      // With one there was nothing to choose, and the shell picks what runs now.
+      if (r && runtimes.length > 1) body.runtime = r.id;
     }
     if (this.o.functions?.length) body.functions = this.o.functions.map(({ name, description, input }) => ({ name, description, input }));
     this.state.running = { turn: "", lastId: "" };
@@ -920,6 +944,7 @@ export class Conversation {
         // The shell refused the turn, or no longer keeps it: nothing to attach to.
         if (code === 404 || (code !== 0 && !known)) {
           finished = true;
+          if (!known) void loadAvailable(); // Settings may have changed in another window.
           this.finish({ ok: false, error: code === 404 && known ? w("turnGone") : errorMessage(err) });
           break;
         }
@@ -969,6 +994,7 @@ export class Conversation {
   private finish(d: TurnEnd): void {
     this.endProposals();
     const lastReply = this.state.running?.lastReply;
+    const past = this.state.running?.past;
     if (this.o.body?.app && d.ok && !d.cancelled && d.text) {
       const request = [...this.state.messages].reverse().find((m) => m.role === "user")?.text;
       if (request) {
@@ -1000,6 +1026,7 @@ export class Conversation {
     this.save();
     this.renderMessages();
     this.setBusy(false);
+    if (past) return; // What it changed is on screen already.
     this.o.onDone?.(d);
     if (d.ok && !d.cancelled && d.savedApp && d.savedBuild && this.o.onAppSaved) {
       const state = this.state;

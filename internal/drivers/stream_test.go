@@ -87,6 +87,7 @@ func TestCodexDirectivesLeftOut(t *testing.T) {
 		"::browser-complete{title=\"Checked\"}":                  "",
 		"Ready.\n::browser-complete{title=\"Checked\"}\nUse it.": "Ready.\nUse it.",
 		"Use std::vector{1}.":                                    "Use std::vector{1}.",
+		"```\n::video{src=\"a.mp4\"}\n```":                       "```\n::video{src=\"a.mp4\"}\n```",
 		"a::b{c}":                                                "a::b{c}",
 	} {
 		if got := withoutDirectives(said); got != want {
