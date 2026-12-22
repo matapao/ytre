@@ -908,6 +908,7 @@ async function runtimeChoice() {
     check(!els.send.disabled && picks()[1].getAttribute("aria-pressed") === "true" && els.input.placeholder === w("askAgent", "Codex"), "the choice did not take");
     els.send.click();
     check(sent.length === 1 && sent[0].runtime === "codex" && !sent[0].session, "sent without the choice");
+    check(!picks().length, "still asked who answers while the answer was under way");
     emit("turn", { turn: key });
     emit("done", { ok: true, text: "Ready.", session: "s" });
     output.close();
