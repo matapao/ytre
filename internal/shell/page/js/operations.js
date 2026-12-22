@@ -5,6 +5,8 @@
 // holds the operation and back. Arguments are checked against the
 // operation's input schema before a handler runs, and a result against its
 // output schema before it is returned, with the rules ytre checks schemas by.
+// Between two pages a request, its answer and its streams are sealed: ytre
+// carries them and can't read them in passing.
 var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (receiver, state, value, kind, f) {
     if (kind === "m") throw new TypeError("Private method is not writable");
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a setter");
@@ -38,7 +40,7 @@ var __asyncValues = (this && this.__asyncValues) || function (o) {
 };
 var _a;
 var _b, _c;
-var _Link_instances, _Link_token, _Link_WS, _Link_ws, _Link_session, _Link_sent, _Link_got, _Link_acked, _Link_out, _Link_outSize, _Link_open, _Link_ackTimer, _Link_retry, _Link_tries, _Link_write, _Link_connect, _Link_heard, _Link_ack, _Link_drop, _Link_lost, _Credit_wake, _Incoming_chunks, _Incoming_ended, _Incoming_wake, _Incoming_read, _Incoming_told;
+var _Link_instances, _Link_token, _Link_WS, _Link_ws, _Link_session, _Link_sent, _Link_got, _Link_acked, _Link_out, _Link_outSize, _Link_open, _Link_ackTimer, _Link_retry, _Link_tries, _Link_write, _Link_connect, _Link_heard, _Link_ack, _Link_drop, _Link_lost, _Credit_wake, _Incoming_chunks, _Incoming_ended, _Incoming_wake, _Incoming_read, _Incoming_told, _Seal_instances, _Seal_key, _Seal_n, _Seal_algorithm;
 import { PageStream, wrappedPage } from "./rooms.js";
 const wrapped = wrappedPage();
 const PATH = "/.webapps/operations";
@@ -47,6 +49,7 @@ const PROTOCOL = "webapps.operations.v1";
 export const VERSION = "2026-07-28";
 const MAX_HEAD = 8 << 10;
 const MAX_BODY = 1 << 20;
+const SEAL = 16; // what sealing adds
 const CHUNK = 64 << 10; // stream bytes in one message
 const WINDOW = 256 << 10; // stream bytes sent ahead of what was read
 const MAX_UNACKED = 1024; // messages sent and not yet acknowledged
@@ -402,7 +405,7 @@ function frame(h, body) {
 }
 function unframe(b) {
     const i = b.indexOf(10);
-    if (i < 0 || i > MAX_HEAD || b.length - i - 1 > MAX_BODY)
+    if (i < 0 || i > MAX_HEAD || b.length - i - 1 > MAX_BODY + SEAL)
         return null;
     try {
         const h = JSON.parse(decoder.decode(b.subarray(0, i)));
@@ -729,8 +732,8 @@ async function pump(id, stream, credit, source) {
     var _a, e_1, _b, _c;
     try {
         try {
-            for (var _d = true, _e = __asyncValues(source instanceof Uint8Array ? [source] : source), _f; _f = await _e.next(), _a = _f.done, !_a; _d = true) {
-                _c = _f.value;
+            for (var _d = true, source_1 = __asyncValues(source), source_1_1; source_1_1 = await source_1.next(), _a = source_1_1.done, !_a; _d = true) {
+                _c = source_1_1.value;
                 _d = false;
                 const piece = _c;
                 await send(id, stream, credit, piece);
@@ -739,7 +742,7 @@ async function pump(id, stream, credit, source) {
         catch (e_1_1) { e_1 = { error: e_1_1 }; }
         finally {
             try {
-                if (!_d && !_a && (_b = _e.return)) await _b.call(_e);
+                if (!_d && !_a && (_b = source_1.return)) await _b.call(source_1);
             }
             finally { if (e_1) throw e_1.error; }
         }
@@ -751,6 +754,128 @@ async function pump(id, stream, credit, source) {
         throw e;
     }
 }
+// ------------------------------------------------------------- sealing ---
+// Each call has keys of its own. Both pages make a P-256 key for it, and HKDF
+// makes four AES-256-GCM keys of what they share, one for each thing sent,
+// bound to the operation and both halves. A page with a plain address has no
+// browser cryptography: a call to or from it isn't sealed.
+const subtle = typeof crypto === "undefined" ? undefined : crypto.subtle;
+const CURVE = { name: "ECDH", namedCurve: "P-256" };
+function join(a, b) {
+    const out = new Uint8Array(a.length + b.length);
+    out.set(a);
+    out.set(b, a.length);
+    return out;
+}
+/** What seals one direction: each message has the next number, and says whether it is the last. */
+class Seal {
+    constructor(key) {
+        _Seal_instances.add(this);
+        _Seal_key.set(this, void 0);
+        _Seal_n.set(this, 0);
+        __classPrivateFieldSet(this, _Seal_key, key, "f");
+    }
+    async seal(plain, last = true) {
+        return new Uint8Array(await subtle.encrypt(__classPrivateFieldGet(this, _Seal_instances, "m", _Seal_algorithm).call(this, last), __classPrivateFieldGet(this, _Seal_key, "f"), plain));
+    }
+    async open(sealed, last = true) {
+        try {
+            return new Uint8Array(await subtle.decrypt(__classPrivateFieldGet(this, _Seal_instances, "m", _Seal_algorithm).call(this, last), __classPrivateFieldGet(this, _Seal_key, "f"), sealed));
+        }
+        catch (_a) {
+            throw fail("failed", "What came could not be opened.");
+        }
+    }
+    // A stream is records: a byte that is 1 for the last, the length in three
+    // more, and what is sealed. One that ends without its last was cut short.
+    async record(plain, last) {
+        const sealed = await this.seal(plain, last);
+        const size = new Uint8Array(4);
+        new DataView(size.buffer).setUint32(0, sealed.length);
+        size[0] = last ? 1 : 0;
+        return join(size, sealed);
+    }
+    records(source_2) {
+        return __asyncGenerator(this, arguments, function* records_1(source, ends = true) {
+            var _a, e_2, _b, _c;
+            const most = CHUNK - SEAL - 4;
+            try {
+                for (var _d = true, source_3 = __asyncValues(source), source_3_1; source_3_1 = yield __await(source_3.next()), _a = source_3_1.done, !_a; _d = true) {
+                    _c = source_3_1.value;
+                    _d = false;
+                    const piece = _c;
+                    for (let at = 0; at < piece.length; at += most)
+                        yield yield __await(yield __await(this.record(piece.subarray(at, at + most), false)));
+                }
+            }
+            catch (e_2_1) { e_2 = { error: e_2_1 }; }
+            finally {
+                try {
+                    if (!_d && !_a && (_b = source_3.return)) yield __await(_b.call(source_3));
+                }
+                finally { if (e_2) throw e_2.error; }
+            }
+            if (ends)
+                yield yield __await(yield __await(this.record(new Uint8Array(), true)));
+        });
+    }
+    opened(source) {
+        return __asyncGenerator(this, arguments, function* opened_1() {
+            var _a, e_3, _b, _c;
+            let held = new Uint8Array(), over = false;
+            try {
+                for (var _d = true, source_2 = __asyncValues(source), source_2_1; source_2_1 = yield __await(source_2.next()), _a = source_2_1.done, !_a; _d = true) {
+                    _c = source_2_1.value;
+                    _d = false;
+                    const b = _c;
+                    held = join(held, b);
+                    while (held.length >= 4) {
+                        const last = held[0] === 1, size = new DataView(held.buffer, held.byteOffset).getUint32(0) & 0xffffff;
+                        if (over || size > CHUNK)
+                            throw fail("failed", "The stream could not be opened.");
+                        if (held.length < 4 + size)
+                            break;
+                        const plain = yield __await(this.open(held.subarray(4, 4 + size), last));
+                        held = held.slice(4 + size);
+                        over = last;
+                        if (plain.length)
+                            yield yield __await(plain);
+                    }
+                }
+            }
+            catch (e_3_1) { e_3 = { error: e_3_1 }; }
+            finally {
+                try {
+                    if (!_d && !_a && (_b = source_2.return)) yield __await(_b.call(source_2));
+                }
+                finally { if (e_3) throw e_3.error; }
+            }
+            if (!over || held.length)
+                throw fail("failed", "The stream was cut short.");
+        });
+    }
+}
+_Seal_key = new WeakMap(), _Seal_n = new WeakMap(), _Seal_instances = new WeakSet(), _Seal_algorithm = function _Seal_algorithm(last) {
+    var _a, _b;
+    const iv = new Uint8Array(12);
+    new DataView(iv.buffer).setUint32(7, (__classPrivateFieldSet(this, _Seal_n, (_b = __classPrivateFieldGet(this, _Seal_n, "f"), _a = _b++, _b), "f"), _a));
+    iv[11] = last ? 1 : 0;
+    return { name: "AES-GCM", iv };
+};
+async function half() {
+    const pair = await subtle.generateKey(CURVE, false, ["deriveBits"]);
+    return { own: pair.privateKey, key: base64url(new Uint8Array(await subtle.exportKey("raw", pair.publicKey))) };
+}
+async function seals(own, theirs, name, caller, holder) {
+    const point = await subtle.importKey("raw", fromBase64url(theirs), CURVE, false, []);
+    const shared = await subtle.deriveBits({ name: "ECDH", public: point }, own, 256);
+    const root = await subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+    const way = async (what) => new Seal(await subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: encoder.encode([PROTOCOL, what, name, caller, holder].join("\n")) }, root, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+    const [request, answer, input, output] = await Promise.all([way("request"), way("answer"), way("in"), way("out")]);
+    return { request, answer, in: input, out: output };
+}
+const base64url = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const fromBase64url = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
 const APP = typeof location === "undefined" ? "" : (_b = (_a = /^\/apps\/([a-z0-9-]+)\//.exec(location.pathname)) === null || _a === void 0 ? void 0 : _a[1]) !== null && _b !== void 0 ? _b : "";
 let token = typeof location === "undefined" ? "" : (_c = new URLSearchParams(location.hash.slice(1)).get("token")) !== null && _c !== void 0 ? _c : "";
 let WS;
@@ -849,7 +974,8 @@ function started(fresh) {
         link().send({ op: "follow" });
 }
 function heard(h, body) {
-    var _a;
+    var _a, _b;
+    var _c, _d;
     switch (h.op) {
         case "declared": {
             const next = new Map();
@@ -859,7 +985,7 @@ function heard(h, body) {
                     for (const t of list)
                         next.set(t.name, know(t));
             }
-            catch (_b) {
+            catch (_e) {
                 // A list the page can't read is no list.
             }
             tools = next;
@@ -867,7 +993,7 @@ function heard(h, body) {
             break;
         }
         case "serving": {
-            const names = (_a = h.names) !== null && _a !== void 0 ? _a : [];
+            const names = (_c = h.names) !== null && _c !== void 0 ? _c : [];
             const waiters = serving;
             serving = [];
             for (const f of waiters)
@@ -888,7 +1014,7 @@ function heard(h, body) {
                     }
                 }
             }
-            catch (_c) {
+            catch (_f) {
                 // Not an event.
             }
             break;
@@ -898,9 +1024,17 @@ function heard(h, body) {
             break;
         case "offer":
             if (h.id && h.name && handlers.has(h.name) && runs.size < MAX_CALLS) {
-                runs.set(h.id, { name: h.name, abort: new AbortController() });
-                link().send({ op: "take", id: h.id });
+                const r = { name: h.name, abort: new AbortController() };
+                runs.set(h.id, r);
+                if (h.key && subtle)
+                    take(h.id, r, h.key).catch(() => { var _a, _b; if (runs.get((_a = h.id) !== null && _a !== void 0 ? _a : "") === r)
+                        runs.delete((_b = h.id) !== null && _b !== void 0 ? _b : ""); });
+                else
+                    link().send({ op: "take", id: h.id });
             }
+            break;
+        case "taken":
+            void ((_b = (_a = calls.get((_d = h.id) !== null && _d !== void 0 ? _d : "")) === null || _a === void 0 ? void 0 : _a.taken) === null || _b === void 0 ? void 0 : _b.call(_a, h.key));
             break;
         case "run":
             void run(h, body);
@@ -948,16 +1082,16 @@ function settle(h, body) {
         return;
     }
     (_c = p.output) === null || _c === void 0 ? void 0 : _c.end();
-    let answer;
-    try {
-        answer = JSON.parse(decoder.decode(body));
-    }
-    catch (_k) {
-        p.reject(fail("failed", "The answer isn't JSON."));
-        return;
-    }
-    const outcome = () => {
+    const outcome = async () => {
         var _a;
+        const text = decoder.decode(p.seals ? await p.seals.answer.open(body) : body);
+        let answer;
+        try {
+            answer = JSON.parse(text);
+        }
+        catch (_b) {
+            throw fail("failed", "The answer isn't JSON.");
+        }
         if (!isObject(answer))
             throw fail("failed", "The answer isn't a JSON-RPC response.");
         if (isObject(answer.error))
@@ -974,7 +1108,7 @@ function settle(h, body) {
             throw fail("invalid", `The result doesn't match its schema: ${why}`);
         return result.structuredContent;
     };
-    ((_j = p.done) !== null && _j !== void 0 ? _j : Promise.resolve()).then(() => p.resolve(outcome())).catch(p.reject);
+    ((_j = p.done) !== null && _j !== void 0 ? _j : Promise.resolve()).then(outcome).then(p.resolve, p.reject);
 }
 async function known(name) {
     link();
@@ -997,7 +1131,7 @@ export async function list() {
  * is its structured result. An operation that changes something gets an
  * idempotency key when args has none, so calling again is safe. */
 export async function call(name, args = {}, o = {}) {
-    var _a;
+    var _a, _b;
     const k = await known(name);
     if (!isObject(args))
         throw fail("invalid", "The arguments are an object.");
@@ -1022,34 +1156,45 @@ export async function call(name, args = {}, o = {}) {
     if (o.output)
         streams.push("out");
     const deadline = o.timeout === undefined ? undefined : Math.max(1, Math.min(3600000, Math.round(o.timeout)));
+    const mine = subtle ? await half() : undefined;
+    if ((_b = o.signal) === null || _b === void 0 ? void 0 : _b.aborted)
+        throw fail("cancelled", "The call was cancelled.");
     const l = link();
     return new Promise((resolve, reject) => {
         var _a;
         const p = { known: k, resolve, reject };
         if (o.input)
             p.credit = new Credit();
-        const write = o.output;
-        if (write) {
-            const output = new Incoming(read => { if (calls.has(id))
+        if (o.output)
+            p.output = new Incoming(read => { if (calls.has(id))
                 link().send({ op: "read", id, stream: "out", bytes: read }); });
-            p.output = output;
-            p.done = (async () => { var _a, e_2, _b, _c; try {
-                for (var _d = true, output_1 = __asyncValues(output), output_1_1; output_1_1 = await output_1.next(), _a = output_1_1.done, !_a; _d = true) {
-                    _c = output_1_1.value;
-                    _d = false;
-                    const chunk = _c;
-                    await write(chunk);
+        // The streams begin once it is known what seals them, if anything does.
+        const begin = () => {
+            const { output, seals: by } = p, write = o.output;
+            if (output && write) {
+                p.done = (async () => { var _a, e_4, _b, _c; try {
+                    for (var _d = true, _e = __asyncValues(by ? by.out.opened(output) : output), _f; _f = await _e.next(), _a = _f.done, !_a; _d = true) {
+                        _c = _f.value;
+                        _d = false;
+                        const chunk = _c;
+                        await write(chunk);
+                    }
                 }
+                catch (e_4_1) { e_4 = { error: e_4_1 }; }
+                finally {
+                    try {
+                        if (!_d && !_a && (_b = _e.return)) await _b.call(_e);
+                    }
+                    finally { if (e_4) throw e_4.error; }
+                } })();
+                p.done.catch(() => { });
             }
-            catch (e_2_1) { e_2 = { error: e_2_1 }; }
-            finally {
-                try {
-                    if (!_d && !_a && (_b = output_1.return)) await _b.call(output_1);
-                }
-                finally { if (e_2) throw e_2.error; }
-            } })();
-            p.done.catch(() => { });
-        }
+            if (o.input && p.credit) {
+                const input = o.input instanceof Uint8Array ? [o.input] : o.input;
+                pump(id, "in", p.credit, by ? by.in.records(input) : input).catch(e => { if (calls.delete(id))
+                    reject(e); });
+            }
+        };
         calls.set(id, p);
         const cancel = () => {
             var _a, _b;
@@ -1066,17 +1211,34 @@ export async function call(name, args = {}, o = {}) {
             reject(fail("cancelled", "The call was cancelled."));
         };
         (_a = o.signal) === null || _a === void 0 ? void 0 : _a.addEventListener("abort", cancel, { once: true });
+        if (mine) {
+            p.taken = async (key) => {
+                delete p.taken; // one page takes a call, once
+                try {
+                    if (key)
+                        p.seals = await seals(mine.own, key, k.tool.name, mine.key, key);
+                    const request = p.seals ? await p.seals.request.seal(body) : body;
+                    if (calls.get(id) !== p)
+                        return;
+                    link().send({ op: "request", id }, request);
+                    begin();
+                }
+                catch (e) {
+                    reject(e);
+                    cancel();
+                }
+            };
+        }
         try {
-            l.send(Object.assign(Object.assign({ op: "call", id, name: k.tool.name, version: VERSION }, (deadline ? { deadline } : {})), (streams.length ? { streams } : {})), body);
+            l.send(Object.assign(Object.assign(Object.assign({ op: "call", id, name: k.tool.name, version: VERSION }, (deadline ? { deadline } : {})), (streams.length ? { streams } : {})), (mine ? { key: mine.key } : {})), mine ? undefined : body);
         }
         catch (e) {
             calls.delete(id);
             reject(e);
             return;
         }
-        if (o.input && p.credit)
-            pump(id, "in", p.credit, o.input).catch(e => { if (calls.delete(id))
-                reject(e); });
+        if (!mine)
+            begin();
     });
 }
 function sendServe() {
@@ -1132,6 +1294,13 @@ export function follow(f) {
     }
     return () => { followers.delete(f); };
 }
+// take takes a call its page seals, with this page's half of what seals it.
+async function take(id, r, theirs) {
+    const mine = await half();
+    r.seals = await seals(mine.own, theirs, `${APP}.${r.name}`, theirs, mine.key);
+    if (runs.get(id) === r)
+        link().send({ op: "take", id, key: mine.key });
+}
 // run carries out a call this page took: the request's own id goes back in
 // its answer as it came.
 async function run(h, body) {
@@ -1141,16 +1310,34 @@ async function run(h, body) {
     const r = runs.get(id);
     if (!r)
         return;
-    const text = decoder.decode(body);
+    const by = r.seals;
+    // Before anything is waited for: what is streamed comes right after.
+    if ((_a = h.streams) === null || _a === void 0 ? void 0 : _a.includes("in"))
+        r.input = new Incoming(read => { if (runs.get(id) === r)
+            link().send({ op: "read", id, stream: "in", bytes: read }); });
+    let text = "", unopened = "";
+    try {
+        text = decoder.decode(by ? await by.request.open(body) : body);
+    }
+    catch (e) {
+        unopened = e.message;
+    }
+    if (runs.get(id) !== r)
+        return; // cancelled meanwhile
     const rawID = (_d = rawMember(text, "id")) !== null && _d !== void 0 ? _d : "null";
-    const answer = (result) => {
+    const answer = async (result) => {
         if (runs.get(id) !== r)
             return;
-        runs.delete(id);
-        const reply = encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":${JSON.stringify(result)}}`);
-        link().send({ op: "result", id }, reply.length > MAX_BODY ? encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":` +
-            JSON.stringify(failed("The result is too large.")) + "}") : reply);
+        let reply = encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":${JSON.stringify(result)}}`);
+        if (reply.length > MAX_BODY)
+            reply = encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":${JSON.stringify(failed("The result is too large."))}}`);
+        const sent = by ? await by.answer.seal(reply) : reply;
+        if (!runs.delete(id))
+            return; // cancelled meanwhile
+        link().send({ op: "result", id }, sent);
     };
+    if (unopened)
+        return answer(failed(unopened));
     let request;
     try {
         request = JSON.parse(text);
@@ -1171,16 +1358,30 @@ async function run(h, body) {
     const a = args;
     const key = k.changes && typeof a[KEY] === "string" ? `${r.name}\u0000${a[KEY]}` : "";
     const timer = h.deadline ? setTimeout(() => r.abort.abort(), h.deadline) : undefined;
-    if ((_a = h.streams) === null || _a === void 0 ? void 0 : _a.includes("in"))
-        r.input = new Incoming(read => { if (runs.get(id) === r)
-            link().send({ op: "read", id, stream: "in", bytes: read }); });
-    const ctx = Object.assign({ from: (_g = h.from) !== null && _g !== void 0 ? _g : "", signal: r.abort.signal }, (r.input ? { input: r.input } : {}));
+    const ctx = Object.assign({ from: (_g = h.from) !== null && _g !== void 0 ? _g : "", signal: r.abort.signal }, (r.input ? { input: by ? by.in.opened(r.input) : r.input } : {}));
     let written = Promise.resolve();
     if ((_b = h.streams) === null || _b === void 0 ? void 0 : _b.includes("out")) {
         const credit = new Credit();
         r.credit = credit;
         // In the order the handler writes, whether or not it waits.
-        ctx.write = chunk => (written = written.then(() => send(id, "out", credit, chunk)));
+        ctx.write = chunk => (written = written.then(async () => {
+            var _a, e_5, _b, _c;
+            try {
+                for (var _d = true, _e = __asyncValues(by ? by.out.records([chunk], false) : [chunk]), _f; _f = await _e.next(), _a = _f.done, !_a; _d = true) {
+                    _c = _f.value;
+                    _d = false;
+                    const piece = _c;
+                    await send(id, "out", credit, piece);
+                }
+            }
+            catch (e_5_1) { e_5 = { error: e_5_1 }; }
+            finally {
+                try {
+                    if (!_d && !_a && (_b = _e.return)) await _b.call(_e);
+                }
+                finally { if (e_5) throw e_5.error; }
+            }
+        }));
     }
     let result;
     try {
@@ -1202,13 +1403,15 @@ async function run(h, body) {
     await written.catch(() => { });
     if (r.credit && runs.get(id) === r) {
         try {
+            if (by)
+                await send(id, "out", r.credit, await by.out.record(new Uint8Array(), true));
             link().send({ op: "end", id, stream: "out" });
         }
         catch (_j) {
             // Gone with the connection.
         }
     }
-    answer(result);
+    await answer(result);
 }
 function remember(key, result) {
     memo.set(key, result);

@@ -5,6 +5,8 @@
 // holds the operation and back. Arguments are checked against the
 // operation's input schema before a handler runs, and a result against its
 // output schema before it is returned, with the rules ytre checks schemas by.
+// Between two pages a request, its answer and its streams are sealed: ytre
+// carries them and can't read them in passing.
 
 import { PageStream, wrappedPage } from "./rooms.js";
 
@@ -16,6 +18,7 @@ export const VERSION = "2026-07-28";
 
 const MAX_HEAD = 8 << 10;
 const MAX_BODY = 1 << 20;
+const SEAL = 16; // what sealing adds
 const CHUNK = 64 << 10; // stream bytes in one message
 const WINDOW = 256 << 10; // stream bytes sent ahead of what was read
 const MAX_UNACKED = 1024; // messages sent and not yet acknowledged
@@ -373,6 +376,7 @@ interface Head {
   got?: number;
   session?: string;
   token?: string;
+  key?: string;
 }
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
@@ -387,7 +391,7 @@ function frame(h: Head, body?: Uint8Array): Uint8Array<ArrayBuffer> {
 
 function unframe(b: Uint8Array): [Head, Uint8Array] | null {
   const i = b.indexOf(10);
-  if (i < 0 || i > MAX_HEAD || b.length - i - 1 > MAX_BODY) return null;
+  if (i < 0 || i > MAX_HEAD || b.length - i - 1 > MAX_BODY + SEAL) return null;
   try {
     const h: unknown = JSON.parse(decoder.decode(b.subarray(0, i)));
     return isObject(h) && typeof h.op === "string" ? [h as unknown as Head, b.slice(i + 1)] : null;
@@ -679,15 +683,127 @@ async function send(id: string, stream: string, credit: Credit, piece: Uint8Arra
 }
 
 // pump streams all of source, then its end.
-async function pump(id: string, stream: string, credit: Credit, source: AsyncIterable<Uint8Array> | Uint8Array): Promise<void> {
+async function pump(id: string, stream: string, credit: Credit, source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>): Promise<void> {
   try {
-    for await (const piece of source instanceof Uint8Array ? [source] : source) await send(id, stream, credit, piece);
+    for await (const piece of source) await send(id, stream, credit, piece);
     link().send({ op: "end", id, stream });
   } catch (e) {
     if (!credit.failed) link().send({ op: "end", id, stream, text: "the stream failed" });
     throw e;
   }
 }
+
+// ------------------------------------------------------------- sealing ---
+// Each call has keys of its own. Both pages make a P-256 key for it, and HKDF
+// makes four AES-256-GCM keys of what they share, one for each thing sent,
+// bound to the operation and both halves. A page with a plain address has no
+// browser cryptography: a call to or from it isn't sealed.
+
+const subtle = typeof crypto === "undefined" ? undefined : crypto.subtle as SubtleCrypto | undefined;
+const CURVE = { name: "ECDH", namedCurve: "P-256" };
+
+function join(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a);
+  out.set(b, a.length);
+  return out;
+}
+
+/** What seals one direction: each message has the next number, and says whether it is the last. */
+class Seal {
+  #key: CryptoKey;
+  #n = 0;
+
+  constructor(key: CryptoKey) {
+    this.#key = key;
+  }
+
+  #algorithm(last: boolean): AesGcmParams {
+    const iv = new Uint8Array(12);
+    new DataView(iv.buffer).setUint32(7, this.#n++);
+    iv[11] = last ? 1 : 0;
+    return { name: "AES-GCM", iv };
+  }
+
+  async seal(plain: Uint8Array, last = true): Promise<Uint8Array> {
+    return new Uint8Array(await subtle!.encrypt(this.#algorithm(last), this.#key, plain as Uint8Array<ArrayBuffer>));
+  }
+
+  async open(sealed: Uint8Array, last = true): Promise<Uint8Array> {
+    try {
+      return new Uint8Array(await subtle!.decrypt(this.#algorithm(last), this.#key, sealed as Uint8Array<ArrayBuffer>));
+    } catch {
+      throw fail("failed", "What came could not be opened.");
+    }
+  }
+
+  // A stream is records: a byte that is 1 for the last, the length in three
+  // more, and what is sealed. One that ends without its last was cut short.
+  async record(plain: Uint8Array, last: boolean): Promise<Uint8Array> {
+    const sealed = await this.seal(plain, last);
+    const size = new Uint8Array(4);
+    new DataView(size.buffer).setUint32(0, sealed.length);
+    size[0] = last ? 1 : 0;
+    return join(size, sealed);
+  }
+
+  async *records(source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, ends = true): AsyncGenerator<Uint8Array> {
+    const most = CHUNK - SEAL - 4;
+    for await (const piece of source) {
+      for (let at = 0; at < piece.length; at += most) yield await this.record(piece.subarray(at, at + most), false);
+    }
+    if (ends) yield await this.record(new Uint8Array(), true);
+  }
+
+  async *opened(source: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+    let held = new Uint8Array(), over = false;
+    for await (const b of source) {
+      held = join(held, b);
+      while (held.length >= 4) {
+        const last = held[0] === 1, size = new DataView(held.buffer, held.byteOffset).getUint32(0) & 0xffffff;
+        if (over || size > CHUNK) throw fail("failed", "The stream could not be opened.");
+        if (held.length < 4 + size) break;
+        const plain = await this.open(held.subarray(4, 4 + size), last);
+        held = held.slice(4 + size);
+        over = last;
+        if (plain.length) yield plain;
+      }
+    }
+    if (!over || held.length) throw fail("failed", "The stream was cut short.");
+  }
+}
+
+interface Seals {
+  request: Seal;
+  answer: Seal;
+  in: Seal;
+  out: Seal;
+}
+
+/** A page's own key for one call, and the half it sends. */
+interface Half {
+  own: CryptoKey;
+  key: string;
+}
+
+async function half(): Promise<Half> {
+  const pair = await subtle!.generateKey(CURVE, false, ["deriveBits"]);
+  return { own: pair.privateKey, key: base64url(new Uint8Array(await subtle!.exportKey("raw", pair.publicKey))) };
+}
+
+async function seals(own: CryptoKey, theirs: string, name: string, caller: string, holder: string): Promise<Seals> {
+  const point = await subtle!.importKey("raw", fromBase64url(theirs), CURVE, false, []);
+  const shared = await subtle!.deriveBits({ name: "ECDH", public: point }, own, 256);
+  const root = await subtle!.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+  const way = async (what: string) => new Seal(await subtle!.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: encoder.encode([PROTOCOL, what, name, caller, holder].join("\n")) },
+    root, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+  const [request, answer, input, output] = await Promise.all([way("request"), way("answer"), way("in"), way("out")]);
+  return { request, answer, in: input, out: output };
+}
+
+const base64url = (b: Uint8Array): string => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const fromBase64url = (t: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
 
 // --------------------------------------------------------------- client ---
 
@@ -733,6 +849,8 @@ interface Pending {
   credit?: Credit; // the input stream's
   output?: Incoming;
   done?: Promise<void>; // the output's consumer
+  taken?: (key?: string) => Promise<void>; // sends the request to the page that took it
+  seals?: Seals;
 }
 
 interface Run {
@@ -740,6 +858,7 @@ interface Run {
   abort: AbortController;
   input?: Incoming;
   credit?: Credit; // the output stream's
+  seals?: Seals;
 }
 
 const APP = typeof location === "undefined" ? "" : /^\/apps\/([a-z0-9-]+)\//.exec(location.pathname)?.[1] ?? "";
@@ -877,9 +996,14 @@ function heard(h: Head, body: Uint8Array): void {
       break;
     case "offer":
       if (h.id && h.name && handlers.has(h.name) && runs.size < MAX_CALLS) {
-        runs.set(h.id, { name: h.name, abort: new AbortController() });
-        link().send({ op: "take", id: h.id });
+        const r: Run = { name: h.name, abort: new AbortController() };
+        runs.set(h.id, r);
+        if (h.key && subtle) take(h.id, r, h.key).catch(() => { if (runs.get(h.id ?? "") === r) runs.delete(h.id ?? ""); });
+        else link().send({ op: "take", id: h.id });
       }
+      break;
+    case "taken":
+      void calls.get(h.id ?? "")?.taken?.(h.key);
       break;
     case "run":
       void run(h, body);
@@ -920,14 +1044,14 @@ function settle(h: Head, body: Uint8Array): void {
     return;
   }
   p.output?.end();
-  let answer: unknown;
-  try {
-    answer = JSON.parse(decoder.decode(body));
-  } catch {
-    p.reject(fail("failed", "The answer isn't JSON."));
-    return;
-  }
-  const outcome = (): unknown => {
+  const outcome = async (): Promise<unknown> => {
+    const text = decoder.decode(p.seals ? await p.seals.answer.open(body) : body);
+    let answer: unknown;
+    try {
+      answer = JSON.parse(text);
+    } catch {
+      throw fail("failed", "The answer isn't JSON.");
+    }
     if (!isObject(answer)) throw fail("failed", "The answer isn't a JSON-RPC response.");
     if (isObject(answer.error)) throw fail("failed", String(answer.error.message ?? "The call failed."));
     const result = answer.result;
@@ -940,7 +1064,7 @@ function settle(h: Head, body: Uint8Array): void {
     if (why) throw fail("invalid", `The result doesn't match its schema: ${why}`);
     return result.structuredContent;
   };
-  (p.done ?? Promise.resolve()).then(() => p.resolve(outcome())).catch(p.reject);
+  (p.done ?? Promise.resolve()).then(outcome).then(p.resolve, p.reject);
 }
 
 async function known(name: string): Promise<Known> {
@@ -981,17 +1105,25 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
   if (o.input) streams.push("in");
   if (o.output) streams.push("out");
   const deadline = o.timeout === undefined ? undefined : Math.max(1, Math.min(3600_000, Math.round(o.timeout)));
+  const mine = subtle ? await half() : undefined;
+  if (o.signal?.aborted) throw fail("cancelled", "The call was cancelled.");
   const l = link();
   return new Promise((resolve, reject) => {
     const p: Pending = { known: k, resolve, reject };
     if (o.input) p.credit = new Credit();
-    const write = o.output;
-    if (write) {
-      const output = new Incoming(read => { if (calls.has(id)) link().send({ op: "read", id, stream: "out", bytes: read }); });
-      p.output = output;
-      p.done = (async () => { for await (const chunk of output) await write(chunk); })();
-      p.done.catch(() => {});
-    }
+    if (o.output) p.output = new Incoming(read => { if (calls.has(id)) link().send({ op: "read", id, stream: "out", bytes: read }); });
+    // The streams begin once it is known what seals them, if anything does.
+    const begin = () => {
+      const { output, seals: by } = p, write = o.output;
+      if (output && write) {
+        p.done = (async () => { for await (const chunk of by ? by.out.opened(output) : output) await write(chunk); })();
+        p.done.catch(() => {});
+      }
+      if (o.input && p.credit) {
+        const input = o.input instanceof Uint8Array ? [o.input] : o.input;
+        pump(id, "in", p.credit, by ? by.in.records(input) : input).catch(e => { if (calls.delete(id)) reject(e); });
+      }
+    };
     calls.set(id, p);
     const cancel = () => {
       if (!calls.delete(id)) return;
@@ -1005,14 +1137,30 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
       reject(fail("cancelled", "The call was cancelled."));
     };
     o.signal?.addEventListener("abort", cancel, { once: true });
+    if (mine) {
+      p.taken = async key => {
+        delete p.taken; // one page takes a call, once
+        try {
+          if (key) p.seals = await seals(mine.own, key, k.tool.name, mine.key, key);
+          const request = p.seals ? await p.seals.request.seal(body) : body;
+          if (calls.get(id) !== p) return;
+          link().send({ op: "request", id }, request);
+          begin();
+        } catch (e) {
+          reject(e);
+          cancel();
+        }
+      };
+    }
     try {
-      l.send({ op: "call", id, name: k.tool.name, version: VERSION, ...(deadline ? { deadline } : {}), ...(streams.length ? { streams } : {}) }, body);
+      l.send({ op: "call", id, name: k.tool.name, version: VERSION, ...(deadline ? { deadline } : {}), ...(streams.length ? { streams } : {}),
+        ...(mine ? { key: mine.key } : {}) }, mine ? undefined : body);
     } catch (e) {
       calls.delete(id);
       reject(e);
       return;
     }
-    if (o.input && p.credit) pump(id, "in", p.credit, o.input).catch(e => { if (calls.delete(id)) reject(e); });
+    if (!mine) begin();
   });
 }
 
@@ -1066,21 +1214,39 @@ export function follow(f: (e: StateEvent) => void): () => void {
   return () => { followers.delete(f); };
 }
 
+// take takes a call its page seals, with this page's half of what seals it.
+async function take(id: string, r: Run, theirs: string): Promise<void> {
+  const mine = await half();
+  r.seals = await seals(mine.own, theirs, `${APP}.${r.name}`, theirs, mine.key);
+  if (runs.get(id) === r) link().send({ op: "take", id, key: mine.key });
+}
+
 // run carries out a call this page took: the request's own id goes back in
 // its answer as it came.
 async function run(h: Head, body: Uint8Array): Promise<void> {
   const id = h.id ?? "";
   const r = runs.get(id);
   if (!r) return;
-  const text = decoder.decode(body);
+  const by = r.seals;
+  // Before anything is waited for: what is streamed comes right after.
+  if (h.streams?.includes("in")) r.input = new Incoming(read => { if (runs.get(id) === r) link().send({ op: "read", id, stream: "in", bytes: read }); });
+  let text = "", unopened = "";
+  try {
+    text = decoder.decode(by ? await by.request.open(body) : body);
+  } catch (e) {
+    unopened = (e as Error).message;
+  }
+  if (runs.get(id) !== r) return; // cancelled meanwhile
   const rawID = rawMember(text, "id") ?? "null";
-  const answer = (result: Record<string, unknown>) => {
+  const answer = async (result: Record<string, unknown>) => {
     if (runs.get(id) !== r) return;
-    runs.delete(id);
-    const reply = encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":${JSON.stringify(result)}}`);
-    link().send({ op: "result", id }, reply.length > MAX_BODY ? encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":` +
-      JSON.stringify(failed("The result is too large.")) + "}") : reply);
+    let reply = encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":${JSON.stringify(result)}}`);
+    if (reply.length > MAX_BODY) reply = encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":${JSON.stringify(failed("The result is too large."))}}`);
+    const sent = by ? await by.answer.seal(reply) : reply;
+    if (!runs.delete(id)) return; // cancelled meanwhile
+    link().send({ op: "result", id }, sent);
   };
+  if (unopened) return answer(failed(unopened));
   let request: unknown;
   try {
     request = JSON.parse(text);
@@ -1099,14 +1265,15 @@ async function run(h: Head, body: Uint8Array): Promise<void> {
   const a = args as Record<string, unknown>;
   const key = k.changes && typeof a[KEY] === "string" ? `${r.name}\u0000${a[KEY] as string}` : "";
   const timer = h.deadline ? setTimeout(() => r.abort.abort(), h.deadline) : undefined;
-  if (h.streams?.includes("in")) r.input = new Incoming(read => { if (runs.get(id) === r) link().send({ op: "read", id, stream: "in", bytes: read }); });
-  const ctx: Context = { from: h.from ?? "", signal: r.abort.signal, ...(r.input ? { input: r.input } : {}) };
+  const ctx: Context = { from: h.from ?? "", signal: r.abort.signal, ...(r.input ? { input: by ? by.in.opened(r.input) : r.input } : {}) };
   let written: Promise<void> = Promise.resolve();
   if (h.streams?.includes("out")) {
     const credit = new Credit();
     r.credit = credit;
     // In the order the handler writes, whether or not it waits.
-    ctx.write = chunk => (written = written.then(() => send(id, "out", credit, chunk)));
+    ctx.write = chunk => (written = written.then(async () => {
+      for await (const piece of by ? by.out.records([chunk], false) : [chunk]) await send(id, "out", credit, piece);
+    }));
   }
   let result: Record<string, unknown>;
   try {
@@ -1126,12 +1293,13 @@ async function run(h: Head, body: Uint8Array): Promise<void> {
   await written.catch(() => {});
   if (r.credit && runs.get(id) === r) {
     try {
+      if (by) await send(id, "out", r.credit, await by.out.record(new Uint8Array(), true));
       link().send({ op: "end", id, stream: "out" });
     } catch {
       // Gone with the connection.
     }
   }
-  answer(result);
+  await answer(result);
 }
 
 function remember(key: string, result: Promise<unknown>): void {

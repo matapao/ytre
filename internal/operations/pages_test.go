@@ -259,6 +259,86 @@ func TestCallPassesBytes(t *testing.T) {
 	}
 }
 
+// A sealed call's request comes once a page took it, for that page alone, and
+// both keys and every byte go on as they came.
+func TestSealedCall(t *testing.T) {
+	h := newHost(t, func(p *Pages) { p.takeWait, p.grace = 300*time.Millisecond, 500*time.Millisecond })
+	older := h.open(t, "notes/a")
+	newer := h.open(t, "notes/c")
+	caller := h.open(t, "notes/b")
+	older.serve("add")
+	newer.serve("add")
+	mine, theirs := strings.Repeat("A", 87), strings.Repeat("B", 87)
+	call := func(id string) {
+		caller.send(head{Op: "call", ID: id, Name: "notes.add", Version: version, Key: mine}, nil)
+	}
+
+	call("p1")
+	if o := newer.expect("offer"); o.h.Key != mine || len(o.body) != 0 {
+		t.Fatalf("offer %+v", o.h)
+	}
+	newer.expect("cancel") // passed over
+	o := older.expect("offer")
+	older.send(head{Op: "take", ID: o.h.ID, Key: theirs}, nil)
+	if m := caller.expect("taken"); m.h.ID != "p1" || m.h.Key != theirs {
+		t.Fatalf("taken %+v", m.h)
+	}
+	sealed := bytes.Repeat([]byte{'\n', 0, 0xff}, (maxBody+sealSize)/3)
+	caller.send(head{Op: "request", ID: "p1"}, sealed)
+	if run := older.expect("run"); run.h.ID != o.h.ID || run.h.From != "stamp-b" || !bytes.Equal(run.body, sealed) {
+		t.Fatalf("run %+v, %d bytes", run.h, len(run.body))
+	}
+	older.send(head{Op: "result", ID: o.h.ID}, sealed)
+	if m := caller.expect("result"); !bytes.Equal(m.body, sealed) {
+		t.Fatalf("the answer changed on its way: %d bytes", len(m.body))
+	}
+
+	// A page that can't seal takes the call with no key, and the caller hears so.
+	newer.serve()
+	call("p2")
+	o = older.expect("offer")
+	older.send(head{Op: "take", ID: o.h.ID}, nil)
+	if m := caller.expect("taken"); m.h.Key != "" {
+		t.Fatalf("taken %+v", m.h)
+	}
+	caller.send(head{Op: "cancel", ID: "p2"}, nil)
+	older.expect("cancel")
+	caller.expect("failed")
+
+	// A request that never comes frees the page that waits for it.
+	call("p3")
+	o = older.expect("offer")
+	older.send(head{Op: "take", ID: o.h.ID, Key: theirs}, nil)
+	caller.expect("taken")
+	older.expect("cancel")
+	if m := caller.expect("failed"); m.h.Code != "unavailable" {
+		t.Fatalf("%+v", m.h)
+	}
+
+	// The page that took it went away before the request: it wasn't carried out.
+	call("p4")
+	o = older.expect("offer")
+	older.send(head{Op: "take", ID: o.h.ID, Key: theirs}, nil)
+	caller.expect("taken")
+	h.pages.mu.Lock()
+	gone := h.pages.byID[older.session]
+	h.pages.mu.Unlock()
+	gone.end()
+	if m := caller.expect("failed"); m.h.Code != "unavailable" {
+		t.Fatalf("%+v", m.h)
+	}
+
+	// A key that is none, and a request sent before a page took the call, end the connection.
+	for _, bad := range []msg{{h: head{Key: "short"}}, {h: head{Key: mine}, body: []byte("{}")}} {
+		pg := h.open(t, "notes/d")
+		bad.h.Op, bad.h.ID, bad.h.Name, bad.h.Version = "call", "p1", "notes.add", version
+		pg.send(bad.h, bad.body)
+		if !pg.gone() {
+			t.Fatalf("still open after %+v", bad.h)
+		}
+	}
+}
+
 func TestNobodyRefusedAndInvalid(t *testing.T) {
 	h := newHost(t)
 	caller := h.open(t, "notes/b")

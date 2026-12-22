@@ -16,6 +16,13 @@ package operations
 // list). A call to one is offered to the page that said so last; a page
 // that doesn't take it within 5 seconds is passed over. What a page may
 // call, serve and follow is its identity's grant (grants.go).
+//
+// A page that seals its call names a key in it, of that call alone, and sends
+// no request yet. The offer carries the key on, and take answers with one of
+// the page that took it. The caller hears it (taken) and sends its request,
+// sealed to both, which goes to that page as any request does. A page that
+// can't seal takes the call with no key, and the request comes as it is.
+// What is sealed, and how, is between the pages (ui/operations.ts).
 
 import (
 	"bytes"
@@ -46,15 +53,17 @@ const Protocol = "webapps.operations.v1"
 
 var (
 	callID          = regexp.MustCompile(`^p[A-Za-z0-9_-]{1,63}$`) // the page's own calls; the host's start with h
+	sealKey         = regexp.MustCompile(`^[A-Za-z0-9_-]{87}$`)    // a P-256 point, as base64url
 	protocolVersion = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
 
 // MaxMessage is the largest message either way: a line and a body.
-const MaxMessage = maxHead + 1 + maxBody
+const MaxMessage = maxHead + 1 + maxBody + sealSize
 
 const (
 	maxHead        = 8 << 10
 	maxBody        = 1 << 20
+	sealSize       = 16        // what sealing adds to a body
 	maxUnacked     = 1024      // numbered messages waiting to be acknowledged
 	maxUnackedSize = 16 << 20  // and their bytes
 	maxAllUnacked  = 256 << 20 // and those of every session together
@@ -220,6 +229,7 @@ type head struct {
 	Got      *uint64  `json:"got,omitempty"`
 	Session  string   `json:"session,omitempty"`
 	Token    string   `json:"token,omitempty"`
+	Key      string   `json:"key,omitempty"` // a page's half of what seals a call
 }
 
 func encode(h head, body []byte) []byte {
@@ -230,7 +240,7 @@ func encode(h head, body []byte) []byte {
 func decode(b []byte) (head, []byte, error) {
 	line, body, ok := bytes.Cut(b, []byte{'\n'})
 	var h head
-	if !ok || len(line) > maxHead || len(body) > maxBody || jsonutil.DecodeCommand(line, &h) != nil {
+	if !ok || len(line) > maxHead || len(body) > maxBody+sealSize || jsonutil.DecodeCommand(line, &h) != nil {
 		return h, nil, errors.New("invalid message")
 	}
 	return h, body, nil
@@ -273,10 +283,13 @@ type session struct {
 	ended     bool
 }
 
-type pageCall struct{ cancel context.CancelFunc }
+type pageCall struct {
+	cancel  context.CancelFunc
+	request chan []byte // of a sealed call, once a page took it
+}
 
 type offer struct {
-	took   chan struct{}
+	took   chan string // the key of the page that took it, or none
 	answer chan []byte
 }
 
@@ -620,7 +633,19 @@ func (s *session) handle(h head, body []byte) bool {
 			c.cancel()
 		}
 		s.mu.Unlock()
+	case "request":
+		s.mu.Lock()
+		if c := s.calls[h.ID]; c != nil {
+			select {
+			case c.request <- body:
+			default:
+			}
+		}
+		s.mu.Unlock()
 	case "take", "result":
+		if h.Key != "" && !sealKey.MatchString(h.Key) {
+			return false
+		}
 		s.mu.Lock()
 		o := s.offers[h.ID]
 		s.mu.Unlock()
@@ -629,7 +654,7 @@ func (s *session) handle(h head, body []byte) bool {
 		}
 		if h.Op == "take" {
 			select {
-			case o.took <- struct{}{}:
+			case o.took <- h.Key:
 			default:
 			}
 		} else {
@@ -764,12 +789,16 @@ type failure struct{ code, text string }
 func (f *failure) Error() string { return f.code + ": " + f.text }
 
 // delivery is a call on its way to a page that holds the operation: the
-// caller's stamp, its MCP request, and its streams.
+// caller's stamp, its MCP request, and its streams. The request of a call
+// with a key comes on request, once taken was told of the page that took it.
 type delivery struct {
-	from string
-	body []byte
-	in   io.Reader
-	out  io.Writer
+	from    string
+	body    []byte
+	in      io.Reader
+	out     io.Writer
+	key     string
+	taken   func(key string)
+	request <-chan []byte
 }
 
 // Call is a call to app's operation from outside its pages, by a caller
@@ -825,7 +854,7 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 	}
 	s.nextID++
 	id := "h" + strconv.FormatUint(s.nextID, 10)
-	o := &offer{took: make(chan struct{}, 1), answer: make(chan []byte, 1)}
+	o := &offer{took: make(chan string, 1), answer: make(chan []byte, 1)}
 	s.offers[id] = o
 	s.mu.Unlock()
 	defer func() {
@@ -833,11 +862,12 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 		delete(s.offers, id)
 		s.mu.Unlock()
 	}()
-	s.send(head{Op: "offer", ID: id, Name: name}, nil)
+	s.send(head{Op: "offer", ID: id, Name: name, Key: r.key}, nil)
 	wait := time.NewTimer(s.p.takeWait)
 	defer wait.Stop()
+	var key string
 	select {
-	case <-o.took:
+	case key = <-o.took:
 	case <-wait.C:
 		s.send(head{Op: "cancel", ID: id}, nil)
 		return nil, errNotTaken
@@ -846,6 +876,23 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 	case <-ctx.Done():
 		s.send(head{Op: "cancel", ID: id}, nil)
 		return nil, ctx.Err()
+	}
+	body := r.body
+	if r.key != "" {
+		r.taken(key)
+		late := time.NewTimer(s.p.grace)
+		defer late.Stop()
+		select {
+		case body = <-r.request:
+		case <-late.C:
+			s.send(head{Op: "cancel", ID: id}, nil)
+			return nil, &failure{"unavailable", "the request didn't come"}
+		case <-s.done:
+			return nil, &failure{"unavailable", "the page that took it went away before it got the request"}
+		case <-ctx.Done():
+			s.send(head{Op: "cancel", ID: id}, nil)
+			return nil, ctx.Err()
+		}
 	}
 	h := head{Op: "run", ID: id, Name: ToolName(app, name), From: r.from}
 	if d, ok := ctx.Deadline(); ok {
@@ -864,7 +911,7 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 	}
 	s.mu.Unlock()
 	defer s.release(out, in)
-	s.send(h, r.body)
+	s.send(h, body)
 	if in != nil {
 		go func() {
 			_, err := io.Copy(in, r.in)
@@ -925,7 +972,8 @@ func (s *session) release(r *inbound, w *outbound) {
 func (s *session) pageCalls(h head, body []byte) bool {
 	app, op, ok := strings.Cut(h.Name, ".")
 	if !ok || !AppID.MatchString(app) || !operationName.MatchString(op) || !callID.MatchString(h.ID) ||
-		!protocolVersion.MatchString(h.Version) || h.Deadline < 0 || len(h.Streams) > 2 {
+		!protocolVersion.MatchString(h.Version) || h.Deadline < 0 || len(h.Streams) > 2 ||
+		h.Key != "" && (!sealKey.MatchString(h.Key) || len(body) > 0) {
 		return false
 	}
 	wantIn, wantOut := false, false
@@ -950,8 +998,10 @@ func (s *session) pageCalls(h head, body []byte) bool {
 		s.send(head{Op: "failed", ID: h.ID, Code: "busy", Text: "too many calls at once"}, nil)
 		return true
 	}
-	s.calls[h.ID] = &pageCall{cancel: cancel}
-	r := &delivery{from: s.who.From, body: body}
+	request := make(chan []byte, 1)
+	s.calls[h.ID] = &pageCall{cancel: cancel, request: request}
+	r := &delivery{from: s.who.From, body: body, key: h.Key, request: request,
+		taken: func(key string) { s.send(head{Op: "taken", ID: h.ID, Key: key}, nil) }}
 	var in *inbound
 	var out *outbound
 	if wantIn {
