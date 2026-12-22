@@ -161,6 +161,7 @@ type turn struct {
 	nAsks        int
 	asks         chan struct{}
 	dir          string // the primary task's folder, shared only by legacy turns
+	answers      string // the folder of its sources' long answers, or ""
 }
 
 type funcAnswer struct {
@@ -271,11 +272,12 @@ type turns struct {
 	stopping bool
 	askSlots chan struct{}
 	callers  map[string]gates.Caller // by the key a runtime is given: its token (mcp.go)
+	cloud    map[string]*cloudTurn   // by the key a driver in the cloud is given (cloudturns.go)
 	life     time.Duration           // how long a turn may run: turnLife
 }
 
 func newTurns(ctx context.Context, s *shell) *turns {
-	return &turns{s: s, base: ctx, askSlots: make(chan struct{}, maxAsks), byID: map[string]*turn{}, callers: map[string]gates.Caller{}, life: turnLife}
+	return &turns{s: s, base: ctx, askSlots: make(chan struct{}, maxAsks), byID: map[string]*turn{}, callers: map[string]gates.Caller{}, cloud: map[string]*cloudTurn{}, life: turnLife}
 }
 
 // busy says whether a turn of the app works in the folder now.
@@ -664,9 +666,16 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		defer func() { _ = os.RemoveAll(folder) }()
 		if ts.addSourceTool(srv, t, origin, folder) {
 			answers = folder
+			t.mu.Lock()
+			t.answers = folder
+			t.mu.Unlock()
 		}
 	}
-	key, stop := ts.serve(ctx, srv)
+	key, stop, err := ts.open(ctx, t, srv, own || len(exposed) > 0 || ts.seesFolder(t), false)
+	if err != nil {
+		ended(false, "", err.Error())
+		return
+	}
 	// The person's own turns get tools and nothing said about how to use them: what
 	// there is to know is in each tool's description.
 	instructions := spec.Instructions
@@ -884,7 +893,11 @@ func (ts *turns) askNode(ctx context.Context, t *turn, origin *graph.Origin, n g
 	for _, e := range n.Exports {
 		exposed[e] = true
 	}
-	key, stop := ts.serve(ctx, ts.server(t, origin, exposed, id))
+	key, stop, err := ts.open(ctx, t, ts.server(t, origin, exposed, id), len(exposed) > 0 || ts.seesFolder(t) && !work, true)
+	if err != nil {
+		t.emit("ask", map[string]any{"state": "done", "node": n.ID, "ask": id, "ok": false, "error": err.Error()})
+		return errorResult("%s", err)
+	}
 	defer ts.s.srv.ForgetTurnResults(id)
 	defer stop()
 	t.mu.Lock()
@@ -911,7 +924,22 @@ func (ts *turns) askNode(ctx context.Context, t *turn, origin *graph.Origin, n g
 // serve makes an MCP server the view of a caller whose token is the key,
 // which only the runtime it is for is given (mcp.go).
 func (ts *turns) serve(parent context.Context, srv *mcp.Server) (string, func()) {
+	_, end := scoped(parent, srv)
 	key := randID() + randID()
+	ts.mu.Lock()
+	ts.callers[key] = gates.Caller{ID: "turn:" + randID(), View: srv, Stateless: true}
+	ts.mu.Unlock()
+	return key, func() {
+		ts.mu.Lock()
+		delete(ts.callers, key)
+		ts.mu.Unlock()
+		end()
+	}
+}
+
+// scoped ends what srv does with the turn or ask it is for: at the function
+// it returns, which waits for the calls already let in.
+func scoped(parent context.Context, srv *mcp.Server) (context.Context, func()) {
 	life, cancel := context.WithCancel(parent)
 	var active sync.RWMutex
 	// A runtime can exit without closing an MCP session. Scope every
@@ -929,14 +957,8 @@ func (ts *turns) serve(parent context.Context, srv *mcp.Server) (string, func())
 			return next(call, method, req)
 		}
 	})
-	ts.mu.Lock()
-	ts.callers[key] = gates.Caller{ID: "turn:" + randID(), View: srv, Stateless: true}
-	ts.mu.Unlock()
-	return key, func() {
+	return life, func() {
 		cancel()
-		ts.mu.Lock()
-		delete(ts.callers, key)
-		ts.mu.Unlock()
 		// New requests fail the check above. Wait for already admitted
 		// methods outside ts.mu so nested servers can finish as well.
 		active.Lock()

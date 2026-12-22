@@ -55,6 +55,7 @@ type Assistant struct {
 	Approved  bool      `json:"approved"`
 	Manage    []string  `json:"manage,omitempty"` // the apps whose files and versions it may read and change
 	Create    bool      `json:"create,omitempty"` // it may make new apps
+	Turns     bool      `json:"turns,omitempty"`  // it may take part in turns ytre starts in the cloud (cloudturns.go)
 	Version   uint64    `json:"version"`
 	// ClientID: a chat signed in by OAuth (authserver.go), by its client, with
 	// no key in its address: Refresh is its refresh token's hash, Rotated the
@@ -274,6 +275,7 @@ func (s *shell) assistantAccess(approve bool) http.HandlerFunc {
 			Code    string   `json:"code"`
 			Manage  []string `json:"manage"`
 			Create  bool     `json:"create"`
+			Turns   bool     `json:"turns"`
 			Version uint64   `json:"version"`
 		}
 		if !readObject(w, r, 1<<16, &body) {
@@ -300,7 +302,7 @@ func (s *shell) assistantAccess(approve bool) http.HandlerFunc {
 				return 409, errors.New("the chat's permissions have changed")
 			}
 			before := *a
-			a.Approved, a.Manage, a.Create = true, managed, body.Create
+			a.Approved, a.Manage, a.Create, a.Turns = true, managed, body.Create, body.Turns
 			if !approve {
 				a.Version++
 			}
@@ -310,6 +312,7 @@ func (s *shell) assistantAccess(approve bool) http.HandlerFunc {
 				} else {
 					a.Manage = retainedApps(a.Manage, before.Manage)
 					a.Create = a.Create && before.Create
+					a.Turns = a.Turns && before.Turns
 					rm.revokedLocked()
 				}
 				return 500, err
@@ -317,7 +320,7 @@ func (s *shell) assistantAccess(approve bool) http.HandlerFunc {
 			if approve {
 				return 204, nil
 			}
-			return 200, map[string]any{"manage": slices.Clone(managed), "create": body.Create, "version": a.Version}
+			return 200, map[string]any{"manage": slices.Clone(managed), "create": body.Create, "turns": body.Turns, "version": a.Version}
 		})
 	}
 }
@@ -365,11 +368,14 @@ func (rm *remote) assistantServer(id string) *mcp.Server {
 			return next(ctx, method, req)
 		}
 	})
-	for _, t := range rm.s.assistantTools(id) {
-		srv.AddTool(t.tool, toolHandler(func(_ context.Context, args map[string]any) *mcp.CallToolResult {
+	for _, t := range append(rm.s.assistantTools(id), rm.s.cloudTools(id)...) {
+		srv.AddTool(t.tool, toolHandler(func(ctx context.Context, args map[string]any) *mcp.CallToolResult {
 			if t.tool.Name != "app_api" && !rm.approved(id) {
 				return errorResult("%s on %q hasn't approved this chat yet. Ask the person to enter the code %s in %[1]s "+
 					"(Settings → Other devices → AI chats) to approve it, then try again.", identity.This.Name, rm.s.namer.Name(), rm.assistantCode(id))
+			}
+			if t.runIn != nil {
+				return t.runIn(ctx, args)
 			}
 			switch t.tool.Name {
 			case "app_api", "list_apps":

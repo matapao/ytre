@@ -21,8 +21,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/textutil"
 )
 
@@ -43,7 +45,7 @@ type Headless struct {
 	Session      string // the session it goes on in, or ""
 	Model        string
 	MCPURL       string // ytre's MCP server on loopback: http://127.0.0.1:<port>/mcp
-	Token        string // the turn's token there
+	Token        string // the turn's token there; for a cloud run, the turn as the person's AI chat names it, or "" with no tools
 	// PermissionTool: the MCP tool that answers Claude Code's permission questions, or "".
 	PermissionTool string
 	OnSession      func(id string)      // told its session, as it starts
@@ -69,6 +71,15 @@ func (h Headless) args(files string) ([]string, error) {
 		}
 	}
 	switch h.Driver.Kind {
+	case "codex-cloud":
+		args := []string{"exec", "--cloud", "--json", "--skip-git-repo-check"}
+		if h.Model != "" {
+			args = append(args, "-m", h.Model)
+		}
+		if h.Session != "" {
+			args = append(args, "resume", h.Session)
+		}
+		return append(args, "-"), nil
 	case "codex":
 		// A value -c can't read as TOML is a string: the address and the names, unquoted.
 		args := []string{"exec", "--json", "--skip-git-repo-check",
@@ -122,10 +133,17 @@ func (h Headless) Run(ctx context.Context) Result {
 
 func (h Headless) input() string {
 	// Codex has no file for instructions: they go before the prompt, each run, as Claude Code reads its file each run.
-	if h.Driver.Kind == "codex" && len(h.Instructions) > 0 {
-		return strings.Join(h.Instructions, "\n\n") + "\n\n" + h.Prompt
+	var before []string
+	if ProgramOf(h.Driver.Kind) == "codex" {
+		before = h.Instructions
 	}
-	return h.Prompt
+	if Cloud(h.Driver.Kind) && h.Token != "" {
+		// No MCP server can be named for a cloud run: it has those of the
+		// person's account there, and is told which turn it is in.
+		before = append([]string{identity.Say("This message comes from {product}. Its tools for this message are behind the connected {product} app: "+
+			"turn_tools lists them and turn_call calls one, both with turn ") + h.Token + "."}, before...)
+	}
+	return strings.Join(append(slices.Clone(before), h.Prompt), "\n\n")
 }
 
 func (h Headless) run(ctx context.Context, maxEvent int) Result {
@@ -146,12 +164,20 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd, err := Command(runCtx, h.Dir, h.Driver.Program, argv...)
+	dir := h.Dir
+	if Cloud(h.Driver.Kind) {
+		dir = files // nothing of this computer goes along
+	}
+	cmd, err := Command(runCtx, dir, h.Driver.Program, argv...)
 	if err != nil {
 		return Result{Err: "The driver can't start: " + err.Error()}
 	}
 	cmd.Stdin = strings.NewReader(h.input())
-	cmd.Env = withEnv(cmd.Env, TokenVariable, h.Token) // the turn's token
+	token := h.Token
+	if Cloud(h.Driver.Kind) {
+		token = "" // it is in the message, and none of ytre's own goes along
+	}
+	cmd.Env = withEnv(cmd.Env, TokenVariable, token)
 	return h.events(ctx, cmd, maxEvent, cancel)
 }
 
@@ -201,7 +227,7 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 			continue
 		}
 		if progress != nil {
-			progress.read(h.Driver.Kind, ev)
+			progress.read(ProgramOf(h.Driver.Kind), ev)
 		}
 		h.readEvent(ev, &end, &last)
 	}
@@ -250,7 +276,7 @@ func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 			h.OnActivity(textutil.Clip(textutil.FirstLine(s), 200))
 		}
 	}
-	if h.Driver.Kind == "codex" {
+	if ProgramOf(h.Driver.Kind) == "codex" {
 		item, _ := ev["item"].(map[string]any)
 		switch str(ev, "type") {
 		case "thread.started":

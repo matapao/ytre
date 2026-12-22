@@ -3,10 +3,12 @@
 // to the first driver, in the order the person gave in Settings, that can run
 // now. An app names gen and never learns which driver answered. Its first kind
 // is a binary: Claude Code and Codex, each run from the program the person
-// gave in Settings.
+// gave in Settings. The same program, signed in by the person, also starts a
+// turn in its maker's cloud, a kind of its own.
 package drivers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,12 +29,14 @@ type Runtime struct {
 	Kind   string
 	Name   string
 	AddMCP string // how to connect it to the shell as an MCP client (%s = MCP URL)
+	Cloud  string // the kind whose program starts it in its maker's cloud, or "" for one that works on this computer
 }
 
 // runtimes are the drivers ytre knows, in the order Settings lists them.
 var runtimes = []Runtime{
 	{Kind: "claude-code", Name: "Claude Code", AddMCP: "claude mcp add --transport http webapps %s"},
 	{Kind: "codex", Name: "Codex", AddMCP: "codex mcp add webapps --url %s"},
+	{Kind: "codex-cloud", Name: "Codex Cloud", Cloud: "codex"},
 }
 
 // Kinds are the drivers ytre knows, by the names Settings keeps.
@@ -44,16 +48,30 @@ func Kinds() []string {
 	return kinds
 }
 
+// Programs are the kinds with a program of their own in Settings.
+func Programs() []string {
+	return slices.DeleteFunc(Kinds(), Cloud)
+}
+
+func runtimeOf(kind string) Runtime {
+	if i := slices.IndexFunc(runtimes, func(r Runtime) bool { return r.Kind == kind }); i >= 0 {
+		return runtimes[i]
+	}
+	return Runtime{}
+}
+
+// Cloud says whether a driver of kind works in its maker's cloud. It sees no
+// folder of this computer and reaches ytre only by the person's AI chat there.
+func Cloud(kind string) bool { return runtimeOf(kind).Cloud != "" }
+
+// ProgramOf is the kind whose program in Settings starts a driver of kind.
+func ProgramOf(kind string) string { return cmp.Or(runtimeOf(kind).Cloud, kind) }
+
 // known says whether ytre knows a driver of kind: each has a name.
 func known(kind string) bool { return Name(kind) != "" }
 
 // Name is what the person's Settings call the driver of a kind, or "".
-func Name(kind string) string {
-	if i := slices.IndexFunc(runtimes, func(r Runtime) bool { return r.Kind == kind }); i >= 0 {
-		return runtimes[i].Name
-	}
-	return ""
-}
+func Name(kind string) string { return runtimeOf(kind).Name }
 
 // Driver is one driver as the person set it up in Settings: its kind, and
 // the path of its program.
@@ -108,6 +126,9 @@ func Usable(p string) error {
 // server from each runtime.
 func Report(mcpURL string) {
 	for _, r := range runtimes {
+		if r.Cloud != "" {
+			continue // it is the same program
+		}
 		fmt.Printf("%s\n%s\n", r.Name, r.mcpSetup(mcpURL))
 	}
 }

@@ -1,5 +1,5 @@
 // The parts of ytre the person can do without, in the settings: Creator, and the drivers that may work here:
-// Claude Code and Codex, each run from the program whose path the person gives. ytre installs and looks for none.
+// Claude Code and Codex, each run from the program whose path the person gives, and one in the cloud, which the same program starts. ytre installs and looks for none.
 // Work goes to the first one that is on and has its program; the person puts one first.
 import { api, errorMessage, isRecord, listIn } from "./api.js";
 import { byId as $, h } from "./dom.js";
@@ -34,7 +34,13 @@ export function setupParts(now, changed, fixed) {
         return h("label", { class: "switch-row" + (usable ? "" : " disabled") }, input, h("span", {}, h("strong", { text: name }), h("span", { class: "muted", id: id + "-about" }, about)));
     };
     const driver = (a, first) => {
-        const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [w(a.found ? "partAgent" : a.program ? "partMissing" : "partNoPath", a.name)], (on) => ({ agents: { [a.runtime]: on } }));
+        const about = a.cloud
+            ? w(a.found ? "partCloud" : "partCloudNoPath", a.cloud) + (a.chat ? "" : " " + w("partCloudChat"))
+            : w(a.found ? "partAgent" : a.program ? "partMissing" : "partNoPath", a.name);
+        const sw = row("part-" + a.runtime, a.on, a.on || a.found, a.name, [about], (on) => ({ agents: { [a.runtime]: on } }));
+        const goFirst = () => h("button", { type: "button", class: "button", text: w("partFirst"), onclick: () => void change({ first: a.runtime }) });
+        if (a.cloud)
+            return a.on && !first && !fixed ? h("div", { class: "part-driver" }, sw, h("div", { class: "name-field" }, goFirst())) : sw;
         if (fixed)
             return sw;
         const id = "part-" + a.runtime + "-program";
@@ -43,7 +49,7 @@ export function setupParts(now, changed, fixed) {
         path.onchange = () => void change({ paths: { [a.runtime]: path.value.trim() } });
         const field = h("div", { class: "name-field" }, h("label", { for: id, text: w("partProgram") }), path);
         if (a.on && !first)
-            field.append(h("button", { type: "button", class: "button", text: w("partFirst"), onclick: () => void change({ first: a.runtime }) }));
+            field.append(goFirst());
         return h("div", { class: "part-driver" }, sw, field);
     };
     async function show() {

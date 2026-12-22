@@ -120,18 +120,19 @@ function confirmation(label, name, dataset, approve, decline) {
     });
     return h("span", { class: "remote-device-actions" }, code, h("button", { type: "button", class: "button primary", text: w("remoteApprove"), "aria-label": w("remoteApprove") + " " + name, onclick: submit }), h("button", { type: "button", class: "button", text: w("remoteDecline"), "aria-label": w("remoteDecline") + " " + name, onclick: decline }));
 }
-/** What the chat may do: change the apps chosen, and make new ones. It never reads or changes an app's data. */
+/** What the chat may do: change the apps chosen, and make new ones. Taking part in turns, it uses what each turn was given. */
 function chatApps(a, apps) {
     if (!a.approved && !a.asked)
         return null;
     const draft = a.approved ? undefined : drafts.get(a.id);
     const manage = draft?.manage ?? a.manage ?? [];
     const create = draft?.create ?? a.create ?? false;
+    const turns = draft?.turns ?? a.turns ?? false;
     const busy = saving.has(a.id);
     const change = async (patch) => {
         if (saving.has(a.id))
             return;
-        const next = { manage, create, ...patch };
+        const next = { manage, create, turns, ...patch };
         if (!a.approved) {
             drafts.set(a.id, next);
             render(last);
@@ -144,7 +145,8 @@ function chatApps(a, apps) {
         render(last);
     };
     return h("div", { class: "conn-use", role: "group", "aria-label": a.label + " · " + w("aiManage") }, h("p", { class: "muted small", text: w("aiManage") }), grantButtons(apps, manage, (next) => void change({ manage: next }), busy), h("button", { type: "button", class: "conn-chip", disabled: busy, "aria-pressed": String(create),
-        text: w("aiCreate"), onclick: () => void change({ create: !create }) }));
+        text: w("aiCreate"), onclick: () => void change({ create: !create }) }), h("button", { type: "button", class: "conn-chip", disabled: busy, "aria-pressed": String(turns),
+        text: w("aiTurns"), onclick: () => void change({ turns: !turns }) }), h("p", { class: "muted small", text: w("aiTurnsAbout") }));
 }
 function assistantRow(a, apps) {
     const path = assistantPath + "/" + encodeURIComponent(a.id);
