@@ -15,6 +15,7 @@ interface InstallEvent extends Event {
 const LATER = "install-later";
 let offered: InstallEvent | null = null;
 let ready = false;
+let named = false;
 
 addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault(); // the browser asks when the person clicks
@@ -35,7 +36,7 @@ function dismissed(): boolean {
 }
 
 function show(): void {
-  if (!ready) return;
+  if (!ready || !named) return;
   const can = offered !== null;
   $("install").hidden = !can || dismissed();
   $("install-again").hidden = !can;
@@ -63,6 +64,12 @@ async function install(): Promise<void> {
     }
     return;
   }
+  show();
+}
+
+/** The first opening asks for the name first, and offers this after that. */
+export function nameChosen(): void {
+  named = true;
   show();
 }
 

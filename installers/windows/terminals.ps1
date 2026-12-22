@@ -15,7 +15,7 @@ public static class Terminals {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
   [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
   static HashSet<IntPtr> open = new HashSet<IntPtr>();
-  public class Terminal { public DateTime At; public uint Pid; public string Title; }
+  public class Terminal { public DateTime At; public uint Pid; public string Title, Program; }
   static readonly List<Terminal> seen = new List<Terminal>();
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Entry {
     public uint size, usage, pid; public IntPtr heap; public uint module, threads, parent; public int priority; public uint flags;
@@ -39,7 +39,8 @@ public static class Terminals {
   static void Saw(IntPtr w) {
     uint pid; GetWindowThreadProcessId(w, out pid);
     var title = new StringBuilder(300); GetWindowText(w, title, 300);
-    lock (seen) seen.Add(new Terminal { At = DateTime.Now, Pid = pid, Title = title.ToString() });
+    var at = DateTime.Now; var line = Line(pid);
+    lock (seen) seen.Add(new Terminal { At = at, Pid = pid, Title = title.ToString(), Program = line.Length > 0 ? line[0] : null });
   }
   static void Look(bool first) {
     var now = new HashSet<IntPtr>();
@@ -69,11 +70,14 @@ $hosts = 'conhost.exe', 'openconsole.exe', 'windowsterminal.exe'
 $ours = 'claude.exe', 'codex.exe', 'node.exe', 'msedge.exe', 'chrome.exe', 'powershell.exe', 'pwsh.exe' # and the distribution's
 $theirs = New-Object Collections.Generic.List[string]
 # The program and those that started it, the nearest first, from the log, and from where the log begins, what still runs.
-function Get-Line($id, $at) {
+# Windows gives a number again once its program has ended, so the log can have an earlier one's start under it: a start
+# of another program than the one seen is not the one to go by.
+function Get-Line($id, $at, $program) {
     $until = (Get-Date).AddSeconds(10)
     do { # the log can be a moment behind
         $starts = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688; StartTime = $began } -ErrorAction SilentlyContinue)
         $logged = $starts | Where-Object { [uint32]$_.Properties[4].Value -eq $id -and $_.TimeCreated -le $at } | Select-Object -First 1
+        if ($logged -and $program -and (Split-Path -Leaf $logged.Properties[5].Value) -ne $program) { $logged = $null }
         if (-not $logged) { Start-Sleep -Milliseconds 250 }
     } until ($logged -or (Get-Date) -gt $until)
     $line = @(); $commands = @(); $parent = $null
@@ -91,7 +95,7 @@ function Get-Line($id, $at) {
 # Windows Terminal says nothing of whose window it shows, and a line that breaks off could be anyone's: both count.
 function Get-Terminals {
     foreach ($seen in [Terminals]::Take()) {
-        $from = Get-Line $seen.Pid $seen.At
+        $from = Get-Line $seen.Pid $seen.At $seen.Program
         $line = $from.Line
         $about = "$($seen.At.ToString('HH:mm:ss.fff')) '$($seen.Title)' of $($line -join ' < ') ($($from.Commands -join ' < '))"
         $computers = $line.Count -gt 1 -and $line[0] -notin $hosts -and -not ($line | Where-Object { $_ -in $ours }) -and

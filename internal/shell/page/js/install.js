@@ -8,6 +8,7 @@ import { w } from "./words.js";
 const LATER = "install-later";
 let offered = null;
 let ready = false;
+let named = false;
 addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault(); // the browser asks when the person clicks
     offered = e;
@@ -26,7 +27,7 @@ function dismissed() {
     }
 }
 function show() {
-    if (!ready)
+    if (!ready || !named)
         return;
     const can = offered !== null;
     $("install").hidden = !can || dismissed();
@@ -57,6 +58,11 @@ async function install() {
         }
         return;
     }
+    show();
+}
+/** The first opening asks for the name first, and offers this after that. */
+export function nameChosen() {
+    named = true;
     show();
 }
 /** Offers it where the launcher opened this window and opens the installed app from then on. */
