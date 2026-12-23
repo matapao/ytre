@@ -216,6 +216,45 @@ func TestBackupOfAnyName(t *testing.T) {
 	}
 }
 
+// A backup after a change that fails, as while its disk isn't there, is told
+// once, and tried again until it can be made.
+func TestFailedBackupIsToldAndTriedAgain(t *testing.T) {
+	e := newShell(t)
+	st := e.s.storage
+	st.delay = 0
+	disk := filepath.Join(t.TempDir(), "disk")
+	if err := setMeta(e.data, "demo", func(m *appMeta) { m.Storage = disk }); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		before := st.status("demo").At
+		st.changed("demo")
+		for deadline := time.Now().Add(10 * time.Second); st.status("demo").At.Equal(before); runtime.Gosched() {
+			if time.Now().After(deadline) {
+				t.Fatal("the backup never ran")
+			}
+		}
+		st.mu.Lock() // held until all of it is done
+		if st.status("demo").Error == "" {
+			t.Error("kept nowhere")
+		}
+		st.mu.Unlock()
+	}
+	res, b := e.do("GET", "/shell/activity", "", nil)
+	if res.StatusCode != 200 || strings.Count(b, `"what":"notKept"`) != 1 || !strings.Contains(b, "disk") {
+		t.Fatalf("activity: %d %s", res.StatusCode, b)
+	}
+	if err := os.Mkdir(disk, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.flush(); err != nil { // makes at once what waits
+		t.Fatal(err)
+	}
+	if list, err := st.kept("demo"); err != nil || len(list) != 1 {
+		t.Fatalf("nothing waited to be tried again: %v %v", list, err)
+	}
+}
+
 func TestBackupSafetyFolderDeletion(t *testing.T) {
 	e, p := backupFixture(t)
 	st := e.s.storage

@@ -14,6 +14,7 @@ package shell
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -40,6 +41,7 @@ const (
 	maxBackupBytes int64 = 4 << 30
 	maxBackupIndex       = 16 << 20
 	keepAfter            = 20 * time.Second   // a change is kept this long after the last one
+	keepAgain            = 10 * time.Minute   // and one that couldn't be is tried again after this
 	keepNewest           = 100                // this many times kept, per computer, stay
 	removeAfter          = 7 * 24 * time.Hour // a file nothing lists any more goes when this old
 )
@@ -307,8 +309,14 @@ func (st *storage) changed(id string) {
 	if t := st.timers[id]; t != nil {
 		t.Stop()
 	}
+	st.keepAfterLocked(id, st.delay)
+}
+
+// keepAfterLocked keeps the app after wait, unless it changes before that. If
+// it can't be kept, the person is told, once, and it is tried again. tmu is held.
+func (st *storage) keepAfterLocked(id string, wait time.Duration) {
 	var timer *time.Timer
-	timer = time.AfterFunc(st.delay, func() {
+	timer = time.AfterFunc(wait, func() {
 		st.mu.Lock()
 		defer st.mu.Unlock()
 		st.tmu.Lock()
@@ -317,8 +325,22 @@ func (st *storage) changed(id string) {
 			return
 		}
 		delete(st.timers, id)
+		told := st.last[id].Error != ""
 		st.tmu.Unlock()
-		_ = st.keepLocked(id, "")
+		err := st.keepLocked(id, "")
+		if err == nil {
+			return
+		}
+		if !told {
+			app, _ := st.s.installed(id)
+			name := cmp.Or(app.Name, id)
+			st.s.note(activity{Kind: "app", App: id, Text: fmt.Sprintf("Couldn't keep %s in its folder: %v", name, err), What: "notKept", With: []string{name, err.Error()}})
+		}
+		st.tmu.Lock()
+		defer st.tmu.Unlock()
+		if st.timers[id] == nil { // it didn't change meanwhile
+			st.keepAfterLocked(id, keepAgain)
+		}
 	})
 	st.timers[id] = timer
 }
@@ -838,8 +860,13 @@ func (st *storage) destination(dir, id string) (*localFolder, error) {
 	if !appID.MatchString(id) {
 		return nil, fs.ErrInvalid
 	}
+	parent, err := openFolder(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = parent.close() }()
 	if nested, err := inside(st.s.data, dir); err != nil || nested {
-		return nil, errors.New(identity.Say("choose an existing backup folder outside the {product} data folder"))
+		return nil, errors.New(identity.Say("choose a backup folder outside the {product} data folder"))
 	}
 	// The profile itself can also be inside a cloud folder.
 	dst := filepath.Join(dir, identity.This.Name)
@@ -851,11 +878,6 @@ func (st *storage) destination(dir, id string) (*localFolder, error) {
 			return nil, errors.New("backup and data folders overlap")
 		}
 	}
-	parent, err := openFolder(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = parent.close() }()
 	ours, err := parent.subfolder(identity.This.Name)
 	if err != nil {
 		return nil, err
