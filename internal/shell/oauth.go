@@ -563,8 +563,10 @@ func (r *registry) SignIn(ctx context.Context, app, id string) (string, error) {
 // to sign-in services finish, before the profile lock is released.
 func (r *registry) closeSignIns() {
 	r.mu.Lock()
-	for key := range r.signIns {
-		r.cancelSignIn(key)
+	for key, s := range r.signIns {
+		if !s.used {
+			r.cancelSignIn(key)
+		}
 	}
 	r.mu.Unlock()
 	done := make(chan struct{})
@@ -654,7 +656,7 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 	key := snap.client()
 	current := func() *connection {
 		c := r.conns[key]
-		if r.ctx.Err() != nil || r.signIns[key] != s || c == nil || c.Generation != snap.Generation || c.Revision != snap.Revision {
+		if r.signIns[key] != s || c == nil || c.Generation != snap.Generation || c.Revision != snap.Revision {
 			return nil
 		}
 		return c
@@ -667,18 +669,20 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 			return
 		}
 		r.mu.Lock()
-		if s.used || current() == nil {
+		if s.used || r.ctx.Err() != nil || current() == nil {
 			r.mu.Unlock()
 			http.Error(w, "The sign-in changed.", http.StatusConflict)
 			return
 		}
 		s.used = true
+		r.work.Add(1)
+		defer r.work.Done()
 		_ = s.ln.Close() // nothing more comes to it, and another sign-in may need its port
 		r.mu.Unlock()
 		why := "the sign-in was refused"
 		var tok *token
 		if code := q.Get("code"); code != "" {
-			// The code is good once: a tab closed too soon doesn't lose it.
+			// The code is good once: neither a tab closed too soon nor a shell that stops loses it.
 			if got, err := r.exchange(context.WithoutCancel(req.Context()), snap, s, code); err == nil {
 				tok = got
 				why = ""

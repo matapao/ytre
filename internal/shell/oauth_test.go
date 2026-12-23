@@ -698,6 +698,47 @@ func TestShutdownFinishesRefresh(t *testing.T) {
 	}
 }
 
+// A shell that closes as a sign-in's code is exchanged keeps the token that
+// comes of it: the code is good once.
+func TestShutdownFinishesSignIn(t *testing.T) {
+	e, p := newShell(t), newProvider(t)
+	e.connect(t, map[string]any{"authorizationUrl": p.URL + "/authorize", "tokenUrl": p.URL + "/token", "clientId": "public"}, p.URL)
+	r := e.s.registry
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	r.mu.Lock()
+	r.ctx = ctx
+	r.mu.Unlock()
+	closed := make(chan struct{})
+	p.mu.Lock()
+	p.meanwhile = func() {
+		stop()
+		go func() { defer close(closed); r.closeSignIns() }()
+	}
+	p.mu.Unlock()
+	page, err := r.SignIn(t.Context(), "demo", "acct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, page, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := http.DefaultClient.Do(req); err != nil {
+		t.Error("the tab was cut off:", err)
+	} else {
+		_ = res.Body.Close()
+	}
+	<-closed
+	kept, _, err := readRegistry(r.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok := kept.conns["demo.acct"].Token; tok == nil || tok.Access != "tok-1" {
+		t.Fatalf("the sign-in isn't on the disk: %v", e.view(t).SignInError)
+	}
+}
+
 // A service that won't renew a sign-in has ended it, and the connector says
 // so wherever it is shown, until the service takes it after all or the person
 // signs in anew. One that is busy, failing or gone ends none.
