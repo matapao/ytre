@@ -62,8 +62,8 @@ an app can delegate a task.
 
 Codex can also work in its maker's cloud, on the account Codex is signed in to. Turn on **Codex Cloud**; the Codex
 program on the computer starts it, from version 0.175. To use your apps and files it needs an AI chat from the same account, connected under
-**Other devices** with **Take part in ytre's turns** on. The computer has to be on, as the conversation, the apps and
-their data stay there. What a turn is given is read in that cloud.
+**Other devices** with **Take part in ytre's tasks** on. The computer has to be on, as the conversation, the apps and
+their data stay there. What a task is given is read in that cloud.
 
 Claude Code can do the same. At claude.ai/code/routines, save a task with ytre's connector and no other, with a text such
 as: "ytre starts this task for a conversation. The messages come next. Until the first one, answer only: ready." Turn its
@@ -125,7 +125,7 @@ turn on.
 
 An app’s rules apply only to its own tools. The owner controls access to shared connectors.
 A call on a shared connector waits under **Waiting for you** on the computer. The app’s page can stop it, never approve it.
-Stopping a turn cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
+Stopping a task cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
 and how the call ended. It leaves out what a call carried.
 Sharing a connector separates requests and approvals by installation. The service still sees the
 same account. Use separate accounts to keep records apart at that service.
