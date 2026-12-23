@@ -1044,8 +1044,10 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 	words := pageWords(r)
 	switch {
 	case d == nil:
+		// What another site has a browser send here, a form of its, comes
+		// without the cookie from a device that has one.
 		script := ""
-		if via.canKeep() {
+		if via.canKeep() && r.Method == http.MethodGet {
 			script = dropScript
 		}
 		devicePage(w, http.StatusUnauthorized, words.scan, "", script)

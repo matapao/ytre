@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -225,6 +226,19 @@ func TestKeepOnDevice(t *testing.T) {
 	}
 	if st, b, h := d.read(home, "/", ""); st != 401 || !strings.Contains(b, web.Drop) || !strings.Contains(h.Get("Content-Security-Policy"), "frame-src https:") {
 		t.Fatalf("its home, forgotten: %d %s", st, b)
+	}
+}
+
+// A form another website sends to a device's home comes without the cookie. It drops nothing the device keeps.
+func TestOnlyAVisitDrops(t *testing.T) {
+	e := newShell(t)
+	via := deviceRoute{origin: "https://x.test"}
+	for method, want := range map[string]bool{"GET": true, "POST": false} {
+		w := httptest.NewRecorder()
+		e.s.remote.serveHome(w, httptest.NewRequestWithContext(t.Context(), method, via.origin+"/", nil), via)
+		if drops := strings.Contains(w.Body.String(), web.Drop); w.Code != http.StatusUnauthorized || drops != want {
+			t.Errorf("%s from a device not known here: %d, drops %v", method, w.Code, drops)
+		}
 	}
 }
 
