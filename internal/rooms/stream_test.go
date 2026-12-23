@@ -108,17 +108,10 @@ func TestStreamScope(t *testing.T) {
 			}
 		}
 	}
-	// The socket beside it answers its close, as a page does. Forget waits for that.
-	go func() {
-		for {
-			if _, _, err := screen.ws.Read(ctx); err != nil {
-				return
-			}
-		}
-	}()
 	m.Forget("games")
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatal(err)
+	rest, err := io.ReadAll(resp.Body)
+	if end := streamRecord(t, 3, append([]byte{0x0f, 0xa2}, "app replaced"...)); err != nil || !bytes.HasSuffix(rest, end) {
+		t.Fatalf("the stream ended with %q, %v", rest, err)
 	}
 	post(key, 2, join, "games", origin, device, true, 404)
 }

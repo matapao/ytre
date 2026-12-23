@@ -569,6 +569,28 @@ func TestShutdownUnjoined(t *testing.T) {
 	}
 }
 
+// Pages of an app that is removed or replaced hear it: a member that its room
+// ended, for good, and a page in no room only that its connection did.
+func TestForgetSaysWhy(t *testing.T) {
+	m, addr := serve(t)
+	member, lobby := dial(t, addr), dial(t, addr)
+	room := opened(t, member, nil)
+	member.send(TypeJoin, map[string]string{"room": room.Room, "owner": room.Owner})
+	member.next(TypeWelcome)
+	lobby.send(TypeTime, nil)
+	lobby.next(TypeTime)
+	m.Forget("games")
+	if d := member.skip(TypeClosed); d.Reason != "app replaced" {
+		t.Fatalf("closed for %q", d.Reason)
+	}
+	if code := member.closed(); code != CloseRoomEnded {
+		t.Fatalf("a member's close was %d", code)
+	}
+	if code := lobby.closed(); code != websocket.StatusGoingAway {
+		t.Fatalf("a page in no room was closed with %d", code)
+	}
+}
+
 func TestOnlyOnlineParticipantsLead(t *testing.T) {
 	m, addr := serve(t)
 	p := dial(t, addr)

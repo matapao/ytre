@@ -136,53 +136,46 @@ func New() *Manager {
 	return m
 }
 
-// Close ends every room.
+// Close closes every page's socket at once. The rooms go with the manager.
 func (m *Manager) Close() {
 	m.once.Do(func() {
 		close(m.stop)
+		var sockets []stream.Socket
 		m.mu.Lock()
 		m.closed = true
-		for _, a := range m.apps {
-			for _, r := range a.rooms {
-				m.endLocked(r, "stopping")
+		for c := range m.clients {
+			if c.sock != nil {
+				sockets = append(sockets, c.sock)
 			}
 		}
-		m.disconnectLocked(nil)
+		m.mu.Unlock()
+		for _, s := range sockets {
+			_ = s.CloseNow()
+		}
 	})
 }
 
-// Forget closes open rooms and sockets, including sockets that have not
-// joined a room yet. A pending upgrade must still belong to the same group.
+// Forget ends app's rooms and closes its pages' sockets, once each has been
+// told why. It waits for none of them. A page in no room may connect again,
+// to the app as it is then.
 func (m *Manager) Forget(app string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	a := m.apps[app]
 	if a == nil {
-		m.mu.Unlock()
 		return
 	}
+	const reason = "app replaced"
 	for _, r := range a.rooms {
-		m.endLocked(r, "app replaced")
+		m.endLocked(r, reason)
+	}
+	for c := range m.clients {
+		// A member's close is queued already. A socket still opening finds its group gone.
+		if c.group == a && c.sock != nil {
+			c.closeAfter(websocket.StatusGoingAway, reason)
+		}
 	}
 	delete(m.apps, app)
-	m.disconnectLocked(a)
-}
-
-// disconnectLocked releases the manager lock before closing sockets. A nil
-// group means the whole manager is stopping.
-func (m *Manager) disconnectLocked(group *appRooms) {
-	var sockets []stream.Socket
-	for c := range m.clients {
-		if group != nil && c.group != group {
-			continue
-		}
-		if c.sock != nil {
-			sockets = append(sockets, c.sock)
-		}
-	}
-	m.mu.Unlock()
-	for _, s := range sockets {
-		_ = s.CloseNow()
-	}
 }
 
 func (m *Manager) admit(w http.ResponseWriter, app, origin string, current func() bool) *client {

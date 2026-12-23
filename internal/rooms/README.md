@@ -15,7 +15,7 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 - A limit that passes closes a page with 1013, and the client connects again and takes the page's place back. It doesn't after 4001 (the same member connected elsewhere), 4002 (the room ended) or 1008 (a message that breaks the protocol).
 - A member who is away keeps the place for the room's grace: 90 seconds, or up to 24 hours if the page that opens the room asks. A leader who is away for 2.5 seconds hands the lead on.
 - Rooms, members and sockets have limits for each app and for all apps together, tickets for each room, and wrong codes for each socket and each app. Message sizes and traffic have limits too ([rooms.go](rooms.go)).
-- A room ends when nobody has been connected to it for 20 minutes, or for 2 minutes once it has no members, as when nobody joined it. Nothing ends a room for its age.
+- A room ends when nobody has been connected to it for 20 minutes, or for 2 minutes once it has no members, as when nobody joined it. It ends too when its opener closes it and when its app is removed or replaced, and its members hear why. Nothing ends a room for its age.
 - Nothing is written to disk, and nothing is kept past the room.
 
 **Relies on** the shell for which app and installation a socket belongs to, checked again as it connects, on indre's `event` to read and write CloudEvents, on its `group` for recipients, the sender's identity and the traffic limits, and on its `port` for each reader's queue.
