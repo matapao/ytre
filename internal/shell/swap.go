@@ -92,21 +92,35 @@ func checkDeletePaths(data, id string) error {
 	return nil
 }
 
+// errDeleteCleanup: an app is deleted, and its files are not all gone. No app
+// takes its id until they are.
 var errDeleteCleanup = errors.New("deleted app awaits file cleanup")
 
 // A committed deletion can only move forward. Keep the journal until all
 // copies are gone, then retain only the fact that this id was previously used.
 func finishDeletion(data, id string) error {
-	if err := checkDeletePaths(data, id); err != nil {
-		return err
+	err := checkDeletePaths(data, id)
+	if err == nil {
+		err = removePrevious(data, id)
 	}
-	file := journal(data, id)
+	if err == nil {
+		file := journal(data, id)
+		err = os.Rename(file, file+".deleted")
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errDeleteCleanup, err)
+	}
+	return nil
+}
+
+// removePrevious removes what a committed change moved aside, as much of it as
+// can be.
+func removePrevious(data, id string) error {
+	var errs []error
 	for _, p := range transactionPaths(data, id) {
-		if err := removeTree(p + ".previous"); err != nil {
-			return err
-		}
+		errs = append(errs, removeTree(p+".previous"))
 	}
-	return os.Rename(file, file+".deleted")
+	return errors.Join(errs...)
 }
 
 func existsForSwap(p string) (bool, error) {
@@ -173,7 +187,7 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 			return fail(err)
 		}
 		if err := finishDeletion(data, id); err != nil {
-			return errors.Join(errDeleteCleanup, err)
+			return err
 		}
 		forgetBlobs(data, had)
 		return nil
@@ -208,20 +222,20 @@ var errLeftToRemove = errors.New("an update took effect, and its old files are l
 
 // finishUpdate finishes a committed update, and can be run again.
 func finishUpdate(data, id, state string) error {
-	if err := checkDeletePaths(data, id); err != nil {
-		return err
+	err := checkDeletePaths(data, id)
+	if err == nil && state == committedAside {
+		err = setAside(data, id, appDir(data, id)+".previous")
 	}
-	if state == committedAside {
-		if err := setAside(data, id, appDir(data, id)+".previous"); err != nil {
-			return fmt.Errorf("%w: %w", errLeftToRemove, err)
-		}
+	if err == nil {
+		err = removePrevious(data, id)
 	}
-	for _, p := range transactionPaths(data, id) {
-		if err := removeTree(p + ".previous"); err != nil {
-			return fmt.Errorf("%w: %w", errLeftToRemove, err)
-		}
+	if err == nil {
+		err = os.Remove(journal(data, id))
 	}
-	return os.Remove(journal(data, id))
+	if err != nil {
+		return fmt.Errorf("%w: %w", errLeftToRemove, err)
+	}
+	return nil
 }
 
 // forgetBlobs removes what only a history that went, as a whole, named.
@@ -311,8 +325,8 @@ func recoverUpdates(data string) error {
 	}
 	for _, e := range entries {
 		if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && appID.MatchString(id) {
-			if err := recoverUpdate(data, id); errors.Is(err, errLeftToRemove) {
-				slog.Warn("an app's update took effect and its old files are left", "app", id, "err", err)
+			if err := recoverUpdate(data, id); errors.Is(err, errLeftToRemove) || errors.Is(err, errDeleteCleanup) {
+				slog.Warn("files left for the next start", "app", id, "err", err)
 			} else if err != nil {
 				return err
 			}

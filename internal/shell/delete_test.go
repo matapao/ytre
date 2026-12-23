@@ -2,10 +2,12 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -131,11 +133,51 @@ func TestDeleteAppCleanupPending(t *testing.T) {
 	if res.StatusCode != 202 || !strings.Contains(b, `"cleanupPending":true`) || !st.retired || e.s.activeApp("demo") {
 		t.Fatalf("pending cleanup: %d %s", res.StatusCode, b)
 	}
+	if err := recoverUpdates(e.data); err != nil {
+		t.Fatal("it stops the start", err)
+	}
 	if err := os.Remove(file + ".deleted"); err != nil {
 		t.Fatal(err)
 	}
 	if err := recoverUpdates(e.data); err != nil || e.s.activeApp("demo") {
 		t.Fatal("failed to finish cleanup", err)
+	}
+}
+
+// A deleted app's file that can't be removed is left for a later start. It
+// keeps nothing else of the app on the disk, and no other app from starting.
+func TestDeletedFileThatStays(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder's mode doesn't keep what is in it on Windows")
+	}
+	e := newShell(t)
+	held := filepath.Dir(appDir(e.data, "demo"))
+	var paths []string
+	for _, path := range transactionPaths(e.data, "demo") {
+		backupWrite(t, filepath.Join(path+".previous", "old"), "private")
+		paths = append(paths, path+".previous")
+	}
+	backupWrite(t, journal(e.data, "demo"), "deleted")
+	if err := os.Chmod(held, 0o500); err != nil { //nolint:gosec // G302: a folder nothing can be removed from, as the test needs
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(held, 0o700) }) //nolint:gosec // G302: lets the test's folder go
+	if err := recoverUpdates(e.data); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if exists(path) != (path == appDir(e.data, "demo")+".previous") {
+			t.Errorf("%s: there %t", path, exists(path))
+		}
+	}
+	if err := recoverUpdate(e.data, "demo"); !errors.Is(err, errDeleteCleanup) {
+		t.Errorf("the next install: %v", err)
+	}
+	if err := os.Chmod(held, 0o700); err != nil { //nolint:gosec // G302: as it was
+		t.Fatal(err)
+	}
+	if err := recoverUpdates(e.data); err != nil || exists(paths[0]) || exists(journal(e.data, "demo")) {
+		t.Fatalf("a later start left it: %v", err)
 	}
 }
 
