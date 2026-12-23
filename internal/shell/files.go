@@ -274,7 +274,9 @@ func uploadIf(root *os.Root, p string, r io.Reader, allowed func() bool) error {
 		return err
 	}
 	_, err = io.Copy(f, r)
-	if _, before := root.Lstat(p); err == nil && allowed == nil && errors.Is(before, fs.ErrNotExist) {
+	// A page can add many files to a folder, and a power cut takes only those
+	// it just added. What replaces a file could take that one with it.
+	if _, before := root.Lstat(p); err == nil && (allowed == nil || !errors.Is(before, fs.ErrNotExist)) {
 		err = f.Sync()
 	}
 	err = errors.Join(err, f.Close())
