@@ -710,6 +710,24 @@ func TestManagingDevice(t *testing.T) {
 	if w := ask(manager, "PUT", "/shell/remote/devices/o", `{"all":true,"edit":true,"manage":true,"revision":1}`); w.Code != 204 || rm.devices["o"].Manage {
 		t.Fatalf("%d, manages: %v", w.Code, rm.devices["o"].Manage)
 	}
+
+	// What is decided on it is recorded as decided there.
+	log := filepath.Join(t.TempDir(), "log.jsonl")
+	if err := e.s.srv.KeepLog(log); err != nil {
+		t.Fatal(err)
+	}
+	n := e.s.g.Node("demo_send")
+	call, err := e.s.g.Plan(n, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := e.s.srv.Held(e.s.srv.Start(n, call, "").ID)
+	if w := ask(manager, "POST", "/boxes/"+h.Waiting+"/reject", `{}`); w.Code != 200 {
+		t.Fatalf("a held call: %d %s", w.Code, w.Body)
+	}
+	if lines, err := os.ReadFile(log); err != nil || !strings.Contains(string(lines), `"decidedOn":"m"`) {
+		t.Fatalf("the record: %v %s", err, lines)
+	}
 }
 
 // A device manages the computer while it is used, and for 30 days after: its

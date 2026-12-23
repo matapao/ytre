@@ -11,7 +11,6 @@ package shell
 // The page leaves out what a device can't do, and the server refuses it all the same.
 
 import (
-	"context"
 	"crypto/subtle"
 	"errors"
 	"github.com/matapao/ytre/internal/web"
@@ -100,7 +99,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 	may := func(view string) bool { return seesView(d, view) }
 	switch {
 	case d.Manage && managed(r.Method, p):
-		rm.asPerson(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, d)), true)
+		rm.asPerson(w, r.WithContext(fromDevice(r.Context(), d)), true)
 	case r.Method == http.MethodGet && p == "/shell/name":
 		writeJSON(w, 200, map[string]any{"name": rm.s.namer.Name(), "named": true})
 	case r.Method == http.MethodGet && p == "/shell/apps":
@@ -276,7 +275,7 @@ func (rm *remote) seatEdit(w http.ResponseWriter, r *http.Request, d *Device, p 
 	case m == http.MethodGet && (rest == "revisions" || strings.HasPrefix(rest, "revisions/")),
 		m == http.MethodPost && (rest == "restore" || rest == "copy"),
 		m == http.MethodPut && rest == "lock":
-		rm.asPerson(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, d)), true)
+		rm.asPerson(w, r.WithContext(fromDevice(r.Context(), d)), true)
 	default:
 		http.NotFound(w, r)
 	}

@@ -806,6 +806,12 @@ func (rm *remote) deviceServer(ctx context.Context, next http.Handler) *http.Ser
 type connKey struct{}
 type deviceKey struct{}
 
+// fromDevice marks what is asked as d's: for the checks below the request's
+// own, and for the record of what is decided.
+func fromDevice(ctx context.Context, d *Device) context.Context {
+	return gates.FromDevice(context.WithValue(ctx, deviceKey{}, d), d.ID)
+}
+
 // An app on a device uses the app's local credential after forwarding.
 // Check the original device grant again after reading a potentially slow body.
 func (s *shell) deviceCurrent(r *http.Request, app string) bool {
@@ -1309,8 +1315,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 			defer rm.detach(c)
 		}
 	}
-	ctx := gates.FromDevice(context.WithValue(r.Context(), deviceKey{}, d), d.ID)
-	ctx = context.WithValue(ctx, pageOriginKey{}, strings.ToLower(via.origin))
+	ctx := context.WithValue(fromDevice(r.Context(), d), pageOriginKey{}, strings.ToLower(via.origin))
 	if p == web.Operations {
 		ctx = context.WithValue(ctx, pageTokenKey{}, token) // its first message carries it
 	}
