@@ -191,7 +191,8 @@ Its connections: services a turn uses as tools, whose keys and sign-in {product}
   OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "revocationUrl"?: asked to end a sign-in that is lost here,
   "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
 - POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, signin (gives the address to open), signout,
-  headers {"headers"}, inputs {"inputs"}. {product} keeps these values and never shows them back.
+  headers {"headers"}, inputs {"inputs"}. {product} keeps these values and never shows them back. A signin is refused on a
+  paired device: the service sends the person back to the computer {product} runs on.
 - In the list, signedIn says whether a connection with auth is signed in, signingIn that the person is doing it now, and
   signInError why it failed or ended.
 

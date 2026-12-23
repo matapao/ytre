@@ -38,6 +38,7 @@ import (
 
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/web"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
@@ -99,6 +100,8 @@ var (
 	errSignInFirst = errors.New("sign in to it first")
 	errSignInAgain = errors.New("its sign-in has ended, sign in to it again")
 	errRefused     = errors.New("the sign-in service refused it")
+	// A service sends the person back to 127.0.0.1, which on a device is the device.
+	errSignInHere = errors.New(identity.Say("sign in to it on the computer {product} runs on, where the service sends you back to"))
 )
 
 // signedIn says whether the connection's calls have a token or get one

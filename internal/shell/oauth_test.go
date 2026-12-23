@@ -304,6 +304,33 @@ func TestSignInAfterOneGivenUp(t *testing.T) {
 	}
 }
 
+// The service sends the person back to the computer, so a paired device is
+// told at once that a sign-in is done there, and leaves one under way alone.
+func TestSignInFromADevice(t *testing.T) {
+	e, p := newShell(t), newProvider(t)
+	grantDemoDevice(e.s.remote)
+	e.connect(t, map[string]any{"authorizationUrl": p.URL + "/authorize", "tokenUrl": p.URL + "/token", "clientId": "public"}, p.URL)
+	page, err := e.s.registry.SignIn(t.Context(), "demo", "acct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if said := e.writeOnDevice("POST", "/shell/connections/demo/acct/signin", "", false, 400); !strings.Contains(said, "on the computer") {
+		t.Errorf("a device was told %s", said)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, page, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if !e.view(t).SignedIn {
+		t.Error("a device ended the sign-in on the computer")
+	}
+}
+
 func TestBrowserSignInUsesOnlyPublicFields(t *testing.T) {
 	p := newProvider(t)
 	e := newShell(t)

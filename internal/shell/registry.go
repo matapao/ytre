@@ -909,6 +909,10 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 			return
 		}
 		if action == "signin" {
+			if req.Context().Value(deviceKey{}) != nil {
+				connectionReply(w, nil, errSignInHere)
+				return
+			}
 			u, err := r.SignIn(req.Context(), req.PathValue("app"), req.PathValue("id"))
 			connectionReply(w, map[string]string{"url": u}, err)
 			return
