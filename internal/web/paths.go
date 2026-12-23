@@ -22,6 +22,7 @@ const (
 	ActionsModule    = "/.webapps/actions.js"
 	Channel          = "/.webapps/channel" // a paired browser's channel through the hub
 	Worker           = "/.webapps/worker"  // which worker the page host installs, by its digest
+	Reach            = "/.webapps/reach"   // where other devices find an app, for its page on the computer
 	Pair             = "/.webapps/pair"
 	Start            = "start"            // the home's query with the code it starts with from a home screen
 	Wait             = "/.webapps/wait"   // a waiting device hears here the moment it is decided
