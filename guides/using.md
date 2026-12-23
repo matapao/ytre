@@ -131,7 +131,9 @@ Sharing a connector separates requests and approvals by installation. The servic
 same account. Use separate accounts to keep records apart at that service.
 Enter keys in **Settings**. Keep the local data folder and backups private. They contain credentials.
 Only install code you trust. Browser restrictions leave some ways to send data, including navigation
-and WebRTC.
+and WebRTC. Once you have clicked in an app, most browsers also let its page fill the screen, open windows, or
+replace the whole window with a page that looks like ytre. Such a page has none of your access and can approve
+nothing, but it gets what you type in it.
 
 ## Connect another device
 
