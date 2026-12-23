@@ -219,17 +219,36 @@ export function notePlaces(requests) {
 /** Whether a request has been where it is for half a second. A press before that was meant for what was there before it,
  *  as the second of a double click is. */
 export const settled = (request) => performance.now() - (placeOf(request)?.since ?? Infinity) >= 500;
-/** What shows nothing by itself, or turns the text around it the other way: all but line ends, and the joiners and
- *  variation selectors that letters and emoji are written with. */
-const UNSEEN = /((?![\t\n\r\u200c\u200d\ufe00-\ufe0f\u{e0100}-\u{e01ef}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}])/u;
+/** What shows nothing by itself, or turns the text around it the other way: all but line ends. */
+const UNSEEN = /(?![\t\n\r])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+/** One of them as text is written with it, after the character it belongs to: the style of an emoji, the form of an
+ *  ideograph, and a joiner between emoji or in a script without capitals, as Arabic and Hindi are. */
+const WRITTEN = /^(?:(?![0-9#*])\p{Emoji}[\ufe0e\ufe0f]|[0-9#*]\ufe0f\u20e3|\p{Ideographic}[\u{e0100}-\u{e01ef}]|(?![0-9#*])[\p{Emoji}\p{Lo}\p{M}][\u200c\u200d]|[^\u200c\u200d][\u200c\u200d]\p{Lo})/u;
+/** A text cut at each that isn't written so, as it could carry what nobody sees: every second part is one. */
+export function unseen(text) {
+    const parts = [];
+    let from = 0;
+    for (const { 0: found, index: at } of text.matchAll(UNSEEN)) {
+        const before = at > from ? [...text.slice(Math.max(0, at - 2), at)].pop() ?? "" : " ";
+        if (WRITTEN.test(before + text.slice(at, at + 4)))
+            continue;
+        parts.push(text.slice(from, at), found);
+        from = at + found.length;
+    }
+    return [...parts, text.slice(from)];
+}
 /** Shows each such character in a box's text by its number, so that what the person reads is what is sent. */
 export function reveal(box) {
     const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), found = [];
-    while (texts.nextNode())
-        if (texts.currentNode instanceof Text && UNSEEN.test(texts.currentNode.data))
-            found.push(texts.currentNode);
-    for (const node of found) {
-        node.replaceWith(...node.data.split(UNSEEN).map((part, i) => i % 2 ? h("mark", { text: "U+" + (part.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0") }) : part));
+    while (texts.nextNode()) {
+        if (!(texts.currentNode instanceof Text))
+            continue;
+        const parts = unseen(texts.currentNode.data);
+        if (parts.length > 1)
+            found.push([texts.currentNode, parts]);
+    }
+    for (const [node, parts] of found) {
+        node.replaceWith(...parts.map((part, i) => i % 2 ? h("mark", { text: "U+" + (part.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0") }) : part));
     }
     return box;
 }
