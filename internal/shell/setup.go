@@ -68,7 +68,8 @@ var setupWaits = setupTimes{answer: 2 * time.Second, look: 10 * time.Second, los
 const (
 	setupConnections = 64      // a few phones, each with a few at once
 	setupBytes       = 4 << 10 // a form is a few names and passwords
-	setupGuesses     = 5       // wrong passwords in a minute, from everyone together
+	setupGuesses     = 5       // wrong passwords in a minute from one address
+	setupAllGuesses  = 20      // and from everyone together
 	setupLabel       = "ytre setup v2"
 	setupRounds      = 100_000 // for one who posed as this computer, each guess at a password costs this much
 )
@@ -120,8 +121,14 @@ type setup struct {
 	retried time.Time
 	used    time.Time // when the page was last asked for
 	chats   time.Time // when the relay was last tried
-	wrong   []time.Time
+	wrong   []guess
 	opened  map[[32]byte]bool // what came sealed with the password, each by its hash
+}
+
+// guess is a password from an address that isn't known to be right.
+type guess struct {
+	from string
+	at   time.Time
 }
 
 func newSetup(s *shell, n hostNetwork) (*setup, error) {
@@ -841,11 +848,18 @@ func (u *setup) claim(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "a device manages this computer already"})
 		return
 	}
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
 	u.mu.Lock()
-	u.wrong = slices.DeleteFunc(u.wrong, func(at time.Time) bool { return now.Sub(at) > time.Minute })
-	many := len(u.wrong) >= setupGuesses
+	u.wrong = slices.DeleteFunc(u.wrong, func(g guess) bool { return now.Sub(g.at) > time.Minute })
+	own := 0
+	for _, g := range u.wrong {
+		if g.from == from {
+			own++
+		}
+	}
+	many := own >= setupGuesses || len(u.wrong) >= setupAllGuesses
 	if !many {
-		u.wrong = append(u.wrong, now) // taken back when it is right
+		u.wrong = append(u.wrong, guess{from, now}) // taken back when it is right
 	}
 	u.mu.Unlock()
 	if many {
@@ -863,7 +877,7 @@ func (u *setup) claim(w http.ResponseWriter, r *http.Request) {
 		u.tell(r.Context(), in.Now)
 	}
 	u.mu.Lock()
-	u.wrong = nil
+	u.wrong = slices.DeleteFunc(u.wrong, func(g guess) bool { return g.from == from })
 	u.mu.Unlock()
 	links, status, err := u.s.remote.pairing(scope{All: true, Edit: true, manage: true})
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -90,6 +91,7 @@ func (n *homeNet) Unshare(context.Context) error {
 
 type setupEnv struct {
 	*directEnv
+	from  string // whose requests they are, by their address: the documentation's own when it is ""
 	u     *setup
 	net   *homeNet
 	page  http.Handler
@@ -133,6 +135,9 @@ func (e *setupEnv) ask(method, host, path, body, at string) *httptest.ResponseRe
 		at = network.Address
 	}
 	local := &net.TCPAddr{IP: net.ParseIP(at), Port: 80}
+	if e.from != "" {
+		req.RemoteAddr = net.JoinHostPort(e.from, "1")
+	}
 	w := httptest.NewRecorder()
 	e.page.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, local)))
 	return w
@@ -360,7 +365,8 @@ func TestSetup(t *testing.T) {
 	if w := claim(atHome.Password); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("after many wrong ones: %d", w.Code)
 	}
-	e.u.wrong = nil
+	// That holds no one else up, until many have tried.
+	e.from = "192.168.1.31"
 	body, open := sealFor(t, e.u.key.public(), struct{}{}, atHome.Password)
 	w := e.ask("POST", "127.0.0.1", "/setup/claim", body, "192.168.1.20")
 	if w.Code != 200 || bytes.Contains(w.Body.Bytes(), []byte("code")) {
@@ -386,6 +392,16 @@ func TestSetup(t *testing.T) {
 	}
 	if w := claim("feil passord"); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("claims sent again gave more guesses: %d", w.Code)
+	}
+	for n := 2 * setupGuesses; n < setupAllGuesses; n++ {
+		e.from = fmt.Sprintf("192.168.1.%d", 40+n/setupGuesses)
+		if w := claim("feil passord"); w.Code != http.StatusForbidden {
+			t.Fatalf("wrong password %d: %d", n+1, w.Code)
+		}
+	}
+	e.from = "192.168.1.50"
+	if w := claim(atHome.Password); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("after many wrong ones from everyone: %d", w.Code)
 	}
 	d := e.takeLink(link)
 	if !d.Manage || !d.Approved || !d.All || !d.Edit {
