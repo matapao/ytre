@@ -659,6 +659,52 @@ func TestDeclareAndForget(t *testing.T) {
 	}
 }
 
+// quiet is a page that says hello and then reads nothing more, as one asleep.
+func (h *host) quiet(t *testing.T, token string) *websocket.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, res, err := websocket.Dial(ctx, h.url, &websocket.DialOptions{Subprotocols: []string{Protocol}})
+	if res != nil && res.Body != nil {
+		_ = res.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.CloseNow() })
+	if err := c.Write(ctx, websocket.MessageBinary, encode(head{Op: "hello", Token: token}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// Removing an app waits for none of its pages: one asleep doesn't answer its
+// close, and hears of it when it wakes.
+func TestForgetWaitsForNoPage(t *testing.T) {
+	h := newHost(t)
+	var pages []*websocket.Conn
+	for range 3 {
+		pages = append(pages, h.quiet(t, "notes/a"))
+	}
+	start := time.Now()
+	h.pages.Forget("notes")
+	if waited := time.Since(start); waited > 2*time.Second {
+		t.Fatalf("waited %v", waited)
+	}
+	for _, c := range pages {
+		var err error
+		for err == nil {
+			_, _, err = c.Read(t.Context())
+		}
+		if code := websocket.CloseStatus(err); code != websocket.StatusNormalClosure {
+			t.Fatalf("closed with %d: %v", code, err)
+		}
+	}
+}
+
 // Two pages that serve the same operation, as two devices may: each call
 // runs once.
 func TestEachCallRunsOnce(t *testing.T) {

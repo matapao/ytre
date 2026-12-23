@@ -464,8 +464,13 @@ func (s *session) writer(ctx context.Context, c stream.Socket, gen int) {
 	defer ping.Stop()
 	for {
 		s.mu.Lock()
-		if s.gen != gen || s.ended {
+		if s.gen != gen {
 			s.mu.Unlock()
+			return // attach closes this one
+		}
+		if s.ended {
+			s.mu.Unlock()
+			_ = c.Close(websocket.StatusNormalClosure, "session ended")
 			return
 		}
 		var next []byte
@@ -499,8 +504,6 @@ func (s *session) writer(ctx context.Context, c stream.Socket, gen int) {
 		case <-ctx.Done():
 			return
 		case <-s.done:
-			_ = c.Close(websocket.StatusNormalClosure, "session ended")
-			return
 		}
 	}
 }
@@ -525,9 +528,9 @@ func (s *session) reader(ctx context.Context, c stream.Socket) {
 		}
 		s.mu.Lock()
 		switch {
-		case h.N <= s.got:
+		case s.ended, h.N <= s.got:
 			s.mu.Unlock()
-			continue // sent again across a reconnect
+			continue // too late, or sent again across a reconnect
 		case h.N != s.got+1:
 			s.mu.Unlock()
 			_ = c.Close(websocket.StatusPolicyViolation, "out of step")
@@ -538,7 +541,7 @@ func (s *session) reader(ctx context.Context, c stream.Socket) {
 		s.mu.Unlock()
 		if !s.who.current() {
 			s.end()
-			return
+			continue // until the writer has closed the connection
 		}
 		if !s.handle(h, body) { //nolint:contextcheck // a page's calls belong to its session, which outlives this connection
 			_ = c.Close(websocket.StatusPolicyViolation, "invalid "+h.Op)
@@ -586,7 +589,7 @@ func (s *session) ackNowLocked() {
 }
 
 // end ends the session: its calls are cancelled or lost, and it holds
-// nothing.
+// nothing. It waits for no page: the writer closes the connection.
 func (s *session) end() {
 	s.mu.Lock()
 	if s.ended {
@@ -610,11 +613,7 @@ func (s *session) end() {
 	s.serving = nil
 	s.p.unacked.Add(-int64(s.outSize))
 	s.out, s.outSize = nil, 0
-	conn := s.conn
 	s.mu.Unlock()
-	if conn != nil {
-		_ = conn.Close(websocket.StatusNormalClosure, "session ended")
-	}
 	s.p.mu.Lock()
 	delete(s.p.byID, s.id)
 	if a := s.p.apps[s.who.App]; a != nil {
