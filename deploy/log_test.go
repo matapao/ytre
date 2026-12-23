@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/matapao/ytre/internal/hubconfig"
-	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 )
 
@@ -39,18 +38,8 @@ func TestHubLogAddresses(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "lab")
 	check(t, issue(out, "infra.example", "", "", "", true, false))
-	opts, err := server.ProcessConfigFile(filepath.Join(out, "nats", "nats.conf"))
-	check(t, err)
-	opts.Port, opts.HTTPPort, opts.NoSigs = -1, 0, true
-	ns, err := server.NewServer(opts)
-	check(t, err)
 	lines := make(hubLog, 1024)
-	ns.SetLoggerV2(lines, false, false, false)
-	t.Cleanup(ns.Shutdown)
-	go ns.Start()
-	if !ns.ReadyForConnections(5 * time.Second) {
-		t.Fatal("hub did not start")
-	}
+	ns := startHub(t, hubOptions(t, out), lines)
 	// logged waits for a line about the client at address, and checks that it is one of those left out.
 	logged := func(what, address string) {
 		t.Helper()
