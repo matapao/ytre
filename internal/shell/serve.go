@@ -187,11 +187,13 @@ func Serve(ctx context.Context, o Options) error {
 		}
 	}
 
-	// Blobs no version names any more, left by a removal cut short, go in the
-	// background: the shell starts without reading every app's history.
+	// Uploads that were cut off, and blobs no version names any more, left by a
+	// removal cut short, go in the background: the shell starts without reading
+	// every app's folders and history.
 	tidied := make(chan struct{})
 	go func() {
 		defer close(tidied)
+		clearUploads(ctx, o.Data)
 		revMu.RLock()
 		defer revMu.RUnlock()
 		tidyBlobs(o.Data)

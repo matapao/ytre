@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -154,8 +155,8 @@ func aside(data string) (string, error) {
 }
 
 // clearAside removes what a shell that stopped had put together, in aside's
-// folder and where earlier versions did it. What can't be removed is left for
-// the next start.
+// folder and where earlier versions did it, and what it hadn't written whole
+// among its own files. What can't be removed is left for the next start.
 func clearAside(data string) {
 	names := []string{"offers"}
 	for _, old := range []string{".copy-*", ".deploying-*", ".new-*", ".restore-*", ".webview-*", "apps/.installing-*", "apps/.restoring-*"} {
@@ -165,6 +166,17 @@ func clearAside(data string) {
 	for _, name := range names {
 		if err := removeTree(filepath.Join(data, filepath.FromSlash(name))); err != nil {
 			slog.Warn("could not remove what was left aside", "err", err)
+		}
+	}
+	for _, dir := range []string{"", "remote/", "remote/root/", "revisions/*/", "seals/", "sessions/", "state/", "transactions/"} {
+		found, _ := fs.Glob(os.DirFS(data), dir+".*-*")
+		for _, name := range found {
+			if !begun.MatchString(path.Base(name)) {
+				continue
+			}
+			if err := os.Remove(filepath.Join(data, filepath.FromSlash(name))); err != nil {
+				slog.Warn("could not remove what was half written", "err", err)
+			}
 		}
 	}
 }

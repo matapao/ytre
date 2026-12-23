@@ -332,7 +332,7 @@ func (r *registry) save() error {
 // Were the power cut soon after, the name could be there and its content not,
 // so the content is put on the disk first.
 func writeAtomic(file string, b []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(file), "."+filepath.Base(file)+"-*")
+	tmp, err := os.CreateTemp(filepath.Dir(file), writing+filepath.Base(file)+"-*")
 	if err != nil {
 		return err
 	}

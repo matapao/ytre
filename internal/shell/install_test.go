@@ -163,6 +163,40 @@ func TestStartClearsWhatWasPutTogether(t *testing.T) {
 	}
 }
 
+// So does what was half written, by exactly the names the shell's writers make,
+// but for what the shell that runs now writes.
+func TestStartClearsWhatWasHalfWritten(t *testing.T) {
+	e := newShell(t)
+	inTheWay := filepath.Join(e.data, "state", "folder")
+	backupWrite(t, filepath.Join(inTheWay, "file"), "")
+	for what, write := range map[string]func(file string, b []byte) error{"writeAtomic": writeAtomic, "uploadIf": writeStored} {
+		var left *os.LinkError
+		if err := write(inTheWay, nil); !errors.As(err, &left) || !begun.MatchString(filepath.Base(left.Old)) || !strings.HasPrefix(filepath.Base(left.Old), writing) {
+			t.Errorf("%s writes under another name: %v", what, err)
+		}
+	}
+	const upload, file = "/.writing-0123456789abcdef0123456789abcdef", "/.writing-01234567-apps.json-89"
+	left := []string{upload, file, "/.rules-12", "state" + upload, "sessions" + upload, "remote" + file, "remote/root" + upload, "seals" + file,
+		"transactions" + file, "revisions/demo" + file, "apps/demo" + file, "apps/demo/sub" + upload, "folders/demo/notes/deep/er" + upload}
+	others := []string{".writing-notes", ".rules-old", "mine" + upload, "state/.DS_Store", "apps/demo/.writing-2", "folders/demo/notes/.rules-1",
+		"folders/demo/notes/.git" + upload, "folders/demo/notes/" + writing + "now"}
+	for _, name := range append(left, others...) {
+		backupWrite(t, filepath.Join(e.data, name), "half")
+	}
+	clearAside(e.data)
+	clearUploads(t.Context(), e.data)
+	for _, name := range left {
+		if e.exists(name) {
+			t.Errorf("%s stayed", name)
+		}
+	}
+	for _, name := range others {
+		if !e.exists(name) {
+			t.Errorf("%s went", name)
+		}
+	}
+}
+
 // Each file of a version is flushed to the disk, which takes seconds for some
 // thousands. An install does it before it holds up what others do.
 func TestInstallKeepsFilesFirst(t *testing.T) {
