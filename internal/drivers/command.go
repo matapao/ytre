@@ -82,17 +82,16 @@ func Run(cmd *exec.Cmd) error {
 }
 
 // Ended is how a command ended: a runtime that exited well, though what it
-// started kept its output open past WaitDelay, ended well, and what it
-// started is stopped with it.
+// started kept its output open past WaitDelay, ended well. What it left running
+// ends with it, however it ended.
 func Ended(cmd *exec.Cmd, err error) error {
 	defer release(cmd)
-	if err != nil && cmd.ProcessState != nil {
-		// An unsuccessful exit masks ErrWaitDelay even when a process it
-		// started inherited stdout. End the group on either kind of failure.
-		endLeft(cmd)
-		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
-			return nil
-		}
+	if cmd.ProcessState == nil {
+		return err
+	}
+	endLeft(cmd)
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+		return nil
 	}
 	return err
 }

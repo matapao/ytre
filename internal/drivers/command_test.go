@@ -72,22 +72,54 @@ func TestStopEndsWhatItStarted(t *testing.T) {
 					pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 				}
 			}
-			child, err := os.FindProcess(pid)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = child.Kill() }()
+			ends := child(t, pid)
 			cancel()
 			if err := <-ended; err == nil {
 				t.Fatal("stopped, and ended well")
 			}
-			for deadline := time.Now().Add(10 * time.Second); child.Signal(syscall.Signal(0)) == nil; {
-				if time.Now().After(deadline) {
-					t.Fatal("a command it started goes on")
-				}
-				time.Sleep(5 * time.Millisecond)
-			}
+			ends()
 		})
+	}
+}
+
+// A command left in the background doesn't outlive a runtime that ended well.
+func TestEndEndsWhatItLeft(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Job Object holds them all there")
+	}
+	cmd, err := Command(t.Context(), "", fakeDriver(t, "claude-code", `tail -f /dev/null > /dev/null 2>&1 & echo $!`).Program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	cmd.Stdout = &out
+	if err := Run(cmd); err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(out.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child(t, pid)()
+}
+
+// child is a wait for a command a runtime started to end, which it does with
+// the test in any case.
+func child(t *testing.T, pid int) (ends func()) {
+	t.Helper()
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Kill() })
+	return func() {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); p.Signal(syscall.Signal(0)) == nil; {
+			if time.Now().After(deadline) {
+				t.Fatal("a command it started goes on")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 	}
 }
 
