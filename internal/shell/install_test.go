@@ -163,6 +163,29 @@ func TestStartClearsWhatWasPutTogether(t *testing.T) {
 	}
 }
 
+// Each file of a version is flushed to the disk, which takes seconds for some
+// thousands. An install does it before it holds up what others do.
+func TestInstallKeepsFilesFirst(t *testing.T) {
+	e := newShell(t)
+	o, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"notes"}`, "index.html": "notes"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.turns.mu.Lock() // the install waits here, as others would wait for it
+	unlock := sync.OnceFunc(e.s.turns.mu.Unlock)
+	defer unlock()
+	done := make(chan int, 1)
+	go func() {
+		res, _ := e.do("POST", "/shell/offers/"+o.ID, `{"keep":false}`, asJSON)
+		done <- res.StatusCode
+	}()
+	waitFile(t, filepath.Join(blobDir(e.data), sum("notes")))
+	unlock()
+	if st := <-done; st != 200 {
+		t.Fatalf("installing: %d", st)
+	}
+}
+
 func TestBusyReplacementPreservesApp(t *testing.T) {
 	e := newShell(t)
 	e.save("demo", `{"before":true}`)

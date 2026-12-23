@@ -127,6 +127,7 @@ func (e *turnEdits) finish(s *shell, before, words string, succeeded bool) (revi
 			failed = append(failed, fmt.Errorf("%s: %w", what, err))
 		}
 	}
+	putAhead(s.data, appDir(s.data, id))
 	revMu.Lock()
 	written, readErr := readAppFile(appDir(s.data, id), "app.json")
 	mended := false

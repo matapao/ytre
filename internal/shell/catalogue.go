@@ -1117,6 +1117,7 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 			return
 		}
 		defer func() { _ = os.RemoveAll(of.dir) }()
+		putAhead(s.data, of.dir)
 		s.edit(w, r, of.App.ID, func() (int, any) {
 			fingerprint, err := packageSum(of.dir)
 			if err != nil || fingerprint != of.fingerprint || of.installedAt == "unavailable" || of.installedAt != s.installedFingerprint(of.App.ID) {
