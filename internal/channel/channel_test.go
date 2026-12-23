@@ -77,14 +77,9 @@ func testClient(t *testing.T, client string) {
 		t.Fatal("reader cancellation did not cancel the handler")
 	}
 	// 3 successful marker exchanges, 7 tampered replies, 20 concurrent
-	// devices, interrupted reply, empty reply and one canceled stream. The
-	// current client has one more, after a first POST that nobody answered.
-	want := int64(33)
-	if client == "./client.js" {
-		want++
-	}
-	if got := calls.Load(); got != want {
-		t.Fatalf("got %d dispatches, want %d", got, want)
+	// devices, interrupted reply, empty reply and one canceled stream.
+	if got := calls.Load(); got != 33 {
+		t.Fatalf("got %d dispatches", got)
 	}
 }
 
