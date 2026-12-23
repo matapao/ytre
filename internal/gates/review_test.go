@@ -19,8 +19,8 @@ import (
 	"github.com/matapao/ytre/internal/graph"
 )
 
-// A person who changes one field sends the rest as it was: links and texts
-// whole, and the secret they weren't shown.
+// A person who changes one argument sends the others exactly as they were,
+// what was hidden from them too: in a list where the item is as it was shown.
 func TestEditKeepsWhatItDoesNotChange(t *testing.T) {
 	var body string
 	service := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -30,28 +30,60 @@ func TestEditKeepsWhatItDoesNotChange(t *testing.T) {
 	defer service.Close()
 	s, mux, n := muxBefore(t, service.URL)
 	const secret, link = "correct horse", "https://example.org/a/b?c=d#e"
-	r, err := s.g.Plan(n, map[string]any{"to": "Ann", "text": "token: 1234.56, " + link, "login": map[string]any{"password": secret}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.Origin, r.AutoInbox = &graph.Origin{App: "provider"}, true
-	h := s.Start(n, r, "")
-	card, _ := s.ItemOf(s.boxes.Settle(h.ID).Waiting, "")
-	shown, err := json.Marshal(card)
-	if err != nil || strings.Contains(string(shown), secret) || !strings.Contains(string(shown), link) || !hasFlag(card.Flags, "password") {
-		t.Fatalf("the card is %s", shown)
-	}
-	args := card.Request.Arguments
-	args["to"] = "Bo"
-	edit, _ := json.Marshal(map[string]any{"arguments": args})
-	if code := command(mux, "person", "/boxes/"+card.ID+"/approve", string(edit)); code != 200 {
-		t.Fatal(code)
-	}
-	if end := s.boxes.Settle(h.ID); end.Final == nil || end.Final.IsError {
-		t.Fatalf("%+v", end)
-	}
-	if want := `{"login":{"password":"` + secret + `"},"text":"token: 1234.56, ` + link + `","to":"Bo"}`; body != want {
-		t.Errorf("sent %s\nwant %s", body, want)
+	const accounts = `[{"host":"bank.example","password":"` + secret + `"},{"host":"forum.example","password":"battery staple"}]`
+	for name, tc := range map[string]struct {
+		list func(shown []any) any // what the person makes of it
+		sent string                // "" is a refused edit, with nothing sent
+	}{
+		"as it was":           {func(shown []any) any { return shown }, accounts},
+		"without the first":   {func(shown []any) any { return shown[1:] }, ""},
+		"in another order":    {func(shown []any) any { return []any{shown[1], shown[0]} }, ""},
+		"another list inside": {func(shown []any) any { return []any{shown} }, ""},
+		"written out":         {func([]any) any { return []any{map[string]any{"password": "new"}} }, `[{"password":"new"}]`},
+		"to another host": {func(shown []any) any {
+			first, _ := shown[0].(map[string]any)
+			first["host"] = "other.example"
+			return shown
+		}, ""},
+	} {
+		body = ""
+		list := []any{map[string]any{"host": "bank.example", "password": secret}, map[string]any{"host": "forum.example", "password": "battery staple"}}
+		r, err := s.g.Plan(n, map[string]any{"to": "Ann", "text": "token: 1234.56, " + link, "login": map[string]any{"password": secret}, "accounts": list})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Origin, r.AutoInbox = &graph.Origin{App: "provider"}, true
+		h := s.Start(n, r, "")
+		card, _ := s.ItemOf(s.boxes.Settle(h.ID).Waiting, "")
+		shown, err := json.Marshal(card)
+		if err != nil || strings.Contains(string(shown), secret) || !strings.Contains(string(shown), link) || !hasFlag(card.Flags, "password") {
+			t.Fatalf("the card is %s", shown)
+		}
+		var its struct {
+			Request struct{ Arguments map[string]any }
+		}
+		if err := json.Unmarshal(shown, &its); err != nil {
+			t.Fatal(err)
+		}
+		args := its.Request.Arguments
+		inIt, _ := args["accounts"].([]any)
+		args["to"], args["accounts"] = "Bo", tc.list(inIt)
+		edit, _ := json.Marshal(map[string]any{"arguments": args})
+		if tc.sent == "" {
+			if code := command(mux, "person", "/boxes/"+card.ID+"/approve", string(edit)); code != 409 || !s.Undecided(card.ID) {
+				t.Errorf("%s: %d, sent %s", name, code, body)
+			}
+			continue
+		}
+		if code := command(mux, "person", "/boxes/"+card.ID+"/approve", string(edit)); code != 200 {
+			t.Fatalf("%s: %d", name, code)
+		}
+		if end := s.boxes.Settle(h.ID); end.Final == nil || end.Final.IsError {
+			t.Fatalf("%+v", end)
+		}
+		if want := `{"accounts":` + tc.sent + `,"login":{"password":"` + secret + `"},"text":"token: 1234.56, ` + link + `","to":"Bo"}`; body != want {
+			t.Errorf("%s: sent %s\nwant %s", name, body, want)
+		}
 	}
 }
 

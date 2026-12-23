@@ -84,9 +84,13 @@ type Request struct {
 
 // Edited is what the person made of the arguments they were shown, with the
 // secrets they weren't shown where they left the mark for them.
-func (r *Request) Edited(args map[string]any) map[string]any {
-	out, _ := unhide(args, r.Arguments, r.args).(map[string]any)
-	return out
+func (r *Request) Edited(args map[string]any) (map[string]any, error) {
+	out, err := unhide(args, r.Arguments, r.args)
+	if err != nil {
+		return nil, err
+	}
+	m, _ := out.(map[string]any)
+	return m, nil
 }
 
 // InsideCall is a call that stays on the person's devices but waits for them:

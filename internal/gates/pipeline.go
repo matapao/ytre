@@ -105,7 +105,11 @@ func (s *Server) editOutbox(cur BoxItem, args map[string]any) (*graph.Request, e
 	if cur.Box != "outbox" || cur.Status != "pending" || old.Discover || !old.Current() {
 		return nil, errors.New("the original call is no longer pending or cannot be edited")
 	}
-	r, err := s.g.Plan(s.g.Node(cur.Node), old.Edited(args))
+	args, err := old.Edited(args)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.g.Plan(s.g.Node(cur.Node), args)
 	if err != nil {
 		return nil, err
 	}
