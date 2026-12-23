@@ -387,7 +387,7 @@ func (rm *remote) roads(conf RemoteConf) ([]road, error) {
 // disconnect or ctx (the shell's) ends. The client finds a hub that is away
 // again by itself. One that refuses the shell is asked again, and a client
 // that was closed for good, as one refused twice is, is replaced. The log says
-// why once, not at each try. switching is held.
+// why, and the same again after an hour at the soonest. switching is held.
 func (rm *remote) connect(ctx context.Context) error {
 	if rm.next == nil || rm.stop != nil {
 		return nil // not serving yet, or on already
@@ -451,7 +451,7 @@ func (rm *remote) connect(ctx context.Context) error {
 	for i, r := range roads {
 		l, nc, err := take(i) // here, so what connect was called for can be asked of the shell at once
 		serving.Go(func() {
-			said := ""
+			said, when := "", time.Time{}
 			for ; ; l, nc, err = take(i) {
 				if err == nil {
 					if nc.IsConnected() {
@@ -473,8 +473,8 @@ func (rm *remote) connect(ctx context.Context) error {
 				if relayCtx.Err() != nil {
 					return
 				}
-				if why := err.Error(); why != said {
-					said = why
+				if why := err.Error(); why != said || time.Since(when) > time.Hour {
+					said, when = why, time.Now()
 					slog.Warn("relay: the hub", "err", why)
 				}
 				select {
