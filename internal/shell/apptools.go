@@ -181,7 +181,7 @@ Actions and optional work
   With "choice":{"options":[{"id","title","detail"?}]} and the description alone, done's text is {"id","reason"?} as JSON.
   This returns a Server-Sent Events stream. Requests to services still go through the outbox and inbox.
   Events: turn {turn, unavailable?}, session {session}, ask {state, node, ask}: a node asked, activity {text: a line the driver says, "Using" and the name of one of these
-  tools, "Running a command" or "Using a tool"},
+  tools, "Running a command", "Using a tool", or "Waiting for you" and for what, held?: the <item> of /boxes it waits on},
   tool {name}, call {id, name, arguments}: a function the page answers with POST /shell/turns/answer {"id", "result"}
   or {"id", "error"}; done {ok, text, error?, session?, cancelled?}.
 - GET /shell/turns?app=<id>: its turns. GET /shell/turns?turn=<turn>&after=<event id>: one's stream again.
@@ -204,7 +204,7 @@ Its connections: services a turn uses as tools, whose keys and sign-in {product}
   OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "revocationUrl"?: asked to end a sign-in that is lost here,
   "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
 - POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, rediscover (reads an MCP server's tools
-  again), signin (gives the address to open), signout, headers {"headers"}, inputs {"inputs"}, meta {"meta"}. {product}
+  again, and enables it), signin (gives the address to open), signout, headers {"headers"}, inputs {"inputs"}, meta {"meta"}. {product}
   keeps headers and inputs and never shows them back. "" removes one, and a change to them, the address or auth signs the
   connection out. meta is the app's own notes on it, any JSON, which both kinds take when they are added too. A signin is
   refused on a paired device: the service sends the person back to the computer {product} runs on.
