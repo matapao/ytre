@@ -4,7 +4,7 @@
 // person's word; the page's own functions (what the assistant may do in this window) are answered by the page.
 import { w } from "./words.js";
 import { api, errorMessage, errorStatus, isRecord, listIn, parseReview, profileKey, stream, text } from "./api.js";
-import { byId as $, h, icon, timeEl, refreshTimes, reconcile } from "./dom.js";
+import { byId as $, h, icon, notePlaces, timeEl, refreshTimes, reconcile, reveal, settled } from "./dom.js";
 import { icons } from "./icons.js";
 import { appendDecision, describeActions, networkCard, permissionTitle, reviewInput } from "./permissions.js";
 import { replyText } from "./reply.js";
@@ -272,6 +272,7 @@ export class Conversation {
         if (Date.now() - availableAt > 15000)
             void loadAvailable();
         refreshTimes(this.els.messages);
+        notePlaces(this.els.messages.querySelectorAll(".ask-card"));
         this.latest.hidden = this.nearEnd();
         this.autosize(); // a draft put there before it showed
         this.updateComposer();
@@ -431,7 +432,7 @@ export class Conversation {
         }
         this.painted = messages.length;
         for (const a of asks) {
-            const card = cards.get(a.id) ?? this.askCard(a);
+            const card = cards.get(a.id) ?? reveal(this.askCard(a));
             if (!card.parentElement) {
                 describeActions(card, `ask-${this.o.key}-${a.id}`);
                 list.append(card);
@@ -448,6 +449,7 @@ export class Conversation {
         const focused = Array.from(cards.values()).some((card) => card.contains(document.activeElement));
         for (const card of cards.values())
             card.remove();
+        notePlaces(list.querySelectorAll(".ask-card"));
         if (focused)
             this.focusRequest();
         const reviewing = before && list.querySelector(".ask-card:focus-within, .ask-card details[open]");
@@ -464,14 +466,19 @@ export class Conversation {
     }
     /** Allow or deny just this call. The server keeps the original input. */
     askCard(a) {
+        const answer = (allow, answers) => {
+            if (settled(card))
+                void this.answerAsk(a, allow, answers);
+        };
+        let card;
         if (a.network) {
-            const card = networkCard(a.input, (allow) => void this.answerAsk(a, allow));
+            card = networkCard(a.input, answer);
             card.dataset.ask = a.id;
             return card;
         }
         if (a.question) {
-            const form = questionCard(a.input, a.question === "native", (answers) => void this.answerAsk(a, !!answers, answers));
-            const card = form ?? h("div", { role: "group" }, reviewInput(a.tool, a.input), h("button", { class: "button", type: "button", text: w("skipQuestion"), onclick: () => void this.answerAsk(a, false, null) }));
+            card = questionCard(a.input, a.question === "native", (answers) => answer(!!answers, answers)) ??
+                h("div", { role: "group" }, reviewInput(a.tool, a.input), h("button", { class: "button", type: "button", text: w("skipQuestion"), onclick: () => answer(false, null) }));
             card.classList.add("ask-card");
             card.dataset.ask = a.id;
             card.tabIndex = -1;
@@ -483,7 +490,8 @@ export class Conversation {
         const title = permissionTitle(this.who(), a.tool);
         title.id = `ask-${this.o.key}-${a.id}`;
         const disabled = this.answering.has(a.id);
-        return h("div", { class: "ask-card", dataset: { ask: a.id }, role: "group", tabindex: -1, "aria-labelledby": title.id }, title, reviewInput(a.tool, a.input), h("div", { class: "ask-actions" }, h("button", { type: "button", disabled, class: "button primary", text: w("allowOnce"), onclick: () => void this.answerAsk(a, true) }), h("button", { type: "button", disabled, class: "button", text: w("deny"), onclick: () => void this.answerAsk(a, false) })));
+        card = h("div", { class: "ask-card", dataset: { ask: a.id }, role: "group", tabindex: -1, "aria-labelledby": title.id }, title, reviewInput(a.tool, a.input), h("div", { class: "ask-actions" }, h("button", { type: "button", disabled, class: "button primary", text: w("allowOnce"), onclick: () => answer(true) }), h("button", { type: "button", disabled, class: "button", text: w("deny"), onclick: () => answer(false) })));
+        return card;
     }
     async answerAsk(a, allow, answers) {
         const running = this.state.running;

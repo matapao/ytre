@@ -178,3 +178,45 @@ export function reconcile(container: Element, els: readonly Element[]): void {
     if (container.children[i] !== el) container.insertBefore(el, container.children[i] || null);
   });
 }
+
+/** A request the person decides on: where it is among those beside it, and since when it has shown there. */
+interface Place { parent: Element | null; index: number; since: number }
+const places = new WeakMap<Element, Place>();
+
+function placeOf(request: Element): Place | undefined {
+  if (!request.getClientRects().length) {
+    places.delete(request); // new to the person when it shows
+    return undefined;
+  }
+  const had = places.get(request), parent = request.parentElement;
+  let index = 0;
+  for (let el = request.previousElementSibling; el; el = el.previousElementSibling) if (el.matches(".card, .ask-card")) index++;
+  if (had?.parent === parent && had.index === index) return had;
+  const place = { parent, index, since: performance.now() };
+  places.set(request, place);
+  return place;
+}
+
+/** Notes where requests are, once they are drawn or come on screen. */
+export function notePlaces(requests: Iterable<Element>): void {
+  for (const el of requests) placeOf(el);
+}
+
+/** Whether a request has been where it is for half a second. A press before that was meant for what was there before it,
+ *  as the second of a double click is. */
+export const settled = (request: Element): boolean => performance.now() - (placeOf(request)?.since ?? Infinity) >= 500;
+
+/** What shows nothing by itself, or turns the text around it the other way: all but line ends, and the joiners and
+ *  variation selectors that letters and emoji are written with. */
+const UNSEEN = /((?![\t\n\r\u200c\u200d\ufe00-\ufe0f\u{e0100}-\u{e01ef}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}])/u;
+
+/** Shows each such character in a box's text by its number, so that what the person reads is what is sent. */
+export function reveal<T extends Element>(box: T): T {
+  const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), found: Text[] = [];
+  while (texts.nextNode()) if (texts.currentNode instanceof Text && UNSEEN.test(texts.currentNode.data)) found.push(texts.currentNode);
+  for (const node of found) {
+    node.replaceWith(...node.data.split(UNSEEN).map((part, i) =>
+      i % 2 ? h("mark", { text: "U+" + (part.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0") }) : part));
+  }
+  return box;
+}

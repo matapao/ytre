@@ -3,7 +3,7 @@
 import { product, w } from "./words.js";
 import { api, apiResponse, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview } from "./api.js";
 import { holdInConversations } from "./chat.js";
-import { byId as $, h, icon, reconcile, timeEl, refreshTimes, timestamp } from "./dom.js";
+import { byId as $, h, icon, notePlaces, reconcile, reveal, settled, timeEl, refreshTimes, timestamp } from "./dom.js";
 import { icons } from "./icons.js";
 const POLL_MS = 2000;
 const ALWAYS = {
@@ -106,6 +106,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         const n = pending.length;
         const label = w("waiting", String(n));
         $("held").setAttribute("aria-label", label);
+        $("chat-drawer").setAttribute("aria-label", title()); // its name where there is no chat with a heading
         const heading = $("held").querySelector(".decided-head");
         if (heading)
             heading.textContent = label;
@@ -136,6 +137,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
             if (!seen.has(id))
                 cache.delete(id);
         $("held").hidden = rest.length === 0 && $("held-error").hidden;
+        notePlaces(els.map(({ el }) => el));
         refreshTimes($("held"));
     }
     function signature(it) {
@@ -152,8 +154,10 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         const service = req.service || req.client || it.node;
         const direction = (box === "outbox" ? [source, service] : [service, source]).join(" → ");
         const head = h("header", { class: "card-head" }, h("div", { class: "card-what" }, h("span", { class: "action action-" + effectClass(req), text: actionOf(req, box) }), h("span", { class: "dot", "aria-hidden": "true", text: "·" }), h("span", { class: "service", text: req.service || req.client || "" })), timeEl(it.created));
+        const beginsFor = req.owner === "shell" && it.node === "cloud_conversation" ? String(req.arguments?.app ?? "") : "";
         const summary = req.discover ? w("cardDiscoverHint", req.service)
-            : req.action === "Ask" ? w("cardAskHint", req.service) : req.summary || req.title || req.node || it.node;
+            : beginsFor ? w("cardCloudHint", beginsFor === "shell" ? product : beginsFor)
+                : req.action === "Ask" ? w("cardAskHint", req.service) : req.summary || req.title || req.node || it.node;
         const flagList = flags.length
             ? h("ul", { class: "flags" + (box === "inbox" ? " prominent" : "") }, flags.map((f) => h("li", { class: "flag " + (f.level === "warn" ? "warn" : "info") }, icon(f.level === "warn" ? icons.warn : icons.info, "flag-icon"), h("span", { text: flagWords(f, req.service) }), f.match && f.code !== "secret" ? h("q", { class: "match", text: f.match }) : null)))
             : null;
@@ -170,7 +174,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         const askedBy = !own && req.askedBy !== self ? req.askedBy : "";
         const chain = Array.isArray(req.chain) && req.chain.length > 1 ? req.chain.join(" → ") : "";
         const meta = [
-            own ? h("span", { text: own }) : where ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
+            own ? h("span", { text: own }) : where && it.app !== "shell" ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
             askedBy ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), askedBy) : null,
             it.node ? h("span", {}, h("span", { class: "k", text: w("cardTool") + " " }), h("code", { text: it.node })) : null,
             chain ? h("span", { title: w("cardChainHint") }, h("span", { class: "k", text: w("cardChain") + " " }), chain) : null,
@@ -179,9 +183,9 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
             req.effect && w("cardEffect", actionOf({ effect: req.effect }, box)), req.digest && w("cardDigest", String(req.digest).slice(0, 12))]
             .filter(Boolean)
             .join(" · ")));
-        const el = h("article", { class: `card ${it.status} ${box}`, "aria-label": `${actionOf(req, box)} ${req.service || ""}: ${summary || ""}`.trim() }, h("p", { class: "card-route", dir: "ltr" }, w(box === "outbox" ? "queueOut" : "queueIn"), " · ", h("bdi", { text: direction })), head, summary ? h("p", { class: "summary", text: summary }) : null, box === "inbox" ? flagList : null, fields, box === "outbox" ? flagList : null, content, meta.length ? h("div", { class: "card-meta small" }, meta) : null, !exactReviewNumbers && req.payload ? h("p", { class: "error-line", role: "alert", text: w("reviewNumbers") }) : null, exact);
+        const el = h("article", { class: `card ${it.status} ${box}`, tabindex: -1, "aria-label": `${actionOf(req, box)} ${req.service || ""}: ${summary || ""}`.trim() }, h("p", { class: "card-route", dir: "ltr" }, w(box === "outbox" ? "queueOut" : "queueIn"), " · ", h("bdi", { text: direction })), head, summary ? h("p", { class: "summary", text: summary }) : null, box === "inbox" ? flagList : null, fields, box === "outbox" ? flagList : null, content, meta.length ? h("div", { class: "card-meta small" }, meta) : null, !exactReviewNumbers && req.payload ? h("p", { class: "error-line", role: "alert", text: w("reviewNumbers") }) : null, exact);
         el.append(actions(it, errLine), errLine);
-        return el;
+        return reveal(el);
     }
     function contentBlock(c) {
         // Keep the reviewed bytes visible. Parsing JSON here can round numbers or collapse repeated keys.
@@ -193,14 +197,13 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         const box = it.box;
         const row = h("div", { class: "card-actions" });
         const decide = (path, body) => async () => {
-            if (working.has(it.id) || !row.isConnected)
+            const article = row.closest("article");
+            if (!article || working.has(it.id) || !settled(article))
                 return;
             working.add(it.id);
-            const article = row.closest("article");
-            const place = article?.parentElement ?? $("held-cards");
-            const next = Math.max(0, [...place.children].findIndex((x) => x === article));
-            if (article)
-                article.inert = true;
+            const place = article.parentElement ?? $("held-cards");
+            const next = Math.max(0, [...place.children].indexOf(article));
+            article.inert = true;
             errLine.hidden = true;
             try {
                 const digest = it.content?.digest ?? it.request?.digest;
@@ -219,15 +222,13 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
             }
             finally {
                 working.delete(it.id);
-                if (article)
-                    article.inert = false;
+                article.inert = false;
             }
             update();
             refocus(place, next);
             void poll();
         };
         const approve = h("button", { class: "button primary", type: "button", onclick: decide("approve", {}) }, w(box === "outbox" ? "remoteApprove" : "cardDeliver"));
-        approve.dataset.primary = "1";
         const reject = h("button", { class: "button", type: "button", onclick: decide("reject", {}) }, w(box === "outbox" ? "remoteDecline" : "cardWithhold"));
         row.append(approve, reject);
         if (box === "inbox" && it.content && !it.request?.discover) {
@@ -308,19 +309,21 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         });
         return details;
     }
-    /** After a decision: the next card where it was, or else the conversation's own field. */
+    /** After a decision: the next card where it was, and not its button, so that a key held down decides nothing more. Or
+     *  else the conversation's own field, or where there is none, the button that closes the panel. */
     function refocus(place, index) {
         if (!visible())
             return;
         const active = document.activeElement;
         if (active && active !== document.body && document.contains(active))
             return;
-        const target = place.children[Math.min(index, place.children.length - 1)];
-        const btn = target?.querySelector("button[data-primary]");
-        if (btn)
-            btn.focus();
-        else
-            (place.closest(".conv")?.querySelector(".composer textarea") ?? $("chat-input")).focus();
+        for (const el of [place.children[Math.min(index, place.children.length - 1)],
+            place.closest(".conv")?.querySelector(".composer textarea"), document.getElementById("chat-input"), $("chat-close")]) {
+            if (el instanceof HTMLElement)
+                el.focus();
+            if (document.activeElement === el)
+                return;
+        }
     }
     return {
         poll,

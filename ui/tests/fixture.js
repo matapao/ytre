@@ -51,6 +51,12 @@ function check(ok, why) {
   if (!ok) throw new Error(why);
 }
 
+// A request is decided only once it has been there for half a second. The page's clock moves on instead of waiting.
+const clock = performance.now.bind(performance);
+let read = 0;
+performance.now = () => clock() + read;
+const afterReading = () => { read += 1000; };
+
 // Wait on queued browser tasks, never on elapsed time.
 function nextTask() {
   return new Promise((done) => {
@@ -191,6 +197,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     ], available: false });
     case "/shell/activity": return json({ items: [
       { at: "2026-01-01", kind: "app", text: "first", what: "installed", with: ["Notes 1.0", "a file"] },
+      { at: "2026-01-01T12:00", kind: "decision", text: "declined", what: "requestDeclined", with: ["mail_send", "the turn (stopped)"] },
       { at: "2026-01-02", kind: "turn", text: "second" },
     ] });
     case storagePath: return json({ folder: "/current", kept: [
@@ -248,7 +255,10 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/catalogue": return json(null);
     case "/boxes": return cards ? json(cards) : json({ error: "offline" }, 503);
     case "/boxes/inbox/approve": return deciding.promise;
-    default: return json({});
+    default: {
+      const [, id, decision] = /^\/boxes\/(\w+)\/(approve|reject)$/.exec(path) ?? [];
+      return json(id ? { id, status: decision === "approve" ? "approved" : "rejected" } : {});
+    }
   }
 };
 
@@ -690,6 +700,11 @@ async function approvals() {
     content: box === "inbox" ? { text: "demo", digest: "b" } : undefined,
   }));
   let open = true;
+  const drawer = query("#chat-drawer");
+  query("#to-chat").click();
+  await until(() => drawer.matches(":modal"), "the panel for requests didn't open");
+  query(".work-activity").click();
+  await until(() => shows("#work-feed"), "requests from elsewhere have no place");
   const boxes = setupBoxes({ visible: () => open, onPending() {}, title: () => w("chat"), isStopped: () => false, appName: (id) => "App " + id.toUpperCase() });
   // An app's own call says the app once, by its name; someone else asking for it is named.
   cards = [["own", "a", "", "a"], ["found", "b", "goal-1", "the person"]].map(([id, app, folder, askedBy]) => ({
@@ -740,6 +755,7 @@ async function approvals() {
   const edit = query("#held .edit-text");
   edit.value = "reviewed";
   deciding = Promise.withResolvers();
+  afterReading();
   query("#held .editor .primary").click();
   await boxes.poll();
   deciding.resolve(json({ error: "refused" }, 409));
@@ -753,7 +769,52 @@ async function approvals() {
   await boxes.poll();
   check(!query("#held").hidden && !query("#held-error").hidden && query("#held-error").textContent === w("cardAuditFailed"),
     "lost the warning about an unsaved decision");
+
+  // A press within half a second of a request coming there was meant for what was there before it: the second of a double
+  // click decides nothing more, and a key held down has no button to press. What would not show is shown by its number.
+  const list = query("#held-cards");
+  const show = async (items, why) => {
+    cards = items;
+    for (let i = 0; i < 20 && list.childElementCount !== items.length; i++) { // a read already on its way has the list before
+      await boxes.poll();
+      await nextTask();
+    }
+    check(list.childElementCount === items.length, why);
+  };
+  const decided = () => requests.filter((r) => /^\/boxes\/(one|two|outbox)\//.test(r.path)).length;
+  const press = () => list.querySelector(".primary").click();
+  const two = ["one", "two"].map((id, i) => ({ id, box: "outbox", status: "pending", created: "2026-01-0" + (i + 1), node: "fixture", app: "a",
+    request: { effect: "write", digest: id, fields: [{ label: "File", value: "invoice\u202egpj.exe" }], payload: {} } }));
+  await show(two, "two requests not shown");
+  check(list.querySelector("dd").textContent === "invoiceU+202Egpj.exe", "a direction override is drawn instead of shown");
+  press();
+  check(!decided(), "a request was decided as it appeared");
+  afterReading();
+  press();
+  await show(two.slice(1), "a decided request is still there");
+  press();
+  check(decided() === 1 && document.activeElement === list.firstElementChild, "a second press decided the next request");
+  afterReading();
+  press();
+  await show([], "the next request couldn't be decided");
+  check(decided() === 2, "the next request wasn't decided");
+  // Without a conversation to go to, as on a device that manages the computer, the keyboard goes to the panel's own button.
+  await show(held.slice(1), "no request shown");
+  const input = query("#chat-input");
+  input.disabled = true;
+  afterReading();
+  press();
+  await show([], "the request is still there");
+  check(document.activeElement === query("#chat-close") && drawer.getAttribute("aria-label") === w("chat"), "the keyboard or the panel's name was lost");
+  input.disabled = false;
+  // The shell's own request is told in the page's language, by the app it is for.
+  await show([{ id: "cloud", box: "outbox", status: "pending", created: "2026-01-01", node: "cloud_conversation", app: "shell",
+    request: { owner: "shell", effect: "write", digest: "c", service: "Fixture", summary: "in English", arguments: { app: "b" }, payload: {} } }], "no request shown");
+  const cloud = list.textContent;
+  check(cloud.includes(w("cardCloudHint", "b")) && !cloud.includes("in English") && !cloud.includes(w("kindApp") + " shell"), "wrong words for a cloud conversation: " + cloud);
+  await show([], "the request is still there");
   open = false;
+  await closeAssistant();
 }
 
 async function storage() {
@@ -1071,6 +1132,7 @@ async function permissionHistory(create, key) {
   const decide = async (card, allow) => {
     const decision = card.querySelector(allow ? ".ask-actions .primary" : ".ask-actions button:nth-of-type(2)");
     check(!decision.disabled, "permission not available");
+    afterReading();
     decision.click();
     await nextTask();
     check(card.isConnected && decision.disabled, "permission settled before its receipt");
@@ -1114,6 +1176,8 @@ async function permissionHistory(create, key) {
   stopping.resolve(json({ error: "stop failed" }, 503));
   await until(() => !chat.els.stop.disabled && root.textContent.includes("stop failed"), "failed Stop hidden");
   await decide(pending, false);
+  arriving.querySelector(".primary").click();
+  check(!arriving.querySelector(".primary").disabled && requests.at(-1).body.id === "d", "a second press decided the next request");
   await decide(arriving, false);
   const text = "**Result** with `code`\n\n- item\n\n```js\nconst n = 1;\n```\n\n[link](https://example.invalid) <img> <script></script>";
   emit({ event: "done", data: { ok: true, text } });
@@ -1163,6 +1227,7 @@ async function dialogue(runtime) {
     return card;
   };
   const reply = async (card, skip = false) => {
+    afterReading();
     card.querySelector(skip ? '.ask-actions button[type="button"]' : ".ask-actions .primary").click();
     emit("call_end", { id: card.dataset.ask, state: skip ? "skipped" : "answered" });
     await until(() => !card.isConnected, runtime + " answer not accepted");
@@ -1243,6 +1308,7 @@ async function dialogue(runtime) {
     const context = decision.getAttribute("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent);
     check(context?.some((text) => text?.includes("POST") && text.includes("api.example.test")), "approval lacks the network destination");
     decision.focus();
+    afterReading();
     decision.click();
     const answer = requests.at(-1);
     check(answer.path === "/shell/turns/answer" && answer.body.id === id && answer.body.result === allow,
@@ -1424,6 +1490,7 @@ async function settings() {
   location.hash = "settings";
   await until(() => query(".activity-text"), "no activity");
   check(query("#activity-list li:last-child .activity-text").textContent === w("act_installed", "Notes 1.0", w("fromFile")), "an installation not told in the page's language");
+  check(query("#activity-list li:nth-child(2) .activity-text").textContent === w("act_requestDeclined", "mail_send", w("byStopped")), "a stopped task's request not told in the page's language");
   check(query(".activity-text").textContent === "second" && query(".activity-item .kind").textContent === w("kindTurn"),
     "wrong activity order or language");
   const input = query("#name-input");
@@ -1469,7 +1536,7 @@ async function settingsPages() {
   check(says(w("remoteTitle")) === [w("overviewOn"), w("overviewApproved", "1"), w("overviewLive", "Kitchen")].join(" · ") &&
     says(w("aiTitle")) === "Chat" && shows("#overview-waiting-block"), "wrong access on the first page");
   await until(() => says(w("connTitle")) === "demo" && says(w("overviewReach")) === w("overviewNone"), "wrong connectors on the first page");
-  check(document.querySelectorAll("#overview-activity .activity-item").length === 2, "latest activity missing");
+  check(document.querySelectorAll("#overview-activity .activity-item").length === 3, "latest activity missing");
   line("Guest").click();
   await until(() => shown().every((p) => p === "devices") && shows("#remote-devices"), "a line did not lead to its page");
   push(state);

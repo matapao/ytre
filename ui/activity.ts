@@ -7,7 +7,7 @@ import { isWord, w } from "./words.js";
 /** Something that happened in the shell (shell.activity). */
 interface ActivityItem {
   at: string;
-  kind: string; // turn | decision | call
+  kind: string; // turn | decision | app
   app?: string;
   folder?: string;
   text: string;
@@ -15,10 +15,11 @@ interface ActivityItem {
   with?: string[];
 }
 
-const KIND_LABEL: Record<string, string> = { turn: w("kindTurn"), decision: w("kindDecision"), call: w("kindCall"), app: w("kindApp") };
+const KIND_LABEL: Record<string, string> = { turn: w("kindTurn"), decision: w("kindDecision"), app: w("kindApp") };
 
 /** The shell's own names for who decided, who worked and where an app came from. */
 const NAMED: Record<string, string> = { approver: w("byYou"), "the app's rule": w("byAppRule"), expired: w("byExpired"),
+  "the turn (stopped)": w("byStopped"), "the turn (no longer waiting)": w("byDone"), "the caller (cancelled)": w("byCaller"),
   "a file": w("fromFile"), Assistant: w("chat"), Creator: w("creator") };
 
 /** What happened, in the page's language. A name this page doesn't know shows the shell's own text. */

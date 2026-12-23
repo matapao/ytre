@@ -2,9 +2,10 @@
 import { api, errorMessage, errorStatus, listIn } from "./api.js";
 import { byId as $, h, refreshTimes, timeEl, timestamp } from "./dom.js";
 import { isWord, w } from "./words.js";
-const KIND_LABEL = { turn: w("kindTurn"), decision: w("kindDecision"), call: w("kindCall"), app: w("kindApp") };
+const KIND_LABEL = { turn: w("kindTurn"), decision: w("kindDecision"), app: w("kindApp") };
 /** The shell's own names for who decided, who worked and where an app came from. */
 const NAMED = { approver: w("byYou"), "the app's rule": w("byAppRule"), expired: w("byExpired"),
+    "the turn (stopped)": w("byStopped"), "the turn (no longer waiting)": w("byDone"), "the caller (cancelled)": w("byCaller"),
     "a file": w("fromFile"), Assistant: w("chat"), Creator: w("creator") };
 /** What happened, in the page's language. A name this page doesn't know shows the shell's own text. */
 function sentence(it) {
