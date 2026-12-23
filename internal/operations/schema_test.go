@@ -82,6 +82,16 @@ func TestParse(t *testing.T) {
 			t.Errorf("accepted %s", bad)
 		}
 	}
+	for schema, said := range map[string]string{
+		``:                           "operations[0]: outputSchema: required",
+		`,"outputSchema":{"type":1}`: "operations[0]: outputSchema/type: ",
+		`,"outputSchema":[]`:         "operations[0]: outputSchema: ",
+	} {
+		_, err := Parse(json.RawMessage(`[{"name":"m","description":"x","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}` + schema + `}]`))
+		if err == nil || !strings.HasPrefix(err.Error(), said) {
+			t.Errorf("%s is refused as %v, not %s…", schema, err, said)
+		}
+	}
 	many := "[" + strings.Repeat(`{"name":"m","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},`, MaxOperations) + "1]"
 	if _, err := Parse(json.RawMessage(many)); err == nil {
 		t.Error("accepted too many")
