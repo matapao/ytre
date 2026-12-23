@@ -1593,10 +1593,10 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		text := words.pairPlain
 		rm.mu.Lock()
 		live := rm.code.accepts(code, via)
-		ready, label := live && rm.code.Approved, rm.code.Label
+		ready, label, sc := live && rm.code.Approved, rm.code.Label, rm.code.scope
 		starts := rm.startsLocked(code, via)
 		if starts != nil {
-			ready, label = true, starts.Label
+			ready, label, sc = true, starts.Label, scope{All: starts.All, Apps: slices.Clone(starts.Apps)}
 		}
 		rm.mu.Unlock()
 		if d := rm.deviceOf(r, deviceHome, via); !live && d != nil && d.Approved {
@@ -1608,13 +1608,16 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		if ready {
 			// Approved as the person made it: the page sends it at once, as
 			// no one may be at the device to.
-			devicePage(w, 200, rm.fill(words.pairReady, label), readyForm(words, code), submitScript)
+			steps, script := rm.trustSteps(words, sc, r.Host, via, true)
+			devicePage(w, 200, rm.fill(words.pairReady, label), readyForm(words, code)+steps, script)
 			return
 		}
+		steps, script := "", ""
 		if live {
 			text = rm.fill(words.pair)
+			steps, script = rm.trustSteps(words, sc, r.Host, via, false)
 		}
-		devicePage(w, 200, text, pairForm(words, code), "")
+		devicePage(w, 200, text, pairForm(words, code)+steps, script)
 	case http.MethodPost:
 		if !web.OriginIsOrAbsent(r, via.origin) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
@@ -1643,6 +1646,32 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+// trustSteps is what a device that comes directly sees instead of the form
+// while its browser doesn't trust this computer's certificate, and the script
+// that finds out. A person can go on past the browser's warning at the home,
+// but an app has an address of its own, and there a browser gives no warning
+// and opens nothing. So the page asks for the address of an app the code
+// reaches. send has the script send the form once it answers.
+func (rm *remote) trustSteps(words deviceWords, sc scope, host string, via deviceRoute, send bool) (steps, script string) {
+	origin := ""
+	if via.direct && via.secure() && sc.GuestView == "" {
+		for _, a := range rm.s.Apps() {
+			if sc.All || slices.Contains(sc.Apps, a.ID) {
+				origin = rm.appOrigin(a.ID, host, via)
+				break
+			}
+		}
+	}
+	if origin == "" {
+		if send {
+			script = submitScript
+		}
+		return "", script
+	}
+	return `<div id="untrusted" hidden>` + words.untrusted + `<p><a href="">` + words.retry + `</a></p></div>`,
+		fmt.Sprintf(trustScript, origin+web.Launch, send)
 }
 
 // newCode is the one-time code, in place of any before: good once, for
@@ -2329,7 +2358,7 @@ func (rm *remote) changeLocked(id string, revision uint64, f func(*remote, *Devi
 
 type deviceWords struct {
 	scan, waiting, pair, pairPlain, pairReady, label, needName, codeLabel, pairButton, badCode, cantOpen string
-	noSession, retry, visitor                                                                            string
+	noSession, retry, visitor, untrusted                                                                 string
 }
 
 // fill puts this computer's and the device's names in words, as text.
@@ -2361,6 +2390,10 @@ func pageWords(r *http.Request) deviceWords {
 			noSession:  "Appen fikk ikke startet en økt. Sjekk at nettleseren tillater informasjonskapsler for " + product + ".",
 			retry:      "Prøv igjen",
 			visitor:    "Skannet enhet {n}",
+			untrusted: "<p><strong>Enheten stoler ikke på sertifikatet fra datamaskinen ennå, så ingen web apper kan åpnes her.</strong></p><ol>" +
+				"<li>Velg <em>Last ned sertifikat</em> på datamaskinen, og send filen til denne enheten, for eksempel med AirDrop.</li>" +
+				"<li>Åpne filen her og installer sertifikatet, bare hvis hele fingeravtrykket er det samme som på datamaskinen. På iPhone og iPad: Innstillinger → Generelt → VPN og enhetsadministrering.</li>" +
+				"<li>På iPhone og iPad slår du det så på under Innstillinger → Generelt → Om → Innstillinger for sertifikattillit.</li></ol>",
 		}
 	}
 	return deviceWords{
@@ -2378,16 +2411,32 @@ func pageWords(r *http.Request) deviceWords {
 		noSession:  "The app couldn’t start a session. Check that the browser allows cookies for " + product + ".",
 		retry:      "Retry",
 		visitor:    "Scanned device {n}",
+		untrusted: "<p><strong>This device doesn’t trust the computer’s certificate yet, so no web app can open here.</strong></p><ol>" +
+			"<li>On the computer, choose <em>Download certificate</em>, and send the file to this device, for example with AirDrop.</li>" +
+			"<li>Open the file here and install the certificate, only if its whole fingerprint is the one on the computer. On iPhone and iPad: Settings → General → VPN &amp; Device Management.</li>" +
+			"<li>On iPhone and iPad, then turn it on under Settings → General → About → Certificate Trust Settings.</li></ol>",
 	}
 }
 
 // The device's pages' scripts, at most one a page: waitScript asks again
 // the moment the person decides (web.Wait), at the home's own address, which
 // is what a home screen would open; submitScript sends the page's
-// form once it is read.
+// form once it is read; trustScript shows the form once the address given
+// answers, or what to do when it doesn't. One that says nothing in 10
+// seconds isn't refused for its certificate.
 const (
 	waitScript   = `history.replaceState(null, "", "/"); new EventSource("` + web.Wait + `").onmessage = () => location.reload();`
 	submitScript = `addEventListener("DOMContentLoaded", () => document.forms[0].submit());`
+	trustScript  = `const asked = Promise.race([fetch(%q, { method: "HEAD", mode: "no-cors", credentials: "omit", cache: "no-store" }).then(() => true, () => false),
+new Promise((late) => setTimeout(() => late(true), 10000))]);
+addEventListener("DOMContentLoaded", async () => {
+const form = document.forms[0], untrusted = document.getElementById("untrusted");
+form.hidden = true;
+const trusted = await asked;
+untrusted.hidden = trusted;
+form.hidden = !trusted;
+if (trusted && %t) form.submit();
+});`
 )
 
 // devicePage is one of the device's own pages: fixed words, and more, the
@@ -2410,6 +2459,7 @@ func devicePage(w http.ResponseWriter, status int, text, more, script string) {
 :root{color-scheme:light dark;--fg:#1d1f24;--muted:#5d6270;--bg:#eef0f4;--card:#fff;--line:#d7dbe3;--accent:#3557d6}
 @media (prefers-color-scheme:dark){:root{--fg:#e9ebf0;--muted:#9aa0ad;--bg:#111317;--card:#1b1e25;--line:#2c313b;--accent:#8ea6ff}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{font:17px/1.5 system-ui,sans-serif;margin:0;padding:12vh 1.25rem 3rem;background:var(--bg);color:var(--fg)}
 main{max-width:30rem;margin:0 auto}
 p{margin:0 0 1.25rem}

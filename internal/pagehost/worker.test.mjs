@@ -35,18 +35,30 @@ function storage() {
   } }
 }
 
-function open(origin) {
+// The browser's Cache Storage, as much of it as is used. What a page of the shell's stored is a list and its files.
+function cached(files) {
+  const all = new Map(files ? [["webapps-kept-1", new Map(Object.entries({ "/.webapps/keep": "{}", ...files }))]] : [])
+  return {
+    all,
+    keys: async () => [...all.keys()],
+    open: async name => ({ match: async path => all.get(name).has(path) ? new Response(all.get(name).get(path)) : undefined }),
+    delete: async name => all.delete(name),
+  }
+}
+
+function open(origin, files) {
   const handlers = {}, shell = { sent: [], answer: () => ({ status: 200 }) }
   const location = new URL("/sw-" + hash + ".js", origin)
-  const self = { addEventListener: (type, handle) => { handlers[type] = handle }, clients: {} }
-  const scope = { self, location, crypto, btoa, atob, TextEncoder, TextDecoder, URL, URLSearchParams, Headers, Response, ReadableStream,
+  const caches = shell.caches = cached(files)
+  const self = { addEventListener: (type, handle) => { handlers[type] = handle }, clients: { matchAll: async () => [] }, location }
+  const scope = { self, location, crypto, btoa, atob, TextEncoder, TextDecoder, URL, URLSearchParams, Headers, Response, ReadableStream, caches,
     indexedDB: storage(), setTimeout, clearTimeout }
   script.runInNewContext(scope)
   scope.exchange = async (url, key, keys, message) => {
     const [head, ...body] = new TextDecoder().decode(message).split("\n")
     const request = { ...JSON.parse(head), body: body.join("\n") }
     shell.sent.push(request)
-    const { status, headers = {} } = shell.answer(request)
+    const { status, headers = {} } = await shell.answer(request)
     return new Response(JSON.stringify({ status, headers })).body
   }
   // The start page's message to the worker, and its answer.
@@ -106,4 +118,61 @@ const link = { n: "c".repeat(34) + ".gateway.example.test", k: "A".repeat(87), h
   other.answer = () => ({ status: 401 })
   const answer = await visit()
   assert.deepEqual([answer.status, answer.headers.get("location")], [303, home + "/#connect"])
+}
+
+// What a device keeps, stored by the shell's own page there, answers for a computer that is away, and for nothing else.
+const away = () => { throw new TypeError("no network") }
+const asks = (url, { mode = "cors", headers = {} } = {}) => ({ url, method: "GET", mode, headers: new Headers(headers), arrayBuffer: async () => new ArrayBuffer(0) })
+{
+  const origin = "https://aabcdefghijklmnopqrstuvwxyz.p.example.test", home = "https://habcdefghijklmnopqrstuvwxyz.p.example.test"
+  const files = { "/apps/demo/": "page", "/apps/demo/a.js": "script" }
+  // Its worker starts anew, with no key: nothing at this address can ask the computer.
+  const app = open(origin, files)
+  const get = async (path, options) => { const res = await app.fetch(asks(origin + path, options)); return res.type === "error" ? "error" : res.text() }
+  assert.equal(await get("/apps/demo/", { mode: "navigate" }), "page")
+  assert.equal(await get("/apps/demo/a.js"), "script")
+  assert.equal(await get("/apps/demo/other.js"), "error")
+  assert.equal(await get("/apps/demo/a.js", { headers: { "X-WebApps-Keep": "1" } }), "error") // asked for to be stored
+  assert.equal(await get("/shell/apps/demo/state", { headers: { Authorization: "Bearer x" } }), "error")
+  assert.match(await get("/", { mode: "navigate" }), /<title>/) // the start page is this script's own
+
+  app.answer = () => ({ status: 303, headers: { location: "/.webapps/launch" } })
+  assert.equal(await app.ask({ link: { ...link, p: "0".repeat(64), b: "1".repeat(64), o: home } }), true)
+  app.answer = () => ({ status: 403 })
+  assert.equal((await app.fetch(asks(origin + "/apps/demo/", { mode: "navigate" }))).status, 403) // the computer's no is its answer
+  // It says no to an app's page and files by sending them to the home.
+  app.answer = () => ({ status: 303, headers: { location: home + "/.webapps/open/demo" } })
+  assert.equal((await app.fetch(asks(origin + "/apps/demo/", { mode: "navigate" }))).status, 403)
+  assert.equal((await app.fetch(asks(origin + "/apps/demo/a.js"))).status, 403)
+  // Any page can open the address to drop at.
+  app.answer = ({ path }) => ({ status: path === "/.webapps/keep" ? 200 : 404 })
+  assert.equal((await app.fetch(asks(origin + "/.webapps/drop", { mode: "navigate" }))).status, 204)
+  assert.equal(app.caches.all.size, 1)
+  app.answer = () => ({ status: 404 })
+  assert.match(await get("/.webapps/drop", { mode: "navigate" }), /webapps:dropped/)
+  assert.equal(app.caches.all.size, 0)
+}
+{
+  const origin = "https://habcdefghijklmnopqrstuvwxyz.p.example.test"
+  const device = open(origin, { "/": "kept home" }), other = open(origin)
+  const code = { ...link, c: "ABCDEFGH" }
+  for (const one of [device, other]) {
+    one.answer = () => ({ status: 303, headers: { location: "/" } })
+    assert.equal(await one.ask({ link: code, label: "" }), true)
+    one.answer = away
+  }
+  assert.equal(await device.ask({ version: true }), "kept")
+  assert.equal(await device.ask({ version: true, code: code.c }), "kept") // a home screen starts with it each time
+  assert.equal(await device.ask({ version: true, code: "ABCDEFGJ" }), false) // a new code is from a computer that is there
+  assert.equal(await other.ask({ version: true }), false)
+  const visit = () => device.fetch(asks(origin + "/.webapps/home", { mode: "navigate" }))
+  assert.equal(await (await visit()).text(), "kept home")
+  device.answer = () => ({ status: 204, headers: { "x-webapps-worker": hash } })
+  assert.equal(await device.ask({ version: true }), hash)
+  device.answer = () => ({ status: 401 })
+  // Its home screen may name an earlier worker, which knows nothing of what is kept: this one stays. A new link chooses.
+  assert.deepEqual([await device.ask({ version: true, code: code.c }), await device.ask({ version: true, code: "ABCDEFGJ" }), await device.ask({ version: true })],
+    [hash, true, true])
+  assert.equal((await visit()).headers.get("location"), origin + "/#connect")
+  assert.equal(device.caches.all.size, 0) // no longer known there, it opens nothing it kept
 }

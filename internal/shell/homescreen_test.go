@@ -179,7 +179,7 @@ func TestHomeScreenDirect(t *testing.T) {
 	if status != 303 || !strings.HasPrefix(pair, web.Pair+"?code=") {
 		t.Fatalf("not sent to pair: %d %s", status, pair)
 	}
-	if status, b, _ := d.read(home, pair, ""); status != 200 || !strings.Contains(b, "document.forms[0].submit()") {
+	if status, b, _ := d.read(home, pair, ""); status != 200 || !strings.Contains(b, "if (trusted && true) form.submit()") {
 		t.Fatalf("it asks: %d %s", status, b)
 	}
 	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}

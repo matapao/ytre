@@ -64,6 +64,13 @@ async function drain(stream) {
   while (!(await reader.read()).done) { /* verify the final record */ }
 }
 
+// What the shell says to a path, for the status and headers alone.
+async function ask(profile, path) {
+  const reply = await request(profile, path, "GET", {}, new Uint8Array())
+  await drain(reply.stream)
+  return reply
+}
+
 // Authenticate the complete pair/enter response before committing a new
 // identity. A bad link or unauthenticated reply cannot replace a saved pin.
 // The answer is true, or what a Home lacks: "name", a code not "used", or a
@@ -146,19 +153,22 @@ self.addEventListener("message", event => {
     if (home && event.data?.version) {
       const saved = await identity()
       if (!saved) return true
-      const reply = await request(saved, "/.webapps/worker", "GET", {}, new Uint8Array())
-      await drain(reply.stream)
+      // The home kept here stands in for a computer that is away, but not for one a new code is from.
+      const here = (!event.data.code || event.data.code === saved.code) && await stored("/")
+      const asked = ask(saved, "/.webapps/worker")
+      const reply = here ? await soon(asked) : await asked
+      if (!reply) return "kept"
       // A pending or forgotten device must still reach the approval or
-      // recovery screen. Its current worker cannot authorize an update.
-      if (reply.status === 401) return true
+      // recovery screen. Its current worker cannot authorize an update. A home screen's address names the worker of the
+      // day it was added: with the code this device has already, it stays on this one, which knows what is kept here.
+      if (reply.status === 401) return event.data.code === saved.code && location.pathname.slice(4, -3) || true
       const hash = reply.headers.get("x-webapps-worker")
       requireOK(reply.status === 204 && /^[\w-]{43}$/.test(hash))
       return hash
     }
     if (!home && event.data?.room) {
       requireOK(active && active.parent === event.data.home)
-      const reply = await request(active, "/.webapps/launch", "GET", {}, new Uint8Array())
-      await drain(reply.stream)
+      const reply = await ask(active, "/.webapps/launch")
       requireOK(reply.status === 302)
       return reply.headers.get("location")
     }
@@ -173,7 +183,7 @@ async function landing() {
   const parent = home ? "'none'" : "https://*." + location.hostname.slice(28)
   return new Response(startPage, {headers:{
     "Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store", "Referrer-Policy":"no-referrer",
-    "Content-Security-Policy":"default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + hash + "'; connect-src 'self'; worker-src 'self'; frame-ancestors " + parent,
+    "Content-Security-Policy":"default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + hash + "'; connect-src 'self'; worker-src 'self'; frame-src https://*." + location.hostname.slice(28) + "; frame-ancestors " + parent,
   }})
 }
 
@@ -231,16 +241,20 @@ async function forward(event, url) {
   // Forgotten, or past its time: the start page has the ways to connect again.
   if (home && navigation && path === "/" && status === 401) {
     await drain(stream)
+    await forget() // and the start page has each app's address drop what it keeps
     return Response.redirect(location.origin + "/#connect", 303)
   }
   headers.set("Cache-Control","no-store")
   if ([301,302,303,307,308].includes(status)) {
     await drain(stream)
     const target = new URL(headers.get("location"), url)
-    requireOK(target.origin === location.origin ||
+    const allowed = target.origin === location.origin ||
       home && path.startsWith("/.webapps/open/") && target.protocol === "https:" &&
       /^a[a-z2-7]{26}$/.test(target.hostname.split(".")[0]) && target.host.slice(27) === location.host.slice(27) &&
-      target.pathname === "/" && !target.search && new URLSearchParams(target.hash.slice(1)).get("o") === location.origin)
+      target.pathname === "/" && !target.search && new URLSearchParams(target.hash.slice(1)).get("o") === location.origin
+    // The shell sends an app's page it refuses to the home, which this page can't go to. It is an answer all the same: an
+    // error would have what is kept here stand in for it.
+    if (!allowed) return new Response(null, {status:403})
     return Response.redirect(target, status)
   }
   if (r.method === "HEAD" || [204,205,304].includes(status)) {
@@ -263,6 +277,10 @@ self.addEventListener("fetch", event => {
     }))
     return
   }
-  // Never retry a failed private request on the static server.
-  event.respondWith(forward(event,url).catch(() => Response.error()))
+  // Never retry a failed private request on the static server. What the person chose to keep on this device answers for a
+  // computer that is away (ui/keep-worker.ts, which is part of this script). The start page is never one of those.
+  const path = home && url.pathname === "/.webapps/home" ? "/" : url.pathname
+  const answered = !home && path === DROP ? drop(appIdentity().then(profile => ask(profile, LISTED)))
+    : url.pathname !== "/" && storable(event.request, path) ? answer(event, path, () => forward(event, url)) : forward(event, url)
+  event.respondWith(answered.catch(() => Response.error()))
 })

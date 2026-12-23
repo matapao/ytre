@@ -85,6 +85,18 @@ assert(reads.every(r => r.status===200 && JSON.parse(r.body).value==="private-ma
 for (const url of ["/shell/apps/other/state","/shell/remote","/shell/seat","/mcp","/oauth/token"]) {
   assert((await app(url,"GET",auth)).status >= 400)
 }
+// What the person chose to keep on the device comes the same way: the page that stores it, and what there is to store.
+assert.equal((await app("/.webapps/keep")).status,404)
+console.log("keep")
+assert(await next())
+const list = JSON.parse((await app("/.webapps/keep")).body)
+assert.equal(list.files["/apps/demo/"],"/apps/demo/index.html")
+assert.equal((await app("/.webapps/keeping")).status,200)
+assert.notEqual((await request(pass,stranger)("/.webapps/keep")).status,200)
+const [kept] = JSON.parse((await main("/shell/apps","GET",{authorization:"Bearer "+seat.token})).body).apps
+assert.deepEqual([kept.keep.origin,kept.keep.build],[pass.origin,list.build])
+const homeList = JSON.parse((await main("/.webapps/keep")).body)
+assert.equal(homeList.apps[0].page,pass.origin+"/apps/demo/")
 console.log("forget")
 assert(await next())
 assert.equal((await main("/shell/seat")).status,401)

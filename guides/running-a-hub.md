@@ -14,7 +14,7 @@ A hub is made in one of two ways, and an installer follows the hub it is built f
 | Before it connects, a device | installs the computer’s own certificate | opens a page from the page host |
 | What the device sends | passes the data gateway unread | is encrypted in the browser, and passes the control gateway unread |
 | It needs | a private network between the servers, such as a VPN | another domain, for people’s pages, and a [page host](../cmd/pagehost/README.md) |
-| It has no | | web apps kept on a device, or public home |
+| It has no | | public home |
 
 Either way, the control gateway can read what AI chats send and get.
 

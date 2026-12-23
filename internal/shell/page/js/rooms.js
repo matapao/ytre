@@ -862,9 +862,10 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
     this.members = [];
     this.leader = 0;
 };
-/** Whether this page can seal a room: Web Crypto needs https. */
+/** Whether this page can seal a room: a browser has Web Crypto only for a page that nobody on the way can change, over
+ *  HTTPS or from this computer. */
 export function canSeal() {
-    return !!crypto.subtle && location.protocol === "https:";
+    return !!crypto.subtle;
 }
 /** Connect to this app's rooms with the same transport security as the page. */
 export async function connect(o = {}) {

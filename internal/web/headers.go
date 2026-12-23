@@ -105,12 +105,12 @@ func SignInPage(h http.Header, style string, postsTo ...string) {
 }
 
 // DevicePage: a page with its own style, which posts to its own origin, with
-// the framing the answer has. With a nonce, its one script runs and connects
-// to its own origin, and may frame a page of any HTTPS one.
+// the framing the answer has. With a nonce, its one script runs, connects to
+// its own origin and any HTTPS one, and may frame a page of any HTTPS one.
 func DevicePage(h http.Header, nonce string) {
 	csp := "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; " + h.Get(policy)
 	if nonce != "" {
-		csp += "; script-src 'nonce-" + nonce + "'; connect-src 'self'; frame-src https:"
+		csp += "; script-src 'nonce-" + nonce + "'; connect-src 'self' https:; frame-src https:"
 	}
 	h.Set(policy, csp)
 }

@@ -72,7 +72,10 @@ export function store(): Promise<string> {
       }
     }
     for (const old of await stores()) if (old !== name) await caches.delete(old);
-    await navigator.serviceWorker.register(WORKER, { scope: "/" });
+    // At an address of the page host, its worker answers with what is stored here.
+    if (!navigator.serviceWorker.controller?.scriptURL.startsWith(location.origin + "/sw-")) {
+      await navigator.serviceWorker.register(WORKER, { scope: "/" });
+    }
     return list.build;
   });
 }

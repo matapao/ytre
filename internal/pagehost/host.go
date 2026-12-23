@@ -29,6 +29,12 @@ var qrJS string
 //go:embed scan.js
 var scanJS string
 
+// Compiled from ui/keep-worker.ts: what a device keeps answers for a computer
+// that is away, here as at an address of the shell's own.
+//
+//go:embed keep-worker.js
+var keepJS string
+
 // The reader of QR codes as one value in the page's own script, the only one
 // its policy lets run.
 var reader = "(() => {\n" + strings.ReplaceAll(qrJS, "\nexport ", "\n") +
@@ -49,7 +55,7 @@ var workerPath = "/sw-" + WorkerHash() + ".js"
 func buildWorker() string {
 	start, _ := json.Marshal(index)
 	return "const startPage = " + string(start) + ";\n" +
-		channel.ClientJS + "\n" + script
+		channel.ClientJS + "\n" + keepJS + "\n" + script
 }
 
 func sum(s string, alphabet *base64.Encoding) string {
@@ -115,7 +121,7 @@ func WithArchive(pages, gateway string, dir fs.FS) (http.Handler, error) {
 	}
 	_, rest, _ := strings.Cut(index, "<script>")
 	js, _, _ := strings.Cut(rest, "</script>")
-	policy := "default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'sha256-" + sum(js, base64.StdEncoding) + "'; style-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; frame-ancestors "
+	policy := "default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'sha256-" + sum(js, base64.StdEncoding) + "'; style-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; frame-src https://*." + pages + "; frame-ancestors "
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Referrer-Policy", "no-referrer")

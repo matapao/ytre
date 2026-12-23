@@ -40,9 +40,8 @@ const (
 func (d *Device) keeps(app string) bool { return d.reaches(app) && slices.Contains(d.Keep, app) }
 
 // canKeep says whether a device can keep anything, the way it came: its
-// browser stores only for an HTTPS address, and the page host's worker
-// already has a wrapped one's.
-func (via deviceRoute) canKeep() bool { return via.secure() && via.proof == "" }
+// browser stores only for an HTTPS address.
+func (via deviceRoute) canKeep() bool { return via.secure() }
 
 // keepList is the whole of what a device keeps at one address: where each
 // path's file is, by the path a page asks for.

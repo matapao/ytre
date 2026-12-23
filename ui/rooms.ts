@@ -1007,9 +1007,10 @@ export class Rooms {
   }
 }
 
-/** Whether this page can seal a room: Web Crypto needs https. */
+/** Whether this page can seal a room: a browser has Web Crypto only for a page that nobody on the way can change, over
+ *  HTTPS or from this computer. */
 export function canSeal(): boolean {
-  return !!crypto.subtle && location.protocol === "https:";
+  return !!crypto.subtle;
 }
 
 /** Connect to this app's rooms with the same transport security as the page. */

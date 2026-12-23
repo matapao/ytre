@@ -18,7 +18,7 @@ class Parameters extends URLSearchParams {
 }
 
 // takes is what the worker says of the link's code from a device of this name. sees is the code before the camera.
-async function open(from, to, { bytes = to, link, fragment, active = false, asleep = false, language = "en", takes = () => true, sees } = {}) {
+async function open(from, to, { bytes = to, link, fragment, active = false, asleep = false, keeps = false, kept, language = "en", takes = () => true, sees } = {}) {
   const events = [], names = []
   const sw = new EventTarget()
   function control(worker) {
@@ -33,7 +33,7 @@ async function open(from, to, { bytes = to, link, fragment, active = false, asle
         events.push([data.version ? "version" : data.claim ? "claim" : "start", scriptURL])
         if (data.claim) control(this)
         if (data.link?.c) names.push(data.label)
-        port.postMessage(data.version ? !asleep && digest(to) : !data.link?.c || takes(data.label))
+        port.postMessage(data.version ? (keeps ? "kept" : !asleep && digest(to)) : !data.link?.c || takes(data.label))
       },
     }
   }
@@ -62,7 +62,11 @@ async function open(from, to, { bytes = to, link, fragment, active = false, asle
   const track = { stop() { events.push(["camera off"]) } }
   const video = { hidden: true, play() {}, videoWidth: 640, videoHeight: 480 }
   const canvas = { getContext: () => ({ drawImage() {}, getImageData: (x, y, width, height) => ({ data: picture(sees, width, height) }) }) }
+  const notes = new Map(kept ? [["webapps-kept", JSON.stringify(kept.places)]] : []), heard = []
   await loader.runInNewContext({
+    caches: self.caches = { keys: async () => kept?.home ? ["webapps-kept-1"] : [] },
+    localStorage: { getItem: key => notes.get(key) ?? null, setItem: (key, value) => { notes.set(key, value) } },
+    addEventListener: (type, hear) => { if (type === "message") heard.push(hear) },
     self, top: self, location, crypto, btoa, URL, URLSearchParams: Parameters, MessageChannel, setTimeout, clearTimeout,
     navigator: { serviceWorker: sw, language, mediaDevices: sees !== undefined && { getUserMedia: async () => {
       if (!sees) throw new Error("not allowed")
@@ -70,13 +74,17 @@ async function open(from, to, { bytes = to, link, fragment, active = false, asle
     } } },
     matchMedia: () => ({ matches: true }), Uint8ClampedArray, TextDecoder,
     history: { replaceState(state, title, to) { location.hash = to.slice(1) } },
-    document: { documentElement: {}, createElement: () => canvas, querySelector: selector => ({ form, video, "#status": status, "#act": act })[selector] ?? name },
+    document: { documentElement: {}, body: { append: frame => {
+      events.push(["frame", frame.src])
+      for (const hear of heard) hear({ data: "webapps:dropped", origin: new URL(frame.src).origin })
+    } }, createElement: name => name === "iframe" ? {} : canvas, querySelector: selector => ({ form, video, "#status": status, "#act": act })[selector] ?? name },
     fetch(path, options) {
       events.push(["fetch", path, options.credentials, options.cache, options.redirect, options.referrerPolicy])
       return new Response(bytes)
     },
   })
-  return { events, names, form, act, video, left: left.promise, said: () => status.textContent, status: status.textContent, submit(value) {
+  await new Promise(setImmediate)
+  return { events, notes, names, form, act, video, left: left.promise, said: () => status.textContent, status: status.textContent, submit(value) {
     name.value = value
     form.onsubmit({ preventDefault() {} })
     return left.promise
@@ -171,4 +179,17 @@ const paired = [preflight(b), ["register", b, "none"], ["controllerchange", b], 
     await submit(" My phone ")
     assert.deepEqual([events, names], [[...paired, ["start", b], home], ["", "My phone"]])
   }
+}
+
+// Its computer is away, and the device keeps a home of its own: that opens, where it was to go.
+assert.deepEqual(await steps(current, current, { keeps: true }), [["version", b], resume])
+assert.deepEqual(await steps(current, current, { keeps: true, link: digest(current) }), [["version", b], ["navigate", "/.webapps/home"]])
+
+// No longer known, it has each app's address drop what it keeps, once the worker has dropped the home's.
+{
+  const places = { a: { origin: "https://a1.p.example.test", build: "1" }, b: { origin: "https://a2.p.example.test", build: "1" } }
+  const gone = await open(current, current, { fragment: "connect", kept: { places } })
+  assert.deepEqual(gone.events, [["frame", "https://a1.p.example.test/.webapps/drop"], ["frame", "https://a2.p.example.test/.webapps/drop"]])
+  assert.equal(gone.notes.get("webapps-kept"), "{}")
+  assert.deepEqual((await open(current, current, { fragment: "connect", kept: { places, home: true } })).events, [])
 }
