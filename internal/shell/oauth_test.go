@@ -36,6 +36,7 @@ type provider struct {
 	forms     []url.Values
 	auths     []string
 	refused   bool
+	revoked   []string // each revocation: its Basic credentials, header and form
 }
 
 func newProvider(t *testing.T) *provider {
@@ -61,6 +62,13 @@ func newProvider(t *testing.T) *provider {
 		}
 		p.tokens++
 		writeJSON(w, 200, map[string]any{"access_token": fmt.Sprintf("tok-%d", p.tokens), "refresh_token": "ref", "expires_in": 3600})
+	})
+	mux.HandleFunc("/revoke", func(_ http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		u, pw, _ := r.BasicAuth()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.revoked = append(p.revoked, u+":"+pw+" "+r.Header.Get("X-Sub")+" "+r.PostForm.Encode())
 	})
 	mux.HandleFunc("/session", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -653,15 +661,22 @@ func TestSignOutCancelsRefresh(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var once sync.Once
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	revoked := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/revoke" {
+			revoked <- r.PostFormValue("token")
+			<-release
+			return
+		}
 		once.Do(func() { close(started) })
 		<-release
-		writeJSON(w, 200, map[string]string{"access_token": "late-token"})
+		writeJSON(w, 200, map[string]string{"access_token": "late-token", "refresh_token": "late-refresh"})
 	}))
 	defer server.Close()
 	resume := sync.OnceFunc(func() { close(release) })
 	defer resume()
-	e.connect(t, map[string]any{"authorizationUrl": server.URL + "/auth", "tokenUrl": server.URL + "/token", "clientId": "public"}, server.URL)
+	e.connect(t, map[string]any{"authorizationUrl": server.URL + "/auth", "tokenUrl": server.URL + "/token", "revocationUrl": server.URL + "/revoke",
+		"clientId": "public"}, server.URL)
 	r := e.s.registry
 	const key = "demo.acct"
 	r.mu.Lock()
@@ -688,6 +703,148 @@ func TestSignOutCancelsRefresh(t *testing.T) {
 	}
 	if e.view(t).SignedIn {
 		t.Fatal("signed in again after sign-out")
+	}
+	r.work.Wait()
+	close(revoked)
+	if first, late := <-revoked, <-revoked; first != "test-refresh" || late != "late-refresh" {
+		t.Errorf("ended %q, and %q that came late", first, late)
+	}
+}
+
+// signIn signs demo's connector in as the person does in their browser.
+func (e *shellEnv) signIn(t *testing.T) {
+	t.Helper()
+	page, err := e.s.registry.SignIn(t.Context(), "demo", "acct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, page, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if !e.view(t).SignedIn {
+		t.Fatalf("not signed in: %d", res.StatusCode)
+	}
+}
+
+// revocations are those the service got, once all that were sent are done.
+func (e *shellEnv) revocations(p *provider) []string {
+	e.s.registry.work.Wait()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	got := p.revoked
+	p.revoked = nil
+	return got
+}
+
+// A connector that loses its sign-in has the service end it, as the client
+// that signed in. Signing in again ends none: a service may count both as one.
+func TestLostSignInIsRevoked(t *testing.T) {
+	for tokenAuth, want := range map[string]string{
+		"post":  ": S client_id=app-1&client_secret=s%26cret&token=ref",
+		"basic": "app-1:s%26cret S token=ref",
+		"none":  ": S client_id=app-1&token=ref",
+	} {
+		t.Run(tokenAuth, func(t *testing.T) {
+			e, p := newShell(t), newProvider(t)
+			auth := map[string]any{"authorizationUrl": p.URL + "/authorize", "tokenUrl": p.URL + "/token", "revocationUrl": p.URL + "/revoke",
+				"clientId": "{client_id}", "clientSecret": "client_secret", "tokenAuth": tokenAuth, "tokenHeaders": map[string]string{"X-Sub": "{sub}"}}
+			inputs := map[string]string{"client_id": "app-1", "client_secret": "s&cret", "sub": "S"}
+			r := e.s.registry
+			for name, lose := range map[string]func() error{
+				"signout": func() error { _, err := r.Change("demo", "acct", "signout", nil, nil); return err },
+				"remove":  func() error { _, err := r.Change("demo", "acct", "remove", nil, nil); return err },
+				"inputs": func() error {
+					_, err := r.Change("demo", "acct", "inputs", map[string]string{"client_id": "app-2"}, nil)
+					return err
+				},
+				"another recipe": func() error {
+					e.connect(t, map[string]any{"grant": "client", "tokenUrl": p.URL + "/token"}, p.URL)
+					return nil
+				},
+				"signout, not saved": func() error {
+					in := func(file string) {
+						r.mu.Lock()
+						defer r.mu.Unlock()
+						r.file = file
+					}
+					defer in(r.file)
+					in(filepath.Join(t.TempDir(), "missing", "registry.json"))
+					if _, err := r.Change("demo", "acct", "signout", nil, nil); err == nil {
+						return errors.New("saved where there is no folder")
+					}
+					return nil
+				},
+			} {
+				e.connect(t, auth, p.URL)
+				if _, err := r.Change("demo", "acct", "inputs", inputs, nil); err != nil {
+					t.Fatal(err)
+				}
+				e.signIn(t)
+				e.signIn(t)
+				if _, err := r.Change("demo", "acct", "disable", nil, nil); err != nil {
+					t.Fatal(err)
+				}
+				if got := e.revocations(p); len(got) != 0 {
+					t.Errorf("%s: revoked while signed in: %q", name, got)
+				}
+				if err := lose(); err != nil {
+					t.Fatal(err)
+				}
+				if got := e.revocations(p); len(got) != 1 || got[0] != want {
+					t.Errorf("%s: revoked %q, not %q", name, got, want)
+				}
+			}
+		})
+	}
+}
+
+// Only what the service gave is ended: not a refresh token the person gave,
+// nor a sign-in while another connector is signed in with the same client.
+func TestRevokesNothingElse(t *testing.T) {
+	e, p := newShell(t), newProvider(t)
+	r := e.s.registry
+	auth := map[string]any{"grant": "refresh", "tokenUrl": p.URL + "/token", "revocationUrl": p.URL + "/revoke", "clientId": "app", "refreshToken": "own"}
+	for own, want := range map[string]string{"ref": "token=tok-", "used": "token=ref"} {
+		e.connect(t, auth, p.URL)
+		if _, err := r.Change("demo", "acct", "inputs", map[string]string{"own": own}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.callMe(t); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Change("demo", "acct", "remove", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.revocations(p); len(got) != 1 || !strings.Contains(got[0], want) {
+			t.Errorf("given %q, revoked %q", own, got)
+		}
+	}
+
+	auth = map[string]any{"authorizationUrl": p.URL + "/authorize", "tokenUrl": p.URL + "/token", "revocationUrl": p.URL + "/revoke", "clientId": "app"}
+	e.connect(t, auth, p.URL)
+	e.signIn(t)
+	r.mu.Lock()
+	same := r.conns["demo.acct"].Auth
+	r.mu.Unlock()
+	if _, err := r.Put(&connection{App: "demo", ID: "other", Kind: "http", BaseURL: p.URL, Auth: same}); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.conns["demo.other"].Token = &token{Access: "tok"}
+	r.mu.Unlock()
+	for i, id := range []string{"other", "acct"} {
+		if _, err := r.Change("demo", id, "signout", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.revocations(p); len(got) != i {
+			t.Errorf("signing %s out revoked %q", id, got)
+		}
 	}
 }
 
@@ -735,7 +892,7 @@ func TestTokenRequestsUseSeparateConnections(t *testing.T) {
 	defer func() { authTransport = old }()
 	defer provider.Close()
 
-	r := new(registry)
+	r := &registry{ctx: t.Context()}
 	login := &connection{App: "a", ID: "acct", Auth: &authSpec{Grant: "login", TokenURL: provider.URL, TokenField: "access_token"}}
 	if _, err := r.fetchToken(t.Context(), login, nil); err != nil {
 		t.Fatal(err)

@@ -595,9 +595,15 @@ func (c *connection) validID() bool {
 }
 
 // Only the saved generation can grant access. A failed graph replacement
-// leaves the old graph intact and restores the prior registry on disk.
+// leaves the old graph intact and restores the prior registry on disk. A
+// sign-in the connection has no more ends at its service too.
 func (r *registry) commit(key string, next *connection, place bool) error {
 	old := r.conns[key]
+	defer func() {
+		if cur := r.conns[key]; cur == nil || cur.Token == nil {
+			r.revoke(old)
+		}
+	}()
 	set := func(c *connection) {
 		if c == nil {
 			delete(r.conns, key)
@@ -823,9 +829,6 @@ func (r *registry) change(app, id, action string, values map[string]string, meta
 	if err := r.commit(key, &c, action != "meta"); err != nil {
 		return connView{}, err
 	}
-	if action == "signout" {
-		r.revoke(old)
-	}
 	if expected != nil {
 		// Settings also changes connections registered by an app. Its
 		// response must hide the same address details as the list.
@@ -907,7 +910,7 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 			connectionReply(w, map[string]string{"url": u}, err)
 			return
 		}
-		v, err := r.Change(req.PathValue("app"), req.PathValue("id"), action, values, meta) //nolint:contextcheck // held calls outlive the HTTP request and have independent timeouts
+		v, err := r.Change(req.PathValue("app"), req.PathValue("id"), action, values, meta)
 		connectionReply(w, v, err)
 	})))
 }

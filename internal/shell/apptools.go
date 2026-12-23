@@ -188,8 +188,9 @@ Its connections: services a turn uses as tools, whose keys and sign-in {product}
   a web API. nodes are its calls by name: {"title", "description", "inputSchema", "annotations"?: {"readOnlyHint": true},
   "behind": {"call": {"method", "path": "/orders/{id}", "query": [arguments sent there; the rest go in the body]}}}.
   Where headers, base_url and auth say {name}, {product} fills in the input of that name. auth is how it signs in with
-  OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
-- POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, signin (gives the address to open),
+  OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "revocationUrl"?: asked to end a sign-in that is lost here,
+  "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
+- POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, signin (gives the address to open), signout,
   headers {"headers"}, inputs {"inputs"}. {product} keeps these values and never shows them back.
 - In the list, signedIn says whether a connection with auth is signed in, signingIn that the person is doing it now, and
   signInError why it failed or ended.

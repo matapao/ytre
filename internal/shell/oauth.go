@@ -180,6 +180,10 @@ func (r *registry) renewed(c *connection, got *token, err error) (*token, error)
 	}
 	cur := r.conns[c.client()]
 	if cur == nil || cur.Generation != c.Generation {
+		if !refused && (cur == nil || cur.Token == nil) {
+			c.Token = got
+			r.revoke(c)
+		}
 		return nil, errChanged
 	}
 	if refused {
@@ -735,33 +739,63 @@ func (r *registry) exchange(ctx context.Context, c *connection, s *signIn, code 
 	return tokenOf(t, err, c.Auth.TokenTTL)
 }
 
-// revoke tells the provider to end the previously saved session
-// where the recipe names where.
+// signsInAs names the client the connection signs in with, and where.
+func (c *connection) signsInAs() string {
+	at, _ := c.fill(c.Auth.TokenURL)
+	id, _ := c.fill(c.Auth.ClientID)
+	return at + " " + id
+}
+
+// revoke asks the service to end c's sign-in, where the recipe says where, as
+// the client that signed in. Nobody waits for the answer, which changes
+// nothing here. It isn't asked while another connection is signed in with the
+// same client: a service may count both as one and end that one too. The
+// caller holds the lock.
 func (r *registry) revoke(c *connection) {
-	tok, a := c.Token, c.Auth
-	if tok == nil || a == nil || a.RevocationURL == "" {
+	if c == nil || c.Token == nil || c.Auth == nil || c.Auth.RevocationURL == "" || r.ctx.Err() != nil {
 		return
 	}
-	cp := *c
-	cp.Inputs = maps.Clone(c.Inputs)
-	go func() {
-		which := tok.Refresh
-		if which == "" {
-			which = tok.Access
+	which := c.Token.Refresh
+	if which == "" || which == c.Inputs[c.Auth.RefreshToken] { // the person's own, which the service never gave here
+		which = c.Token.Access
+	}
+	if which == "" {
+		return
+	}
+	for key, other := range r.conns {
+		if key != c.client() && other.Auth != nil && other.signedIn() && other.signsInAs() == c.signsInAs() {
+			return
 		}
-		form := url.Values{"token": {which}}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if u, err := signInAddress(&cp, a.RevocationURL); err == nil {
-			if id, err := filled(&cp, a.ClientID); err == nil && a.TokenAuth != "basic" {
-				form.Set("client_id", id)
-			}
-			req, err := http.NewRequestWithContext(ctx, "POST", u, strings.NewReader(form.Encode()))
-			if err != nil {
-				return
-			}
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			_, _, _ = send(req)
+	}
+	r.work.Go(func() { c.askToEnd(r.ctx, which) })
+}
+
+// askToEnd sends the request that revoke decided on. It is finished when the
+// shell stops in the meantime.
+func (c *connection) askToEnd(ctx context.Context, which string) {
+	at, err := signInAddress(c, c.Auth.RevocationURL)
+	if err != nil {
+		return
+	}
+	conf, _, ctx, err := oauthOf(context.WithoutCancel(ctx), c)
+	if err != nil {
+		return
+	}
+	form, basic := url.Values{"token": {which}}, conf.Endpoint.AuthStyle == oauth2.AuthStyleInHeader
+	for k, v := range map[string]string{"client_id": conf.ClientID, "client_secret": conf.ClientSecret} {
+		if v != "" && !basic {
+			form.Set(k, v)
 		}
-	}()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, at, strings.NewReader(form.Encode()))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if basic {
+		req.SetBasicAuth(url.QueryEscape(conf.ClientID), url.QueryEscape(conf.ClientSecret))
+	}
+	if res, err := oauth2.NewClient(ctx, nil).Do(req); err == nil {
+		_ = res.Body.Close()
+	}
 }

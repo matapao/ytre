@@ -361,7 +361,7 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 			writeJSON(w, 400, map[string]any{"error": "unknown change " + action})
 			return
 		}
-		v, err := r.change(owner, id, action, values, nil, &body.Revision) //nolint:contextcheck // held calls outlive the HTTP request and have independent timeouts
+		v, err := r.change(owner, id, action, values, nil, &body.Revision)
 		connectionReply(w, v, err)
 	})))
 }
