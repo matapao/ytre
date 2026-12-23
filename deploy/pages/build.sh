@@ -28,6 +28,7 @@ inputs=$(build_go list -mod=readonly -buildvcs=false -deps \
   -f '{{if not .Standard}}{{.ImportPath}}:{{join .EmbedFiles " "}}{{end}}' ./cmd/pagehost)
 if [ "$inputs" != 'github.com/matapao/indre/x/reach:
 github.com/matapao/ytre/internal/channel:client.js mlkem.js
+github.com/matapao/ytre/internal/jsonutil:
 github.com/matapao/ytre/internal/identity:ytre.json
 github.com/matapao/ytre/internal/pagehost:index.html worker.js
 github.com/matapao/ytre/cmd/pagehost:' ]; then
