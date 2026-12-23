@@ -165,11 +165,17 @@ Actions and optional work
 - GET /shell/work returns {available}. POST /shell/work gives a task to an agent runtime on the person's computer, with
   {"description":text, "context"?:[text, which the driver reads as "Context item 1:", "Context item 2:" and so on],
    "label"?:text, "destination"?:text, "folder"?:folder ("none" for temporary), "thread"?:earlier session in this folder,
-   "resources"?:[tool names], "actions"?:[{"name","description","input":JSON Schema}],
-   "operations"?:[names of its declared operations],
+   "files"?:[{"path": of a file in the folder, named to the driver}],
+   "resources"?:[tool names], "skipUnavailable"?:true to start without those that are gone, which "turn" then names,
+   "actions"?:[{"name","description","input":JSON Schema}], "operations"?:[names of its declared operations],
+   "route"?:{"entry":id, "mostAsks"?:number, "nodes":[{"id", "title"?, "description"?, "context"?:[text], "exports"?:[the
+   tools, actions and nodes it uses], "answer"?:true, "input"?:JSON Schema}]}: the entry node does the task, and asks each
+   node with "answer" as a tool named by its id,
    "keep"?:true to continue when the page closes}. The shell binds the app, and the person's Settings choose the driver. "work-chat" is reserved.
+  With "choice":{"options":[{"id","title","detail"?}]} and the description alone, done's text is {"id","reason"?} as JSON.
   This returns a Server-Sent Events stream. Requests to services still go through the outbox and inbox.
-  Events: turn {turn}, session {session}, activity {text: a line the driver says, or "Using" and a tool's name},
+  Events: turn {turn, unavailable?}, session {session}, ask {state, node, ask}: a node asked, activity {text: a line the driver says, "Using" and the name of one of these
+  tools, "Running a command" or "Using a tool"},
   tool {name}, call {id, name, arguments}: a function the page answers with POST /shell/turns/answer {"id", "result"}
   or {"id", "error"}; done {ok, text, error?, session?, cancelled?}.
 - GET /shell/turns?app=<id>: its turns. GET /shell/turns?turn=<turn>&after=<event id>: one's stream again.

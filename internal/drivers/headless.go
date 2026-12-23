@@ -6,9 +6,11 @@ package drivers
 // loopback, with the turn's token in a header Claude Code reads from the run's
 // MCP config file, or in an environment variable Codex is told the name of, so
 // the token never appears on the command line; ytre's tools allowed without
-// asking; its permission tool, instructions, model and session. Everything
-// else comes from the person's own config for the driver. The run's files are
-// in ytre's data folder (Files), and go with the run.
+// asking, and waited for as long as the turn may last; its permission tool,
+// instructions, model and session. Everything else comes from the person's own
+// config for the driver, and none of it from the folder the turn works in,
+// which an app or an earlier turn may have written. The run's files are in
+// ytre's data folder (Files), and go with the run.
 
 import (
 	"bufio"
@@ -23,13 +25,19 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/textutil"
 )
 
-// TokenVariable is the environment variable a driver finds the turn's token in.
+// TurnLife is the longest a turn runs, and so the longest a driver waits for
+// one of ytre's tools: ytre itself says when nobody answers.
+const TurnLife = 3 * time.Hour
+
+// TokenVariable is the environment variable Codex finds the turn's token in.
 const TokenVariable = "YTRE_TURN_TOKEN" //nolint:gosec // G101: the name of the variable, not a credential
 
 // hosted is Claude Code's own ways to publish a page on its maker's site: a turn's
@@ -92,11 +100,17 @@ func (h Headless) args(files string) ([]string, error) {
 		args := []string{"exec", "--json", "--skip-git-repo-check",
 			"-c", "mcp_servers.webapps.url=" + h.MCPURL,
 			"-c", "mcp_servers.webapps.bearer_token_env_var=" + TokenVariable,
-			"-c", "mcp_servers.webapps.default_tools_approval_mode=approve"}
-		if h.Edits && runtime.GOOS != "windows" {
-			// Its own sandbox confines what it writes to the folder and the temporary ones. On Windows that sandbox
-			// runs no command until the person has chosen its kind, so there their own config decides.
-			args = append(args, "-s", "workspace-write")
+			"-c", "mcp_servers.webapps.default_tools_approval_mode=approve",
+			"-c", "mcp_servers.webapps.tool_timeout_sec=" + strconv.Itoa(int(TurnLife.Seconds())),
+			"-c", "project_doc_max_bytes=0"} // no AGENTS.md of the folder's
+		if runtime.GOOS != "windows" {
+			// Its own sandbox confines what it writes to the folder and the temporary ones, or to nothing. On Windows
+			// that sandbox runs no command until the person has chosen its kind, so there their own config decides.
+			sandbox := "read-only"
+			if h.Edits {
+				sandbox = "workspace-write"
+			}
+			args = append(args, "-s", sandbox)
 		}
 		if h.Model != "" {
 			args = append(args, "-m", h.Model)
@@ -110,7 +124,8 @@ func (h Headless) args(files string) ([]string, error) {
 		if err := os.WriteFile(mcpFile, h.mcpConfig(h.Token), 0o600); err != nil {
 			return nil, err
 		}
-		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps"}
+		// The person's own settings: no CLAUDE.md, .claude or .mcp.json of the folder's.
+		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--mcp-config", mcpFile, "--allowedTools", "mcp__webapps"}
 		if h.Edits {
 			args = append(args, "Edit(./**)") // every tool of its own that writes files, in the folder it works in
 		}
@@ -141,7 +156,8 @@ func (h Headless) args(files string) ([]string, error) {
 
 // mcpConfig is Claude Code's MCP config with ytre's server, for token.
 func (h Headless) mcpConfig(token string) []byte {
-	server := map[string]any{"type": "http", "url": h.MCPURL, "headers": map[string]string{"Authorization": "Bearer " + token}}
+	server := map[string]any{"type": "http", "url": h.MCPURL, "headers": map[string]string{"Authorization": "Bearer " + token},
+		"timeout": TurnLife.Milliseconds()}
 	cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"webapps": server}})
 	return cfg
 }
@@ -214,9 +230,9 @@ func (h Headless) once(ctx context.Context, files string, maxEvent int, said *la
 		return Result{Err: "The driver can't start: " + err.Error()}
 	}
 	cmd.Stdin = strings.NewReader(h.input())
-	token := h.Token
-	if Cloud(h.Driver.Kind) {
-		token = "" // it is in the message, and none of ytre's own goes along
+	token := "" // in every command the program runs: only for the one that reads it there
+	if h.Driver.Kind == "codex" {
+		token = h.Token
 	}
 	cmd.Env = withEnv(cmd.Env, TokenVariable, token)
 	if said != nil {
@@ -314,6 +330,19 @@ func withoutDirectives(said string) string {
 	return strings.TrimSpace(directive.ReplaceAllString(said, ""))
 }
 
+// usingTool is what an app hears of a tool its turn uses: one of ytre's by its
+// name, which is the turn's own, and any other alike from every driver, as its
+// name would say which one answers, or what the person connected there.
+func usingTool(name string) string {
+	if tool, ok := strings.CutPrefix(name, "mcp__webapps__"); ok {
+		return "Using " + tool
+	}
+	if name == "Bash" {
+		return "Running a command"
+	}
+	return "Using a tool"
+}
+
 // readEvent reads one line of a runtime's JSON events.
 func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 	say := func(s string) {
@@ -331,9 +360,9 @@ func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 		case "item.started":
 			switch str(item, "type") {
 			case "command_execution":
-				say("Running a command")
+				say(usingTool("Bash"))
 			case "mcp_tool_call":
-				say("Using " + str(item, "tool"))
+				say(usingTool("mcp__" + str(item, "server") + "__" + str(item, "tool")))
 			}
 		case "item.completed":
 			if str(item, "type") == "agent_message" {
@@ -376,7 +405,7 @@ func (h Headless) readEvent(ev map[string]any, end *Result, last *string) {
 				*last = str(c, "text")
 				say(*last)
 			case "tool_use":
-				say("Using " + strings.TrimPrefix(str(c, "name"), "mcp__webapps__"))
+				say(usingTool(str(c, "name")))
 			}
 		}
 	case "result":

@@ -1,12 +1,16 @@
 package drivers
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // A runtime starts what is beside it by its name, as one npm installed
@@ -32,6 +36,58 @@ func TestRuntimeFindsWhatIsBesideIt(t *testing.T) {
 	cmd.Stdout = &out
 	if err := Run(cmd); err != nil || out.String() != "beside\n" {
 		t.Fatalf("%v %q", err, out.String())
+	}
+}
+
+// Stopping a runtime lets it end the commands it put in process groups of
+// their own; one that doesn't end by itself is ended with its group.
+func TestStopEndsWhatItStarted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Job Object holds them all there")
+	}
+	for name, script := range map[string]string{
+		// Monitor mode puts each background command in a group of its own.
+		"ends its own": `set -m; tail -f /dev/null & echo $! > "$OUT/child.new"; trap 'kill $(cat "$OUT/child"); exit 143' TERM; mv "$OUT/child.new" "$OUT/child"; wait`,
+		"won't end":    `trap '' TERM; tail -f /dev/null & echo $! > "$OUT/child.new"; mv "$OUT/child.new" "$OUT/child"; while :; do wait; done`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := t.TempDir()
+			t.Setenv("OUT", out)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			cmd, err := Command(ctx, "", fakeDriver(t, "claude-code", script).Program)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd.WaitDelay = 200 * time.Millisecond
+			ended := make(chan error, 1)
+			go func() { ended <- Run(cmd) }()
+			pid := 0
+			for pid == 0 {
+				select {
+				case err := <-ended:
+					t.Fatalf("ended before it was stopped: %v", err)
+				case <-time.After(5 * time.Millisecond):
+					b, _ := os.ReadFile(filepath.Join(out, "child")) //nolint:gosec // the test's own temporary folder
+					pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+				}
+			}
+			child, err := os.FindProcess(pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = child.Kill() }()
+			cancel()
+			if err := <-ended; err == nil {
+				t.Fatal("stopped, and ended well")
+			}
+			for deadline := time.Now().Add(10 * time.Second); child.Signal(syscall.Signal(0)) == nil; {
+				if time.Now().After(deadline) {
+					t.Fatal("a command it started goes on")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		})
 	}
 }
 

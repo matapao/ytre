@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -69,16 +70,8 @@ func (s *shell) validActions(actions []funcSpec) bool {
 	if len(actions) == 0 {
 		return true
 	}
-	reserved := map[string]bool{permissionFunc.Name: true, askUserTool: true, reviewNetwork: true, readSource: true, "deploy_app": true, "read_app": true}
-	for _, tool := range s.appTools(nil) {
-		reserved[tool.tool.Name] = true
-	}
-	for _, action := range actions {
-		if reserved[action.Name] {
-			return false
-		}
-	}
-	return true
+	reserved := s.ownTools()
+	return !slices.ContainsFunc(actions, func(a funcSpec) bool { return reserved[a.Name] })
 }
 
 func (ts *turns) work(w http.ResponseWriter, r *http.Request) {

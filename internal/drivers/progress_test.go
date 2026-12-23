@@ -194,7 +194,7 @@ func TestProgressShowsYtreResults(t *testing.T) {
 	for _, tc := range []struct {
 		server, tool string
 		shown        bool
-	}{{"webapps", "list_apps", true}, {"webapps", "app_history", true}, {"webapps", "list_connectors", false}, {"mail", "list_apps", false}} {
+	}{{"webapps", "list_apps", true}, {"webapps", "read_app", true}, {"webapps", "list_connectors", false}, {"mail", "list_apps", false}} {
 		var events []fields
 		p := reporter{tools: make(map[string]string), emit: func(v fields) { events = append(events, v) }}
 		p.read("codex", fields{"type": "item.completed", "item": fields{"id": "c", "type": "mcp_tool_call", "server": tc.server, "tool": tc.tool,

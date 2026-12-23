@@ -62,22 +62,35 @@ func TestRuntimeCompletion(t *testing.T) {
 	}
 }
 
+// An app hears which of its turn's own tools is used, and of others the same
+// from every driver, never the name of a server the person connected there.
 func TestActivityNamesTools(t *testing.T) {
+	claude := func(tool string) map[string]any {
+		return map[string]any{"type": "assistant", "message": map[string]any{"content": []any{
+			map[string]any{"type": "tool_use", "id": "t", "name": tool, "input": map[string]any{}}}}}
+	}
+	codex := func(item map[string]any) map[string]any {
+		return map[string]any{"type": "item.started", "item": item}
+	}
 	for _, tc := range []struct {
-		kind string
-		ev   map[string]any
+		kind, want string
+		ev         map[string]any
 	}{
-		{"claude-code", map[string]any{"type": "assistant", "message": map[string]any{"content": []any{
-			map[string]any{"type": "tool_use", "id": "t", "name": "mcp__webapps__note_added", "input": map[string]any{}}}}}},
-		{"codex", map[string]any{"type": "item.started", "item": map[string]any{"type": "mcp_tool_call", "server": "webapps", "tool": "note_added"}}},
+		{"claude-code", "Using note_added", claude("mcp__webapps__note_added")},
+		{"codex", "Using note_added", codex(map[string]any{"type": "mcp_tool_call", "server": "webapps", "tool": "note_added"})},
+		{"claude-code", "Running a command", claude("Bash")},
+		{"codex", "Running a command", codex(map[string]any{"type": "command_execution", "command": "ls"})},
+		{"claude-code", "Using a tool", claude("mcp__example_mail__send")},
+		{"codex", "Using a tool", codex(map[string]any{"type": "mcp_tool_call", "server": "example_mail", "tool": "send"})},
+		{"claude-code", "Using a tool", claude("Read")},
 	} {
 		var said []string
 		h := Headless{Driver: Driver{Kind: tc.kind}, OnActivity: func(s string) { said = append(said, s) }}
 		var end Result
 		var last string
 		h.readEvent(tc.ev, &end, &last)
-		if len(said) != 1 || said[0] != "Using note_added" {
-			t.Fatalf("%s: activity %q", tc.kind, said)
+		if len(said) != 1 || said[0] != tc.want {
+			t.Errorf("%s: activity %q, not %q", tc.kind, said, tc.want)
 		}
 	}
 }

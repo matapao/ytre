@@ -80,15 +80,22 @@ func (ts *turns) turnToolName(n *graph.Node, app string) string {
 	return n.Name
 }
 
-func (ts *turns) validateTurnTools(spec *turnSpec) error {
-	names := map[string]bool{"graph_result": true, permissionFunc.Name: true} // no app answers for the person
-	if spec.App == "shell" {
-		names["read_app"], names["deploy_app"], names[askUserTool] = true, true, true
-		names[reviewNetwork], names[readSource] = true, true
-		for _, t := range ts.s.appTools(nil) {
-			names[t.tool.Name] = true
-		}
+// ownTools are the names of the tools a turn of the shell's own has, which a
+// page's functions and actions can't take.
+func (s *shell) ownTools() map[string]bool {
+	names := map[string]bool{permissionFunc.Name: true, askUserTool: true, reviewNetwork: true, readSource: true}
+	for _, t := range s.appTools(&turnEdits{turn: &turn{}}) {
+		names[t.tool.Name] = true
 	}
+	return names
+}
+
+func (ts *turns) validateTurnTools(spec *turnSpec) error {
+	names := map[string]bool{permissionFunc.Name: true} // no app answers for the person
+	if spec.App == "shell" {
+		names = ts.s.ownTools()
+	}
+	names["graph_result"] = true
 	claim := func(name string) error {
 		if names[name] {
 			return fmt.Errorf("duplicate or reserved tool name %q", name)
@@ -223,8 +230,8 @@ func (ts *turns) exposed(t *turn) (map[string]bool, []string) {
 }
 
 // maxWait is the longest a turn's tool call waits for the person, in
-// seconds: under the 300 an agent runtime waits on a quiet tool (Claude
-// Code's), so the call answers that it is held, and stays held, before then.
+// seconds: then it answers that the call is held, and it stays held, so that
+// the turn can go on.
 const maxWait = 280
 
 // server is the MCP server one runtime of the turn reaches: what `exposed`

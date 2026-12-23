@@ -25,8 +25,8 @@ var plainID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/+\[\]-]{0,199}$`)
 // Command is a runtime's official command, run as it is in dir: what cmd.exe
 // would read refused when it is a .cmd or .bat, as is a network folder, where
 // cmd.exe won't start (it starts in the Windows folder instead); with the
-// program's own folder first on its PATH; and stopping it ends the whole
-// process tree.
+// program's own folder first on its PATH; and stopping it ends what it
+// started too (prepareRuntime).
 func Command(ctx context.Context, dir, prog string, args ...string) (*exec.Cmd, error) {
 	switch strings.ToLower(filepath.Ext(prog)) {
 	case ".cmd", ".bat":

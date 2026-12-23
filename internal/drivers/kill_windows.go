@@ -64,8 +64,13 @@ type job struct {
 
 var jobs sync.Map // *exec.Cmd → *job, from Command until the run has ended
 
+// prepareRuntime keeps the runtime off the desktop and in a Job Object
+// (contain). cmd.exe, which runs npm's .cmd, looks for the node it names in
+// the current folder before PATH: that is the turn's, which an app writes to,
+// so it is told not to.
 func prepareRuntime(_ context.Context, cmd *exec.Cmd) {
 	noConsole(cmd)
+	cmd.Env = withEnv(cmd.Env, "NoDefaultCurrentDirectoryInExePath", "1")
 	j := &job{}
 	jobs.Store(cmd, j)
 	cmd.Cancel = func() error { return j.end(cmd) }

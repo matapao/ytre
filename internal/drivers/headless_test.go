@@ -24,10 +24,11 @@ func fakeDriver(t *testing.T, kind, script string) Driver {
 }
 
 // Each driver's official command, as §5 sets it: ytre's MCP server with the
-// turn's token outside the arguments, its tools allowed, the permission tool,
-// instructions, model and session, and for the person's own turns Claude
-// Code's partial messages; nothing else. No argument has quotes or
-// many lines, so any launcher passes them on unchanged.
+// turn's token outside the arguments, its tools allowed and waited for as long
+// as a turn lasts, nothing read as settings or instructions from the folder,
+// the permission tool, instructions, model and session, and for the person's
+// own turns Claude Code's partial messages; nothing else. No argument has
+// quotes or many lines, so any launcher passes them on unchanged.
 func TestHeadlessArguments(t *testing.T) {
 	files := t.TempDir()
 	h := Headless{Driver: Driver{Kind: "claude-code"}, Dir: "/work", Instructions: []string{"Be brief.", "Say done."},
@@ -36,14 +37,14 @@ func TestHeadlessArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", filepath.Join(files, "mcp.json"),
+	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--mcp-config", filepath.Join(files, "mcp.json"),
 		"--allowedTools", "mcp__webapps", "--disallowedTools", "Artifact,mcp__claude-artifacts", "--permission-prompt-tool", "mcp__webapps__permission",
 		"--append-system-prompt-file", filepath.Join(files, "instructions.md"), "--model", "m-1", "--resume", "s-1"}
 	if !slices.Equal(args, want) {
 		t.Fatalf("claude: %q", args)
 	}
 	cfg, _ := os.ReadFile(filepath.Join(files, "mcp.json")) //nolint:gosec // the test's own temporary folder
-	if string(cfg) != `{"mcpServers":{"webapps":{"headers":{"Authorization":"Bearer turn-token"},"type":"http","url":"http://127.0.0.1:1/mcp"}}}` {
+	if string(cfg) != `{"mcpServers":{"webapps":{"headers":{"Authorization":"Bearer turn-token"},"timeout":10800000,"type":"http","url":"http://127.0.0.1:1/mcp"}}}` {
 		t.Fatalf("mcp config: %s", cfg)
 	}
 	if fi, err := os.Stat(filepath.Join(files, "mcp.json")); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
@@ -53,32 +54,37 @@ func TestHeadlessArguments(t *testing.T) {
 		t.Fatalf("instructions: %q", text)
 	}
 	h.OnProgress = func(map[string]any) {}
-	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 12, "--include-partial-messages")) {
+	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 14, "--include-partial-messages")) {
 		t.Fatalf("claude, the person's own turn: %q", args)
 	}
 	h.OnProgress = nil
 	h.Edits = true
-	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 8, "Edit(./**)")) {
+	if args, _ = h.args(files); !slices.Equal(args, slices.Insert(slices.Clone(want), 10, "Edit(./**)")) {
 		t.Fatalf("claude, writing in its folder: %q", args)
 	}
 	h.Edits = false
 
 	h.Driver.Kind = "codex"
-	args, _ = h.args(files)
 	want = []string{"exec", "--json", "--skip-git-repo-check",
 		"-c", "mcp_servers.webapps.url=http://127.0.0.1:1/mcp",
 		"-c", "mcp_servers.webapps.bearer_token_env_var=YTRE_TURN_TOKEN",
-		"-c", "mcp_servers.webapps.default_tools_approval_mode=approve", "-m", "m-1", "resume", "s-1", "-"}
-	if !slices.Equal(args, want) {
-		t.Fatalf("codex: %q", args)
-	}
-	h.Edits = true
-	writes := slices.Insert(slices.Clone(want), 9, "-s", "workspace-write")
-	if runtime.GOOS == "windows" {
-		writes = want // as the person's own config says
-	}
-	if args, _ = h.args(files); !slices.Equal(args, writes) {
-		t.Fatalf("codex, writing in its folder: %q", args)
+		"-c", "mcp_servers.webapps.default_tools_approval_mode=approve",
+		"-c", "mcp_servers.webapps.tool_timeout_sec=10800",
+		"-c", "project_doc_max_bytes=0"}
+	for _, edits := range []bool{false, true} {
+		want := slices.Clone(want)
+		switch {
+		case runtime.GOOS == "windows": // as the person's own config says
+		case edits:
+			want = append(want, "-s", "workspace-write")
+		default:
+			want = append(want, "-s", "read-only")
+		}
+		want = append(want, "-m", "m-1", "resume", "s-1", "-")
+		h.Edits = edits
+		if args, _ = h.args(files); !slices.Equal(args, want) {
+			t.Fatalf("codex, writing in its folder %v: %q", edits, args)
+		}
 	}
 	h.Driver.Kind = "codex-cloud"
 	args, _ = h.args(files)
@@ -95,8 +101,8 @@ func TestHeadlessArguments(t *testing.T) {
 
 // The turn's token never appears in a driver's argument list (§10): Codex
 // finds it in its environment, Claude Code in the run's MCP config file, in
-// ytre's data folder, gone when the run ends. The driver inherits ytre's own
-// environment.
+// ytre's data folder, gone when the run ends, and not in its environment,
+// which every command it runs has. The driver inherits ytre's own environment.
 func TestTokenNeverInArguments(t *testing.T) {
 	const token = "fixture-turn-token"
 	t.Setenv("SHELL_OWN_VALUE", "mine")
@@ -129,9 +135,9 @@ echo '{"type":"result","subtype":"success","result":"Done"}'`)
 			if len(args) == 0 || strings.Contains(string(args), token) {
 				t.Fatalf("the token is in the arguments: %q", args)
 			}
-			want := token
-			if Cloud(kind) {
-				want = ""
+			want := ""
+			if kind == "codex" {
+				want = token
 			}
 			if string(env) != want || string(own) != "mine" {
 				t.Fatalf("environment: token %q, own %q", env, own)

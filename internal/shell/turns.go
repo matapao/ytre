@@ -107,7 +107,6 @@ const (
 	maxAsks         = 64
 	maxActiveTurns  = 24
 	maxAppTurns     = 6
-	turnLife        = 3 * time.Hour // the longest a turn runs
 	maxEvents       = 2048
 	maxEventBytes   = 4 << 20
 	maxHistoryBytes = 64 << 20
@@ -277,11 +276,11 @@ type turns struct {
 	askSlots chan struct{}
 	callers  map[string]gates.Caller // by the key a runtime is given: its token (mcp.go)
 	cloud    map[string]*cloudTurn   // by the key a driver in the cloud is given (cloudturns.go)
-	life     time.Duration           // how long a turn may run: turnLife
+	life     time.Duration           // how long a turn may run: drivers.TurnLife
 }
 
 func newTurns(ctx context.Context, s *shell) *turns {
-	return &turns{s: s, base: ctx, askSlots: make(chan struct{}, maxAsks), byID: map[string]*turn{}, callers: map[string]gates.Caller{}, cloud: map[string]*cloudTurn{}, life: turnLife}
+	return &turns{s: s, base: ctx, askSlots: make(chan struct{}, maxAsks), byID: map[string]*turn{}, callers: map[string]gates.Caller{}, cloud: map[string]*cloudTurn{}, life: drivers.TurnLife}
 }
 
 // busy says whether a turn of the app works in the folder now.
