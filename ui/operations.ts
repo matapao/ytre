@@ -858,7 +858,7 @@ export type Handler = (args: Record<string, unknown>, context: Context) => unkno
 /** How a call is made. */
 export interface CallOptions {
   signal?: AbortSignal;
-  /** Milliseconds the call may take, at most an hour. */
+  /** Milliseconds the answer may take to come, at most an hour. */
   timeout?: number;
   /** Bytes for the operation to read. */
   input?: AsyncIterable<Uint8Array> | Uint8Array;

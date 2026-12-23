@@ -292,6 +292,18 @@ test("a call ends in its time or when its caller says so, connected or not", asy
   await assert.rejects(sent, e => e.code === "timeout");
   assert.equal((await host.next("cancel")).h.id, h.id);
   assert.deepEqual(host.sent.filter(m => m.h.op !== "ack"), [], "a call that was over was sent");
+
+  // Once it is answered, neither ends it: its output is taken first.
+  const quit = new AbortController(), asked = Promise.withResolvers(), taken = Promise.withResolvers();
+  const slow = call("demo.copy", {}, { timeout: 1000, signal: quit.signal, output() { asked.resolve(); return taken.promise; } });
+  const m = await took(host, 4);
+  host.deliver({ n: 5, op: "data", id: m.h.id, stream: "out" }, new Uint8Array(await m.peer.record("out", enc.encode("one"), true)));
+  await asked.promise;
+  host.deliver({ n: 6, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({})));
+  t.mock.timers.tick(1000);
+  quit.abort();
+  taken.resolve();
+  assert.deepEqual(await slow, {});
 });
 
 test("a page that ended its connection opens none for what was under way", async t => {
