@@ -33,6 +33,8 @@ func (e *turnEdits) install(s *shell, folder string) (AppInfo, error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	s.storage.mu.Lock()
+	defer s.storage.mu.Unlock()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	app, err := s.applyInstall(folder, folder, installation{kind: "folder", newOnly: true, fromChat: true})

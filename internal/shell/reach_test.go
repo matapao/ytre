@@ -202,8 +202,8 @@ func TestRestoreCannotExpandReach(t *testing.T) {
 	if _, err := restoreRevision(e.data, "demo", old, e.s, e.s.validateAppGraph); !errors.Is(err, errNewReach) {
 		t.Fatalf("rollback changed the approved graph: %v", err)
 	}
-	if _, err := e.s.storage.restore("demo", restoreRequest{Name: kept[0].Name}, false); !errors.Is(err, errNewReach) {
-		t.Fatalf("backup changed the approved graph: %v", err)
+	if _, b := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+kept[0].Name+`"}`, nil); !strings.Contains(b, errNewReach.Error()) {
+		t.Fatalf("backup changed the approved graph: %s", b)
 	}
 	if status, page := e.page("demo", ""); status != 200 || page != "new" {
 		t.Fatal("failed restore changed the active app")

@@ -19,43 +19,78 @@ type restoreRequest struct {
 	Copy string `json:"copy,omitempty"`
 }
 
+// A backup is unpacked, and what it replaces backed up, without the turn lock,
+// as both can take minutes. Only what works in the app waits meanwhile, or is
+// told to try again (replacing).
 func (s *shell) restoreBackup(review bool) http.HandlerFunc {
+	refuse := func(err error) (int, any) {
+		if errors.Is(err, errNotHere) || errors.Is(err, errChanged) {
+			return http.StatusConflict, err
+		}
+		return http.StatusBadRequest, err
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body restoreRequest
 		if !readObject(w, r, 1<<16, &body) {
 			return
 		}
-		s.storage.idle()
-		s.editUnlockedApp(w, r, func(app AppInfo) (int, any) {
-			if !review && body.Copy == "" {
-				access := s.appAccess(app.ID)
-				if s.turns.inUseLocked(app.ID) || !access.TryLock() {
+		id, replaces := r.PathValue("id"), !review && body.Copy == ""
+		lockedReply(w, &s.storage.mu, func() (int, any) {
+			if code, why := locked(&s.turns.mu, s.admittedUnlocked(r, func(AppInfo) (int, any) {
+				if replaces && (s.turns.inUseLocked(id) || !s.appAccess(id).TryLock()) {
 					return http.StatusLocked, errBusy
 				}
-				defer access.Unlock()
+				return 0, nil
+			})); code != 0 {
+				return code, why
 			}
-			got, err := s.storage.restore(app.ID, body, review)
+			if replaces {
+				defer s.appAccess(id).Unlock()
+			}
+			work, err := aside(s.data)
 			if err != nil {
-				code := http.StatusBadRequest
-				if errors.Is(err, errNotHere) || errors.Is(err, errChanged) {
-					code = http.StatusConflict
-				}
-				return code, err
+				return refuse(err)
+			}
+			defer func() { _ = os.RemoveAll(work) }()
+			b, err := s.storage.unpackBackup(work, id, body, review)
+			if err != nil {
+				return refuse(err)
 			}
 			if review {
-				return 200, map[string]any{"name": got.app.Name, "reaches": got.reaches, "digest": got.digest}
+				return 200, map[string]any{"name": b.app.Name, "reaches": reaches(b.app), "digest": b.digest}
 			}
-			s.note(activity{Kind: "app", App: got.app.ID, Text: "Brought " + got.app.Name + " back from its folder", What: "broughtBack", With: []string{got.app.Name}})
-			s.storage.changed(got.app.ID)
-			return 200, map[string]any{"revision": got.revision, "id": got.app.ID}
+			if replaces {
+				// Unpacked before this one can push it out of the folder.
+				doc := s.state(id)
+				doc.mu.Lock()
+				defer doc.mu.Unlock()
+				if err := s.storage.keepIn(id, metaOf(s.data, id).Storage, false); err != nil {
+					return refuse(err)
+				}
+			}
+			return locked(&s.turns.mu, func() (int, any) {
+				if code, why := s.checkEditor(r, id); code != 0 {
+					return code, why
+				}
+				app, revision, err := s.storage.publishBackup(b)
+				if err != nil {
+					return refuse(err)
+				}
+				s.note(activity{Kind: "app", App: app.ID, Text: "Brought " + app.Name + " back from its folder", What: "broughtBack", With: []string{app.Name}})
+				s.storage.changed(app.ID)
+				return 200, map[string]any{"revision": revision, "id": app.ID}
+			})
 		})
 	}
 }
 
-type restored struct {
-	app              AppInfo
-	reaches          []string
-	digest, revision string
+// unpackedBackup is a backup put together beside its app.
+type unpackedBackup struct {
+	app     AppInfo
+	at      time.Time
+	foreign bool     // of another installation: it becomes a copy
+	digest  string   // of a foreign one, for the person's review
+	files   []string // the app, its folders and its document
 }
 
 // Validate the index and the full set of paths before staging any content.
@@ -85,152 +120,138 @@ func (k keptApp) validate(p *localFolder, id string) error {
 }
 
 // Only a backup of this installation may replace its data. A separate
-// review binds confirmation to the index and thus every content hash.
-func (st *storage) restore(id string, req restoreRequest, review bool) (restored, error) {
-	var result restored
+// review binds confirmation to the index and thus every content hash. It is
+// put together in work, which the caller removes, and mu is held.
+func (st *storage) unpackBackup(work, id string, req restoreRequest, review bool) (unpackedBackup, error) {
+	var b unpackedBackup
 	name := req.Name
 	folder := metaOf(st.s.data, id).Storage
 	if folder == "" || !keptName.MatchString(name) {
-		return result, errors.New("no such time it was kept")
+		return b, errors.New("no such time it was kept")
 	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	p, err := st.destination(folder, id)
 	if err != nil {
-		return result, err
+		return b, err
 	}
 	defer func() { _ = p.close() }()
 	k, err := readKept(p, name)
 	if err != nil {
-		return result, errors.New("no such time it was kept")
+		return b, errors.New("no such time it was kept")
 	}
 	if err := k.validate(p, id); err != nil {
-		return result, err
+		return b, err
 	}
-	foreign := !k.belongs(st.owner, st.lineage(id))
-	if foreign != (review || req.Copy != "") {
-		return result, errChanged
+	b.at, b.foreign = k.At, !k.belongs(st.owner, st.lineage(id))
+	if b.foreign != (review || req.Copy != "") {
+		return b, errChanged
 	}
-	if foreign {
-		b, err := json.Marshal(k)
+	if b.foreign {
+		index, err := json.Marshal(k)
 		if err != nil {
-			return result, err
+			return b, err
 		}
-		sum := sha256.Sum256(b)
-		result.digest = hex.EncodeToString(sum[:])
-		if !review && req.Copy != result.digest {
-			return result, errChanged
+		sum := sha256.Sum256(index)
+		b.digest = hex.EncodeToString(sum[:])
+		if !review && req.Copy != b.digest {
+			return b, errChanged
 		}
 	}
-	work, err := aside(st.s.data)
-	if err != nil {
-		return result, err
-	}
-	defer func() { _ = os.RemoveAll(work) }()
 	files, folders, document := filepath.Join(work, "app"), filepath.Join(work, "folders"), ""
 	budget := maxBackupBytes
 	selected := k.Files
 	if review {
 		if k.Files["app.json"] == "" {
-			return result, errNotHere
+			return b, errNotHere
 		}
 		selected = map[string]string{"app.json": k.Files["app.json"]}
 		budget = maxBackupIndex
 	}
 	if err := unpack(p, selected, files, &budget); err != nil {
-		return result, err
+		return b, err
 	}
-	app, err := readApp(files)
-	if err != nil || app.ID != id {
-		return result, errors.New("the saved app has the wrong identity")
+	b.app, err = readApp(files)
+	if err != nil || b.app.ID != id {
+		return b, errors.New("the saved app has the wrong identity")
 	}
-	if app.byMaker() {
-		return result, errMakerLocked
+	if b.app.byMaker() {
+		return b, errMakerLocked
 	}
 	if review {
-		result.app = app
-		result.reaches = reaches(app)
-		return result, nil
+		return b, nil
 	}
 	if err := entryPage(files); err != nil {
-		return result, err
+		return b, err
+	}
+	if !b.foreign {
+		if !approvedReach(b.app, metaOf(st.s.data, id)) {
+			return b, errNewReach
+		}
+		if err := st.s.validateAppGraph(b.app); err != nil {
+			return b, err
+		}
 	}
 	if err := unpack(p, k.Folders, folders, &budget); err != nil {
-		return result, err
+		return b, err
 	}
 	if k.Document != "" {
 		budget = min(budget, int64(maxState))
 		if err := unpack(p, map[string]string{"doc": k.Document}, filepath.Join(work, "state"), &budget); err != nil {
-			return result, err
+			return b, err
 		}
 		document = filepath.Join(work, "state", "doc")
-		b, err := os.ReadFile(document) //nolint:gosec // fixed file inside this private restore staging directory
-		if err != nil || !json.Valid(b) {
-			return result, errors.New("the saved document is incomplete")
+		doc, err := os.ReadFile(document) //nolint:gosec // fixed file inside this private restore staging directory
+		if err != nil || !json.Valid(doc) {
+			return b, errors.New("the saved document is incomplete")
 		}
 	}
 	for _, dir := range []string{"state", "folders", "revisions"} {
 		if err := os.MkdirAll(filepath.Join(st.s.data, dir), 0700); err != nil {
-			return result, err
+			return b, err
 		}
 	}
-	return st.publishBackup(app, k, folder, foreign, []string{files, folders, document})
+	b.files = []string{files, folders, document}
+	return b, nil
 }
 
-// All selected files have been staged before retention can prune anything.
-// An independent copy receives a new id, local tool names and fresh history.
-func (st *storage) publishBackup(app AppInfo, k keptApp, folder string, foreign bool, files []string) (restored, error) {
-	s := st.s
-	var result restored
-	if !foreign {
-		if !approvedReach(app, metaOf(s.data, app.ID)) {
-			return result, errNewReach
-		}
-		if err := s.validateAppGraph(app); err != nil {
-			return result, err
-		}
-		doc := s.state(app.ID)
-		doc.mu.Lock()
-		defer doc.mu.Unlock()
-		if err := st.keepIn(app.ID, folder, false); err != nil {
-			return result, err
-		}
-	}
+// publishBackup puts an unpacked backup in its app's place, or beside it: a copy
+// receives a new id, local tool names and fresh history. The turn lock is held.
+func (st *storage) publishBackup(b unpackedBackup) (AppInfo, string, error) {
+	s, app, files := st.s, b.app, b.files
 	revMu.Lock()
 	defer revMu.Unlock()
 	if metaOf(s.data, app.ID).Locked {
-		return result, errLocked
+		return app, "", errLocked
 	}
-	if foreign {
+	if b.foreign {
 		id, err := freeID(s.data, app.ID+"-copy")
 		if err != nil {
-			return result, err
+			return app, "", err
 		}
 		if err := rewriteManifest(files[0], id, app.Name+" (copy)"); err != nil {
-			return result, err
+			return app, "", err
 		}
 		app, err = readApp(files[0])
 		if err != nil {
-			return result, err
+			return app, "", err
 		}
 		if err := s.validateAppGraph(app); err != nil {
-			return result, err
+			return app, "", err
 		}
 		files = append(files, "")
 	} else if _, err := commitLocked(s.data, app.ID, "Before going back"); err != nil {
-		return result, err
+		return app, "", err
 	}
-	result.app = app
+	var revision string
 	err := publishApp(s.data, app, s, files, func() error {
 		var err error
-		result.revision, err = commitLocked(s.data, app.ID, "From the folder: "+k.At.Format(time.RFC3339))
-		if err == nil && foreign {
+		revision, err = commitLocked(s.data, app.ID, "From the folder: "+b.at.Format(time.RFC3339))
+		if err == nil && b.foreign {
 			return recordLocalApp(s.data, app.ID, "")
 		}
 		return err
 	}, nil)
-	s.published(app.ID, result.revision, err)
-	return result, err
+	s.published(app.ID, revision, err)
+	return app, revision, err
 }
 
 // unpack only receives validated paths. The caller owns the private staging

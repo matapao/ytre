@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -579,11 +580,13 @@ func TestRequestsReadBeforeTurnLock(t *testing.T) {
 		read := false
 		body := checkedReader{strings.NewReader("{"), func() {
 			read = true
-			if !e.s.turns.mu.TryLock() {
-				t.Errorf("%s is blocking other apps while reading the body", action)
-				return
+			for _, mu := range []*sync.Mutex{&e.s.turns.mu, &e.s.storage.mu} {
+				if !mu.TryLock() {
+					t.Errorf("%s is blocking other apps while reading the body", action)
+					return
+				}
+				mu.Unlock()
 			}
-			e.s.turns.mu.Unlock()
 		}}
 		r := httptest.NewRequestWithContext(t.Context(), "POST", e.base+"/shell/apps/demo/"+action, body)
 		r.RemoteAddr = "127.0.0.1:12345"
@@ -617,18 +620,23 @@ func (w checkedWriter) WriteHeader(code int) {
 
 func TestEditsUnlockBeforeReply(t *testing.T) {
 	e := newShell(t)
+	o, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"notes"}`, "index.html": "notes"})})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		method, path, body string
 		status             int
 	}{
-		{"POST", "restore", `{"hash":"absent"}`, 400},
-		{"POST", "copy", `{}`, 200},
-		{"PUT", "storage", `{"folder":""}`, 200},
-		{"POST", "storage/back", `{"name":"absent"}`, 400},
-		{"POST", "storage/review", `{"name":"absent"}`, 400},
-		{"PUT", "lock", `{"locked":true}`, 200},
+		{"POST", "offers/" + o.ID, `{"keep":false}`, 200},
+		{"POST", "apps/demo/restore", `{"hash":"absent"}`, 400},
+		{"POST", "apps/demo/copy", `{}`, 200},
+		{"PUT", "apps/demo/storage", `{"folder":""}`, 200},
+		{"POST", "apps/demo/storage/back", `{"name":"absent"}`, 400},
+		{"POST", "apps/demo/storage/review", `{"name":"absent"}`, 400},
+		{"PUT", "apps/demo/lock", `{"locked":true}`, 200},
 	} {
-		r := httptest.NewRequestWithContext(t.Context(), tc.method, e.base+"/shell/apps/demo/"+tc.path, strings.NewReader(tc.body))
+		r := httptest.NewRequestWithContext(t.Context(), tc.method, e.base+"/shell/"+tc.path, strings.NewReader(tc.body))
 		r.RemoteAddr = "127.0.0.1:12345"
 		r.Header.Set("Authorization", "Bearer "+e.token)
 		w := checkedWriter{httptest.NewRecorder(), func() {
@@ -636,6 +644,11 @@ func TestEditsUnlockBeforeReply(t *testing.T) {
 				e.s.turns.mu.Unlock()
 			} else {
 				t.Errorf("%s blocks all turns during reply", tc.path)
+			}
+			if e.s.storage.mu.TryLock() {
+				e.s.storage.mu.Unlock()
+			} else {
+				t.Errorf("%s blocks backups during reply", tc.path)
 			}
 			if revMu.TryRLock() {
 				revMu.RUnlock()

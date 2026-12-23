@@ -906,7 +906,8 @@ func latest(ctx context.Context, src source, seen map[string]looked) (string, er
 // installed), and adds what its graph declares, as the shell does for its apps
 // as it starts.
 func (s *shell) addApp(folder, where string, fromChat bool) (AppInfo, error) {
-	s.storage.idle()
+	s.storage.mu.Lock()
+	defer s.storage.mu.Unlock()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	have, err := readApp(folder)
@@ -1099,8 +1100,7 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 		}
 		defer func() { _ = os.RemoveAll(of.dir) }()
 		putAhead(s.data, of.dir)
-		s.storage.idle()
-		s.edit(w, r, of.App.ID, func() (int, any) {
+		install := s.admitted(r, of.App.ID, func() (int, any) {
 			files, err := sumsOf(of.dir)
 			if err != nil || !maps.Equal(files, of.files) || of.installedAt == "unavailable" || of.installedAt != s.installedFingerprint(of.App.ID) {
 				return 409, "the app changed, review it again"
@@ -1133,6 +1133,7 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 			app.Graph, app.HTTPS = nil, nil
 			return 200, app
 		})
+		lockedReply(w, &s.storage.mu, func() (int, any) { return locked(&s.turns.mu, install) })
 	})))
 	mux.HandleFunc("DELETE /shell/offers/{id}", s.guard(personOnly(func(w http.ResponseWriter, r *http.Request) {
 		if of := s.offers.take(r.PathValue("id")); of != nil {

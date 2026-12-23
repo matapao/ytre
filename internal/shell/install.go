@@ -12,7 +12,7 @@ import (
 )
 
 type installation struct {
-	live         *shell // with the turns lock held
+	live         *shell // with the storage and turn locks held
 	kind         string
 	origin       *source
 	id           string
@@ -119,11 +119,6 @@ func (p installation) install(data, src string) (AppInfo, error) {
 	}
 	if err := os.MkdirAll(filepath.Dir(appDir(data, id)), 0700); err != nil {
 		return app, err
-	}
-	if p.live != nil && p.live.storage != nil {
-		// Storage takes this lock before reading the versions as well.
-		p.live.storage.mu.Lock()
-		defer p.live.storage.mu.Unlock()
 	}
 	revMu.Lock()
 	defer revMu.Unlock()

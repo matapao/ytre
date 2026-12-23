@@ -124,10 +124,10 @@ func TestSharedCatalogueBackupNeedsReview(t *testing.T) {
 	if !kept[0].Foreign {
 		t.Error("classified the other profile's backup as local")
 	}
-	if _, err := b.s.storage.restore("demo", req, false); !errors.Is(err, errChanged) {
+	if _, err := b.s.storage.unpackBackup(t.TempDir(), "demo", req, false); !errors.Is(err, errChanged) {
 		t.Errorf("ordinary restore crossed profiles: %v", err)
 	}
-	if review, err := b.s.storage.restore("demo", req, true); err != nil || review.digest == "" {
+	if review, err := b.s.storage.unpackBackup(t.TempDir(), "demo", req, true); err != nil || review.digest == "" {
 		t.Fatalf("cannot review backup independently: %v", err)
 	}
 	backupCheck(t, filepath.Join(b.data, "state", "demo.json"), `"second"`)
@@ -161,7 +161,7 @@ func TestLegacyCatalogueBackupIdentity(t *testing.T) {
 	if err != nil || len(kept) != 1 || !kept[0].Foreign {
 		t.Fatal("replacement inherited a previous installation's backup", err)
 	}
-	if _, err := st.restore("demo", restoreRequest{Name: kept[0].Name}, true); err != nil {
+	if _, err := st.unpackBackup(t.TempDir(), "demo", restoreRequest{Name: kept[0].Name}, true); err != nil {
 		t.Fatal(err)
 	}
 }

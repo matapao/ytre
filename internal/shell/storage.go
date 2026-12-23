@@ -256,7 +256,10 @@ type storage struct {
 	now      func() time.Time
 	delay    time.Duration
 
-	mu sync.Mutex // one keeping at a time
+	// mu is held as a backup is made or brought back, and as an app is
+	// installed or deleted: one at a time. That can take minutes, so it is
+	// taken before the turn lock and revMu, never by one that holds either.
+	mu sync.Mutex
 
 	tmu    sync.Mutex
 	timers map[string]*time.Timer
@@ -357,14 +360,6 @@ func (st *storage) keepAfterLocked(id string, wait time.Duration) {
 		}
 	})
 	st.timers[id] = timer
-}
-
-// idle waits until no backup is under way. One can take minutes, and what
-// waited for mu with the turn lock held would keep every app waiting, so it
-// waits here first.
-func (st *storage) idle() {
-	st.mu.Lock()
-	st.mu.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: having had the lock is all it is for
 }
 
 func (st *storage) status(id string) keepStatus {

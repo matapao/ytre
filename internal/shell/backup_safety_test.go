@@ -336,8 +336,8 @@ func TestBackupSafetyCorruptRestore(t *testing.T) {
 	backupWrite(t, page, "live")
 	check := func() {
 		t.Helper()
-		if _, err := st.restore("demo", restoreRequest{Name: list[0].Name}, false); err == nil {
-			t.Fatal("accepted invalid snapshot")
+		if res, _ := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+list[0].Name+`"}`, nil); res.StatusCode != 400 {
+			t.Fatal("accepted invalid snapshot", res.StatusCode)
 		}
 		backupCheck(t, doc, `{"v":2}`)
 		backupCheck(t, note, "new")

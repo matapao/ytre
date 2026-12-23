@@ -132,8 +132,8 @@ func TestPutTogetherInOneFolder(t *testing.T) {
 	there("a new app", err)
 	_, err = e.s.convertWebView(viewContent{Title: "View", Items: []viewItem{{Name: "One"}}})
 	there("a View", err)
-	_, err = e.s.storage.restore("demo", restoreRequest{Name: kept[0].Name()}, false)
-	there("a backup", err)
+	_, b := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+kept[0].Name()+`"}`, nil)
+	there("a backup", errors.New(b))
 	_, err = restoreRevision(e.data, "demo", head(e.data, "demo"), e.s, e.s.validateAppGraph)
 	there("a version", err)
 }
@@ -186,8 +186,9 @@ func TestInstallKeepsFilesFirst(t *testing.T) {
 	}
 }
 
-// A backup can take minutes, on a disk far away. What waits for it holds up
-// nobody else.
+// A backup can take minutes, on a disk far away. What waits for one, however
+// many are due, holds up nobody else. Neither does bringing one back, which
+// holds up only what works in its app.
 func TestBackupHoldsNobodyUp(t *testing.T) {
 	e, _ := backupFixture(t)
 	st := e.s.storage
@@ -202,39 +203,112 @@ func TestBackupHoldsNobodyUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	during := func(code int, method, path, body string, headers map[string]string) {
+	e.present("claude-code")
+	others := func(t *testing.T) {
 		t.Helper()
-		st.mu.Lock() // as a backup does
-		unlock := sync.OnceFunc(st.mu.Unlock)
-		defer unlock()
-		done := make(chan int, 1)
-		go func() {
-			res, _ := e.do(method, path, body, headers)
-			done <- res.StatusCode
-		}()
-		for range 200 {
+		for _, path := range []string{"/shell/apps", "/shell/turns"} { // the home, and what works now
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			req, _ := http.NewRequestWithContext(ctx, "GET", e.base+"/shell/apps", nil)
+			req, _ := http.NewRequestWithContext(ctx, "GET", e.base+path, nil)
 			req.Header.Set("Authorization", "Bearer "+e.token)
 			res, err := http.DefaultClient.Do(req)
 			if err != nil {
 				cancel()
-				t.Fatalf("%s %s: the home waits too: %v", method, path, err)
+				t.Fatalf("%s waits too: %v", path, err)
 			}
 			_ = res.Body.Close()
 			cancel()
 		}
-		unlock()
-		if st := <-done; st != code {
-			t.Fatalf("%s %s: %d", method, path, st)
+	}
+
+	t.Run("bringing one back", func(t *testing.T) {
+		copying, copied := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		st.now = func() time.Time { // as it backs up what the other replaces
+			once.Do(func() { close(copying); <-copied })
+			return time.Now()
+		}
+		goOn := sync.OnceFunc(func() { close(copied) })
+		defer goOn()
+		done := make(chan int, 1)
+		go func() {
+			res, _ := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+kept[0].Name+`"}`, nil)
+			done <- res.StatusCode
+		}()
+		<-copying
+		others(t)
+		if end := next(t, e.startTurn(`{"app":"shell","prompt":"Hello"}`), "done"); end.data["error"] == nil {
+			t.Errorf("a turn of the shell's own: %v", end.data) // its driver is an empty file
+		}
+		for _, turn := range []string{demoMaker, `{"app":"demo","prompt":"Go on"}`} {
+			if res, b := e.do("POST", "/shell/turns", turn, nil); res.StatusCode != 409 {
+				t.Errorf("a turn in the app meanwhile: %d %s", res.StatusCode, b)
+			}
+		}
+		if res, b := e.do("PUT", "/shell/apps/demo/lock", `{"locked":true}`, nil); res.StatusCode < 400 {
+			t.Errorf("a change to the app meanwhile: %d %s", res.StatusCode, b)
+		}
+		goOn()
+		if code := <-done; code != 200 {
+			t.Fatalf("it answers %d", code)
+		}
+	})
+
+	// change waits for a backup, and once that is done another is due, until it is through.
+	waits := func(what string, want int, change func() int) {
+		t.Run(what, func(t *testing.T) {
+			st.mu.Lock() // as a backup does
+			due := true
+			defer func() {
+				if due {
+					st.mu.Unlock()
+				}
+			}()
+			done := make(chan int, 1)
+			go func() { done <- change() }()
+			for {
+				for range 20 {
+					others(t)
+				}
+				st.mu.Unlock()
+				select {
+				case got := <-done:
+					due = false
+					if got != want {
+						t.Fatalf("it answers %d", got)
+					}
+					return
+				default:
+					st.mu.Lock()
+				}
+			}
+		})
+	}
+	ask := func(method, path, body string, headers map[string]string) func() int {
+		return func() int {
+			res, _ := e.do(method, path, body, headers)
+			return res.StatusCode
 		}
 	}
-	during(200, "POST", "/shell/offers/"+o.ID, `{"keep":false}`, asJSON)
-	during(200, "POST", "/shell/apps/demo/storage/back", `{"name":"`+kept[0].Name+`"}`, nil)
+	waits("adding an app", 200, ask("POST", "/shell/offers/"+o.ID, `{"keep":false}`, asJSON))
+	for what, install := range map[string]func(string) (AppInfo, error){
+		"install_app":           e.s.installApp,
+		"install_app in a turn": func(folder string) (AppInfo, error) { return (&turnEdits{}).install(e.s, folder) },
+		"a View as an app": func(string) (AppInfo, error) {
+			return e.s.convertWebView(viewContent{Title: "View", Items: []viewItem{{Name: "One"}}})
+		},
+	} {
+		folder := appFolder(t, map[string]string{"app.json": `{"id":"` + slug(what) + `"}`, "index.html": "added"})
+		waits(what, 200, func() int {
+			if _, err := install(folder); err != nil {
+				return 400
+			}
+			return 200
+		})
+	}
 	folder, _ := json.Marshal(map[string]string{"folder": t.TempDir()})
-	during(200, "PUT", "/shell/apps/demo/storage", string(folder), nil)
+	waits("choosing a folder", 200, ask("PUT", "/shell/apps/demo/storage", string(folder), nil))
 	body, headers := e.deleteRequest("demo")
-	during(204, "DELETE", "/shell/apps/demo", body, headers)
+	waits("deleting an app", 204, ask("DELETE", "/shell/apps/demo", body, headers))
 }
 
 func TestBusyReplacementPreservesApp(t *testing.T) {
@@ -281,7 +355,7 @@ func TestBackupRepairsDamagedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b, err := p.read(path); err != nil || string(b) == "damaged" {
-		_, restoreErr := st.restore("demo", restoreRequest{Name: entries[0].Name()}, false)
+		_, restoreErr := st.unpackBackup(t.TempDir(), "demo", restoreRequest{Name: entries[0].Name()}, false)
 		t.Errorf("successful backup retained damaged content, restore returned %v", restoreErr)
 	}
 }
