@@ -24,7 +24,7 @@ import { endpoint, newView, showGuest, showWebView, viewPicture, webView, webVie
 import { SETTINGS, CREATOR, LAYOUTS, MAX_PANES, isWebView, viewKey, hashOf, makeKey, makeOf, sizesFor, viewOf, type Layout, type View } from "./layout.js";
 import { creatorMark, creatorStart } from "./creator.js";
 import { screen, phone } from "./steer.js";
-import { heldFrame, paneLabel, setupStage, standalone, type Stage } from "./stage.js";
+import { heldFrame, newerNotice, paneLabel, setupStage, standalone, type Stage } from "./stage.js";
 import { hold } from "./holding.js";
 import { makeEditor, editorKey, type Editor } from "./editor.js";
 import { setupTour, type Tour } from "./tour.js";
@@ -433,6 +433,7 @@ async function pollStatus(): Promise<void> {
       const before = apps;
       const got = await api("/shell/apps?status");
       const now = indexApps(listIn<App>(got, "apps"));
+      pageChanged(got);
       if (before === apps) {
         previewUpdates(now);
         if (appsFailed || editChanged(got) || partsChanged(got) || now.size !== apps.length || apps.some((a) => !sameInstallation(a, now.get(a.id)) || a.starter !== now.get(a.id)?.starter)) {
@@ -925,6 +926,18 @@ function partsChanged(got: unknown): boolean {
   return canEdit() && (now.creator !== parts.creator || now.agents !== parts.agents);
 }
 
+/** The build of the page the shell serves, as its list says. Once it is another, this window still runs the one it loaded. */
+let pageBuild = "";
+function pageChanged(got: unknown): void {
+  const now = isRecord(got) ? text(got.page) : "";
+  if (!now || now === pageBuild) return;
+  if (pageBuild) {
+    document.querySelector("body > .new-version")?.remove();
+    document.body.append(newerNotice(w("shellUpdated"), w("reload"), () => location.reload()));
+  }
+  pageBuild = now;
+}
+
 let loading = 0;
 async function loadApps(): Promise<void> {
   const request = ++loading;
@@ -935,6 +948,7 @@ async function loadApps(): Promise<void> {
       canEdit() ? api(endpoint).catch(() => null) : null,
     ]);
     if (request !== loading) return;
+    pageChanged(got);
     const next = listIn<App>(got, "apps");
     const indexed = indexApps(next);
     if (seat && editChanged(got)) {

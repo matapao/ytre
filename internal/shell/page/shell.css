@@ -824,7 +824,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   color: var(--text);
 }
 
-/* Over an app the person has used: its code changed, and they choose when it loads again. */
+/* What is shown has a newer version, an app the person has used or the page itself: they choose when it loads. */
 .new-version {
   position: absolute;
   z-index: 1;

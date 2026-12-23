@@ -201,6 +201,11 @@ const frameOf = (key, app) => appFrame(app?.name || key, { src: app?.url ?? "abo
 export function heldFrame(slot, app) {
     void openOnDevice(slot, frameOf(app.id, app));
 }
+/** Says that what is shown has a newer version, and loads it only when the person asks. */
+export function newerNotice(said, loads, load) {
+    const notice = h("div", { class: "new-version", role: "status" }, h("span", { text: said }), h("button", { type: "button", class: "button primary", text: loads, onclick: load }), h("button", { type: "button", class: "button", text: w("newVersionLater"), onclick: () => notice.remove() }));
+    return notice;
+}
 export function setupStage(o) {
     const stage = $("stage");
     let invitation = o.paired ? roomPage(location.hash) : undefined;
@@ -603,8 +608,7 @@ export function setupStage(o) {
             }
             if (slot.querySelector(".new-version"))
                 return;
-            const notice = h("div", { class: "new-version", role: "status" }, h("span", { text: w("newVersion", o.app(app)?.name ?? app) }), h("button", { type: "button", class: "button primary", text: w("newVersionShow"), onclick: () => shown.reload(app) }), h("button", { type: "button", class: "button", text: w("newVersionLater"), onclick: () => notice.remove() }));
-            slot.append(notice);
+            slot.append(newerNotice(w("newVersion", o.app(app)?.name ?? app), w("newVersionShow"), () => shown.reload(app)));
         },
     };
     // Turned, or the window made narrower: the same apps, placed again.

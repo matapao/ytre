@@ -106,6 +106,7 @@ window.BroadcastChannel = class extends BroadcastChannel {
   constructor(name) { super(name); channels.push(name); }
 };
 let edit = false;
+let pageBuild; // of the page the shell serves
 let offlineApp = role === "seat-pwa";
 let awayApp = false;
 const app = (id, installation) => ({ id, installation, build: "original", name: id.toUpperCase(), url: "/frame?" + installation });
@@ -181,7 +182,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       return new Response(null, { status: 204, headers: { "X-WebApps-Profile": profile } });
     case "/shell/webviews": return json({ views: [] });
     case "/shell/apps":
-    case "/shell/apps?status": return listAway ? json({ error: "starting" }, 503) : json(seat ? { apps, edit } : { apps, parts });
+    case "/shell/apps?status": return listAway ? json({ error: "starting" }, 503) : json(seat ? { apps, edit, page: pageBuild } : { apps, parts, page: pageBuild });
     case "/shell/parts": {
       if (refusing) return json({ error: refusing }, 409);
       if (missing) return json({ error: "Codex wasn't found on this computer" }, 404);
@@ -2195,6 +2196,37 @@ async function lateList() {
   await until(() => !shows("#apps-error"), "the error stayed after the list was read");
 }
 
+/** The shell updated while this window is open: a window that loaded again by itself would end the test. */
+async function updatedShell() {
+  location.hash = "";
+  await until(() => shows("#home"), "home not restored");
+  const told = () => query("body > .new-version");
+  const lists = () => requests.filter((r) => r.path === "/shell/apps?status").length;
+  const answered = async () => {
+    const before = lists();
+    await until(() => {
+      document.dispatchEvent(new Event("visibilitychange")); // unheard while an answer is awaited
+      return lists() > before;
+    }, "the list was not asked for again");
+    for (let i = 0; i < 5; i++) await nextTask();
+  };
+  pageBuild = "first";
+  await answered();
+  check(!told(), "an update told of before there was one");
+  pageBuild = "second";
+  await answered();
+  check(told()?.textContent.includes(w("shellUpdated")), "a window left open over an update said nothing of it");
+  const [again, later] = told().querySelectorAll("button");
+  check(again.textContent === w("reload"), "no way to load the window again");
+  later.click();
+  await answered();
+  check(!told(), "Not now did not last");
+  pageBuild = "third";
+  await answered();
+  check(document.querySelectorAll("body > .new-version").length === 1, "the next update went unsaid");
+  told().querySelectorAll("button")[1].click();
+}
+
 async function pairedWindow() {
   query('[data-app="b"]').click();
   await until(() => query(".app-opening button"), "failed connection did not offer Retry");
@@ -2395,6 +2427,7 @@ async function exercise() {
     await settingsPages();
     await keptPlace();
   }
+  await updatedShell();
   await menus();
   await resize();
   await layoutOrReplacement();
