@@ -633,7 +633,11 @@ func TestOutputWholeOrFailed(t *testing.T) {
 		o := holder.expect("offer")
 		holder.send(head{Op: "take", ID: o.h.ID}, nil)
 		holder.expect("run")
-		for range pieces {
+		var read int64
+		for sent := int64(chunk); sent <= pieces*chunk; sent += chunk {
+			for sent-read > window { // a page waits for room
+				read = holder.expect("read").h.Bytes
+			}
 			holder.send(head{Op: "data", ID: o.h.ID, Stream: "out"}, make([]byte, chunk))
 		}
 		holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{"copied":true}`))
