@@ -121,6 +121,7 @@ type setup struct {
 	used    time.Time // when the page was last asked for
 	chats   time.Time // when the relay was last tried
 	wrong   []time.Time
+	opened  map[[32]byte]bool // what came sealed with the password, each by its hash
 }
 
 func newSetup(s *shell, n hostNetwork) (*setup, error) {
@@ -135,7 +136,7 @@ func newSetup(s *shell, n hostNetwork) (*setup, error) {
 		return nil, err
 	}
 	u := &setup{s: s, net: n, times: setupWaits, file: filepath.Join(s.data, "setup.json"), local: localise, clock: setClock, screen: screenConnected,
-		key: key, asked: make(chan setupForm, 1), lost: time.Now()}
+		key: key, asked: make(chan setupForm, 1), lost: time.Now(), opened: map[[32]byte]bool{}}
 	if dir := os.Getenv("RUNTIME_DIRECTORY"); dir != "" {
 		u.over = filepath.Join(dir, "start-over")
 	}
@@ -750,14 +751,24 @@ func (k *setupKey) shared(from []byte) ([]byte, error) {
 	return append(first, second...), err
 }
 
-// unseal opens what the page sent into dst. secret is what both must know. The
-// key for the answer comes back.
+// unseal opens what the page sent into dst. secret is what both must know, and
+// what was sealed with one opens once. The key for the answer comes back.
 func (u *setup) unseal(w http.ResponseWriter, r *http.Request, secret string, dst any) (reply cipher.AEAD, ok bool) {
 	var in sealed
 	if !readObject(w, r, 3*setupBytes, &in) {
 		return nil, false
 	}
 	plain, reply, err := openPassword(u.key, in, secret)
+	if err == nil && secret != "" {
+		// Who recorded it doesn't know the password by sending it again.
+		sum := sha256.Sum256(in.From)
+		u.mu.Lock()
+		if u.opened[sum] {
+			err = errors.New("it was opened before")
+		}
+		u.opened[sum] = true
+		u.mu.Unlock()
+	}
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "that password doesn't work"})
 		return nil, false

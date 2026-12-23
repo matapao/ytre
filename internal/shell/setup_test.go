@@ -377,6 +377,16 @@ func TestSetup(t *testing.T) {
 	if err != nil || link.Scheme != "https" || !strings.HasSuffix(link.Hostname(), ".local") {
 		t.Fatalf("the link: %s", answer.Link)
 	}
+	// Who recorded the claim gets nothing by sending it again: the link stands,
+	// and each counts as a wrong password.
+	for range setupGuesses {
+		if w := e.ask("POST", "127.0.0.1", "/setup/claim", body, "192.168.1.30"); w.Code != http.StatusForbidden {
+			t.Fatalf("a claim sent again: %d", w.Code)
+		}
+	}
+	if w := claim("feil passord"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("claims sent again gave more guesses: %d", w.Code)
+	}
 	d := e.takeLink(link)
 	if !d.Manage || !d.Approved || !d.All || !d.Edit {
 		t.Fatalf("%+v", d)
