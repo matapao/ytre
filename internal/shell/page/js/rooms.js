@@ -36,7 +36,7 @@ const MAX_WRITES = 2048;
 const MAX_QUEUED = 16 << 20;
 // A WebSocket bypasses the browser's encrypted channel. A page served by
 // the worker uses fetch in both directions and cannot fall back on reconnect.
-export function controlled() {
+function controlled() {
     var _a, _b;
     if (typeof navigator === "undefined" || typeof location === "undefined")
         return false;
@@ -218,18 +218,10 @@ const replies = {
 // and its room select a key even if the page copies only those two fields.
 const carried = new Map();
 const linkID = (room, ticket) => JSON.stringify([room, ticket]);
-const subtle = () => (typeof crypto !== "undefined" ? crypto.subtle : undefined);
 const encode = (text) => new TextEncoder().encode(text);
 const decode = (bytes) => new TextDecoder().decode(bytes);
 // Whether text is over max bytes in UTF-8, where a character of it takes three at most.
 const over = (text, max) => text.length * 3 > max && encode(text).length > max;
-const sealable = () => typeof crypto !== "undefined" &&
-    typeof crypto.getRandomValues === "function" &&
-    !!subtle() &&
-    typeof TextEncoder !== "undefined" &&
-    typeof TextDecoder !== "undefined" &&
-    typeof location !== "undefined" &&
-    location.protocol === "https:";
 const toB64 = (b) => {
     var _a;
     let t = "";
@@ -246,16 +238,15 @@ const fromB64 = (t) => {
 };
 const isSealed = (v) => typeof v === "object" && v !== null && typeof v.sealed === "string";
 async function roomSeal(room, text) {
-    if (!sealable())
+    if (!canSeal())
         throw new RoomsError("unsupported", "This page can't seal a room.");
     if (!room || !/^[A-Za-z0-9_-]{43}$/.test(text))
         throw new RoomsError("invalid", "Invalid sealed room link.");
-    // The algorithm as an object: Chrome before 41 takes no bare name.
-    const key = await subtle().importKey("raw", fromB64(text), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    const key = await crypto.subtle.importKey("raw", fromB64(text), "AES-GCM", false, ["encrypt", "decrypt"]);
     return { room, text, key };
 }
 async function decrypt(seal, bytes) {
-    return new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: encode(seal.room) }, seal.key, bytes.subarray(12)));
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: encode(seal.room) }, seal.key, bytes.subarray(12)));
 }
 // Undefined cannot be a JSON payload. Drop unauthenticated data, including a
 // member's saved state, without losing the room's other members or its leader.
@@ -364,7 +355,7 @@ export class Rooms {
     /** Opens a room; join it (with its owner) to be in it. */
     async open(o = {}) {
         const { sealed } = o, rest = __rest(o, ["sealed"]);
-        if (sealed && (o.code || !sealable()))
+        if (sealed && (o.code || !canSeal()))
             throw new RoomsError("unsupported", o.code ? "A room with a typed code can't be sealed." : "This page can't seal a room.");
         const opened = await __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_ask).call(this, "webapps.room.open", rest);
         const seal = sealed ? await roomSeal(opened.room, toB64(crypto.getRandomValues(new Uint8Array(32)))) : null;
@@ -599,7 +590,7 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
         const write = __classPrivateFieldGet(this, _Rooms_out, "f")[0];
         try {
             const iv = crypto.getRandomValues(new Uint8Array(12));
-            const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv, additionalData: encode(seal.room) }, seal.key, write.plain));
+            const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: encode(seal.room) }, seal.key, write.plain));
             if (write !== __classPrivateFieldGet(this, _Rooms_out, "f")[0])
                 return;
             const out = new Uint8Array(12 + ct.length);
@@ -816,9 +807,9 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
     this.members = [];
     this.leader = 0;
 };
-/** Whether this page can seal a room: a secure page (https) with Web Crypto, or the old phones' stand-ins. */
+/** Whether this page can seal a room: Web Crypto needs https. */
 export function canSeal() {
-    return sealable();
+    return !!crypto.subtle && location.protocol === "https:";
 }
 /** Connect to this app's rooms with the same transport security as the page. */
 export async function connect(o = {}) {

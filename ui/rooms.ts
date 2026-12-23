@@ -23,7 +23,7 @@ export type Failure = (code: string, message: string) => Error;
 
 // A WebSocket bypasses the browser's encrypted channel. A page served by
 // the worker uses fetch in both directions and cannot fall back on reconnect.
-export function controlled(): boolean {
+function controlled(): boolean {
   if (typeof navigator === "undefined" || typeof location === "undefined") return false;
   const worker = navigator.serviceWorker?.controller?.scriptURL;
   return !!worker && worker.startsWith(location.origin + "/") && /^\/sw-[\w-]{43}\.js$/.test(worker.slice(location.origin.length));
@@ -379,19 +379,10 @@ interface Write {
 const carried = new Map<string, string>();
 const linkID = (room: string, ticket: string): string => JSON.stringify([room, ticket]);
 
-const subtle = (): SubtleCrypto | undefined => (typeof crypto !== "undefined" ? crypto.subtle : undefined);
 const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 // Whether text is over max bytes in UTF-8, where a character of it takes three at most.
 const over = (text: string, max: number): boolean => text.length * 3 > max && encode(text).length > max;
-const sealable = (): boolean =>
-  typeof crypto !== "undefined" &&
-  typeof crypto.getRandomValues === "function" &&
-  !!subtle() &&
-  typeof TextEncoder !== "undefined" &&
-  typeof TextDecoder !== "undefined" &&
-  typeof location !== "undefined" &&
-  location.protocol === "https:";
 const toB64 = (b: Uint8Array): string => {
   let t = "";
   for (let i = 0; i < b.length; i++) t += String.fromCharCode(b[i] ?? 0);
@@ -407,15 +398,14 @@ const isSealed = (v: unknown): v is { sealed: string } =>
   typeof v === "object" && v !== null && typeof (v as { sealed?: unknown }).sealed === "string";
 
 async function roomSeal(room: string, text: string): Promise<Seal> {
-  if (!sealable()) throw new RoomsError("unsupported", "This page can't seal a room.");
+  if (!canSeal()) throw new RoomsError("unsupported", "This page can't seal a room.");
   if (!room || !/^[A-Za-z0-9_-]{43}$/.test(text)) throw new RoomsError("invalid", "Invalid sealed room link.");
-  // The algorithm as an object: Chrome before 41 takes no bare name.
-  const key = await subtle()!.importKey("raw", fromB64(text), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  const key = await crypto.subtle.importKey("raw", fromB64(text), "AES-GCM", false, ["encrypt", "decrypt"]);
   return { room, text, key };
 }
 
 async function decrypt(seal: Seal, bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
-  return new Uint8Array(await subtle()!.decrypt(
+  return new Uint8Array(await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: encode(seal.room) },
     seal.key,
     bytes.subarray(12),
@@ -584,7 +574,7 @@ export class Rooms {
       const write = this.#out[0]!;
       try {
         const iv = crypto.getRandomValues(new Uint8Array(12));
-        const ct = new Uint8Array(await subtle()!.encrypt(
+        const ct = new Uint8Array(await crypto.subtle.encrypt(
           { name: "AES-GCM", iv, additionalData: encode(seal.room) }, seal.key, write.plain,
         ));
         if (write !== this.#out[0]) return;
@@ -763,7 +753,7 @@ export class Rooms {
   /** Opens a room; join it (with its owner) to be in it. */
   async open(o: OpenOptions = {}): Promise<Opened> {
     const { sealed, ...rest } = o;
-    if (sealed && (o.code || !sealable()))
+    if (sealed && (o.code || !canSeal()))
       throw new RoomsError("unsupported", o.code ? "A room with a typed code can't be sealed." : "This page can't seal a room.");
     const opened = await this.#ask<Opened>("webapps.room.open", rest);
     const seal = sealed ? await roomSeal(opened.room, toB64(crypto.getRandomValues(new Uint8Array(32)))) : null;
@@ -963,9 +953,9 @@ export class Rooms {
   }
 }
 
-/** Whether this page can seal a room: a secure page (https) with Web Crypto, or the old phones' stand-ins. */
+/** Whether this page can seal a room: Web Crypto needs https. */
 export function canSeal(): boolean {
-  return sealable();
+  return !!crypto.subtle && location.protocol === "https:";
 }
 
 /** Connect to this app's rooms with the same transport security as the page. */
