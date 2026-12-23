@@ -5,7 +5,7 @@ const CHECK = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 2
 const BLOCKS = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
 /** The clear modules around a code. */
 const CLEAR = 4;
-function version(v) {
+export function version(v) {
     const size = 17 + 4 * v, align = [];
     let modules = (16 * v + 128) * v + 64;
     if (v > 1) {
@@ -18,7 +18,7 @@ function version(v) {
     return { size, align, words: modules >> 3, check: CHECK[v - 1], blocks: BLOCKS[v - 1] };
 }
 /** The product in the field of 256 elements, modulo x⁸+x⁴+x³+x²+1. */
-function times(a, b) {
+export function times(a, b) {
     let product = 0;
     for (let bit = 7; bit >= 0; bit--) {
         product = (product << 1) ^ (product >> 7) * 0x11d;
@@ -88,7 +88,7 @@ function checked(value, generator, degree) {
         rest = (rest << 1) ^ (rest >> (degree - 1)) * generator;
     return value << degree | rest;
 }
-const MASKS = [
+export const MASKS = [
     (x, y) => (x + y) % 2, (_, y) => y % 2, x => x % 3, (x, y) => (x + y) % 3,
     (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2, (x, y) => x * y % 2 + x * y % 3,
     (x, y) => (x * y % 2 + x * y % 3) % 2, (x, y) => ((x + y) % 2 + x * y % 3) % 2,
@@ -117,9 +117,10 @@ function penalty(dark, size) {
     const all = size * size;
     return score + 10 * Math.floor(Math.abs(ink * 20 - all * 10) / all);
 }
-/** The modules of a code row by row, 1 where it is dark. */
-export function qrModules(text) {
-    const { v, of: { size, align }, words } = encode(text);
+/** What every code of a version has, row by row: the modules that aren't words, set in fixed, and the places of the words'
+ *  bits in the order they are drawn. format draws the mask a code is drawn with. */
+export function blank(v) {
+    const { size, align } = version(v);
     const drawn = new Uint8Array(size * size), fixed = new Uint8Array(size * size);
     const set = (x, y, on) => {
         if (x < 0 || y < 0 || x >= size || y >= size)
@@ -187,6 +188,12 @@ export function qrModules(text) {
                     places.push(at);
             }
     }
+    return { drawn, fixed, places, format };
+}
+/** The modules of a code row by row, 1 where it is dark. */
+export function qrModules(text) {
+    const { v, of: { size }, words } = encode(text);
+    const { drawn, places, format } = blank(v);
     let best = new Uint8Array(), least = Infinity;
     MASKS.forEach((mask, n) => {
         places.forEach((at, i) => {

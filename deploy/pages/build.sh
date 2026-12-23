@@ -30,7 +30,7 @@ if [ "$inputs" != 'github.com/matapao/indre/x/reach:
 github.com/matapao/ytre/internal/channel:client.js mlkem.js
 github.com/matapao/ytre/internal/jsonutil:
 github.com/matapao/ytre/internal/identity:ytre.json
-github.com/matapao/ytre/internal/pagehost:index.html worker.js
+github.com/matapao/ytre/internal/pagehost:index.html qr.js scan.js worker.js
 github.com/matapao/ytre/cmd/pagehost:' ]; then
   echo 'Review changed page host dependencies and embedded files.' >&2
   exit 1

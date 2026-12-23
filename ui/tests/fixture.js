@@ -7,6 +7,8 @@ const loading = role === "work" ? new Image() : null;
 if (loading) loading.src = "/work-pending";
 const standalone = role === "pwa" || role === "seat-pwa" || role === "desktop";
 if (standalone) Object.defineProperty(navigator, "standalone", { value: true });
+// Apple's browser on a phone, in a tab and on its home screen, and on the computer itself. The rest are as Chrome.
+if (role === undefined || role === "seat" || role === "seat-pwa") Object.defineProperty(navigator, "vendor", { value: "Apple Computer, Inc." });
 const rawJSON = JSON.rawJSON;
 if (role === "legacy") {
   const parse = JSON.parse;
@@ -2619,6 +2621,8 @@ async function exercise() {
   await until(() => query('[data-app="a"]'), "home not ready");
   check(getComputedStyle(query("#home")).backgroundImage.includes("radial-gradient"), "missing home wallpaper");
   check(!query("#steer-preview, #to-code, #dock a[download]"), "public controls in private home");
+  check([...document.querySelectorAll("link[rel=manifest]")].map((l) => l.getAttribute("href") + l.crossOrigin).join() ===
+    "/shell/manifest.json" + (role === "seat" ? "?start" : "") + "use-credentials", "wrong manifest for the home screen");
   check(!!query("#to-fullscreen") === !standalone, "unexpected fullscreen controls");
   for (const control of document.querySelectorAll("#home-nav .pill:not([hidden])")) {
     check(control.title && control.getAttribute("aria-label") === control.title, "unnamed home control");

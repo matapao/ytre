@@ -64,6 +64,9 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 		return
 	}
 	switch {
+	case get && p == "/shell/manifest.json" && r.URL.Query().Has(web.Start):
+		rm.startManifest(w, d, via)
+		return
 	case get && homeFile(p):
 		rm.asPerson(w, r, false)
 		return

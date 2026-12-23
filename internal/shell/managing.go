@@ -67,9 +67,12 @@ func (rm *remote) renew(w http.ResponseWriter, r *http.Request, d *Device, via d
 	}
 	rm.mu.Lock()
 	kept := rm.devices[d.ID]
-	due := kept != nil && time.Since(kept.renewed) >= 24*time.Hour
+	due := kept != nil && time.Since(kept.renewed[d.from]) >= 24*time.Hour
 	if due {
-		kept.renewed = wallNow()
+		if kept.renewed == nil {
+			kept.renewed = map[string]time.Time{}
+		}
+		kept.renewed[d.from] = wallNow()
 	}
 	rm.mu.Unlock()
 	if id, secret, ok := strings.Cut(c.Value, "."); ok && due {

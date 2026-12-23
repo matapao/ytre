@@ -618,7 +618,7 @@ function deviceRow(d) {
         status = [w("remoteSeen"), " ", timeEl(d.seen)];
     else
         status = [w("remoteNotSeen")];
-    return h("li", { class: "remote-device" + (d.approved ? "" : " waiting") + (d.connected ? " live" : ""), dataset: { row: rowOf(d.id, d.approved, d.revision) } }, h("span", { class: "remote-device-text" }, h("strong", { text: nameOf(d) }), h("span", { class: "muted small", text: deviceSummary(d) }), h("span", { class: "muted small remote-device-status" }, status)), d.approved
+    return h("li", { class: "remote-device" + (d.approved ? "" : " waiting") + (d.connected ? " live" : ""), dataset: { row: rowOf(d.id, d.approved, d.revision) } }, h("span", { class: "remote-device-text" }, h("strong", { text: nameOf(d) }), h("span", { class: "muted small", text: deviceSummary(d) + (d.homeScreen ? " · " + w("deviceHomeScreen") : "") }), h("span", { class: "muted small remote-device-status" }, status)), d.approved
         ? h("span", { class: "remote-device-actions" }, !d.guestView && !d.manage && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }), h("button", { type: "button", class: "button", text: w("remoteForget"), "aria-label": w("remoteForget") + " · " + deviceLabel(d),
             onclick: () => void act(path, "DELETE", { revision: d.revision }) }))
         : decide(d));

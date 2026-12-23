@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { Script } from "node:vm"
+import { qrModules } from "./qr.js"
 
 const source = readFileSync(0, "utf8").split("<script>")[1].split("</script>")[0]
 const loader = new Script(source, { filename: "index.html" })
@@ -16,8 +17,8 @@ class Parameters extends URLSearchParams {
   get size() { return undefined }
 }
 
-// takes is whether the shell takes the link's code from a device of this name.
-async function open(from, to, { bytes = to, link, active = false, asleep = false, language = "en", takes = () => true } = {}) {
+// takes is what the worker says of the link's code from a device of this name. sees is the code before the camera.
+async function open(from, to, { bytes = to, link, fragment, active = false, asleep = false, language = "en", takes = () => true, sees } = {}) {
   const events = [], names = []
   const sw = new EventTarget()
   function control(worker) {
@@ -46,29 +47,48 @@ async function open(from, to, { bytes = to, link, active = false, asleep = false
   }
   const self = { indexedDB: {} }
   const location = new URL(origin)
-  location.hash = link ? "n=gateway&k=pin&c=ABCDEFGH&h=" + link : "app=demo"
+  location.hash = fragment ?? (link ? "n=gateway&k=pin&c=ABCDEFGH&h=" + link : "app=demo")
   const left = Promise.withResolvers()
   location.replace = path => {
     events.push(["navigate", path])
     left.resolve()
   }
+  location.reload = () => {
+    events.push(["reload", location.hash])
+    left.resolve()
+  }
   const form = { querySelector: () => ({}) }
-  const status = {}, name = {}
+  const status = {}, name = {}, act = { hidden: true }
+  const track = { stop() { events.push(["camera off"]) } }
+  const video = { hidden: true, play() {}, videoWidth: 640, videoHeight: 480 }
+  const canvas = { getContext: () => ({ drawImage() {}, getImageData: (x, y, width, height) => ({ data: picture(sees, width, height) }) }) }
   await loader.runInNewContext({
     self, top: self, location, crypto, btoa, URL, URLSearchParams: Parameters, MessageChannel, setTimeout, clearTimeout,
-    navigator: { serviceWorker: sw, language },
-    history: { replaceState() { location.hash = "" } },
-    document: { documentElement: {}, querySelector: selector => selector === "form" ? form : selector === "#status" ? status : name },
+    navigator: { serviceWorker: sw, language, mediaDevices: sees !== undefined && { getUserMedia: async () => {
+      if (!sees) throw new Error("not allowed")
+      return { active: true, getTracks: () => [track] }
+    } } },
+    matchMedia: () => ({ matches: true }), Uint8ClampedArray, TextDecoder,
+    history: { replaceState(state, title, to) { location.hash = to.slice(1) } },
+    document: { documentElement: {}, createElement: () => canvas, querySelector: selector => ({ form, video, "#status": status, "#act": act })[selector] ?? name },
     fetch(path, options) {
       events.push(["fetch", path, options.credentials, options.cache, options.redirect, options.referrerPolicy])
       return new Response(bytes)
     },
   })
-  return { events, names, form, status: status.textContent, submit(value) {
+  return { events, names, form, act, video, left: left.promise, said: () => status.textContent, status: status.textContent, submit(value) {
     name.value = value
     form.onsubmit({ preventDefault() {} })
     return left.promise
   } }
+}
+/** A code as large as fits, straight on. */
+function picture(text, width, height) {
+  const { size, dark } = qrModules(text), pixels = new Uint8ClampedArray(width * height * 4).fill(255), each = Math.floor(width / (size + 8))
+  dark.forEach((on, i) => {
+    if (on) for (let y = 0; y < each; y++) pixels.fill(0, (((Math.floor(i / size) + 4) * each + y) * width + (i % size + 4) * each) * 4, (((Math.floor(i / size) + 4) * each + y) * width + (i % size + 5) * each) * 4)
+  })
+  return pixels
 }
 const steps = async (...given) => (await open(...given)).events
 
@@ -104,6 +124,38 @@ for (const [language, words] of [["en", /doesn't answer/], ["nb", /svarer ikke/]
   assert.equal(form.hidden, true)
   assert.match(status, words)
 }
+// Nor does one that opens for the first time from a home screen lose what it starts with.
+{
+  const { events, form, act, status } = await open(null, current, { link: digest(current), takes: () => "away" })
+  assert.deepEqual([form.hidden, act.hidden, act.textContent], [true, false, "Try again"])
+  assert.match(status, /doesn't answer/)
+  act.onclick()
+  assert.deepEqual(events.at(-1), ["reload", "#n=gateway&k=pin&c=ABCDEFGH&h=" + digest(current)])
+}
+// One that isn't known any more, or has a code that was used, connects again: by a pasted link, or by the camera.
+for (const given of [{ from: current, fragment: "connect" }, { from: null, link: digest(current), takes: () => "used" }, { from: null, fragment: "" }]) {
+  const { events, form, act, status } = await open(given.from, current, { sees: "", ...given })
+  assert.equal(events.some(([step]) => step === "navigate"), false)
+  assert.deepEqual([form.hidden, act.hidden, act.textContent], [false, false, "Scan the QR code"])
+  assert.match(status, /^Connect this device/)
+}
+{
+  const link = "/#c=ABCDEFGH&h=" + digest(current) + "&k=pin&n=gateway"
+  const at = await open(current, current, { fragment: "connect", sees: origin + link })
+  at.act.onclick()
+  await at.left
+  assert.deepEqual(at.events, [["camera off"], ["reload", link.slice(1)]])
+  assert.equal(at.video.hidden, true)
+  for (const [sees, words] of [["", /can't be used/], ["https://habcdefghijklmnopqrstuvwxya.p.example.test" + link, /another address/], ["hello", /another address/]]) {
+    const { act, form, said } = await open(current, current, { fragment: "connect", sees })
+    await act.onclick()
+    assert.match(said(), words)
+    assert.deepEqual([form.hidden, act.disabled, act.textContent], [false, false, "Scan the QR code"])
+  }
+}
+// With no camera there is the link alone.
+assert.equal((await open(current, current, { fragment: "connect" })).act.hidden, true)
+
 
 // A new device gives a name, unless the person named and approved it as they made the code: no one may be at that one.
 const paired = [preflight(b), ["register", b, "none"], ["controllerchange", b], ["start", b]]
@@ -112,8 +164,11 @@ const paired = [preflight(b), ["register", b, "none"], ["controllerchange", b], 
   assert.deepEqual([events, names], [[...paired, home], [""]])
 }
 {
-  const { events, names, form, submit } = await open(null, current, { link: digest(current), takes: name => name !== "" })
-  assert.deepEqual([events, names, form.hidden], [paired, [""], false])
-  await submit(" My phone ")
-  assert.deepEqual([events, names], [[...paired, ["start", b], home], ["", "My phone"]])
+  // An earlier worker says only that it didn't work.
+  for (const lacks of ["name", false]) {
+    const { events, names, form, submit } = await open(null, current, { link: digest(current), takes: name => name !== "" || lacks })
+    assert.deepEqual([events, names, form.hidden], [paired, [""], false])
+    await submit(" My phone ")
+    assert.deepEqual([events, names], [[...paired, ["start", b], home], ["", "My phone"]])
+  }
 }

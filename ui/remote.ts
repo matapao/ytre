@@ -39,6 +39,8 @@ interface Device {
   connected?: boolean;
   /** Paired directly, not through the hub. */
   direct?: boolean;
+  /** Its home is on its home screen too, with a key of its own. */
+  homeScreen?: boolean;
 }
 
 /** An AI chat in a browser (Claude, ChatGPT) the person added: it works with the apps here as a connector. */
@@ -793,7 +795,7 @@ function deviceRow(d: Device): HTMLElement {
       "span",
       { class: "remote-device-text" },
       h("strong", { text: nameOf(d) }),
-      h("span", { class: "muted small", text: deviceSummary(d) }),
+      h("span", { class: "muted small", text: deviceSummary(d) + (d.homeScreen ? " · " + w("deviceHomeScreen") : "") }),
       h("span", { class: "muted small remote-device-status" }, status),
     ),
     d.approved

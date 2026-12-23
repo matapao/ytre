@@ -176,6 +176,10 @@ policy applies.
 Choose **Add device**, select the apps and scan the QR code. The same window then asks for the number
 the device shows. Change its access or choose **Forget** there at any time.
 
+On a phone, add the page to the home screen from the browser's menu once your apps show, and it opens as an app with
+the same access. If it says that the device isn't connected, choose **Add device** on the computer and
+**Scan the QR code** in the app. With **Direct**, type the letters under the QR code instead.
+
 **Keep on this device** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
 off until you choose an app, and suits apps that don't need the computer. Once a mark shows on the app's icon, its files
 are there. An app of more than 100 MB or 2,000 files can't be kept, and one that grows past that no longer is.

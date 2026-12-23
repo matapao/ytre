@@ -10,16 +10,21 @@
   main{width:min(100%,24rem)}h1{letter-spacing:-.04em;margin:0}
   input,button{box-sizing:border-box;border-radius:.7rem;font:inherit;width:100%;padding:.75rem 1rem}
   input{border:1px solid #828891;margin:.4rem 0 1rem}button{background:#3851c6;color:white;border:none;font-weight:600}
+  #act{margin-bottom:1.5rem}#act:not([hidden])+form button{background:none;border:1px solid #828891;color:inherit}
+  video{aspect-ratio:1;border-radius:.7rem;margin-bottom:1rem;object-fit:cover;width:100%}
   :focus-visible{outline:3px solid currentColor;outline-offset:4px}
 </style>
 <main>
   <h1>@NAME@</h1>
   <p id="status" role="status">Connecting…</p>
+  <video hidden muted playsinline></video>
+  <button id="act" type="button" hidden></button>
   <form hidden><label><span></span><input id="name" autocomplete="off" required maxlength="40"></label>
   <button id="connect" type="submit"></button></form>
 </main>
 <script>
-(async () => {
+const scan = @SCAN@
+;(async () => {
   const fragment = location.hash.slice(1)
   history.replaceState(null, "", "/")
   const lang = navigator.language.split("-")[0]
@@ -28,12 +33,67 @@
   const status = document.querySelector("#status")
   const form = document.querySelector("form")
   const name = document.querySelector("#name")
+  const act = document.querySelector("#act")
+  const video = document.querySelector("video")
   const app = location.hostname.startsWith("a")
-  const retry = text("Open a fresh pairing link from @NAME@ on the computer.", "Åpne en ny koblingslenke fra @NAME@ på datamaskinen.")
+  const retry = text("Connect this device: add it in @NAME@ on the computer, and use the pairing link from there.", "Koble til enheten: legg den til i @NAME@ på datamaskinen, og bruk koblingslenken derfra.")
   const unavailable = text("Open the link in a browser with site storage enabled.", "Åpne lenken i en nettleser som tillater lagring.")
   // A paired device whose computer is asleep has nothing to pair again.
   let away = false
-  const fail = () => {
+  // The link is this address with a new fragment. One of another computer has another address, and a camera app opens it.
+  function follow(value) {
+    const url = new URL(value)
+    check(url.origin === location.origin && url.pathname === "/" && url.hash && !url.search)
+    history.replaceState(null, "", "/" + url.hash)
+    location.reload()
+  }
+  function show(button, press) {
+    act.textContent = button
+    act.onclick = press
+    act.hidden = false
+  }
+  // The pictures stay on the device: each is read here and dropped.
+  async function camera() {
+    act.disabled = true
+    let stream, link
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:"environment", width:{ideal:1280}, height:{ideal:720}}})
+      video.srcObject = stream
+      video.hidden = false
+      await video.play()
+      status.textContent = text("Point the camera at the QR code on the computer.", "Pek kameraet mot QR-koden på datamaskinen.")
+      const canvas = document.createElement("canvas")
+      const picture = canvas.getContext("2d", {willReadFrequently:true})
+      const leave = new Promise(resolve => show(text("Cancel", "Avbryt"), resolve))
+      let left = false
+      void leave.then(() => left = true)
+      act.disabled = false
+      while (!link && !left && stream.active) {
+        // The middle of the picture, which is what the page shows of it.
+        const side = Math.min(video.videoWidth, video.videoHeight)
+        const drawn = Math.min(side, 800)
+        if (side) {
+          canvas.width = canvas.height = drawn
+          picture.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, drawn, drawn)
+          link = scan(picture.getImageData(0, 0, drawn, drawn).data, drawn, drawn)
+        }
+        await Promise.race([leave, new Promise(resolve => setTimeout(resolve, 100))])
+      }
+    } catch {
+      fail(text("The camera can't be used. Allow it for this page in the phone's settings, or paste the link.", "Kameraet kan ikke brukes. Tillat det for denne siden i telefonens innstillinger, eller lim inn lenken."))
+      return
+    } finally {
+      for (const track of stream?.getTracks() ?? []) track.stop()
+      video.srcObject = null
+      video.hidden = true
+      act.disabled = false
+    }
+    try {
+      if (link) follow(link)
+      else fail()
+    } catch { fail(text("That code belongs to another address. Open it with the phone's camera app instead.", "Den koden hører til en annen adresse. Åpne den med telefonens kamera-app i stedet.")) }
+  }
+  const fail = why => {
     if (app) {
       form.hidden = true
       status.textContent = text("Open this app again from @NAME@.", "Åpne appen igjen fra @NAME@.")
@@ -41,10 +101,17 @@
     }
     if (away) {
       form.hidden = true
-      status.textContent = text("@NAME@ on the computer doesn't answer. Check that the computer is awake and online and that @NAME@ is running, then reload this page.", "@NAME@ på datamaskinen svarer ikke. Sjekk at datamaskinen er våken og på nett og at @NAME@ kjører, og last siden på nytt.")
+      // As it was opened: a home screen's start address has the code in it.
+      show(text("Try again", "Prøv igjen"), () => {
+        history.replaceState(null, "", "/" + (fragment && "#" + fragment))
+        location.reload()
+      })
+      status.textContent = text("@NAME@ on the computer doesn't answer. Check that the computer is awake and online and that @NAME@ is running.", "@NAME@ på datamaskinen svarer ikke. Sjekk at datamaskinen er våken og på nett og at @NAME@ kjører.")
       return
     }
-    status.textContent = retry
+    status.textContent = why || retry
+    // Where there is a camera to point at the computer's screen.
+    if (navigator.mediaDevices?.getUserMedia && matchMedia("(pointer: coarse)").matches) show(text("Scan the QR code", "Skann QR-koden"), camera)
     form.hidden = false
     name.value = ""
     name.maxLength = 1024
@@ -52,12 +119,7 @@
     form.querySelector("button").textContent = text("Continue", "Fortsett")
     form.onsubmit = event => {
       event.preventDefault()
-      try {
-        const url = new URL(name.value)
-        check(url.origin === location.origin && url.pathname === "/" && url.hash && !url.search)
-        history.replaceState(null, "", "/" + url.hash)
-        location.reload()
-      } catch { fail() }
+      try { follow(name.value) } catch { fail() }
     }
   }
   const check = ok => { if (!ok) throw new Error() }
@@ -68,7 +130,7 @@
       port1.onmessage = e => {
         clearTimeout(timer)
         port1.close()
-        if (e.data === true || (data.room || data.version) && typeof e.data === "string") resolve(e.data)
+        if (e.data === true || typeof e.data === "string") resolve(e.data)
         else reject()
       }
       worker.postMessage(data, [port2])
@@ -118,6 +180,7 @@
   }
   try {
     check(app ? parent !== self : top === self)
+    if (!app && fragment === "connect") return fail()
     // Open a room only inside an app that Home has already launched.
     // The ticket and encryption key stay in URL fragments on this device.
     const f = new URLSearchParams(fragment)
@@ -165,7 +228,12 @@
     const start = async label => {
       form.hidden = true
       status.textContent = text("Connecting…", "Kobler til…")
-      await ask(sw.controller, {link, label})
+      const answer = await ask(sw.controller, {link, label})
+      if (answer === "name") return askName()
+      if (answer !== true) {
+        away = answer === "away"
+        return fail()
+      }
       if (!app) return location.replace("/.webapps/home" + (resume ? "#" + fragment : ""))
       const origin = link.o
       sw.addEventListener("message", event => {
@@ -173,15 +241,16 @@
       })
       parent.postMessage("webapps:opened", origin)
     }
-    // A code the person approved as they made it needs no name.
-    await start("").catch(() => {
+    // A code the person approved as they made it needs no name. An earlier worker doesn't say what it lacks.
+    function askName() {
       check(link.c)
       status.textContent = text("Choose a name to recognise this device on the computer.", "Velg et navn for å kjenne igjen enheten på datamaskinen.")
       form.querySelector("span").textContent = text("Device name","Enhetsnavn")
       form.querySelector("button").textContent = text("Connect","Koble til")
       form.hidden = false
-      form.onsubmit = event => { event.preventDefault(); void start(name.value.trim()).catch(fail) }
-    })
+      form.onsubmit = event => { event.preventDefault(); void start(name.value.trim()).catch(() => fail()) }
+    }
+    await start("").catch(askName)
   } catch { fail() }
 })()
 </script>
