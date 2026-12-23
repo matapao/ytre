@@ -133,6 +133,9 @@ func TestLinkIsNoFileOfTheApps(t *testing.T) {
 	if json.Unmarshal([]byte(b), &source) != nil || !slices.Equal(source.Paths, []string{"app.json", "icon.svg", "index.html", "new.html"}) {
 		t.Errorf("its files: %s", b)
 	}
+	if list := textOf(e.s.readAppTool(map[string]any{"app": "demo"})); slices.ContainsFunc(extra, func(name string) bool { return strings.Contains(list, name) }) {
+		t.Errorf("its files, as an AI chat sees them: %s", list)
+	}
 	if err := e.s.storage.keep("demo", ""); err != nil {
 		t.Errorf("its backup: %v", err)
 	} else if list, err := keptList(p); err != nil || len(list) != 1 {

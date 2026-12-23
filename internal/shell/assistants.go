@@ -568,18 +568,19 @@ func (s *shell) readAppTool(args map[string]any) *mcp.CallToolResult {
 	}
 	defer func() { _ = root.Close() }()
 	var out strings.Builder
-	_ = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err == nil && rel != "." && strings.HasPrefix(d.Name(), ".") && d.IsDir() {
-			return filepath.SkipDir
+	err = walkFiles(root, notServed, func(rel string, d fs.DirEntry) error {
+		if d.IsDir() {
+			return nil
 		}
-		if err != nil || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".") {
-			return nil //nolint:nilerr // what can't be read isn't listed
-		}
-		if info, err := d.Info(); err == nil {
+		info, err := d.Info()
+		if err == nil {
 			fmt.Fprintf(&out, "%s (%d bytes)\n", rel, info.Size())
 		}
-		return nil
+		return err
 	})
+	if err != nil {
+		return errorResult("App files unavailable.")
+	}
 	return textResult(out.String())
 }
 
