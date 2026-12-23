@@ -328,7 +328,8 @@ func userCredentials(role, accountID string, signer nkeys.KeyPair) ([]byte, erro
 const hubDays = 364
 
 // renewHub signs the certificate of the hub in out anew, as it is but for its
-// dates and number.
+// dates and number, with the CA that signed it, which is the one that computers
+// know the hub by.
 func renewHub(out string) error {
 	root, err := os.OpenRoot(out)
 	if err != nil {
@@ -354,6 +355,9 @@ func renewHub(out string) error {
 	hub, err := pair("nats/hub")
 	if err != nil {
 		return err
+	}
+	if err := hub.Leaf.CheckSignatureFrom(ca.Leaf); err != nil {
+		return fmt.Errorf("offline/hub-ca.pem is another hub's, it didn't sign nats/hub.pem: %w", err)
 	}
 	next, now := *hub.Leaf, time.Now()
 	next.SerialNumber, next.NotBefore, next.NotAfter = nil, now.Add(-time.Hour), now.AddDate(0, 0, hubDays)

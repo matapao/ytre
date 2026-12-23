@@ -225,6 +225,20 @@ func TestRenewHubCertificate(t *testing.T) {
 		t.Error("the renewed certificate lasts", left)
 	}
 	check(t, before.FlushTimeout(5*time.Second)) // still connected
+
+	// Another hub's CA, put back by mistake, signs none: no computer that joined would know the hub.
+	other, kept := filepath.Join(t.TempDir(), "other"), filepath.Join(out, "nats", "hub.pem")
+	check(t, issue(other, "infra.example", "", "", "", true, false))
+	was, err := os.ReadFile(kept) //nolint:gosec // in the test's own folder
+	check(t, err)
+	check(t, os.RemoveAll(filepath.Join(out, "offline")))
+	check(t, os.Rename(filepath.Join(other, "offline"), filepath.Join(out, "offline")))
+	if renewHub(out) == nil {
+		t.Error("another hub's CA renewed the certificate")
+	}
+	if now, err := os.ReadFile(kept); err != nil || !bytes.Equal(now, was) { //nolint:gosec // in the test's own folder
+		t.Error("the certificate isn't as it was", err)
+	}
 }
 
 // The guide gives each folder to the account whose service reads it, and the tool makes what the service reads there.
