@@ -62,6 +62,17 @@ func newNamer(data string) *namer {
 	return n
 }
 
+// whereNow is where exe, the program as it started, is now: the macOS app it is
+// in has moved if the person named it since.
+func (n *namer) whereNow(exe string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.app == "" {
+		return exe
+	}
+	return filepath.Join(n.app, "Contents", "Helpers", filepath.Base(exe))
+}
+
 // appBundleOf is the .app a program in its Contents/Helpers is, or "".
 func appBundleOf(exe string) string {
 	helpers := filepath.Dir(exe)

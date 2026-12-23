@@ -189,7 +189,7 @@ var offerID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 // then the launcher opens this shell, and the update waits for its next start.
 func (s *shell) handsOver(r *http.Request) bool {
 	program := r.Header.Get("X-WebApps-Program")
-	replaced := program != "" && program != s.program && s.exe != "" && programPrint(s.exe) == program
+	replaced := program != "" && program != s.program && s.exe != "" && programPrint(s.namer.whereNow(s.exe)) == program
 	if s.stepDown == nil || !replaced && r.Header.Get("X-WebApps-Update") != "1" {
 		return false
 	}

@@ -123,6 +123,12 @@ func TestLaunchHandsOverToNewerProgram(t *testing.T) {
 	handedOver(launcher{program: newer})
 	opened(launcher{program: printOf("the program as it started")}) // the older copy doesn't take over
 	handedOver(launcher{update: true})
+	// The person named the macOS app since this shell started, and an update took its place.
+	helpers := filepath.Join(t.TempDir(), "Mine.app", "Contents", "Helpers")
+	backupWrite(t, filepath.Join(helpers, filepath.Base(exe)), "the update")
+	e.s.namer.app = appBundleOf(filepath.Join(helpers, filepath.Base(exe)))
+	opened(launcher{program: newer})
+	handedOver(launcher{program: printOf("the update")})
 	if err := ask("not the token", launcher{update: true, program: newer}); !errors.Is(err, errWrongShell) {
 		t.Fatalf("without the token: %v", err)
 	}
