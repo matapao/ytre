@@ -24,7 +24,8 @@ const CHUNK = 64 << 10; // stream bytes in one message
 const WINDOW = 256 << 10; // stream bytes sent ahead of what was read
 const MAX_UNACKED = 1024; // messages sent and not yet acknowledged
 const MAX_UNACKED_SIZE = 16 << 20;
-const MAX_CALLS = 64; // calls open at once, made and answered each
+const MAX_CALLS = 64; // calls it makes open at once
+const MAX_RUNS = 4 * MAX_CALLS; // and calls it answers: more than one caller can have
 const MEMO = 256; // results remembered by their idempotency key
 const KEY = "idempotencyKey";
 
@@ -1002,7 +1003,7 @@ function heard(h: Head, body: Uint8Array): void {
       settle(h, body);
       break;
     case "offer":
-      if (h.id && h.name && handlers.has(h.name) && runs.size < MAX_CALLS) {
+      if (h.id && h.name && handlers.has(h.name) && runs.size < MAX_RUNS) {
         const r: Run = { name: h.name, abort: new AbortController() };
         runs.set(h.id, r);
         if (h.key && subtle) take(h.id, r, h.key).catch(() => { if (runs.get(h.id ?? "") === r) runs.delete(h.id ?? ""); });
@@ -1261,7 +1262,8 @@ async function run(h: Head, body: Uint8Array): Promise<void> {
     let reply = encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":${JSON.stringify(result)}}`);
     if (reply.length > MAX_BODY) reply = encoder.encode(`{"jsonrpc":"2.0","id":${rawID},"result":${JSON.stringify(failed("The result is too large."))}}`);
     const sent = by ? await by.answer.seal(reply) : reply;
-    if (!runs.delete(id)) return; // cancelled meanwhile
+    if (runs.get(id) !== r) return; // cancelled meanwhile, or lost with its session: the next one's ids are the same
+    runs.delete(id);
     link().send({ op: "result", id }, sent);
   };
   if (unopened) return answer(failed(unopened));

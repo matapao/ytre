@@ -83,8 +83,8 @@ const (
 	window         = 256 << 10
 	maxSessions    = 256
 	appSessions    = 64
-	maxPageOps     = 64 // calls a page has waiting for it at once
-	maxCallerOps   = 64 // calls one identity has under way at once, by its stamp
+	maxCallerOps   = 64               // calls one identity has under way at once, by its stamp
+	maxPageOps     = 4 * maxCallerOps // calls a page has waiting for it at once: more than one caller can have
 	maxDeadline    = int64(time.Hour / time.Millisecond)
 )
 
@@ -1004,7 +1004,7 @@ func (s *session) pageCalls(h head, body []byte) bool {
 		ctx, cancel = context.WithTimeout(context.Background(), time.Duration(min(h.Deadline, maxDeadline))*time.Millisecond)
 	}
 	s.mu.Lock()
-	if s.ended || s.calls[h.ID] != nil || len(s.calls) >= maxPageOps {
+	if s.ended || s.calls[h.ID] != nil || len(s.calls) >= maxCallerOps {
 		s.mu.Unlock()
 		cancel()
 		s.send(head{Op: "failed", ID: h.ID, Code: "busy", Text: "too many calls at once"}, nil)

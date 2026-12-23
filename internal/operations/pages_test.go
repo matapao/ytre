@@ -752,7 +752,7 @@ func TestGrants(t *testing.T) {
 }
 
 // One caller has at most maxCallerOps calls under way; the next is refused
-// as busy, and another caller isn't held back.
+// as busy, and another caller isn't held back, not at the same page either.
 func TestCallerLimit(t *testing.T) {
 	h := newHost(t)
 	holder := h.open(t, "notes/a")
@@ -782,18 +782,15 @@ func TestCallerLimit(t *testing.T) {
 	} else if code, _ := Failed(err); code != "busy" {
 		t.Fatal(err)
 	}
-	// The first page has as many calls as a page may have: another serves.
-	second := h.open(t, "notes/c")
-	second.serve("copy")
 	other := make(chan error, 1)
 	go func() {
 		_, err := h.pages.Call(ctx, grant, "notes", "copy", "stamp-other", request("notes.copy", "k"))
 		other <- err
 	}()
-	o := second.expect("offer")
-	second.send(head{Op: "take", ID: o.h.ID}, nil)
-	second.expect("run")
-	second.send(head{Op: "result", ID: o.h.ID}, []byte(`{}`))
+	o := holder.expect("offer")
+	holder.send(head{Op: "take", ID: o.h.ID}, nil)
+	holder.expect("run")
+	holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{}`))
 	if err := <-other; err != nil {
 		t.Fatalf("another caller: %v", err)
 	}

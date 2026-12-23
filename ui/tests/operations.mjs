@@ -354,6 +354,64 @@ test("a lost connection resumes its session, and a new session loses its calls",
   await assert.rejects(lost, e => e.code === "lost");
 });
 
+test("a page takes the calls of several callers at once, up to its limit", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", () => ({}));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  for (let i = 1; i <= 257; i++) host.deliver({ n: 2 + i, op: "offer", id: "h" + i, name: "copy" });
+  assert.equal(host.sent.filter(m => m.h.op === "take").length, 256);
+});
+
+test("an answer still being sealed as its session ends never answers the next session's call", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", args => args);
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  // begin is a call the page took, by the same id in each session: what sends its request comes back.
+  const begin = async (at, n, who) => {
+    const peer = await Peer.make();
+    at.deliver({ n, op: "offer", id: "h1", name: "copy", key: peer.key });
+    await peer.meet((await at.next("take")).h.key, "demo.copy", true);
+    const sealed = await peer.seal("request", JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "demo.copy", arguments: { who } } }));
+    return { peer, run: () => at.deliver({ n: n + 1, op: "run", id: "h1", name: "demo.copy" }, sealed) };
+  };
+  const old = await begin(host, 3, "old");
+  const seal = crypto.subtle.encrypt;
+  t.after(() => { delete crypto.subtle.encrypt; });
+  let release, over;
+  const held = new Promise(resolve => { release = resolve; }), sent = new Promise(resolve => { over = resolve; });
+  await new Promise(sealing => {
+    crypto.subtle.encrypt = async function (...args) {
+      delete crypto.subtle.encrypt;
+      sealing();
+      await held;
+      const out = await seal.apply(this, args);
+      setImmediate(over); // once the page has gone on with it
+      return out;
+    };
+    old.run();
+  });
+
+  const again = nextSocket();
+  host.close(1006);
+  const second = await again;
+  await second.next("hello");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  second.deliver({ n: 1, op: "declared" }, JSON.stringify(tools));
+  await second.next("serve");
+  const next = await begin(second, 2, "new");
+  release();
+  await sent;
+  next.run();
+  const { body } = await second.next("result");
+  assert.deepEqual(JSON.parse(dec.decode(await next.peer.open("answer", body))).result.structuredContent, { who: "new" });
+});
+
 test("a page that may not use them is told so", async t => {
   t.after(end);
   const host = await connect();
