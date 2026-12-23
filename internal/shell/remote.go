@@ -1567,9 +1567,9 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		code := pairingCode(r.PostFormValue("code"))
 		label := deviceLabel(r.PostFormValue("name"))
 		rm.mu.Lock()
-		named := rm.code.accepts(code, via) && rm.code.Approved // named by the person, as they approved it
+		unnamed := rm.code.accepts(code, via) && !rm.code.Approved // by the person, as they approve one they make
 		rm.mu.Unlock()
-		if label == "" && !named { // asked again, the code still good: it is how both ends will know the device
+		if label == "" && unnamed { // asked again, the code still good: it is how both ends will know the device
 			devicePage(w, http.StatusBadRequest, words.needName, pairForm(words, code), "")
 			return
 		}

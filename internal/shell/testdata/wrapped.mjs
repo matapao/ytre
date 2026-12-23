@@ -38,7 +38,7 @@ const redeem = (code, name = "private-marker") => main("/.webapps/pair","POST",{
 assert.equal((await redeem(localCode)).status,403)
 assert.equal((await redeem(f.get("c"),"")).status,400) // the page asks for a name then
 assert.equal((await redeem(f.get("c"))).status,303)
-assert.equal((await redeem(f.get("c"))).status,403)
+for (const name of [undefined,""]) assert.equal((await redeem(f.get("c"),name)).status,403) // no name helps a used one
 assert.equal((await main("/shell/seat")).status,403)
 assert.equal((await main("/.webapps/worker")).status,401)
 console.log("approve")
