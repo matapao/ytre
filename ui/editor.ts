@@ -150,7 +150,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   const uid = (part: string): string => `editor-${n}-${part}`;
   const app = (): App => o.app() ?? { id, name: id, url: "about:blank" };
   const installation = app().installation ?? "";
-  const told = { 409: w("makeBusy") };
+  const told = { 423: w("makeBusy") };
   const locked = (): boolean => Boolean(app().locked);
   let historyRequest = 0;
   let changesRequest = 0;

@@ -204,7 +204,7 @@ export function openAdd(o, start = {}) {
             cancel.disabled = install.disabled = true;
             void (async () => {
                 try {
-                    const got = await api("/shell/offers/" + encodeURIComponent(of.id), { method: "POST", body: { keep, confirmReplace } });
+                    const got = await api("/shell/offers/" + encodeURIComponent(of.id), { method: "POST", body: { keep, confirmReplace }, told: { 423: w("makeBusy") } });
                     const id = isRecord(got) ? text(got.id) : "";
                     await o.appsChanged();
                     if (!d.open)
@@ -214,16 +214,17 @@ export function openAdd(o, start = {}) {
                         o.open(id);
                 }
                 catch (err) {
-                    if (!errorStatus(err))
+                    const status = errorStatus(err), wrong = w("addError") + errorMessage(err);
+                    if (!status)
                         release(of);
                     if (!d.open)
                         return;
-                    if (refresh && [404, 409].includes(errorStatus(err))) {
-                        void offerFrom(refresh, true, w("addReviewAgain"));
+                    if (refresh && [404, 409, 423].includes(status)) {
+                        void offerFrom(refresh, true, status === 423 ? wrong : w("addReviewAgain"));
                     }
                     else {
                         void showStart();
-                        say(w("addError") + errorMessage(err) + " " + w("addReviewAgain"));
+                        say(wrong + " " + w("addReviewAgain"));
                     }
                 }
                 finally {

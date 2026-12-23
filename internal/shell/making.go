@@ -34,14 +34,15 @@ func (s *shell) checkEditor(r *http.Request, id string) (int, string) {
 	return 0, ""
 }
 
-// The body may have arrived slowly. Check after reading it.
+// The body may have arrived slowly. Check after reading it. What waiting cures
+// has a status of its own.
 func (s *shell) edit(w http.ResponseWriter, r *http.Request, id string, change func() (int, any)) {
 	lockedReply(w, &s.turns.mu, func() (int, any) {
 		if code, reason := s.checkEditor(r, id); code != 0 {
 			return code, reason
 		}
 		if s.turns.makingLocked(id) {
-			return 409, errBusy
+			return http.StatusLocked, errBusy
 		}
 		return change()
 	})

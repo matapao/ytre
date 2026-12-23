@@ -141,7 +141,7 @@ export function openStorage(id: string, name: string, installation: string, onBa
       body.inert = true;
       error.hidden = true;
       try {
-        await api(path, { method: "PUT", installation, body: { folder }, told: { 400: w("storageCheck"), 409: w("makeBusy") } });
+        await api(path, { method: "PUT", installation, body: { folder }, told: { 400: w("storageCheck"), 423: w("makeBusy") } });
         await load(w("saved"));
       } catch (err) {
         error.textContent = w("storageFailed") + errorMessage(err);
@@ -163,7 +163,7 @@ export function openStorage(id: string, name: string, installation: string, onBa
 
   async function restore(k: Kept, button: HTMLButtonElement, copy?: string): Promise<void> {
     if (body.inert || !d.open || !button.isConnected) return;
-    const told = { 409: w("storageNotYet") };
+    const told = { 409: w("storageNotYet"), 423: w("makeBusy") };
     body.inert = true;
     body.querySelector(".restore-error")?.remove();
     try {

@@ -1134,6 +1134,9 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 				where = of.Site
 			}
 			app, err := s.installWithSource(of.dir, where, src)
+			if errors.Is(err, errBusy) {
+				return http.StatusLocked, err
+			}
 			if err != nil {
 				return 500, err
 			}

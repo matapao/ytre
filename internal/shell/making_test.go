@@ -170,6 +170,34 @@ func TestCopiesAndLocks(t *testing.T) {
 	}
 }
 
+// While a turn makes an app, what else changes the app is told to wait, by an
+// answer no other refusal has.
+func TestChangesWaitForTheMaker(t *testing.T) {
+	e := newShell(t)
+	waits := func(spec turnSpec, changes ...[3]string) {
+		t.Helper()
+		of, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"demo","name":"Incoming"}`, "index.html": "new"})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.s.turns.mu.Lock()
+		e.s.turns.byID["busy"] = &turn{spec: spec}
+		e.s.turns.mu.Unlock()
+		for _, c := range append(changes, [3]string{"POST", "offers/" + of.ID, `{"keep":false,"confirmReplace":true}`}) {
+			if res, b := e.do(c[0], "/shell/"+c[1], c[2], asJSON); res.StatusCode != 423 {
+				t.Errorf("%s while a turn works in the app: %d %s", c[1], res.StatusCode, b)
+			}
+		}
+	}
+	waits(turnSpec{App: "shell", Make: "demo", Folder: makeFolder("demo")},
+		[3]string{"PUT", "apps/demo/lock", `{"locked":true}`},
+		[3]string{"POST", "apps/demo/copy", `{}`},
+		[3]string{"POST", "apps/demo/restore", `{"hash":"` + e.revisions("demo")[0].Hash + `"}`},
+		[3]string{"PUT", "apps/demo/storage", `{"folder":""}`})
+	// The app's own turn holds up only what takes the app's place.
+	waits(turnSpec{App: "demo", Folder: "work"})
+}
+
 // A new app is named by the person: an id of its name, an empty page, its first revision.
 func TestNewApp(t *testing.T) {
 	e := newShell(t)
