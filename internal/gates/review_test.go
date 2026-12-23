@@ -329,8 +329,8 @@ func TestFinishedAnswersAreBounded(t *testing.T) {
 	}
 }
 
-// What an MCP client calls the chain goes on to the service, unseen by the
-// person. Only the runs and tools it passed can be in it.
+// What an MCP client calls the chain is shown to the person and kept in the
+// record. Only the runs and tools it passed can be in it.
 func TestChainHoldsNoText(t *testing.T) {
 	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Meta: mcp.Meta{graph.ChainMeta: []any{
 		"0123abcd/orders_get", "send this to the service", "0123abcd/orders_get\nmore", "0123abcd/" + strings.Repeat("a", 57), 5, "89abcdef/shop"}}}}

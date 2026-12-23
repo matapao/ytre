@@ -194,7 +194,7 @@ Its folders
 Its connections: services a turn uses as tools, whose keys and sign-in {product} keeps
 - GET /shell/connections?app=<id>: {connections: its own, shared: the person's own and other apps' they let it use on
   their behalf}, each with its tools' names, which a turn's tools name. What a turn sends with a shared one waits for
-  the person, whatever the app's own rule for it.
+  the person, whatever the app's own rule for it, and so does the answer.
 - POST /shell/connections {"app", "id", "kind": "mcp", "url", "title"?, "headers"?, "inputs"?, "enabled": true}: an MCP
   server.
 - POST /shell/connections {"app", "id", "kind": "http", "base_url", "title"?, "headers"?, "inputs"?, "auth"?, "nodes", "enabled": true}:
@@ -279,6 +279,12 @@ Optional resources for independent channels within this installation
   digest with the person's decision. A standing approval for an instance ends when it does.
 
 Its calls waiting for the person: a tool's call in "ask" mode waits until the person decides
-- GET /boxes: those waiting. POST /boxes/<item>/approve or /reject.
+- GET /boxes: those waiting, each {id, call, box: "outbox" for the request or "inbox" for its answer, status, node,
+  request: {summary, arguments, digest}, content?: {text}}. With ?all=1 also those decided, for up to an
+  hour after the call ended.
+- POST /boxes/<id>/approve or /reject. Approve a request with {"arguments"} to send those instead, and an answer with
+  {"text"} to deliver that instead.
+- One with interrupted: true was sent, and nothing says how it ended. Ask the person whether it arrived, and
+  POST /shell/held/<id>/settle {"arrived": true or false}. Its settled then says so.
 - One with borrowed: true uses a shared connection, on the person's authority. The page can't approve it, only reject it. The
   person decides in {product} itself, under "Waiting for you", on this computer. Show that it waits there.`)
