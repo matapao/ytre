@@ -112,6 +112,9 @@ func TestBorrowedToolWaitsForThePerson(t *testing.T) {
 				t.Fatalf("its page could %s in the %s: %d", action, box, code)
 			}
 		}
+		if code := command(mux, "borrower", "/rules", `{"box":"`+box+`","decision":"allow"}`); code != 403 {
+			t.Fatalf("its page could set a rule for the %s: %d", box, code)
+		}
 		if code := command(mux, "person", "/boxes/"+it.ID+"/approve", "{}"); code != 200 {
 			t.Fatal(code)
 		}
@@ -273,10 +276,11 @@ func TestRevocationAndExpiry(t *testing.T) {
 		for range maxPerCaller - 1 {
 			_ = startAs(t, s, n, &graph.Origin{App: "provider"}, "")
 		}
-		if got := s.boxes.newHeld("extra", "p", "app:provider"); got.ID != "" || !got.Final.IsError {
+		if got := s.boxes.newHeld("extra", "p", "app:provider", ""); got.ID != "" || !got.Final.IsError {
 			t.Fatal("quota")
 		}
-		if other := s.boxes.newHeld("extra", "other", "app:other"); other.ID == "" {
+		other := s.boxes.newHeld("extra", "other", "app:other", "")
+		if !s.boxes.set(other, "done", TextResult("done")) {
 			t.Fatal("shared quota")
 		}
 		<-time.After(heldLifetime + time.Nanosecond)
@@ -363,7 +367,7 @@ func TestStructuredReview(t *testing.T) {
 	n := &graph.Node{Name: "api", Behind: &graph.Behind{Client: "source"}}
 	discovered := func(method string) *Received {
 		child := &graph.Node{InputSchema: obj("q"), Behind: &graph.Behind{Call: json.RawMessage(`{"method":"` + method + `"}`)}}
-		item, _ := receivedOf(foundResult(n, []graph.Discovered{{Name: "same", Node: child}}))
+		item, _ := receivedOf(foundResult(n, []graph.Discovered{{Name: "same", Node: child}}, nil))
 		return item
 	}
 	a, b := discovered("GET"), discovered("POST")
@@ -531,23 +535,35 @@ func TestExtensionsAddedToRunningGraph(t *testing.T) {
 	if got.Extensions[extUI] == nil || got.Extensions[extSkills] == nil || got.Prompts == nil {
 		t.Error("the initial handshake omitted support for live attachments")
 	}
+	// The tools a client is told have a view, and the files of views and skills.
+	offered := func(cs *mcp.ClientSession) (views, files int) {
+		t.Helper()
+		for tool, err := range cs.Tools(t.Context(), nil) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tool.Meta["ui"] != nil {
+				views++
+			}
+		}
+		for r, err := range cs.Resources(t.Context(), nil) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(r.URI, "ui://") || strings.HasPrefix(r.URI, "skill://") {
+				files++
+			}
+		}
+		return views, files
+	}
 	check := func(want int) {
 		t.Helper()
 		list, err := mcp.CallCustomMethod[*mcp.ParamsBase, *skillsListResult](t.Context(), cs, "skills/list", &mcp.ParamsBase{})
 		if err != nil || len(list.Skills) != want || list.Skills == nil {
 			t.Fatalf("skill count should be %d: %+v %v", want, list, err)
 		}
-		found := 0
-		for tool, err := range cs.Tools(t.Context(), nil) {
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tool.Meta["ui"] != nil {
-				found++
-			}
-		}
-		if found != want {
-			t.Fatalf("%d attached views, want %d", found, want)
+		if views, files := offered(cs); views != want || files != 2*want {
+			t.Fatalf("%d attached views and %d files, want %d", views, files, want)
 		}
 	}
 	nodes := map[string]*graph.Node{"guide": {Attach: &graph.Attach{UI: &graph.AttachedUI{HTML: "<p>guide</p>"}, Skill: &graph.AttachedSkill{Name: "guide", Body: "Guide"}}}}
@@ -555,6 +571,9 @@ func TestExtensionsAddedToRunningGraph(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(1)
+	if views, files := offered(e.connect(nil).s); views != 0 || files != 0 {
+		t.Errorf("a client that supports neither is told of %d views and %d files", views, files)
+	}
 	if err := e.app.g.Replace("app:notes", nil, nil); err != nil {
 		t.Fatal(err)
 	}

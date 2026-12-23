@@ -1,10 +1,14 @@
 package graph
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,6 +91,54 @@ func TestMCPDiscoveryPages(t *testing.T) {
 	})
 	if err == nil || out != nil {
 		t.Fatal("ignored cached metadata")
+	}
+}
+
+// What a tool answers besides text comes back as MCP gives it, with its place
+// in the text. An address it names isn't opened.
+func TestMCPAnswerInParts(t *testing.T) {
+	var answer []mcp.Content
+	srv := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	srv.AddTool(&mcp.Tool{Name: "draw", InputSchema: obj()}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: answer}, nil
+	})
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
+	mux.HandleFunc("/", func(_ http.ResponseWriter, r *http.Request) { t.Error("opened", r.URL.Path) })
+	api := httptest.NewServer(mux)
+	defer api.Close()
+	size := int64(3)
+	parts := []mcp.Content{
+		&mcp.ImageContent{MIMEType: "image/png", Data: []byte("\x89PNG"), Annotations: &mcp.Annotations{Audience: []mcp.Role{"user"}}},
+		&mcp.AudioContent{MIMEType: "audio/wav", Data: []byte("RIFF")},
+		&mcp.ResourceLink{URI: api.URL + "/far", Name: "far", Size: &size},
+		&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: api.URL + "/note", MIMEType: "text/plain", Text: "Buy milk"}},
+	}
+	answer = slices.Concat([]mcp.Content{&mcp.TextContent{Text: "Here: "}}, parts, []mcp.Content{&mcp.TextContent{Text: ", done"}})
+	g, err := Load("", []byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	const name = "owner.api"
+	if err := g.Replace(name, map[string]*Client{name: fixtureClient(t, fmt.Sprintf(`{"kind":"mcp","url":%q}`, api.URL+"/mcp"))},
+		map[string]*Node{"draw": {Behind: &Behind{Client: name, Call: json.RawMessage(`{"tool":"draw"}`)}}}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := g.Plan(g.Node("draw"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.SendContext(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Here: [image][audio][link][resource], done"; out.Text != want {
+		t.Errorf("the text is %q, not %q", out.Text, want)
+	}
+	got, _ := json.Marshal(out.Content)
+	if want, _ := json.Marshal(parts); string(got) != string(want) {
+		t.Errorf("the parts are %s, not %s", got, want)
 	}
 }
 

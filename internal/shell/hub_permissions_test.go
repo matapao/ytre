@@ -47,6 +47,7 @@ func hubKey(t *testing.T, create func() (nkeys.KeyPair, error)) (nkeys.KeyPair, 
 
 type operatorHub struct {
 	url, caFile string
+	server      *server.Server
 	account     nkeys.KeyPair
 	users       map[string]nats.Option
 	channel     *EnrollmentSigner
@@ -114,7 +115,7 @@ func testOperatorHub(t *testing.T, withChannel bool) *operatorHub {
 	if !ns.ReadyForConnections(5 * time.Second) {
 		t.Fatal("operator hub did not start")
 	}
-	h.url = strings.Replace(ns.ClientURL(), "nats://", "tls://", 1)
+	h.server, h.url = ns, strings.Replace(ns.ClientURL(), "nats://", "tls://", 1)
 	for _, role := range roles {
 		key, id := hubKey(t, nkeys.CreateUser)
 		user := jwt.NewUserClaims(id)
@@ -254,7 +255,7 @@ func enrollAtHub(t *testing.T, account nkeys.KeyPair, service, public *nats.Conn
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	done := make(chan error, 1)
-	go func() { done <- ServeEnroll(ctx, service, account, "") }()
+	go func() { done <- (&EnrollmentSigner{key: account}).Serve(ctx, service) }()
 	defer func() {
 		cancel()
 		checkHubOperation(t, <-done)
@@ -263,7 +264,7 @@ func enrollAtHub(t *testing.T, account nkeys.KeyPair, service, public *nats.Conn
 	ask, err := json.Marshal(map[string]string{"key": id})
 	checkHubOperation(t, err)
 	var reply *nats.Msg
-	for { // Until ServeEnroll has subscribed the broker returns no responders.
+	for { // Until the service has subscribed the broker returns no responders.
 		reply, err = public.RequestWithContext(ctx, "webapps.enroll", ask)
 		if !errors.Is(err, nats.ErrNoResponders) {
 			break
@@ -278,11 +279,11 @@ func enrollAtHub(t *testing.T, account nkeys.KeyPair, service, public *nats.Conn
 	return claim.Name, nats.UserJWT(func() (string, error) { return issued.JWT, nil }, key.Sign)
 }
 
-func checkHubStream(t *testing.T, name string, host, gateway *nats.Conn, channel string, listen func(*nats.Conn, string) (*transport.Listener, error)) {
+func checkHubStream(t *testing.T, name string, host, gateway *nats.Conn, channel string, listen func(*nats.Conn, string, int) (*transport.Listener, error)) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	listener, err := listen(host, name)
+	listener, err := listen(host, name, 1)
 	checkHubOperation(t, err)
 	defer func() { _ = listener.Close() }()
 	// Make the open request here to keep the reply subject for a second reply.

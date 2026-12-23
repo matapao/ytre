@@ -25,19 +25,22 @@ async function until(condition, why) {
 }
 
 // What looks again after a while does so when the check says, never by the clock.
-let again;
+// The parts of the page have a timer each, and only the network's looks.
+const waiting = new Map();
+const wait = (fn) => { const id = -1 - waiting.size; waiting.set(id, fn); return id; };
+const again = () => [...waiting].findLast(([, fn]) => fn && String(fn).includes("look()"));
 const { setTimeout: later, clearTimeout: never, setInterval: each } = window;
-window.setTimeout = (fn, delay, ...args) => delay === 3000 ? (again = fn, -1) : later(fn, delay === 500 ? 0 : delay, ...args); // no other tab has a token
-window.clearTimeout = (id) => id === -1 ? again = undefined : never(id);
-window.setInterval = (fn, delay, ...args) => delay === 3000 ? (again = fn, -1) : each(fn, delay, ...args);
+window.setTimeout = (fn, delay, ...args) => delay === 3000 ? wait(fn) : later(fn, delay === 500 ? 0 : delay, ...args); // no other tab has a token
+window.clearTimeout = (id) => id < 0 ? waiting.set(id, null) : never(id);
+window.setInterval = (fn, delay, ...args) => delay === 3000 ? wait(fn) : each(fn, delay, ...args);
 const look = () => {
-  const next = again;
+  const [id, next] = again() || [];
   check(next, "nothing looks again");
-  if (role !== "host") again = undefined;
+  if (role !== "host") waiting.set(id, null);
   next();
 };
 
-const there = await computer();
+let there = await computer();
 let state = {
   step: "setup", key: there.key, hotspot: "Box 1A2B", radio: true, cable: false, chats: true, address: "box.local", country: "NO",
   countries: ["GB", "NO"], near: [{ name: "Hjemme", signal: 80, security: "wpa2" }, { name: 'Kafé <b>"', signal: 40 }],
@@ -63,6 +66,7 @@ async function answer(path, { method = "GET", body } = {}) {
       return new Response(null, { status: 202 });
     }
     case "/setup/claim":
+      if (state.busy) return json({ error: "refused" }, 409);
       try {
         await there.open(got, password);
       } catch {
@@ -72,6 +76,7 @@ async function answer(path, { method = "GET", body } = {}) {
     case "/shell/setup":
       if (method === "PUT") {
         sent.push(got);
+        if (got.wifi === "Hjemme" && manage) return json({ error: "refused" }, 409);
         state = { ...state, joining: got.wifi };
         return new Response(null, { status: 202 });
       }
@@ -96,7 +101,7 @@ async function answer(path, { method = "GET", body } = {}) {
 }
 
 const pick = (name) => queryAll(".setup-network").find((l) => l.textContent.includes(name))?.querySelector("input").click();
-const fill = (selector, value) => { query(selector).value = value; };
+const fill = (selector, value) => { query(selector).value = value; query(selector).dispatchEvent(new Event("input")); };
 const button = (key) => queryAll("button").find((b) => b.textContent === w(key) && b.getClientRects().length);
 
 async function setupPage() {
@@ -117,12 +122,14 @@ async function setupPage() {
   check(!query("form").checkValidity(), "sent without a name");
 
   pick("Hjemme");
+  fill("#setup-key", "passordet på ruteren");
+  check(!query("form").checkValidity() && query("#setup-key").validationMessage === w("setupSigns"), "a password that can't be isn't told");
   fill("#setup-key", "router password");
   fill("#setup-password", "refused-password");
   button("setupNext").click();
   check(query(".setup-steps strong")?.textContent === "http://box.local" && !sent.length, "the next steps come too late");
   button("setupJoin").click();
-  await until(() => query(".error-line:not([hidden])")?.textContent === "refused", "the computer's reason isn't shown");
+  await until(() => query(".error-line:not([hidden])")?.textContent === w("setupCheck"), "a choice it doesn't take isn't told");
   button("setupBack").click();
   pick("Hjemme");
   fill("#setup-key", "router password");
@@ -144,10 +151,20 @@ async function setupPage() {
   look();
   await nextTask();
   check(query("#setup-key").value === "another try", "what was typed is gone as it looks again");
-  state = { ...state, step: "claim", problem: undefined };
-  await until(() => again, "it doesn't look again");
+  state = { ...state, step: "claim", problem: undefined, busy: true };
+  await until(again, "it doesn't look again");
   look();
   await until(() => query("#claim-password"), "no one can manage it");
+  fill("#claim-password", password);
+  button("setupOpen").click();
+  await until(() => query(".error-line:not([hidden])")?.textContent === w("setupClaimFailed"), "a refusal isn't told");
+  state.busy = false;
+  // The computer has started again, with another key.
+  there = await computer();
+  state.key = there.key;
+  await until(again, "it doesn't look again");
+  look();
+  await until(again, "it doesn't look again");
   fill("#claim-password", "not it");
   button("setupOpen").click();
   await until(() => query(".error-line:not([hidden])")?.textContent === w("setupClaimWrong"), "a wrong password isn't told");
@@ -199,6 +216,11 @@ async function managing() {
   location.hash = "#settings";
   button("networkChange").click();
   check(query(".setup-dialog form") && !query(".setup-dialog #setup-country"), "the country is asked for again");
+  pick("Hjemme");
+  fill("#setup-key", "router password");
+  query(".setup-dialog form button").click();
+  await until(() => query(".setup-dialog .error-line:not([hidden])")?.textContent === w("setupFailed", "Hjemme"), "a refusal isn't told");
+  sent.length = 0;
   pick("Kafé");
   query(".setup-dialog form button").click();
   await until(() => query("#network").textContent.includes(w("setupJoining", 'Kafé <b>"')), "it doesn't say that it joins");

@@ -33,8 +33,9 @@ git diff --exit-code -- internal/shell/page/js internal/channel/mlkem.js
 - Never test on the owner's profile or port 8099. Stop the test server when finished.
 - For workflows, also run `actionlint && zizmor --persona=auditor .github/workflows`. Pin actions by full commit. Give
   each job minimum permissions and a time limit. Keep Mac builds out of CI.
-- For installers, run `installers/build.sh windows linux` and `installers/smoke.sh`, plain and with
-  `DISTRIBUTION=distributions/webapps.sh`, which a release needs. For `installers/msix`, run the Windows package workflow.
+- For installers, run `python3 -B installers/tests.py`, `installers/build.sh windows linux`, plain and with
+  `DISTRIBUTION=distributions/webapps.sh`, and `installers/smoke.sh` on the program each one installs. For
+  `installers/msix`, run the Windows package workflow. [Making a release](guides/making-a-release.md) has the rest.
 
 ```sh
 work=$(mktemp -d)
@@ -45,13 +46,16 @@ go build -o "$work/ytre" .
 
 ## While you work
 
-- Edit TypeScript in `ui/`, then rebuild and commit `internal/shell/page/js/` and `internal/channel/mlkem.js`. Never edit generated files by hand,
-  `notices.txt` among them.
-- Every word of the interface is in `ui/words.ts`, plain, in English and Bokmål.
+- Edit TypeScript in `ui/`, then rebuild and commit `internal/shell/page/js/` and `internal/channel/mlkem.js`. Never edit
+  generated files by hand, `notices.txt` among them.
+- Every word of the interface is in `ui/words.ts`, plain, in English and Bokmål. A page the server writes itself, such as
+  pairing, has its own beside its code, in both. The shell's refusals are in English: for one that a person meets in
+  ordinary use, give the request the page's words (`told` in `ui/api.ts`).
 - Prefer the Go standard library. Stay within pinned indre, the MCP Go SDK, `x/oauth2`, NATS with JWT
   and nkeys, `x/crypto/acme` and coder/websocket. The NATS server is for tests only. The
   page has no dependencies, and pnpm brings only `typescript`, to compile it. What it is served must run on the browsers
-  in `ui/README.md`. After a change of dependencies, run `python3 -I installers/notices.py`.
+  in `ui/README.md`. After a change of dependencies, run `python3 -I installers/notices.py`. An installer isn't built
+  while `notices.txt` is out of date.
 - Name and justify each lint suppression.
 - Never send secrets through pages, prompts, logs or approval cards.
 - Never change a value in a distribution's `identity.json` once people have installed it. Published names stay too:

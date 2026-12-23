@@ -6,13 +6,13 @@
 package identity
 
 import (
-	"bytes"
 	_ "embed"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"reflect"
 	"regexp"
 	"strings"
+
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // Identity is one distribution's data file. Once something is installed by
@@ -85,24 +85,24 @@ var (
 	rankIs    = regexp.MustCompile(`^(?:Owner|Alternate)$`)
 )
 
-// Parse reads a data file: every field, and no other.
+// may is what each field can be.
+var may = map[string]*regexp.Regexp{
+	"name": nameIs, "program": fileIs, "window": fileIs, "stem": fileIs, "bundle": fileIs, "setup": fileIs, "folder": nameIs,
+	"data": fileIs, "scheme": schemeIs, "files": fileIs, "rank": rankIs, "certificate": nameIs, "address": addressIs,
+	"direct": portIs, "cookie": schemeIs,
+	"site": domainIs, "pages": domainIs, "privacy": pageIs, "terms": pageIs,
+	"package": packageIs, "publisher": subjectIs, "publisherName": nameIs,
+}
+
+// Parse reads a data file: every field, once, and no other.
 func Parse(b []byte) (Identity, error) {
 	var id Identity
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&id); err != nil {
+	var given map[string]string
+	if err := errors.Join(jsonutil.DecodeCommand(b, &id), jsonutil.Decode(b, &given)); err != nil {
 		return Identity{}, err
 	}
-	for field, want := range map[string]*regexp.Regexp{
-		"Name": nameIs, "Program": fileIs, "Window": fileIs, "Stem": fileIs, "Bundle": fileIs, "Setup": fileIs, "Folder": nameIs,
-		"Data": fileIs, "Scheme": schemeIs, "Files": fileIs, "Rank": rankIs, "Certificate": nameIs, "Address": addressIs,
-		"Direct": portIs, "Cookie": schemeIs,
-		"Site": domainIs, "Pages": domainIs, "Privacy": pageIs, "Terms": pageIs,
-		"Package": packageIs, "Publisher": subjectIs, "PublisherName": nameIs,
-	} {
-		// field is a name in this file's own table.
-		// nosemgrep: go.lang.security.audit.unsafe-reflect-by-name.unsafe-reflect-by-name
-		if v := reflect.ValueOf(id).FieldByName(field).String(); !want.MatchString(v) {
+	for field, want := range may {
+		if v, ok := given[field]; !ok || !want.MatchString(v) {
 			return Identity{}, fmt.Errorf("%s can't be %q", field, v)
 		}
 	}

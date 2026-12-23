@@ -1,10 +1,10 @@
 // The owner sees a combined queue. App origins see only their own calls.
 // Every decision still names one server-issued ID and its reviewed digest.
 
-import { product, w } from "./words.js";
-import { api, apiResponse, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview } from "./api.js";
+import { locale, product, w } from "./words.js";
+import { api, apiText, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview, soon } from "./api.js";
 import { holdInConversations } from "./chat.js";
-import { byId as $, h, icon, reconcile, timeEl, refreshTimes, timestamp } from "./dom.js";
+import { byId as $, h, icon, notePlaces, reconcile, reveal, settled, timeEl, refreshTimes, timestamp } from "./dom.js";
 import { icons } from "./icons.js";
 
 /** Which box a call waits in: before it is sent, or before its answer is delivered. */
@@ -45,6 +45,8 @@ interface CallRequest {
   kind: string;
   line: string;
   payload: Record<string, unknown> | null;
+  arguments?: Record<string, unknown>;
+  owner?: string; // the app whose tool it is, or the shell
   discover?: boolean;
   effect: string; // read | write | destructive write
   digest: string;
@@ -114,6 +116,7 @@ function flagWords(f: Flag, service = ""): string {
     case "links": return w("cardLinks", n);
     case "emails": return w("cardEmails", n);
     case "long": return w("cardLong", n);
+    case "unread": return w("cardUnread", n);
     case "sending-secret": return w("cardSendingSecret", service);
     case "sending-emails": return w("cardSendingEmails", service).replace("{n}", n);
     case "destructive": return w("cardDestructive", service);
@@ -169,8 +172,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
       busy = true;
       const before = decisions;
       try {
-        const res = await apiResponse("/boxes");
-        const got = parseReview(await res.text());
+        const got = parseReview(await apiText("/boxes", { signal: soon() }));
         if (before === decisions) {
           pending = listIn<BoxItem>(got).filter((it) => it.status === "pending").sort(byCreated);
           showError();
@@ -195,6 +197,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     const n = pending.length;
     const label = w("waiting", String(n));
     $("held").setAttribute("aria-label", label);
+    $("chat-drawer").setAttribute("aria-label", title()); // its name where there is no chat with a heading
     const heading = $("held").querySelector(".decided-head");
     if (heading) heading.textContent = label;
     const badge = $("badge-chat");
@@ -222,6 +225,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     reconcile($("held-cards"), rest);
     for (const id of cache.keys()) if (!seen.has(id)) cache.delete(id);
     $("held").hidden = rest.length === 0 && $("held-error").hidden;
+    notePlaces(els.map(({ el }) => el));
     refreshTimes($("held"));
   }
 
@@ -254,7 +258,9 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
       timeEl(it.created),
     );
 
+    const beginsFor = req.owner === "shell" && it.node === "cloud_conversation" ? String(req.arguments?.app ?? "") : "";
     const summary = req.discover ? w("cardDiscoverHint", req.service)
+      : beginsFor ? w("cardCloudHint", beginsFor === "shell" ? product : beginsFor)
       : req.action === "Ask" ? w("cardAskHint", req.service) : req.summary || req.title || req.node || it.node;
     const flagList = flags.length
       ? h(
@@ -284,7 +290,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     const askedBy = !own && req.askedBy !== self ? req.askedBy : "";
     const chain = Array.isArray(req.chain) && req.chain.length > 1 ? req.chain.join(" → ") : "";
     const meta = [
-      own ? h("span", { text: own }) : where ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
+      own ? h("span", { text: own }) : where && it.app !== "shell" ? h("span", {}, h("span", { class: "k", text: w("kindApp") + " " }), where) : null,
       askedBy ? h("span", {}, h("span", { class: "k", text: w("cardAskedBy") + " " }), askedBy) : null,
       it.node ? h("span", {}, h("span", { class: "k", text: w("cardTool") + " " }), h("code", { text: it.node })) : null,
       chain ? h("span", { title: w("cardChainHint") }, h("span", { class: "k", text: w("cardChain") + " " }), chain) : null,
@@ -308,7 +314,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
 
     const el = h(
       "article",
-      { class: `card ${it.status} ${box}`, "aria-label": `${actionOf(req, box)} ${req.service || ""}: ${summary || ""}`.trim() },
+      { class: `card ${it.status} ${box}`, tabindex: -1, "aria-label": `${actionOf(req, box)} ${req.service || ""}: ${summary || ""}`.trim() },
       h("p", { class: "card-route", dir: "ltr" }, w(box === "outbox" ? "queueOut" : "queueIn"), " · ", h("bdi", { text: direction })),
       head,
       summary ? h("p", { class: "summary", text: summary }) : null,
@@ -322,7 +328,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     );
 
     el.append(actions(it, errLine), errLine);
-    return el;
+    return reveal(el);
   }
 
   function contentBlock(c: Received): HTMLElement {
@@ -335,7 +341,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         "div",
         { class: "content-head small" },
         h("span", { text: w(c.isError ? "cardError" : "cardAnswer") }),
-        h("span", { class: "muted", text: w("cardCharacters", (c.chars ?? text.length).toLocaleString()) + (c.json ? " · JSON" : "") }),
+        h("span", { class: "muted", text: w("cardCharacters", (c.chars ?? text.length).toLocaleString(locale)) + (c.json ? " · JSON" : "") }),
       ),
       h("pre", { class: "content-text", tabindex: "0", text }),
     );
@@ -347,12 +353,12 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     const box = it.box;
     const row = h("div", { class: "card-actions" });
     const decide: Decide = (path, body) => async () => {
-      if (working.has(it.id) || !row.isConnected) return;
-      working.add(it.id);
       const article = row.closest("article");
-      const place = article?.parentElement ?? $("held-cards");
-      const next = Math.max(0, [...place.children].findIndex((x) => x === article));
-      if (article) article.inert = true;
+      if (!article || working.has(it.id) || !settled(article)) return;
+      working.add(it.id);
+      const place = article.parentElement ?? $("held-cards");
+      const next = Math.max(0, [...place.children].indexOf(article));
+      article.inert = true;
       errLine.hidden = true;
       try {
         const digest = it.content?.digest ?? it.request?.digest;
@@ -369,7 +375,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         errLine.hidden = false;
       } finally {
         working.delete(it.id);
-        if (article) article.inert = false;
+        article.inert = false;
       }
       update();
       refocus(place, next);
@@ -377,7 +383,6 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     };
 
     const approve = h("button", { class: "button primary", type: "button", onclick: decide("approve", {}) }, w(box === "outbox" ? "remoteApprove" : "cardDeliver"));
-    approve.dataset.primary = "1";
     const reject = h("button", { class: "button", type: "button", onclick: decide("reject", {}) }, w(box === "outbox" ? "remoteDecline" : "cardWithhold"));
     row.append(approve, reject);
 
@@ -468,15 +473,17 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     return details;
   }
 
-  /** After a decision: the next card where it was, or else the conversation's own field. */
+  /** After a decision: the next card where it was, and not its button, so that a key held down decides nothing more. Or
+   *  else the conversation's own field, or where there is none, the button that closes the panel. */
   function refocus(place: Element, index: number): void {
     if (!visible()) return;
     const active = document.activeElement;
     if (active && active !== document.body && document.contains(active)) return;
-    const target = place.children[Math.min(index, place.children.length - 1)];
-    const btn = target?.querySelector<HTMLElement>("button[data-primary]");
-    if (btn) btn.focus();
-    else (place.closest(".conv")?.querySelector<HTMLElement>(".composer textarea") ?? $("chat-input")).focus();
+    for (const el of [place.children[Math.min(index, place.children.length - 1)],
+      place.closest(".conv")?.querySelector(".composer textarea"), document.getElementById("chat-input"), $("chat-close")]) {
+      if (el instanceof HTMLElement) el.focus();
+      if (document.activeElement === el) return;
+    }
   }
 
   return {

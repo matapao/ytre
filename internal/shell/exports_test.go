@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -18,15 +19,19 @@ func TestExportBudgets(t *testing.T) {
 	if err := os.WriteFile(file, []byte("a"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	w := &packageWriter{w: io.Discard, left: 8}
-	if err := pack(w, dir); err == nil {
+	root, err := confinedRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if _, err := scanPackage(root, &packageWriter{w: io.Discard, left: 8}); err == nil {
 		t.Fatal("ignored compressed budget")
 	}
 	if err := os.Truncate(file, maxExpanded+1); err != nil {
 		t.Fatal(err)
 	}
 	var b bytes.Buffer
-	if err := pack(&b, dir); err == nil || b.Len() != 0 {
+	if _, err := scanPackage(root, &b); err == nil || b.Len() != 0 {
 		t.Fatal("ignored expanded budget")
 	}
 }
@@ -55,6 +60,16 @@ func TestOwnerExport(t *testing.T) {
 	}
 	if st, next, _ := fetch(); st != 200 || next == b {
 		t.Fatal("served a stale package")
+	}
+	// A page takes a 503 that isn't JSON for a computer that is away.
+	for range maxServing {
+		r.s.exports.active <- struct{}{}
+	}
+	if st, b, h := fetch(); st != 503 || !strings.HasPrefix(h.Get("Content-Type"), "application/json") || !strings.Contains(b, "try again later") {
+		t.Fatalf("a package more than are sent at once: %d %s %s", st, h.Get("Content-Type"), b)
+	}
+	for range maxServing {
+		<-r.s.exports.active
 	}
 	if res, _ := r.do("PUT", "/shell/apps/other/lock", `{"locked":true}`, nil); res.StatusCode != 200 {
 		t.Fatalf("lock: %d", res.StatusCode)

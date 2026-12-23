@@ -5,8 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -104,6 +108,13 @@ func (h *host) open(t *testing.T, token string) *page {
 		t.Fatalf("first message %q", m.h.Op)
 	}
 	return pg
+}
+
+// session is the server's side of the page's session.
+func (h *host) session(pg *page) *session {
+	h.pages.mu.Lock()
+	defer h.pages.mu.Unlock()
+	return h.pages.byID[pg.session]
 }
 
 func (pg *page) connect(url, token string) {
@@ -257,6 +268,13 @@ func TestCallPassesBytes(t *testing.T) {
 	if res.h.ID != "p1" || !bytes.Equal(res.body, answer) || res.h.From != "" {
 		t.Fatalf("result %+v %s", res.h, res.body)
 	}
+
+	// A call has an hour at most.
+	caller.send(head{Op: "call", ID: "p2", Name: "notes.add", Version: version, Deadline: 2 * maxDeadline}, body)
+	holder.send(head{Op: "take", ID: holder.expect("offer").h.ID}, nil)
+	if run := holder.expect("run"); run.h.Deadline < maxDeadline/2 || run.h.Deadline > maxDeadline {
+		t.Fatalf("run %+v", run.h)
+	}
 }
 
 // A sealed call's request comes once a page took it, for that page alone, and
@@ -320,10 +338,7 @@ func TestSealedCall(t *testing.T) {
 	o = older.expect("offer")
 	older.send(head{Op: "take", ID: o.h.ID, Key: theirs}, nil)
 	caller.expect("taken")
-	h.pages.mu.Lock()
-	gone := h.pages.byID[older.session]
-	h.pages.mu.Unlock()
-	gone.end()
+	h.session(older).end()
 	if m := caller.expect("failed"); m.h.Code != "unavailable" {
 		t.Fatalf("%+v", m.h)
 	}
@@ -361,30 +376,18 @@ func TestNobodyRefusedAndInvalid(t *testing.T) {
 		{Op: "serve"},
 		{Op: "hello", Token: "nobody/x"},
 	} {
-		pg := &page{t: t}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		c, res, err := websocket.Dial(ctx, h.url, &websocket.DialOptions{Subprotocols: []string{Protocol}})
-		cancel()
-		if res != nil && res.Body != nil {
-			_ = res.Body.Close()
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = c.CloseNow() })
-		pg.c = c
-		pg.write(first, nil)
-		if _, _, err := c.Read(context.Background()); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		if _, _, err := h.dial(t, first).Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 			t.Fatalf("%+v: %v", first, err)
 		}
 	}
 
-	// Numbers out of step end it too.
-	pg := h.open(t, "notes/c")
-	pg.sent++
-	pg.send(head{Op: "follow"}, nil)
-	if !pg.gone() {
-		t.Fatal("still open")
+	// Numbers out of step end it too, and a line over 16 KiB.
+	for _, bad := range []head{{N: 2, Op: "follow"}, {N: 1, Op: "follow", Text: strings.Repeat("x", maxHead)}} {
+		pg := h.open(t, "notes/c")
+		pg.write(bad, nil)
+		if !pg.gone() {
+			t.Fatalf("still open after %.80q", encode(bad, nil))
+		}
 	}
 }
 
@@ -559,6 +562,18 @@ func TestStreams(t *testing.T) {
 	if !bytes.Equal(echoed, data) || string(result) != `{"copied":true}` {
 		t.Fatalf("echoed %d of %d bytes, result %s", len(echoed), len(data), result)
 	}
+
+	// One that sends more than a window ahead of what was read goes: here
+	// nothing is, as no page took the call.
+	caller.send(head{Op: "call", ID: "p2", Name: "notes.copy", Version: version, Streams: []string{"in"}}, request("notes.copy", "k2"))
+	for range window / chunk {
+		caller.send(head{Op: "data", ID: "p2", Stream: "in"}, data[:chunk])
+	}
+	caller.serve() // still here
+	caller.send(head{Op: "data", ID: "p2", Stream: "in"}, data[:1])
+	if !caller.gone() {
+		t.Fatal("a page may stream more than it has room for")
+	}
 }
 
 // A call's streams end with it. A holder that answers without ending its
@@ -601,6 +616,63 @@ func TestStreamsEndWithTheCall(t *testing.T) {
 		if m.h.Op == "end" && m.h.Stream == "in" {
 			break
 		}
+	}
+}
+
+// A page's output reaches a slow caller whole, though the page went away once
+// it had answered. A call that is over before then fails: its caller never
+// takes a part for all of it.
+func TestOutputWholeOrFailed(t *testing.T) {
+	h := newHost(t)
+	caller := h.open(t, "notes/b")
+	const pieces = window/chunk + 2 // more than goes to a caller that hasn't read
+	answered := func(call, by string) *session {
+		holder := h.open(t, by)
+		holder.serve("copy")
+		caller.send(head{Op: "call", ID: call, Name: "notes.copy", Version: version, Streams: []string{"out"}}, request("notes.copy", "k"))
+		o := holder.expect("offer")
+		holder.send(head{Op: "take", ID: o.h.ID}, nil)
+		holder.expect("run")
+		var read int64
+		for sent := int64(chunk); sent <= pieces*chunk; sent += chunk {
+			for sent-read > window { // a page waits for room
+				read = holder.expect("read").h.Bytes
+			}
+			holder.send(head{Op: "data", ID: o.h.ID, Stream: "out"}, make([]byte, chunk))
+		}
+		holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{"copied":true}`))
+		s := h.session(holder)
+		for here := false; !here; runtime.Gosched() {
+			s.mu.Lock()
+			out := s.streams[o.h.ID+".out"]
+			s.mu.Unlock()
+			out.mu.Lock()
+			here = out.err != nil // the answer ends the output
+			out.mu.Unlock()
+		}
+		return s
+	}
+
+	answered("p1", "notes/a")
+	caller.send(head{Op: "cancel", ID: "p1"}, nil)
+	for m := caller.next(); m.h.Op != "failed"; m = caller.next() {
+		if m.h.Op == "result" || m.h.Op == "end" && m.h.Text == "" {
+			t.Fatalf("a part passed for the whole: %+v", m.h)
+		}
+	}
+
+	answered("p2", "notes/c").end()
+	var read int64
+	for m := caller.next(); m.h.Op != "result"; m = caller.next() {
+		if m.h.Op == "failed" {
+			t.Fatalf("%+v", m.h)
+		}
+		if read += int64(len(m.body)); m.h.Op == "data" {
+			caller.send(head{Op: "read", ID: "p2", Stream: "out", Bytes: read}, nil)
+		}
+	}
+	if read != pieces*chunk {
+		t.Fatalf("the caller got %d of %d bytes", read, pieces*chunk)
 	}
 }
 
@@ -656,6 +728,190 @@ func TestDeclareAndForget(t *testing.T) {
 	h.pages.Forget("notes")
 	if !holder.gone() || !caller.gone() {
 		t.Fatal("a page of a removed app is still connected")
+	}
+}
+
+// One page can serve every operation an app may declare, whatever their names.
+// An app whose operations take more than a message holds has none.
+func TestServeAll(t *testing.T) {
+	h := newHost(t)
+	ops := make([]Operation, MaxOperations)
+	names := make([]string, MaxOperations)
+	for i := range ops {
+		ops[i] = declared(t)[1]
+		names[i] = fmt.Sprintf("%s%03d", strings.Repeat("a", 60), i)
+		ops[i].Name = names[i]
+	}
+	if err := h.pages.Declare("notes", ops); err != nil {
+		t.Fatal(err)
+	}
+	pg := h.open(t, "notes/a")
+	if got := pg.serve(names...); got != strings.Join(names, ",") {
+		t.Fatalf("serving %q", got)
+	}
+	for i := range ops {
+		ops[i].Description = strings.Repeat("<", 2048) // six bytes each, as JSON
+	}
+	if err := h.pages.Declare("notes", ops); err == nil {
+		t.Fatal("declared more than a page can be told")
+	}
+	if m := pg.expect("declared"); string(m.body) != "[]" {
+		t.Fatalf("declared %d bytes", len(m.body))
+	}
+	if got := pg.serve(names...); got != "" {
+		t.Fatalf("serving %q", got)
+	}
+}
+
+// dial is a page that says first and reads nothing yet.
+func (h *host) dial(t *testing.T, first head) *websocket.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, res, err := websocket.Dial(ctx, h.url, &websocket.DialOptions{Subprotocols: []string{Protocol}})
+	if res != nil && res.Body != nil {
+		_ = res.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.CloseNow() })
+	if err := c.Write(ctx, websocket.MessageBinary, encode(first, nil)); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// quiet is a page that reads its welcome and nothing more, as one asleep.
+func (h *host) quiet(t *testing.T, token string) *websocket.Conn {
+	t.Helper()
+	c := h.dial(t, head{Op: "hello", Token: token})
+	if _, _, err := c.Read(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// Removing an app waits for none of its pages: one asleep doesn't answer its
+// close, and hears of it when it wakes.
+func TestForgetWaitsForNoPage(t *testing.T) {
+	h := newHost(t)
+	var pages []*websocket.Conn
+	for range 3 {
+		pages = append(pages, h.quiet(t, "notes/a"))
+	}
+	start := time.Now()
+	h.pages.Forget("notes")
+	if waited := time.Since(start); waited > 2*time.Second {
+		t.Fatalf("waited %v", waited)
+	}
+	for _, c := range pages {
+		var err error
+		for err == nil {
+			_, _, err = c.Read(t.Context())
+		}
+		if code := websocket.CloseStatus(err); code != websocket.StatusNormalClosure {
+			t.Fatalf("closed with %d: %v", code, err)
+		}
+	}
+}
+
+// What a page leaves unacknowledged ends its own session, and what one app's
+// pages leave together ends theirs, but no other app's. Past what all may
+// leave together, the next to be sent anything goes.
+func TestUnacked(t *testing.T) {
+	h := newHost(t)
+	notes, slow, full, beside := h.open(t, "notes/a"), h.open(t, "other/c"), h.open(t, "other/a"), h.open(t, "other/b")
+	many := h.open(t, "other/d")
+	keep := func(pg *page, n int) *session {
+		s := h.session(pg)
+		s.mu.Lock()
+		s.holdLocked(n)
+		s.mu.Unlock()
+		return s
+	}
+	keep(slow, maxUnackedSize)
+	slow.send(head{Op: "serve"}, nil)
+	if !slow.gone() {
+		t.Fatal("a page may keep more than its share")
+	}
+	waiting := h.session(many)
+	waiting.mu.Lock()
+	waiting.out = slices.Repeat([]unacked{{n: math.MaxUint64}}, maxUnacked)
+	waiting.mu.Unlock()
+	many.send(head{Op: "serve"}, nil)
+	if !many.gone() {
+		t.Fatal("a page may have more messages waiting than its share")
+	}
+	if got := beside.serve("add"); got != "add" {
+		t.Fatalf("serving %q beside a page that keeps too much", got)
+	}
+	s := keep(full, maxAppUnacked)
+	if got := notes.serve("add"); got != "add" {
+		t.Fatalf("serving %q", got)
+	}
+	beside.send(head{Op: "serve"}, nil)
+	if !beside.gone() {
+		t.Fatal("one app's pages may keep more than its share")
+	}
+	h.pages.Forget("other")
+	if !full.gone() || s.app.unacked.Load() != 0 {
+		t.Fatalf("%d bytes still counted for an app that is gone", s.app.unacked.Load())
+	}
+	h.pages.unacked.Add(maxAllUnacked)
+	notes.send(head{Op: "serve"}, nil)
+	if !notes.gone() {
+		t.Fatal("all pages together may keep more than their share")
+	}
+}
+
+// One caller's pages leave room for another's, and one app's for another's,
+// until there are as many as there may be in all.
+func TestSessions(t *testing.T) {
+	h := newHost(t)
+	fill := func(token string, n int) {
+		for range n {
+			h.quiet(t, token)
+		}
+	}
+	refused := func(token string) {
+		t.Helper()
+		_, _, err := h.dial(t, head{Op: "hello", Token: token}).Read(t.Context())
+		if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+			t.Fatalf("one more for %s: %v", token, err)
+		}
+	}
+	fill("notes/a", callerSessions)
+	refused("notes/a")
+	fill("notes/b", appSessions-callerSessions)
+	refused("notes/c")
+	h.open(t, "other/a")
+	h.pages.mu.Lock()
+	for i := len(h.pages.byID); i < maxSessions; i++ {
+		h.pages.byID[fmt.Sprint(i)] = &session{done: make(chan struct{}), app: &appOps{}, p: h.pages}
+	}
+	h.pages.mu.Unlock()
+	refused("other/b")
+}
+
+// Calls that are given up as they are made don't end the session of a page
+// that is away.
+func TestGivenUpCalls(t *testing.T) {
+	h := newHost(t)
+	holder := h.open(t, "notes/a")
+	holder.serve("copy")
+	_ = holder.c.CloseNow()
+	<-holder.closed
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range maxUnacked {
+		if _, err := h.pages.Call(ctx, CallGrant("notes", "copy"), "notes", "copy", "stamp-b", request("notes.copy", "k")); err == nil {
+			t.Fatal("a call nobody took succeeded")
+		}
+	}
+	session := holder.session
+	if holder.connect(h.url, "notes/a"); holder.session != session {
+		t.Fatal("the page's session ended")
 	}
 }
 
@@ -752,7 +1008,7 @@ func TestGrants(t *testing.T) {
 }
 
 // One caller has at most maxCallerOps calls under way; the next is refused
-// as busy, and another caller isn't held back.
+// as busy, and another caller isn't held back, not at the same page either.
 func TestCallerLimit(t *testing.T) {
 	h := newHost(t)
 	holder := h.open(t, "notes/a")
@@ -782,20 +1038,31 @@ func TestCallerLimit(t *testing.T) {
 	} else if code, _ := Failed(err); code != "busy" {
 		t.Fatal(err)
 	}
-	// The first page has as many calls as a page may have: another serves.
-	second := h.open(t, "notes/c")
-	second.serve("copy")
 	other := make(chan error, 1)
 	go func() {
 		_, err := h.pages.Call(ctx, grant, "notes", "copy", "stamp-other", request("notes.copy", "k"))
 		other <- err
 	}()
-	o := second.expect("offer")
-	second.send(head{Op: "take", ID: o.h.ID}, nil)
-	second.expect("run")
-	second.send(head{Op: "result", ID: o.h.ID}, []byte(`{}`))
+	o := holder.expect("offer")
+	holder.send(head{Op: "take", ID: o.h.ID}, nil)
+	holder.expect("run")
+	holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{}`))
 	if err := <-other; err != nil {
 		t.Fatalf("another caller: %v", err)
+	}
+	// A page with as many waiting as it may have is passed over: it hears
+	// nothing of one more, not even that it was given up.
+	s := h.session(holder)
+	s.mu.Lock()
+	for i := len(s.offers); i < maxPageOps; i++ {
+		s.offers[fmt.Sprint(i)] = &offer{}
+	}
+	s.mu.Unlock()
+	given, up := context.WithCancel(ctx)
+	up()
+	_, err := h.pages.Call(given, grant, "notes", "copy", "stamp-other", request("notes.copy", "k"))
+	if code, _ := Failed(err); code != "unavailable" {
+		t.Fatalf("one more for a page that is full: %v", err)
 	}
 	cancel()
 	for range maxCallerOps {

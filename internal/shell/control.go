@@ -15,8 +15,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
-	"fmt"
-	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -122,13 +120,6 @@ func loadConnectorKey(dir, host, zone string) (*connectorKey, error) {
 	return connectorKeyFor(key, host, zone)
 }
 
-// controlAllowed says whether the hub's credentials in file let host take
-// control streams: a host enrolled before there was a control channel has to
-// join again.
-func controlAllowed(file, host string) error {
-	return checkControl(file, host, "")
-}
-
 // A scoped user's permissions live in its account. Trust only the dedicated
 // key pinned by this installation, never a role or tag in the user JWT.
 func scopedHost(uc *jwt.UserClaims, host, signer string) bool {
@@ -148,6 +139,8 @@ func (conf RemoteConf) checkControlCredentials(dir string) error {
 	return checkControl(conf.hubFile(dir, "host.creds"), conf.Host, conf.HostSigner)
 }
 
+// checkControl says whether the hub's credentials in file let host take control
+// streams. A host enrolled before there was a control channel has to join again.
 func checkControl(file, host, signer string) error {
 	b, err := readStored(file, 1<<20)
 	if err != nil {
@@ -176,7 +169,8 @@ func checkControl(file, host, signer string) error {
 }
 
 // controlTLS ends the gateway's TLS on a control stream: with the connector's
-// key, for its name alone, as the stream was opened for it.
+// key, for its name alone, as the stream was opened for it. It offers HTTP/2 for
+// the gateways of v0.1.x, which take nothing else there, until no hub has one.
 func (rm *remote) controlTLS() *tls.Config {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"h2", "http/1.1"},
 		GetCertificate: func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -211,17 +205,4 @@ func (rm *remote) controlServer(ctx context.Context) *http.Server {
 		}
 		rm.serveAssistant(w, r, strings.ToLower(r.TLS.ServerName))
 	}))
-}
-
-// listenControl takes the control streams for host on the hub, for settings
-// with the control channel.
-func (rm *remote) listenControl(conf RemoteConf, take func(host string) (net.Listener, error)) (net.Listener, error) {
-	if err := conf.checkControlCredentials(rm.dir); err != nil {
-		return nil, err
-	}
-	l, err := take(conf.Host)
-	if err != nil {
-		return nil, fmt.Errorf("the control channel: %w", err)
-	}
-	return tls.NewListener(l, rm.controlTLS()), nil
 }

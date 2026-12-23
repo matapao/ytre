@@ -3,11 +3,14 @@ package shell
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -168,6 +171,34 @@ func TestCopiesAndLocks(t *testing.T) {
 	}
 }
 
+// While a turn makes an app, what else changes the app is told to wait, by an
+// answer no other refusal has.
+func TestChangesWaitForTheMaker(t *testing.T) {
+	e := newShell(t)
+	waits := func(spec turnSpec, changes ...[3]string) {
+		t.Helper()
+		of, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"demo","name":"Incoming"}`, "index.html": "new"})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.s.turns.mu.Lock()
+		e.s.turns.byID["busy"] = &turn{spec: spec}
+		e.s.turns.mu.Unlock()
+		for _, c := range append(changes, [3]string{"POST", "offers/" + of.ID, `{"keep":false,"confirmReplace":true}`}) {
+			if res, b := e.do(c[0], "/shell/"+c[1], c[2], asJSON); res.StatusCode != 423 {
+				t.Errorf("%s while a turn works in the app: %d %s", c[1], res.StatusCode, b)
+			}
+		}
+	}
+	waits(turnSpec{App: "shell", Make: "demo", Folder: makeFolder("demo")},
+		[3]string{"PUT", "apps/demo/lock", `{"locked":true}`},
+		[3]string{"POST", "apps/demo/copy", `{}`},
+		[3]string{"POST", "apps/demo/restore", `{"hash":"` + e.revisions("demo")[0].Hash + `"}`},
+		[3]string{"PUT", "apps/demo/storage", `{"folder":""}`})
+	// The app's own turn holds up only what takes the app's place.
+	waits(turnSpec{App: "demo", Folder: "work"})
+}
+
 // A new app is named by the person: an id of its name, an empty page, its first revision.
 func TestNewApp(t *testing.T) {
 	e := newShell(t)
@@ -297,6 +328,131 @@ func TestMakerTurn(t *testing.T) {
 	}
 }
 
+// An app.json that a turn in Creator wrote, and that the app can't run with
+// unasked, leaves the app the one from before the turn. The rest of the turn's
+// work stays, and the person goes back from it as from any other.
+func TestMakerLeavesAnAppThatRuns(t *testing.T) {
+	for name, test := range map[string]struct {
+		left string // app.json as the turn leaves it, "" for none
+		keep bool   // the turn has the app's maker keep it as it is, in the app.json from before
+		stop bool   // the person stops the turn then
+		gone bool   // the turn removes the app's folder, and all in it
+	}{
+		"cut short":     {left: `{"id":"demo",`},
+		"another app's": {left: `{"id":"other","name":"Demo"}`},
+		"none":          {},
+		"no folder":     {gone: true},
+		"a bad service": {left: `{"id":"demo","name":"Demo","graph":{"clients":{"api":{"kind":"http","base_url":"http://example.invalid"}}}}`},
+		"an address":    {left: `{"id":"demo","name":"Demo",` + reviewGrant + `}`},
+		"stopped":       {left: `{"id":"demo",`, stop: true},
+		"a lock":        {keep: true},
+		"only a lock":   {left: `{"id":"demo","name":"Demo","editable":false}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newShell(t)
+			out := fakeDriver(t, e)
+			dir := appDir(e.data, "demo")
+			manifest, err := readAppFile(dir, "app.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.keep {
+				test.left = keptByMaker(manifest)
+			}
+			before := head(e.data, "demo")
+			ch := e.startTurn(demoMaker)
+			turn := next(t, ch, "turn").data["turn"]
+			waitFile(t, filepath.Join(out, "ready"))
+			backupWrite(t, filepath.Join(dir, "index.html"), "made")
+			if err := os.Remove(filepath.Join(dir, "app.json")); err != nil {
+				t.Fatal(err)
+			}
+			page, files := "made", 1
+			if test.gone {
+				page, files = "404 page not found\n", 2
+				if err := os.RemoveAll(dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.left != "" {
+				backupWrite(t, filepath.Join(dir, "app.json"), test.left)
+			}
+			if test.stop {
+				if res, b := e.do("POST", "/shell/turns/stop", fmt.Sprintf(`{"turn":%q}`, turn), nil); res.StatusCode != 204 {
+					t.Fatalf("stop: %d %s", res.StatusCode, b)
+				}
+			} else if err := os.WriteFile(filepath.Join(out, "go"), []byte("Made\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			done := next(t, ch, "done").data
+			why, _ := done["error"].(string)
+			if done["ok"] != false || !strings.Contains(why, "app.json") || strings.Contains(why, errMakerLocked.Error()) {
+				t.Errorf("the person wasn't told: %v", done)
+			}
+			if app, ok := e.s.verifiedApp("demo"); !ok || len(app.HTTPS) != 0 || e.s.g.Node("demo_send") == nil {
+				t.Fatal("the app doesn't run")
+			}
+			backupCheck(t, filepath.Join(dir, "app.json"), string(manifest))
+			if _, b := e.do("GET", "/apps/demo/", "", e.as("demo", nil)); b != page {
+				t.Errorf("the page after the turn: %q", b)
+			}
+			revs := e.revisions("demo")
+			if len(revs) != 2 || revs[0].Hash != done["revision"] || revs[0].Message != "Edit demo" || revs[0].Files != files || revs[1].Hash != before {
+				t.Fatalf("revisions: %+v, done: %v", revs, done)
+			}
+			if res, b := e.do("POST", "/shell/apps/demo/restore", `{"hash":"`+before+`"}`, nil); res.StatusCode != 200 {
+				t.Fatalf("going back: %d %s", res.StatusCode, b)
+			}
+			backupCheck(t, filepath.Join(dir, "index.html"), "<p>demo</p>")
+		})
+	}
+}
+
+// keptByMaker is manifest with its maker's word that the app stays as it is.
+func keptByMaker(manifest []byte) string {
+	return strings.Replace(string(manifest), "{", `{"editable":false,`, 1)
+}
+
+// An app that a turn cut off left without an app.json it may have gets the one
+// of its newest version as ytre starts. One that was installed with its maker's
+// lock keeps it.
+func TestStartMendsAnApp(t *testing.T) {
+	for name, left := range map[string]func(manifest []byte) string{
+		"cut short":  func([]byte) string { return `{"id":"demo",` },
+		"a lock":     keptByMaker,
+		"an address": func([]byte) string { return `{"id":"demo","name":"Demo",` + reviewGrant + `}` },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newShell(t)
+			dir := appDir(e.data, "demo")
+			manifest, err := readAppFile(dir, "app.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			backupWrite(t, filepath.Join(dir, "app.json"), left(manifest))
+			if _, ok := e.s.verifiedApp("demo"); ok {
+				t.Fatal("the app.json is one it may have")
+			}
+			mendApps(e.data)
+			if _, ok := e.s.verifiedApp("demo"); !ok {
+				t.Fatal("the app is gone")
+			}
+			backupCheck(t, filepath.Join(dir, "app.json"), string(manifest))
+			backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", "app.json"), left(manifest))
+		})
+	}
+	e := newShell(t)
+	kept := `{"id":"fixed","name":"Fixed","version":"1.0.0","editable":false}`
+	if _, err := e.s.installApp(appFolder(t, map[string]string{"app.json": kept, "index.html": "x"})); err != nil {
+		t.Fatal(err)
+	}
+	mendApps(e.data)
+	backupCheck(t, filepath.Join(appDir(e.data, "fixed"), "app.json"), kept)
+	if _, ok := e.s.verifiedApp("fixed"); !ok || !metaOf(e.data, "fixed").Maker {
+		t.Fatal("the start changed an app that its maker keeps as it is")
+	}
+}
+
 // What a name that starts with a dot holds in an app's folder, as one
 // installed from a folder before kept, is set aside, with the app's history,
 // before its maker starts.
@@ -337,6 +493,55 @@ func TestMakerSetsAsideSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	next(t, ch, "done")
+}
+
+// What one of the shell's own turns leaves in its folder that the next would
+// take as settings is set aside before that one starts. The other files stay.
+func TestOwnTurnSetsAsideSettings(t *testing.T) {
+	e := newShell(t)
+	out := fakeDriver(t, e)
+	turn := func(check func()) {
+		t.Helper()
+		ch := e.startTurn(`{"app":"shell","prompt":"Go on","folder":"chat"}`)
+		waitFile(t, filepath.Join(out, "ready"))
+		check()
+		if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if done := next(t, ch, "done"); done.data["ok"] != true {
+			t.Fatalf("done: %v", done.data)
+		}
+		if err := os.Remove(filepath.Join(out, "ready")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chat := filepath.Join(e.data, "folders", "shell", "chat")
+	aside := filepath.Join(revDir(e.data, "shell"), "aside")
+	settings := []string{".claude/settings.json", ".codex/config.toml", ".agents/skills/a/SKILL.md", ".mcp.json", ".git/config", "HEAD"}
+	turn(func() {
+		for _, name := range append(slices.Clone(settings), ".env", "notes.txt") {
+			backupWrite(t, filepath.Join(chat, filepath.FromSlash(name)), "first "+name)
+		}
+	})
+	turn(func() {
+		if err := driverMayStart(chat); err != nil {
+			t.Fatal("the driver started among settings")
+		}
+		for _, name := range settings {
+			backupCheck(t, filepath.Join(aside, filepath.FromSlash(name)), "first "+name)
+		}
+		for _, name := range []string{".env", "notes.txt"} {
+			backupCheck(t, filepath.Join(chat, name), "first "+name)
+		}
+		backupWrite(t, filepath.Join(chat, ".mcp.json"), "second")
+	})
+	turn(func() {
+		backupCheck(t, filepath.Join(aside, ".mcp.json"), "first .mcp.json")
+		backupCheck(t, filepath.Join(aside, "last", ".mcp.json"), "second")
+		if e.exists("folders", "shell", "chat", ".mcp.json") {
+			t.Fatal("the driver started among settings")
+		}
+	})
 }
 
 // startTurn starts a turn as the person's page does, and reads its events.
@@ -404,11 +609,13 @@ func TestRequestsReadBeforeTurnLock(t *testing.T) {
 		read := false
 		body := checkedReader{strings.NewReader("{"), func() {
 			read = true
-			if !e.s.turns.mu.TryLock() {
-				t.Errorf("%s is blocking other apps while reading the body", action)
-				return
+			for _, mu := range []*sync.Mutex{&e.s.turns.mu, &e.s.storage.mu} {
+				if !mu.TryLock() {
+					t.Errorf("%s is blocking other apps while reading the body", action)
+					return
+				}
+				mu.Unlock()
 			}
-			e.s.turns.mu.Unlock()
 		}}
 		r := httptest.NewRequestWithContext(t.Context(), "POST", e.base+"/shell/apps/demo/"+action, body)
 		r.RemoteAddr = "127.0.0.1:12345"
@@ -442,18 +649,23 @@ func (w checkedWriter) WriteHeader(code int) {
 
 func TestEditsUnlockBeforeReply(t *testing.T) {
 	e := newShell(t)
+	o, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"notes"}`, "index.html": "notes"})})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		method, path, body string
 		status             int
 	}{
-		{"POST", "restore", `{"hash":"absent"}`, 400},
-		{"POST", "copy", `{}`, 200},
-		{"PUT", "storage", `{"folder":""}`, 200},
-		{"POST", "storage/back", `{"name":"absent"}`, 400},
-		{"POST", "storage/review", `{"name":"absent"}`, 400},
-		{"PUT", "lock", `{"locked":true}`, 200},
+		{"POST", "offers/" + o.ID, `{"keep":false}`, 200},
+		{"POST", "apps/demo/restore", `{"hash":"absent"}`, 400},
+		{"POST", "apps/demo/copy", `{}`, 200},
+		{"PUT", "apps/demo/storage", `{"folder":""}`, 200},
+		{"POST", "apps/demo/storage/back", `{"name":"absent"}`, 400},
+		{"POST", "apps/demo/storage/review", `{"name":"absent"}`, 400},
+		{"PUT", "apps/demo/lock", `{"locked":true}`, 200},
 	} {
-		r := httptest.NewRequestWithContext(t.Context(), tc.method, e.base+"/shell/apps/demo/"+tc.path, strings.NewReader(tc.body))
+		r := httptest.NewRequestWithContext(t.Context(), tc.method, e.base+"/shell/"+tc.path, strings.NewReader(tc.body))
 		r.RemoteAddr = "127.0.0.1:12345"
 		r.Header.Set("Authorization", "Bearer "+e.token)
 		w := checkedWriter{httptest.NewRecorder(), func() {
@@ -461,6 +673,11 @@ func TestEditsUnlockBeforeReply(t *testing.T) {
 				e.s.turns.mu.Unlock()
 			} else {
 				t.Errorf("%s blocks all turns during reply", tc.path)
+			}
+			if e.s.storage.mu.TryLock() {
+				e.s.storage.mu.Unlock()
+			} else {
+				t.Errorf("%s blocks backups during reply", tc.path)
 			}
 			if revMu.TryRLock() {
 				revMu.RUnlock()

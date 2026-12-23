@@ -11,10 +11,12 @@ import (
 
 	"github.com/matapao/indre/event"
 	"github.com/matapao/indre/group"
-	"github.com/matapao/indre/port"
 
 	"github.com/matapao/ytre/internal/stream"
 )
+
+// errBusy is a message over a traffic limit, which has room again a moment later.
+var errBusy = errors.New("room traffic limit")
 
 // frame is a message to send: text, binary, or the socket's close.
 type frame struct {
@@ -29,7 +31,7 @@ type client struct {
 	origin   string
 	source   string
 	sock     stream.Socket // set once it is open
-	out      port.Queue[frame]
+	out      chan frame    // what waits to be sent; flowMu is held to add to it
 	done     chan struct{}
 	gone     sync.Once
 	group    *appRooms
@@ -78,12 +80,6 @@ func (c *client) charge(n, queued int) bool {
 	return true
 }
 
-func (c *client) accept(n int) bool {
-	c.m.flowMu.Lock()
-	defer c.m.flowMu.Unlock()
-	return !c.stopping && c.charge(n, 0)
-}
-
 func (c *client) release(n int) {
 	c.m.flowMu.Lock()
 	defer c.m.flowMu.Unlock()
@@ -118,7 +114,7 @@ func (m *Manager) enqueue(targets []*client, f frame, droppable bool) (int, bool
 		if len(c.out) == cap(c.out) || !c.traffic.fits(now, 1, n, n, group.Connection) {
 			if !droppable {
 				c.stopping = true
-				go c.end(ClosePolicy, "room traffic limit")
+				go c.end(CloseBusy, errBusy.Error())
 			}
 			continue
 		}
@@ -128,12 +124,10 @@ func (m *Manager) enqueue(targets []*client, f frame, droppable bool) (int, bool
 	if len(ready) > 0 && !ready[0].sharedFits(now, len(ready), total, total) {
 		return 0, false
 	}
-	// Each reader appears once. flowMu excludes other writers, so after
-	// preflight only a reader freeing space can change a queue.
-	for i, c := range ready {
-		if err := c.out.Offer(f, false); err != nil {
-			return i, false
-		}
+	// Each reader appears once, and flowMu excludes other writers, so there is
+	// still room in each queue: only its reader changes it, by taking from it.
+	for _, c := range ready {
+		c.out <- f
 		c.account(n, n)
 		if f.close != 0 {
 			c.stopping = true
@@ -145,7 +139,7 @@ func (m *Manager) enqueue(targets []*client, f frame, droppable bool) (int, bool
 func (c *client) send(f frame) bool {
 	n, ok := c.m.enqueue([]*client{c}, f, false)
 	if !ok {
-		go c.end(ClosePolicy, "room traffic limit")
+		go c.end(CloseBusy, errBusy.Error())
 	}
 	return n != 0
 }
@@ -223,14 +217,21 @@ func (c *client) reader(ctx context.Context) (websocket.StatusCode, string) {
 
 // receive enforces the same protocol and budgets on both transports.
 func (c *client) receive(typ websocket.MessageType, msg []byte) (websocket.StatusCode, string) {
-	if typ == websocket.MessageText && len(msg) > maxText {
+	c.m.flowMu.Lock()
+	closing, fits := c.stopping, c.charge(len(msg), 0)
+	c.m.flowMu.Unlock()
+	switch {
+	case closing:
+		return 0, "" // the close on its way says why
+	case typ == websocket.MessageText && len(msg) > maxText:
 		return CloseTooBig, "text message too large"
-	}
-	if !c.accept(len(msg)) {
-		return ClosePolicy, "room traffic limit"
+	case !fits:
+		return CloseBusy, errBusy.Error()
 	}
 	if typ == websocket.MessageBinary {
-		if err := c.binary(msg); err != nil {
+		if err := c.binary(msg); errors.Is(err, errBusy) {
+			return CloseBusy, err.Error()
+		} else if err != nil {
 			return ClosePolicy, err.Error()
 		}
 		return 0, ""

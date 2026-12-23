@@ -239,6 +239,29 @@ func TestNotAnEvent(t *testing.T) {
 	}
 }
 
+// A message that isn't UTF-8 ends the page that sent it. Passed on, it would end everyone else.
+func TestNotText(t *testing.T) {
+	_, url := serve(t)
+	a, b := dial(t, url), dial(t, url)
+	room := opened(t, a, nil)
+	join := func(p *peer, as any) {
+		p.send(TypeJoin, as)
+		p.skip(TypeWelcome)
+	}
+	join(a, map[string]string{"room": room.Room, "owner": room.Owner})
+	join(b, map[string]string{"room": room.Room, "owner": room.Owner})
+	for _, typ := range []string{TypeSend, TypeState} {
+		p := dial(t, url)
+		join(p, map[string]string{"room": room.Room, "owner": room.Owner})
+		p.frame(websocket.MessageText, []byte(`{"specversion":"1.0","type":"`+typ+`","source":"/page","id":"1","data":"`+"\xff"+`"}`))
+		if code := p.closed(); code != CloseData {
+			t.Errorf("%s: closed with %d", typ, code)
+		}
+	}
+	a.send(TypeSend, "still here")
+	b.skip(TypeMessage)
+}
+
 func TestRoom(t *testing.T) {
 	_, addr := serve(t)
 	screen := dial(t, addr)
@@ -442,6 +465,60 @@ func TestIdleRoomsEnd(t *testing.T) {
 	}
 }
 
+// What a page asks for, in seconds, of the time a link lasts and a place is
+// kept: 0 for neither.
+func TestAskedTimes(t *testing.T) {
+	m, addr := serve(t)
+	p := dial(t, addr)
+	for asked, want := range map[int]struct{ link, place time.Duration }{
+		0: {ticketLife, defaultGrace}, 3600: {time.Hour, time.Hour}, 7 * 86400: {maxLifetime, maxLifetime},
+	} {
+		room := opened(t, p, map[string]any{"grace": asked})
+		p.send(TypeLink, map[string]any{"room": room.Room, "owner": room.Owner, "ttl": asked})
+		_, linked := p.next(TypeLinked)
+		m.mu.Lock()
+		r := m.apps["games"].rooms[room.Room]
+		link, place := time.Until(r.tickets[linked.Ticket].until), r.grace
+		m.mu.Unlock()
+		if place != want.place || link > want.link || link < want.link-time.Minute {
+			t.Errorf("%d seconds: a link for %v and a place for %v", asked, link, place)
+		}
+	}
+}
+
+// The lead is handed on, a place let go and a link ended each at its time,
+// and not before.
+func TestTimesUp(t *testing.T) {
+	m := &Manager{apps: map[string]*appRooms{}, rooms: 1, members: 2}
+	a := m.app("games")
+	page := func() *client {
+		return &client{m: m, app: "games", group: a, origin: origin, out: make(chan frame, queued), done: make(chan struct{}), source: "/test"}
+	}
+	now := time.Now()
+	r := &room{id: "one", app: "games", grace: defaultGrace, leader: 1, leaderAway: now, participants: 8,
+		members: map[int]*member{1: {n: 1, away: now}, 2: {n: 2, c: page()}},
+		tickets: map[string]ticket{"link": {until: now.Add(ticketLife)}, "late": {until: now.Add(-time.Second)}}}
+	a.rooms[r.id], a.members = r, 2
+	late := page()
+	late.joinLocked(newEvent("/test", TypeJoin, map[string]string{"room": r.id, "ticket": "late"}))
+	if late.me != nil {
+		t.Error("joined by a link whose time was up")
+	}
+	for _, tc := range []struct {
+		after                  time.Duration
+		leader, members, links int
+	}{
+		{leaderGrace, 1, 2, 1}, {leaderGrace + 1, 2, 2, 1},
+		{defaultGrace, 2, 2, 1}, {defaultGrace + 1, 2, 1, 1},
+		{ticketLife, 2, 1, 1}, {ticketLife + 1, 2, 1, 0},
+	} {
+		m.tidyLocked(now.Add(tc.after))
+		if r.leader != tc.leader || len(r.members) != tc.members || a.members != tc.members || len(r.tickets) != tc.links {
+			t.Errorf("after %v: %d leads %d members, with %d links", tc.after, r.leader, len(r.members), len(r.tickets))
+		}
+	}
+}
+
 func TestTickets(t *testing.T) {
 	_, addr := serve(t)
 	host := dial(t, addr)
@@ -503,7 +580,7 @@ func TestWrongCodes(t *testing.T) {
 	if _, d := q.next(TypeError); d.Code != "rate" {
 		t.Fatalf("rate: %v", d)
 	}
-	if code := q.closed(); code != ClosePolicy {
+	if code := q.closed(); code != CloseBusy {
 		t.Fatalf("closed: %d", code)
 	}
 
@@ -569,6 +646,28 @@ func TestShutdownUnjoined(t *testing.T) {
 	}
 }
 
+// Pages of an app that is removed or replaced hear it: a member that its room
+// ended, for good, and a page in no room only that its connection did.
+func TestForgetSaysWhy(t *testing.T) {
+	m, addr := serve(t)
+	member, lobby := dial(t, addr), dial(t, addr)
+	room := opened(t, member, nil)
+	member.send(TypeJoin, map[string]string{"room": room.Room, "owner": room.Owner})
+	member.next(TypeWelcome)
+	lobby.send(TypeTime, nil)
+	lobby.next(TypeTime)
+	m.Forget("games")
+	if d := member.skip(TypeClosed); d.Reason != "app replaced" {
+		t.Fatalf("closed for %q", d.Reason)
+	}
+	if code := member.closed(); code != CloseRoomEnded {
+		t.Fatalf("a member's close was %d", code)
+	}
+	if code := lobby.closed(); code != websocket.StatusGoingAway {
+		t.Fatalf("a page in no room was closed with %d", code)
+	}
+}
+
 func TestOnlyOnlineParticipantsLead(t *testing.T) {
 	m, addr := serve(t)
 	p := dial(t, addr)
@@ -627,6 +726,64 @@ func TestRoomBudgets(t *testing.T) {
 	opened(t, dial(t, "ws"+strings.TrimPrefix(other.URL, "http")), nil)
 }
 
+// With no place left, in one app or in all of them together, one more is refused.
+func TestLimits(t *testing.T) {
+	m, addr := serve(t)
+	p := dial(t, addr)
+	join := map[string]string{"room": opened(t, p, map[string]any{"open": true}).Room}
+	m.mu.Lock()
+	a := m.app("games")
+	m.mu.Unlock()
+	for _, full := range []struct {
+		what   string
+		count  *int
+		limit  int
+		typ    string
+		asking any
+	}{
+		{"rooms of all apps", &m.rooms, totalRoomLimit, TypeOpen, nil},
+		{"members of an app", &a.members, appMembers, TypeJoin, join},
+		{"members of all apps", &m.members, totalMembers, TypeJoin, join},
+	} {
+		set := func(n int) int {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			was := *full.count
+			*full.count = n
+			return was
+		}
+		was := set(full.limit)
+		p.send(full.typ, full.asking)
+		if _, d := p.next(TypeError); d.Code != "limit" {
+			t.Errorf("%s: %+v", full.what, d)
+		}
+		set(was)
+	}
+	admits := func() bool {
+		c := m.admit(httptest.NewRecorder(), "games", origin, nil)
+		if c != nil {
+			c.unregister()
+		}
+		return c != nil
+	}
+	m.mu.Lock()
+	was := a.clients
+	a.clients = appClients
+	m.mu.Unlock()
+	if admits() {
+		t.Error("one more socket for an app")
+	}
+	m.mu.Lock()
+	a.clients = was
+	for range totalClients {
+		m.clients[&client{}] = struct{}{}
+	}
+	m.mu.Unlock()
+	if admits() {
+		t.Error("one more socket for all apps")
+	}
+}
+
 func TestRoomTraffic(t *testing.T) {
 	m := &Manager{}
 	a := &appRooms{}
@@ -639,16 +796,101 @@ func TestRoomTraffic(t *testing.T) {
 		t.Fatal("released bytes not available")
 	}
 	a.traffic.count = 2048 * 4
-	if c.accept(1) {
+	if c.charge(1, 0) {
 		t.Fatal("app rate")
 	}
 	sibling := &client{m: m, group: &appRooms{}}
-	if !sibling.accept(1) {
+	if !sibling.charge(1, 0) {
 		t.Fatal("one app blocked another")
 	}
 	m.traffic.count = 2048 * 16
-	if sibling.accept(1) {
+	if sibling.charge(1, 0) {
 		t.Fatal("global rate")
+	}
+}
+
+// A page over a limit is closed with a code it connects again after, and one
+// that breaks the protocol with a code it doesn't.
+func TestCloseCodes(t *testing.T) {
+	m, addr := serve(t)
+	p := dial(t, addr)
+	room := opened(t, p, nil)
+	p.send(TypeJoin, map[string]string{"room": room.Room, "owner": room.Owner})
+	p.next(TypeWelcome)
+	p.next(TypeMembers)
+	resume := func() string {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.apps["games"].rooms[room.Room].members[1].resume
+	}()
+	full := func(on bool) {
+		m.flowMu.Lock()
+		defer m.flowMu.Unlock()
+		a := m.apps["games"]
+		a.traffic.since, a.traffic.count = time.Now().Add(time.Hour), 0
+		if on {
+			a.traffic.count = 2048 * 4
+		}
+	}
+	big := []byte{1, 0, 0, 9}
+	for name, tc := range map[string]struct {
+		send func(*peer)
+		full bool
+		code websocket.StatusCode
+	}{
+		"text over the app's limit":  {func(p *peer) { p.send(TypeTime, nil) }, true, CloseBusy},
+		"bytes over the app's limit": {func(p *peer) { p.frame(websocket.MessageBinary, big) }, true, CloseBusy},
+		"bytes without a header":     {func(p *peer) { p.frame(websocket.MessageBinary, big[:2]) }, false, ClosePolicy},
+		"bytes to no member":         {func(p *peer) { p.frame(websocket.MessageBinary, []byte{1, 254, 0, 9}) }, false, ClosePolicy},
+		"text over 128 KiB":          {func(p *peer) { p.frame(websocket.MessageText, make([]byte, maxText+1)) }, false, CloseTooBig},
+	} {
+		t.Run(name, func(t *testing.T) {
+			full(false)
+			p := dial(t, addr)
+			p.send(TypeJoin, map[string]string{"room": room.Room, "resume": resume})
+			p.next(TypeWelcome)
+			full(tc.full)
+			tc.send(p)
+			if code := p.closed(); code != tc.code {
+				t.Fatalf("closed with %d, want %d", code, tc.code)
+			}
+		})
+	}
+}
+
+// Bytes from a page in no room go nowhere, as those still on their way when
+// it leaves, and its connection stays.
+func TestBytesOutsideRoom(t *testing.T) {
+	_, addr := serve(t)
+	p := dial(t, addr)
+	for range 2 {
+		p.frame(websocket.MessageBinary, []byte{1, 0, 1, 9})
+		room := opened(t, p, nil)
+		p.send(TypeJoin, map[string]string{"room": room.Room, "owner": room.Owner})
+		p.next(TypeWelcome)
+		p.next(TypeMembers)
+		p.send(TypeLeave, nil)
+		p.frame(websocket.MessageBinary, []byte{1, 0, 1, 9})
+		p.next(TypeOK)
+	}
+}
+
+// What a page sends while its close is on its way changes nothing about it.
+func TestClosingPageIsNotHeard(t *testing.T) {
+	m := &Manager{apps: map[string]*appRooms{}}
+	c := &client{m: m, app: "test", group: m.app("test"), out: make(chan frame, queued), done: make(chan struct{}), source: "/test"}
+	c.closeAfter(CloseRoomEnded, "closed")
+	late, _ := json.Marshal(newEvent("/page", TypeTime, nil))
+	for _, msg := range []struct {
+		typ websocket.MessageType
+		b   []byte
+	}{{websocket.MessageText, late}, {websocket.MessageBinary, []byte{1, 0, 0, 9}}, {websocket.MessageBinary, nil}} {
+		if code, reason := c.receive(msg.typ, msg.b); code != 0 {
+			t.Fatalf("closed with %d %s", code, reason)
+		}
+	}
+	if f := <-c.out; f.close != CloseRoomEnded || len(c.out) != 0 {
+		t.Fatalf("the close on its way was %d, with %d after it", f.close, len(c.out))
 	}
 }
 
@@ -668,6 +910,24 @@ func TestFullRoomPreservesTicket(t *testing.T) {
 	}
 	if len(r.tickets) == 0 {
 		t.Error("failed join consumed the ticket")
+	}
+}
+
+// A page over the participants' places watches, and one over the observers' is told that the room is full.
+func TestFullRoomIsSaid(t *testing.T) {
+	_, addr := serve(t)
+	room := opened(t, dial(t, addr), map[string]any{"open": true, "participants": 1, "observers": 1})
+	for _, watching := range []bool{false, true} {
+		p := dial(t, addr)
+		p.send(TypeJoin, map[string]string{"room": room.Room})
+		if _, d := p.next(TypeWelcome); d.You.Observer != watching {
+			t.Fatalf("watching: %v, want %v", d.You.Observer, watching)
+		}
+	}
+	p := dial(t, addr)
+	id := p.send(TypeJoin, map[string]string{"room": room.Room})
+	if e, d := p.next(TypeError); e.InReplyTo != id || d.Code != "full" {
+		t.Fatalf("a full room: %+v", d)
 	}
 }
 
@@ -694,7 +954,7 @@ func TestSharedTrafficLimit(t *testing.T) {
 			} else {
 				m.traffic = traffic{since: time.Now(), count: 2048*16 - 4}
 			}
-			if !sender.accept(len(msg)) {
+			if !sender.charge(len(msg), 0) {
 				t.Fatal("inbound message should fit")
 			}
 			switch limit {

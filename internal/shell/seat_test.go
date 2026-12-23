@@ -247,3 +247,24 @@ func TestSeatEditRevokedDuringRead(t *testing.T) {
 		})
 	}
 }
+
+// A window left open over an update runs the page it loaded. The list of apps
+// names the build that is served now, to the person and a device.
+func TestPageBuildIsTold(t *testing.T) {
+	r := newRemoteControl(t)
+	code, _ := r.code()
+	if r.pair(code) != http.StatusSeeOther {
+		t.Fatal("pairing")
+	}
+	r.approve()
+	want := `"page":"` + ownBuild() + `"`
+	if _, body := r.do("GET", "/shell/apps", "", nil); !strings.Contains(body, want) {
+		t.Errorf("the person's page isn't told: %s", body)
+	}
+	if _, body, _ := r.home("GET", "/shell/apps", "", r.seat()); !strings.Contains(body, want) {
+		t.Errorf("a device's home isn't told: %s", body)
+	}
+	if _, body := r.do("GET", "/shell/apps", "", r.as("demo", nil)); strings.Contains(body, `"page"`) {
+		t.Errorf("an app is told: %s", body)
+	}
+}

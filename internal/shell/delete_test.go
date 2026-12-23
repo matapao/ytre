@@ -2,10 +2,14 @@ package shell
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +84,40 @@ func TestDeleteAppOwner(t *testing.T) {
 	}
 }
 
+// A device that manages the computer deletes an app, or replaces it with one
+// from elsewhere, and is told that it did. One that may only change apps
+// deletes none.
+func TestDeleteAppManagingDevice(t *testing.T) {
+	r := newRemote(t)
+	code, _ := r.code()
+	if st := r.pair(code); st != http.StatusSeeOther {
+		t.Fatalf("pairing: %d", st)
+	}
+	d := r.s.remote.devices[r.approve()]
+	remove := func(manages bool) int {
+		r.s.remote.mu.Lock()
+		d.All, d.Edit, d.Manage = true, true, manages
+		r.s.remote.mu.Unlock()
+		body, headers := r.deleteRequest("demo")
+		maps.Copy(headers, r.seat())
+		st, _, _ := r.home("DELETE", "/shell/apps/demo", body, headers)
+		return st
+	}
+	if st := remove(false); st != http.StatusNotFound || !r.s.activeApp("demo") {
+		t.Fatalf("a device that may only change apps: %d", st)
+	}
+	if st := remove(true); st != http.StatusNoContent || r.s.activeApp("demo") {
+		t.Fatalf("one that manages the computer: %d", st)
+	}
+	o, err := r.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"other","name":"Incoming"}`, "index.html": "new"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, b, _ := r.home("POST", "/shell/offers/"+o.ID, `{"keep":false,"confirmReplace":true}`, r.seat()); st != http.StatusOK {
+		t.Fatalf("replacing an app: %d %s", st, b)
+	}
+}
+
 func TestDeleteAppLinkedParent(t *testing.T) {
 	e := newShell(t)
 	dir := filepath.Join(e.data, "state")
@@ -119,6 +157,10 @@ func TestDeleteAppRollback(t *testing.T) {
 func TestDeleteAppCleanupPending(t *testing.T) {
 	e := newShell(t)
 	e.save("demo", `{"secret":"old"}`)
+	e.touch("demo", "only.txt", "only demo had this")
+	if _, err := commitApp(e.data, "demo", "Only"); err != nil {
+		t.Fatal(err)
+	}
 	st := e.s.state("demo")
 	file := journal(e.data, "demo")
 	// Block the final rename. The deletion is committed, so the original
@@ -131,11 +173,54 @@ func TestDeleteAppCleanupPending(t *testing.T) {
 	if res.StatusCode != 202 || !strings.Contains(b, `"cleanupPending":true`) || !st.retired || e.s.activeApp("demo") {
 		t.Fatalf("pending cleanup: %d %s", res.StatusCode, b)
 	}
+	if slices.Contains(blobs(t, e.data), sum("only demo had this")) {
+		t.Error("its versions' files stayed")
+	}
+	if err := recoverUpdates(e.data); err != nil {
+		t.Fatal("it stops the start", err)
+	}
 	if err := os.Remove(file + ".deleted"); err != nil {
 		t.Fatal(err)
 	}
 	if err := recoverUpdates(e.data); err != nil || e.s.activeApp("demo") {
 		t.Fatal("failed to finish cleanup", err)
+	}
+}
+
+// A deleted app's file that can't be removed is left for a later start. It
+// keeps nothing else of the app on the disk, and no other app from starting.
+func TestDeletedFileThatStays(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder's mode doesn't keep what is in it on Windows")
+	}
+	e := newShell(t)
+	held := filepath.Dir(appDir(e.data, "demo"))
+	var paths []string
+	for _, path := range transactionPaths(e.data, "demo") {
+		backupWrite(t, filepath.Join(path+".previous", "old"), "private")
+		paths = append(paths, path+".previous")
+	}
+	backupWrite(t, journal(e.data, "demo"), "deleted")
+	if err := os.Chmod(held, 0o500); err != nil { //nolint:gosec // G302: a folder nothing can be removed from, as the test needs
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(held, 0o700) }) //nolint:gosec // G302: lets the test's folder go
+	if err := recoverUpdates(e.data); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if exists(path) != (path == appDir(e.data, "demo")+".previous") {
+			t.Errorf("%s: there %t", path, exists(path))
+		}
+	}
+	if err := recoverUpdate(e.data, "demo"); !errors.Is(err, errDeleteCleanup) {
+		t.Errorf("the next install: %v", err)
+	}
+	if err := os.Chmod(held, 0o700); err != nil { //nolint:gosec // G302: as it was
+		t.Fatal(err)
+	}
+	if err := recoverUpdates(e.data); err != nil || exists(paths[0]) || exists(journal(e.data, "demo")) {
+		t.Fatalf("a later start left it: %v", err)
 	}
 }
 

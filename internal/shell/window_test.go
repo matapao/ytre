@@ -147,7 +147,10 @@ func TestOpenInstalled(t *testing.T) {
 	if raw, _ := readProfileFile(filepath.Join(e.data, "browsers.json")); strings.Count(string(raw), `"digest"`) != 2 {
 		t.Fatalf("each pairing of the window is kept: %s", raw)
 	}
-	if status, _ := e.s.browserReply(browserRequest{Op: "start"}, time.Now()); status != 200 || home("") != "" {
+	if status, _ := e.s.browserReply(browserRequest{Op: "start"}, time.Now()); status != 200 || home("") == "" {
+		t.Fatal("another browser's start ended the window's pairing")
+	}
+	if status, _ := e.s.browserReply(browserRequest{Op: "start", Window: true}, time.Now()); status != 200 || home("") != "" {
 		t.Fatal("an app that lost its key is opened again")
 	}
 	pair(true)

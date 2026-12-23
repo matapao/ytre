@@ -77,7 +77,7 @@ async function start({link, label}) {
   requireOK(location.pathname === "/sw-" + link.h + ".js")
   requireOK(/^[a-z0-9]{34,58}\.[a-z0-9.-]+$/.test(link.n) && /^[A-Za-z0-9_-]{87}$/.test(link.k))
   requireOK(!saved || saved.pin === link.k && saved.name === link.n)
-  requireOK(home ? /^[A-Z2-9]{8}$/.test(link.c) && label : /^[a-f0-9]{64}$/.test(link.p))
+  requireOK(home ? /^[A-Z2-9]{8}$/.test(link.c) : /^[a-f0-9]{64}$/.test(link.p))
   if (!home) requireOK(/^[a-f0-9]{64}$/.test(link.b))
   const keys = !home && saved?.binding === link.b ? saved.keys : await crypto.subtle.generateKey(
     {name:"ECDSA", namedCurve:"P-256"}, false, ["sign","verify"])
@@ -87,6 +87,8 @@ async function start({link, label}) {
         utf8.encode(new URLSearchParams({name:label, code:link.c}).toString()))
     : await request(profile, "/.webapps/enter?pass=" + encodeURIComponent(link.p), "GET", {}, new Uint8Array())
   await drain(response.stream)
+  // A device with no one at it opens the link it paired with each time it starts.
+  if (home && saved && response.status === 403) return
   requireOK(response.status === 303 && response.headers.get("location") === (home ? "/" : "/.webapps/launch"))
   if (home) {
     // Retain the previously approved identity until the owner accepts
@@ -166,7 +168,8 @@ async function landing() {
 }
 
 async function readBody(r) {
-  if (!r.body) return new Uint8Array()
+  // Not every browser gives a request's body as a stream.
+  if (!r.body) return new Uint8Array(await r.arrayBuffer())
   const reader = r.body.getReader()
   let size = 0
   const chunks = []

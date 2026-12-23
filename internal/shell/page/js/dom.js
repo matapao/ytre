@@ -1,5 +1,5 @@
 // Small DOM helpers. Text from the API is always set as text, never as HTML.
-import { product, w } from "./words.js";
+import { locale, product, w } from "./words.js";
 /**
  * h("div", {class: "x", onclick: fn}, child, "text", [more])
  * Attributes: on* become listeners, `text` becomes textContent,
@@ -87,9 +87,9 @@ export function byId(id, type = HTMLElement) {
 /** Return a whole code point, including letters outside the BMP. */
 export const initial = (name) => [...name.trim()][0]?.toUpperCase() || "?";
 export const timestamp = (iso) => Date.parse(iso ?? "") || 0;
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const fullFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const fullFmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" });
 /** "2 minutes ago" for recent times, the clock time after an hour. */
 function when(iso) {
     const d = new Date(iso);
@@ -131,16 +131,57 @@ export const nameSaysId = (name, id) => asId(name) === id && !takesOwnName(id);
 export const appLabel = (app) => !app.name ? app.id : nameSaysId(app.name, app.id) ? app.name : `${app.name} (${app.id})`;
 /** An app on an approval card. An app names itself, so a name that isn't its id as ids are written stays off the card. */
 export const cardApp = (id, name = "") => takesOwnName(id) ? `${id} (${w("kindApp")})` : nameSaysId(name, id) ? name.trim() : id;
-/** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict. */
+/** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict, and takes no
+ *  press meanwhile. busy tells the person so, and leaves the keyboard where it is, which a disabled button doesn't. */
 export function grantButtons(apps, granted, change, busy = false) {
     return h("span", { class: "conn-chips" }, apps.map((app) => {
         const allowed = granted.includes(app.id);
         return h("button", {
-            type: "button", class: "conn-chip", disabled: busy, "aria-pressed": String(allowed),
+            type: "button", class: "conn-chip", "aria-disabled": busy && "true", "aria-pressed": String(allowed),
             text: appLabel(app),
             onclick: () => change(allowed ? granted.filter((id) => id !== app.id) : [...granted, app.id]),
         });
     }));
+}
+/** What a control is in a list drawn anew: its id, or else its row (data-row) with what its data says it is or its words. */
+const keyOf = (el) => el.id || JSON.stringify([el.closest("[data-row]")?.dataset.row, el.tagName,
+    Object.keys(el.dataset).length ? el.dataset : [el.className, el.textContent]]);
+/** The fields a person types in, in a box. */
+const fieldsIn = (box) => box.querySelectorAll('input:not([type="checkbox"], [type="radio"])');
+/** Whether nothing that shows has the keyboard. A control that is removed leaves it to the page, one in a dialog that has closed a moment later. */
+const keyboardFree = () => document.activeElement === document.body || !document.activeElement?.getClientRects().length;
+/**
+ * For boxes whose contents are drawn anew: remembers what is typed in them, and which control has the keyboard. What it
+ * returns gives both back once they are drawn, each to the same control: text only to a field drawn with what it had
+ * before, and the keyboard only when nothing else has taken it. When its control is gone, instead(box) says what gets it.
+ */
+export function holdPlace(...boxes) {
+    const active = document.activeElement;
+    const held = boxes.map((box) => ({
+        box,
+        typed: new Map([...fieldsIn(box)].filter((el) => el.value !== el.defaultValue)
+            .map((el) => [keyOf(el), { drawn: el.defaultValue, text: el.value }])),
+        focused: active instanceof HTMLElement && box.contains(active) ? keyOf(active) : "",
+    }));
+    const field = active instanceof HTMLInputElement && active.selectionStart !== null ? active : null;
+    const at = field && [field.selectionStart, field.selectionEnd, field.selectionDirection ?? undefined];
+    return (instead) => {
+        for (const { box, typed, focused } of held) {
+            for (const el of fieldsIn(box)) {
+                const was = typed.get(keyOf(el));
+                if (was && el.value === was.drawn)
+                    el.value = was.text;
+            }
+            if (!focused || !keyboardFree())
+                continue;
+            const next = [...box.querySelectorAll("a, button, input, summary, [tabindex]")].find((el) => keyOf(el) === focused);
+            next?.focus({ preventScroll: true });
+            if (keyboardFree())
+                instead?.(box)?.focus();
+            else if (at && next instanceof HTMLInputElement)
+                next.setSelectionRange(...at);
+        }
+    };
 }
 /** Puts els into container in order, moving only what is out of place. */
 export function reconcile(container, els) {
@@ -152,4 +193,62 @@ export function reconcile(container, els) {
         if (container.children[i] !== el)
             container.insertBefore(el, container.children[i] || null);
     });
+}
+const places = new WeakMap();
+function placeOf(request) {
+    if (!request.getClientRects().length) {
+        places.delete(request); // new to the person when it shows
+        return undefined;
+    }
+    const had = places.get(request), parent = request.parentElement;
+    let index = 0;
+    for (let el = request.previousElementSibling; el; el = el.previousElementSibling)
+        if (el.matches(".card, .ask-card"))
+            index++;
+    if (had?.parent === parent && had.index === index)
+        return had;
+    const place = { parent, index, since: performance.now() };
+    places.set(request, place);
+    return place;
+}
+/** Notes where requests are, once they are drawn or come on screen. */
+export function notePlaces(requests) {
+    for (const el of requests)
+        placeOf(el);
+}
+/** Whether a request has been where it is for half a second. A press before that was meant for what was there before it,
+ *  as the second of a double click is. */
+export const settled = (request) => performance.now() - (placeOf(request)?.since ?? Infinity) >= 500;
+/** What shows nothing by itself, or turns the text around it the other way: all but line ends. */
+const UNSEEN = /(?![\t\n\r])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+/** One of them as text is written with it: the style of an emoji, a joiner between two, and one beside a character of the
+ *  scripts that have them, from Arabic to Sinhala. The form of an ideograph isn't among them: each could carry a letter. */
+const WRITTEN = /^(?:(?![0-9#*])\p{Emoji}[\ufe0e\ufe0f]|[0-9#*]\ufe0f\u20e3|(?![0-9#*])[\p{Emoji}\ufe0f]\u200d(?![0-9#*])\p{Emoji}|[\u0600-\u0dff][\u200c\u200d]|[^\u200c\u200d][\u200c\u200d][\u0600-\u0dff])/u;
+/** A text cut at each that isn't written so, as it could carry what nobody sees: every second part is one. */
+export function unseen(text) {
+    const parts = [];
+    let from = 0;
+    for (const { 0: found, index: at } of text.matchAll(UNSEEN)) {
+        const before = at > from ? [...text.slice(Math.max(0, at - 2), at)].pop() ?? "" : " ";
+        if (WRITTEN.test(before + text.slice(at, at + 4)))
+            continue;
+        parts.push(text.slice(from, at), found);
+        from = at + found.length;
+    }
+    return [...parts, text.slice(from)];
+}
+/** Shows each such character in a box's text by its number, so that what the person reads is what is sent. */
+export function reveal(box) {
+    const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), found = [];
+    while (texts.nextNode()) {
+        if (!(texts.currentNode instanceof Text))
+            continue;
+        const parts = unseen(texts.currentNode.data);
+        if (parts.length > 1)
+            found.push([texts.currentNode, parts]);
+    }
+    for (const [node, parts] of found) {
+        node.replaceWith(...parts.map((part, i) => i % 2 ? h("mark", { text: "U+" + (part.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0") }) : part));
+    }
+    return box;
 }

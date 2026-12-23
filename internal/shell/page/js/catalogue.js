@@ -3,7 +3,7 @@
 // where it came from. Whatever brought it, the app is shown with where it came from and what it may reach, and
 // installed only when the person says so. And an app shared: its package, as a file to send.
 import { w } from "./words.js";
-import { api, apiResponse, errorMessage, errorStatus, isRecord, listIn, objectOf, text } from "./api.js";
+import { api, apiResponse, errorMessage, errorStatus, isRecord, listIn, objectOf, shellReason, text } from "./api.js";
 import { download, h, hostOf, initial } from "./dom.js";
 let dismiss;
 function release(of) {
@@ -29,6 +29,7 @@ export function openAdd(o, start = {}) {
     const close = h("button", { type: "button", class: "button", text: w("close"), onclick: () => d.close() });
     d.append(h("div", { class: "storage-frame" }, title, error, body, h("div", { class: "dialog-actions" }, close)));
     let shown = null;
+    let given = ""; // the address last looked at, to correct where it led to nothing
     let sequence = 0;
     let installing = false;
     const discard = () => {
@@ -58,8 +59,9 @@ export function openAdd(o, start = {}) {
     });
     document.body.append(d);
     d.showModal();
-    const say = (msg) => {
+    const say = (msg, reason = "") => {
         error.textContent = msg;
+        error.title = reason; // for those who look
         error.hidden = !msg;
     };
     /** Asks the shell for an offer, and shows it, or the catalogue it led to. */
@@ -70,7 +72,7 @@ export function openAdd(o, start = {}) {
         const request = sequence;
         say(message);
         close.hidden = false;
-        body.replaceChildren(h("p", { class: "note", role: "status", text: w("addLooking") }));
+        body.replaceChildren(h("p", { class: "note", role: "status", text: w("looking") }));
         title.focus();
         try {
             const got = await ask();
@@ -92,11 +94,21 @@ export function openAdd(o, start = {}) {
             if (!d.open || request !== sequence)
                 return;
             void showStart();
-            say(w("addError") + errorMessage(err));
+            say(w("addError") + errorMessage(err), shellReason(err));
         }
     }
-    const fromFile = (file) => offerFrom(() => api("/shell/offers", { method: "POST", body: file }));
-    const fromAddress = (from, id = "") => offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from } }));
+    // What is wrong with a package itself is for its maker, as the shell says it.
+    const fromFile = (file) => offerFrom(async () => {
+        const start = await file.slice(0, 4).text().catch(() => ""); // a folder has none
+        if (start !== "PK\x03\x04")
+            throw new Error(w("addNotApp"));
+        return api("/shell/offers", { method: "POST", body: file });
+    });
+    const fromAddress = (from, id = "") => {
+        if (!id)
+            given = from;
+        return offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 502: w("addBadAddress") } }));
+    };
     /** A catalogue's apps, each to add, or update where it came from here. */
     function listOf(c) {
         if (!c.apps.length)
@@ -115,8 +127,8 @@ export function openAdd(o, start = {}) {
         close.hidden = false;
         body.replaceChildren();
         const updates = h("section", { class: "add-section", hidden: true });
-        const listed = h("section", { class: "add-section" }, h("p", { class: "note", text: w("addLooking") }));
-        const address = h("input", { type: "text", id: "add-address", autocomplete: "off", spellcheck: "false", placeholder: w("addAddressHint") });
+        const listed = h("section", { class: "add-section" }, h("p", { class: "note", text: w("looking") }));
+        const address = h("input", { type: "text", id: "add-address", value: given, autocomplete: "off", spellcheck: "false", placeholder: w("addAddressHint") });
         const look = h("form", { class: "add-address" }, h("label", { for: "add-address", class: "add-label", text: w("addAddress") }), h("span", { class: "add-address-row" }, address, h("button", { type: "submit", class: "button", text: w("addLook") })));
         look.addEventListener("submit", (e) => {
             e.preventDefault();
@@ -143,7 +155,7 @@ export function openAdd(o, start = {}) {
         let cat = c;
         if (!cat) {
             try {
-                cat = objectOf(await api("/shell/catalogue")) ?? undefined;
+                cat = objectOf(await api("/shell/catalogue", { told: { 502: w("addCatalogueAway") } })) ?? undefined;
             }
             catch (err) {
                 listed.replaceChildren();
@@ -158,7 +170,7 @@ export function openAdd(o, start = {}) {
         listed.replaceChildren();
         listed.append(h("h3", { text: c ? w("addFrom", hostOf(cat.from)) : w("addCatalogue") }), listOf(cat));
         if (c)
-            listed.append(h("button", { type: "button", class: "button add-back", text: w("addBack"), onclick: () => void showStart() }));
+            listed.append(h("button", { type: "button", class: "button add-back", text: w("back"), onclick: () => void showStart() }));
     }
     /** An app to install: what it is, where from, what it may reach, and what it replaces. */
     function showOffer(of, refresh) {
@@ -175,7 +187,7 @@ export function openAdd(o, start = {}) {
         const blocked = Boolean(has?.same && has.locked);
         const again = Boolean(has?.same && has.version === a.version);
         const install = h("button", { type: "button", class: "button primary", disabled: blocked,
-            text: w(blocked ? "addLocked" : has?.update ? "addUpdate" : again ? "addReinstall" : "addInstall") });
+            text: w(blocked ? "locked" : has?.update ? "addUpdate" : again ? "addReinstall" : "install") });
         const cancel = h("button", { type: "button", class: "button", text: w("cancel"), onclick: () => {
                 if (!installing && shown === of)
                     void showStart();
@@ -192,7 +204,7 @@ export function openAdd(o, start = {}) {
             cancel.disabled = install.disabled = true;
             void (async () => {
                 try {
-                    const got = await api("/shell/offers/" + encodeURIComponent(of.id), { method: "POST", body: { keep, confirmReplace } });
+                    const got = await api("/shell/offers/" + encodeURIComponent(of.id), { method: "POST", body: { keep, confirmReplace }, told: { 423: w("makeBusy") } });
                     const id = isRecord(got) ? text(got.id) : "";
                     await o.appsChanged();
                     if (!d.open)
@@ -202,16 +214,17 @@ export function openAdd(o, start = {}) {
                         o.open(id);
                 }
                 catch (err) {
-                    if (!errorStatus(err))
+                    const status = errorStatus(err), wrong = w("addError") + errorMessage(err);
+                    if (!status)
                         release(of);
                     if (!d.open)
                         return;
-                    if (refresh && [404, 409].includes(errorStatus(err))) {
-                        void offerFrom(refresh, true, w("addReviewAgain"));
+                    if (refresh && [404, 409, 423].includes(status)) {
+                        void offerFrom(refresh, true, status === 423 ? wrong : w("addReviewAgain"));
                     }
                     else {
                         void showStart();
-                        say(w("addError") + errorMessage(err) + " " + w("addReviewAgain"));
+                        say(wrong + " " + w("addReviewAgain"));
                     }
                 }
                 finally {
@@ -219,7 +232,7 @@ export function openAdd(o, start = {}) {
                 }
             })();
         });
-        body.replaceChildren(h("div", { class: "storage-body" }, h("div", { class: "add-offer" }, art, h("div", { class: "add-names" }, heading, a.description ? h("span", { class: "muted small", text: a.description }) : null, h("span", { class: "muted small", text: of.site ? w("addFrom", of.site) : w("addFromFile") }))), declaredServices(of.reaches), a.editable === false ? h("p", { class: "note", text: w("addFixed") }) : null, has?.same ? h("p", { class: "note",
+        body.replaceChildren(h("div", { class: "storage-body" }, h("div", { class: "add-offer" }, art, h("div", { class: "add-names" }, heading, a.description ? h("span", { class: "muted small", text: a.description }) : null, h("span", { class: "muted small", text: of.site ? w("addFrom", of.site) : w("addFile") }))), declaredServices(of.reaches), a.editable === false ? h("p", { class: "note", text: w("addFixed") }) : null, has?.same ? h("p", { class: "note",
             text: w(blocked ? "addLockedNote" : has.update ? "addSame" : again ? "addAgain" : "addOtherVersion", has.version ? `${has.name} ${has.version}` : has.name) }) : null, choice, h("div", { class: "dialog-actions" }, cancel, install)));
         heading.focus();
     }
@@ -236,5 +249,6 @@ export function openAdd(o, start = {}) {
 export async function sharePackage(id) {
     const res = await apiResponse("/shell/apps/" + encodeURIComponent(id) + "/package");
     const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? id + ".webapp";
-    download(await res.blob(), name);
+    // The computer may go while it is sent.
+    download(await res.blob().catch(() => { throw new Error(w("noContact")); }), name);
 }

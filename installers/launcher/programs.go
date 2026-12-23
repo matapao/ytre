@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"os/exec"
 	"os/user"
@@ -41,25 +42,40 @@ func (p programs) Serve(args, env []string, log *os.File) error {
 }
 
 // Browse opens page with the system's own opener of addresses.
-func (p programs) Browse(page string) error {
+func (p programs) Browse(page string) error { return p.browse(runtime.GOOS, page) }
+
+func (p programs) browse(platform, page string) error {
+	// System openers may need to find the person's preferred browser.
+	env := windowEnv(os.Environ())
+	if path, ok := os.LookupEnv("PATH"); ok {
+		env = append(env, "PATH="+path)
+	}
+	opened := func(error) {}
 	var cmd *exec.Cmd
-	switch runtime.GOOS {
+	switch platform {
 	case "darwin":
 		cmd = exec.CommandContext(p.ctx, "open", page) //nolint:gosec // the profile's open page, in the person's browser
 	case "windows":
 		cmd = exec.CommandContext(p.ctx, "rundll32", "url.dll,FileProtocolHandler", page) //nolint:gosec // as above
 	default:
+		if browser := os.Getenv("BROWSER"); browser != "" {
+			env = append(env, "BROWSER="+browser)
+		}
+		if snapIsDefault(p.ctx, env) {
+			var err error
+			if page, opened, err = lend(p.ctx, page); err != nil {
+				return err
+			}
+		}
 		cmd = exec.CommandContext(p.ctx, "xdg-open", page) //nolint:gosec // as above
 	}
-	// System openers may need to find the person's preferred browser.
-	cmd.Env = windowEnv(os.Environ())
-	if path, ok := os.LookupEnv("PATH"); ok {
-		cmd.Env = append(cmd.Env, "PATH="+path)
+	cmd.Env = env
+	err := cmd.Run()
+	opened(err)
+	if err != nil {
+		return fmt.Errorf("no browser opened: %w", err)
 	}
-	if browser := os.Getenv("BROWSER"); browser != "" && runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		cmd.Env = append(cmd.Env, "BROWSER="+browser)
-	}
-	return cmd.Run()
+	return nil
 }
 
 type windowBrowser struct{ name, path string }
@@ -97,12 +113,13 @@ var windowBrowsers = map[string][]windowBrowser{
 // browser's arguments. On a Mac the window is the browser's own app and has
 // its icon, but for the app installed from home, which that opens instead.
 func (p programs) Window(data, page, home string) bool {
-	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+	if runtime.GOOS == "linux" && !hasDisplay() {
 		return false
 	}
 	return tryWindow(runtime.GOOS, page, func(browser windowBrowser, page string) bool {
 		st, err := os.Stat(browser.path)
-		if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0111 == 0 {
+		if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0111 == 0 ||
+			runtime.GOOS == "linux" && startsSnap(browser.path) {
 			return false
 		}
 		u, err := user.Current()
@@ -120,6 +137,9 @@ func (p programs) Window(data, page, home string) bool {
 		return startWindow(windowCommand(p.ctx, browser, dir, page, app, os.Environ()))
 	})
 }
+
+// hasDisplay says whether a Linux desktop is there to show something on.
+func hasDisplay() bool { return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" }
 
 func tryWindow(platform, page string, start func(windowBrowser, string) bool) bool {
 	if !strings.HasPrefix(page, "file:///") || strings.ContainsAny(page, " \"#\r\n") {
@@ -141,7 +161,10 @@ func windowEnv(env []string) []string {
 		switch strings.ToUpper(key) {
 		case "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMP", "TMPDIR", "TEMP", "TZ",
 			"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH",
-			"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS", "DBUS_SESSION_BUS_ADDRESS":
+			"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS",
+			// By these, xdg-open finds the desktop, its own opener and the default browser.
+			"XDG_CURRENT_DESKTOP", "DESKTOP_SESSION", "KDE_FULL_SESSION", "KDE_SESSION_VERSION",
+			"XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS":
 			out = append(out, entry)
 		}
 	}

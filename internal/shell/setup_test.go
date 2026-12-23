@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -90,6 +91,7 @@ func (n *homeNet) Unshare(context.Context) error {
 
 type setupEnv struct {
 	*directEnv
+	from  string // whose requests they are, by their address: the documentation's own when it is ""
 	u     *setup
 	net   *homeNet
 	page  http.Handler
@@ -133,6 +135,9 @@ func (e *setupEnv) ask(method, host, path, body, at string) *httptest.ResponseRe
 		at = network.Address
 	}
 	local := &net.TCPAddr{IP: net.ParseIP(at), Port: 80}
+	if e.from != "" {
+		req.RemoteAddr = net.JoinHostPort(e.from, "1")
+	}
 	w := httptest.NewRecorder()
 	e.page.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, local)))
 	return w
@@ -360,7 +365,8 @@ func TestSetup(t *testing.T) {
 	if w := claim(atHome.Password); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("after many wrong ones: %d", w.Code)
 	}
-	e.u.wrong = nil
+	// That holds no one else up, until many have tried.
+	e.from = "192.168.1.31"
 	body, open := sealFor(t, e.u.key.public(), struct{}{}, atHome.Password)
 	w := e.ask("POST", "127.0.0.1", "/setup/claim", body, "192.168.1.20")
 	if w.Code != 200 || bytes.Contains(w.Body.Bytes(), []byte("code")) {
@@ -377,6 +383,26 @@ func TestSetup(t *testing.T) {
 	if err != nil || link.Scheme != "https" || !strings.HasSuffix(link.Hostname(), ".local") {
 		t.Fatalf("the link: %s", answer.Link)
 	}
+	// Who recorded the claim gets nothing by sending it again: the link stands,
+	// and each counts as a wrong password.
+	for range setupGuesses {
+		if w := e.ask("POST", "127.0.0.1", "/setup/claim", body, "192.168.1.30"); w.Code != http.StatusForbidden {
+			t.Fatalf("a claim sent again: %d", w.Code)
+		}
+	}
+	if w := claim("feil passord"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("claims sent again gave more guesses: %d", w.Code)
+	}
+	for n := 2 * setupGuesses; n < setupAllGuesses; n++ {
+		e.from = fmt.Sprintf("192.168.1.%d", 40+n/setupGuesses)
+		if w := claim("feil passord"); w.Code != http.StatusForbidden {
+			t.Fatalf("wrong password %d: %d", n+1, w.Code)
+		}
+	}
+	e.from = "192.168.1.50"
+	if w := claim(atHome.Password); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("after many wrong ones from everyone: %d", w.Code)
+	}
 	d := e.takeLink(link)
 	if !d.Manage || !d.Approved || !d.All || !d.Edit {
 		t.Fatalf("%+v", d)
@@ -388,19 +414,108 @@ func TestSetup(t *testing.T) {
 		t.Fatalf("a second one: %d", w.Code)
 	}
 
-	// Once started again it is set up, and starting over asks again.
+	// Once started again it is set up, and starting over asks again. The
+	// computer may have another owner then: no one from before reaches it.
 	e.again()
 	if v := e.seen(""); v.Step != "done" || v.Wifi != "Hjemme" {
 		t.Fatalf("%+v", v)
 	}
+	rm := e.s.remote
+	rm.mu.Lock()
+	rm.devices["o"] = &Device{ID: "o", Revision: 1, Label: "Nettbrett", All: true, Approved: true, Direct: true, Added: time.Now()}
+	rm.assistants["a"] = &Assistant{ID: "a", Version: 1, Label: "Chat", ClientID: "c", Approved: true, Create: true, Added: time.Now()}
+	rm.clients["c"] = &oauthClient{ID: "c", Redirects: []string{"https://chat.test/"}, Added: time.Now()}
+	rm.mu.Unlock()
 	e.u.over = filepath.Join(t.TempDir(), "start-over")
 	if err := os.WriteFile(e.u.over, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e.u.startOver(t.Context())
-	if _, err := os.Stat(e.u.over); err == nil || e.net.joined.Name != "" || len(e.view().Devices) != 0 || e.seen("").Step != "setup" {
+	if _, err := os.Stat(e.u.over); err == nil || e.net.joined.Name != "" || e.seen("").Step != "setup" {
 		t.Fatal("it didn't start over")
 	}
+	kept, err := openRemote(e.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rm := range []*remote{rm, kept} {
+		if len(rm.devices) != 0 || len(rm.assistants) != 0 || len(rm.clients) != 0 {
+			t.Fatalf("left after starting over: %v %v %v", rm.devices, rm.assistants, rm.clients)
+		}
+	}
+	if _, ok := e.s.installed("demo"); !ok {
+		t.Fatal("an app is gone after starting over")
+	}
+}
+
+// The hub's link is given only while the computer is there, and a device that
+// came by the hub manages the computer only while the hub is a way in. Then
+// the password gives another its way in on the computer's own network.
+func TestManagingThroughTheHub(t *testing.T) {
+	r := newRemote(t)
+	rm := r.s.remote
+	localDirect(t, rm)
+	e := &setupEnv{directEnv: &directEnv{shellEnv: r.shellEnv}, net: &homeNet{on: network.Status{Radio: true}}}
+	e.again()
+	e.u.look(t.Context())
+	if got := e.choose(atHome); got != 202 {
+		t.Fatal(got)
+	}
+	e.u.look(t.Context())
+	claim := func() (link *url.URL, root []byte) {
+		t.Helper()
+		body, open := sealFor(t, e.u.key.public(), struct{}{}, atHome.Password)
+		w := e.ask("POST", "127.0.0.1", "/setup/claim", body, "192.168.1.20")
+		if w.Code != 200 {
+			t.Fatalf("a claim: %d %s", w.Code, w.Body)
+		}
+		var answer struct {
+			Link string
+			Root []byte
+		}
+		if err := json.Unmarshal(open(w.Body.Bytes()), &answer); err != nil {
+			t.Fatal(err)
+		}
+		link, err := url.Parse(answer.Link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return link, answer.Root
+	}
+	step := func(want string) {
+		t.Helper()
+		if v := e.seen("192.168.1.20"); v.Step != want {
+			t.Fatalf("it is at %s, not %s", v.Step, want)
+		}
+	}
+	relay := func(on bool) {
+		t.Helper()
+		if _, err := rm.setRelay(t.Context(), on, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitUntil(t, "not at the hub", rm.atHub)
+	link, root := claim()
+	if link.Host != deviceName || root != nil {
+		t.Fatalf("at the hub: %s", link)
+	}
+	if _, _, err := rm.redeem(link.Query().Get("code"), "Telefon", deviceRoute{origin: "https://" + deviceName}); err != nil {
+		t.Fatal(err)
+	}
+	step("done")
+	relay(false)
+	step("claim")
+	relay(true)
+	step("done")
+	// Its own hotspot alone, with nothing but the switch to say it is at the hub.
+	e.u.apply(t.Context(), setupForm{Alone: true})
+	step("claim")
+	if link, root = claim(); !strings.HasSuffix(link.Hostname(), ".local") || root == nil {
+		t.Fatalf("on its own hotspot: %s", link)
+	}
+	e.net.on.Cable = true
+	e.u.look(t.Context())
+	step("done")
 }
 
 // takeLink uses a pairing link as the device's browser does.
@@ -595,8 +710,87 @@ func TestManagingDevice(t *testing.T) {
 	if w := ask(manager, "PUT", "/shell/remote/devices/o", `{"all":true,"edit":true,"manage":true,"revision":1}`); w.Code != 204 || rm.devices["o"].Manage {
 		t.Fatalf("%d, manages: %v", w.Code, rm.devices["o"].Manage)
 	}
-	if !rm.managed() || rm.forgetManagers() != nil || rm.managed() || rm.devices["o"] == nil {
-		t.Fatal("only the managing ones are forgotten")
+
+	// What is decided on it is recorded as decided there.
+	log := filepath.Join(t.TempDir(), "log.jsonl")
+	if err := e.s.srv.KeepLog(log); err != nil {
+		t.Fatal(err)
+	}
+	n := e.s.g.Node("demo_send")
+	call, err := e.s.g.Plan(n, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := e.s.srv.Held(e.s.srv.Start(n, call, "").ID)
+	if w := ask(manager, "POST", "/boxes/"+h.Waiting+"/reject", `{}`); w.Code != 200 {
+		t.Fatalf("a held call: %d %s", w.Code, w.Body)
+	}
+	if lines, err := os.ReadFile(log); err != nil || !strings.Contains(string(lines), `"decidedOn":"m"`) { //nolint:gosec // G304: a file this test made in its own temporary folder
+		t.Fatalf("the record: %v %s", err, lines)
+	}
+}
+
+// A device manages the computer while it is used, and for 30 days after: its
+// cookie lasts as long. Any other is one for 30 days from when it paired.
+func TestManagingWhileUsed(t *testing.T) {
+	e := newSetupEnv(t)
+	rm := e.s.remote
+	via := deviceRoute{origin: "https://x.local", direct: true}
+	const day = 24 * time.Hour
+	add := func(id string, manage bool, seen time.Duration) {
+		rm.devices[id] = &Device{ID: id, Revision: 1, All: true, Manage: manage, Approved: true, Direct: true,
+			Keys: map[string]string{deviceHome: hashOf(id), "demo": hashOf(id)}, Added: time.Now().Add(-40 * day), Seen: time.Now().Add(-seen)}
+	}
+	rm.mu.Lock()
+	rm.direct, rm.directTLS, rm.ports["demo"] = true, true, 4443
+	add("used", true, day)
+	add("left", true, 31*day)
+	add("other", false, day)
+	rm.mu.Unlock()
+	open := func(id, app string) (status int, cookies []*http.Cookie) {
+		path, serve := "/shell/seat", func(w http.ResponseWriter, r *http.Request) { rm.serveHome(w, r, via) }
+		at := via
+		if app != "" {
+			at.origin += ":4443"
+			path, serve = "/", func(w http.ResponseWriter, r *http.Request) { rm.serveApp(w, r, http.NotFoundHandler(), app, at) }
+		}
+		req := httptest.NewRequestWithContext(t.Context(), "GET", at.origin+path, nil)
+		for _, key := range []string{deviceHome, app} { // a browser sends one address's cookies to all its ports
+			req.AddCookie(&http.Cookie{Name: via.cookie(key), Value: id + "." + id, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		}
+		w := httptest.NewRecorder()
+		serve(w, req)
+		res := w.Result()
+		_ = res.Body.Close()
+		return res.StatusCode, res.Cookies()
+	}
+	for _, id := range []string{"left", "other"} {
+		if status, _ := open(id, ""); status != http.StatusUnauthorized {
+			t.Fatalf("%s is still a device: %d", id, status)
+		}
+	}
+	renewed := func(app string) bool {
+		t.Helper()
+		status, cookies := open("used", app)
+		if status >= 400 || !e.u.managed() {
+			t.Fatalf("a device that is used no longer manages the computer: %d", status)
+		}
+		if len(cookies) != 0 && (len(cookies) != 1 || cookies[0].Name != via.cookie(deviceHome) || cookies[0].Value != "used.used" ||
+			cookies[0].MaxAge != int(deviceLife.Seconds())) {
+			t.Fatalf("its cookie: %+v", cookies)
+		}
+		return len(cookies) == 1
+	}
+	if !renewed("") || renewed("") {
+		t.Fatal("its cookie isn't renewed once")
+	}
+	for _, app := range []string{"", "demo"} { // the home, or an app alone
+		rm.mu.Lock()
+		rm.devices["used"].renewed = time.Now().Add(-day)
+		rm.mu.Unlock()
+		if !renewed(app) {
+			t.Fatalf("its cookie isn't renewed the next day, by %q", app)
+		}
 	}
 }
 

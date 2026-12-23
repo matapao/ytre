@@ -5,14 +5,17 @@ package shell
 // once they let that chat take part in turns: turn_tools lists them, turn_read
 // calls one that only reads, turn_call also one that neither deletes, overwrites
 // nor reaches outside, turn_change any, and turn_wait goes on waiting for a call
-// that takes long. They are three because a provider asks the person by what a
-// tool is marked as, and each refuses what its own marks don't cover. The turn's key only says which turn: without that chat it opens nothing. Each
-// call goes through the turn's own MCP server, so every rule there holds.
+// that takes long or whose answer was lost. Three call because a provider asks
+// the person by what a tool is marked as, and each refuses what its own marks
+// don't cover. The turn's key only says which turn: without that chat it opens
+// nothing. Each call goes through the turn's own MCP server, so every rule there
+// holds.
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +30,9 @@ import (
 
 const (
 	cloudPatience = 40 * time.Second // how long one request waits, under what a provider's own MCP client does
-	maxCloudCalls = 32               // of one turn, not yet collected
+	maxCloudCalls = 32               // of one turn, waiting or kept once finished
+
+	cloudConversation = "cloud_conversation" // what beginning one is called where it waits for the person
 )
 
 // cloudTurn is a running turn as a driver in the cloud reaches it.
@@ -42,7 +47,24 @@ type cloudTurn struct {
 
 	mu    sync.Mutex
 	n     int
-	calls map[string]chan *mcp.CallToolResult
+	calls []*cloudCall // the latest last
+}
+
+// cloudCall is a call a driver in the cloud made. What came of it is kept, as
+// the request that was to bring the answer may have been cut off.
+type cloudCall struct {
+	id, tool string
+	done     chan struct{} // closed once res is the answer
+	res      *mcp.CallToolResult
+}
+
+func (k *cloudCall) finished() bool {
+	select {
+	case <-k.done:
+		return true
+	default:
+		return false
+	}
 }
 
 var errNoCloudChat = identity.Say("A driver in the cloud reaches {product} through an AI chat. " +
@@ -76,8 +98,12 @@ func (ts *turns) open(ctx context.Context, t *turn, srv *mcp.Server, needed, ask
 		end()
 		return opened{}, nil, err
 	}
-	c := &cloudTurn{life: life, tools: tools, patience: cloudPatience, calls: map[string]chan *mcp.CallToolResult{}}
+	c := &cloudTurn{life: life, tools: tools, patience: cloudPatience}
 	c.started = func(_, tool string, _ map[string]any) {
+		switch tool {
+		case "folder_list", "folder_read", "folder_write": // a driver on this computer has tools of its own for it
+			tool = "a tool"
+		}
 		if t.spec.choice == nil {
 			t.say("Using " + tool)
 		}
@@ -134,17 +160,18 @@ func (ts *turns) startServer(t *turn) *mcp.Server {
 
 // mayBegin asks the person whether the turn may begin a conversation in the
 // cloud. The question is the shell's own: an app whose turn it is learns only
-// that it waits, and never which driver answers.
+// that it waits, and never which driver answers. What the person allows for
+// good is for this app, as it is installed now, and this driver alone.
 func (ts *turns) mayBegin(ctx context.Context, t *turn) bool {
-	who := t.spec.App
-	if a, ok := ts.s.installed(who); ok && a.Name != "" {
-		who = a.Name
-	} else if who == "shell" {
+	who, kind := t.spec.App, t.spec.driver.Kind
+	args := map[string]any{"app": who, "driver": kind}
+	body, _ := json.Marshal(args)
+	if who == "shell" {
 		who = identity.This.Name
 	}
-	r := graph.Inside("cloud_conversation", "shell", drivers.Name(t.spec.driver.Kind),
-		"Begin a conversation for "+who+" in the provider's cloud, on your own account and plan there. The messages in it then go without asking.",
-		map[string]any{}, []byte("{}"), "write", func() bool { return ctx.Err() == nil })
+	r := graph.Inside(graph.InsideCall{Node: cloudConversation, Owner: "shell", Service: drivers.Name(kind), Effect: "write",
+		Summary: "Begin a conversation for " + who + " in the provider's cloud, on your own account and plan there. The messages in it then go without asking.",
+		Args:    args, Body: body, About: []string{ts.s.appHost(t.spec.App), kind}, Current: func() bool { return ctx.Err() == nil }})
 	r.Origin = &graph.Origin{App: "shell", Turn: t.ID, Device: t.spec.device}
 	if t.spec.App == "shell" {
 		r.Origin.Folder = t.spec.origin()
@@ -243,47 +270,68 @@ func (c *cloudTurn) callBy(ctx context.Context, by, tool string, args map[string
 func (c *cloudTurn) call(ctx context.Context, tool string, args map[string]any) *mcp.CallToolResult {
 	c.mu.Lock()
 	if len(c.calls) >= maxCloudCalls {
-		c.mu.Unlock()
-		return errorResult("Too many calls are waiting. Collect them with turn_wait first.")
+		oldest := slices.IndexFunc(c.calls, (*cloudCall).finished)
+		if oldest < 0 {
+			c.mu.Unlock()
+			return errorResult("Too many calls are waiting. Collect them with turn_wait first.")
+		}
+		c.calls = slices.Delete(c.calls, oldest, oldest+1)
 	}
 	c.n++
-	id := fmt.Sprintf("call-%d", c.n)
-	done := make(chan *mcp.CallToolResult, 1)
-	c.calls[id] = done
+	k := &cloudCall{id: fmt.Sprintf("call-%d", c.n), tool: tool, done: make(chan struct{})}
+	c.calls = append(c.calls, k)
 	c.mu.Unlock()
-	c.started(id, tool, args)
+	c.started(k.id, tool, args)
 	go func() {
 		res, err := c.tools.CallTool(c.life, &mcp.CallToolParams{Name: tool, Arguments: args})
 		if err != nil {
 			res = errorResult("%s can't be called: it isn't one of this turn's tools, its arguments don't fit, or the turn ended.", tool)
 		}
-		c.ended(id, res)
-		done <- res
+		c.ended(k.id, res)
+		k.res = res
+		close(k.done)
 	}()
-	return c.wait(ctx, id)
+	return c.wait(ctx, k)
 }
 
-func (c *cloudTurn) wait(ctx context.Context, id string) *mcp.CallToolResult {
-	c.mu.Lock()
-	done := c.calls[id]
-	c.mu.Unlock()
-	if done == nil {
-		return errorResult("No such call is waiting.")
-	}
+func (c *cloudTurn) wait(ctx context.Context, k *cloudCall) *mcp.CallToolResult {
 	patience := time.NewTimer(c.patience)
 	defer patience.Stop()
 	select {
-	case res := <-done:
-		c.mu.Lock()
-		delete(c.calls, id)
-		c.mu.Unlock()
-		return res
+	case <-k.done:
+		res := *k.res
+		return &res
 	case <-c.life.Done():
 		return errorResult("The turn ended.")
 	case <-ctx.Done():
 	case <-patience.C:
 	}
-	return textResult(fmt.Sprintf("Not finished yet. Call turn_wait with call %s for the result.", id))
+	return textResult(fmt.Sprintf("Not finished yet. Call turn_wait with call %s for the result.", k.id))
+}
+
+// collect waits for the call id. With none it lists the latest: a driver whose
+// request was cut off knows neither what came of its call nor the call's id.
+func (c *cloudTurn) collect(ctx context.Context, id string) *mcp.CallToolResult {
+	type made struct {
+		Call     string `json:"call"`
+		Tool     string `json:"tool"`
+		Finished bool   `json:"finished"`
+	}
+	list := []made{}
+	c.mu.Lock()
+	calls := slices.Clone(c.calls)
+	c.mu.Unlock()
+	for _, k := range calls {
+		if k.id == id {
+			return c.wait(ctx, k)
+		}
+		list = append(list, made{k.id, k.tool, k.finished()})
+	}
+	if id != "" {
+		return errorResult("No such call. Without a call, turn_wait lists the latest.")
+	}
+	b, _ := json.Marshal(list)
+	return textResult(string(b))
 }
 
 // takesTurns says whether the person let the AI chat id take part in turns,
@@ -340,9 +388,9 @@ func (s *shell) cloudTools(id string) []appTool {
 			map[string]any{}, nil,
 			func(ctx context.Context, c *cloudTurn, _ map[string]any) *mcp.CallToolResult { return c.list(ctx) }),
 		call(turnRead, "Read with a turn's tool", "Call one of the tools turn_tools lists for turn_read, which only read, and get what it answers.", reads),
-		call(turnCall, "Use a turn's tool", "Call one of the tools turn_tools lists for turn_call, which neither delete, overwrite nor reach outside, and get what it answers.",
+		call(turnCall, "Use a turn's tool", "Call one of the tools turn_tools lists for turn_call, which neither delete, overwrite nor reach outside, and get what it answers. If no answer comes, look with turn_wait before calling again.",
 			&mcp.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no}),
-		call(turnChange, "Use any of a turn's tools", "Call one of the tools turn_tools lists for turn_change, which may delete, overwrite or reach outside, and get what it answers.",
+		call(turnChange, "Use any of a turn's tools", "Call one of the tools turn_tools lists for turn_change, which may delete, overwrite or reach outside, and get what it answers. If no answer comes, look with turn_wait before calling again.",
 			&mcp.ToolAnnotations{}),
 		tool("turn_answer", "Answer a turn", "Give the answer to a message that asks for it by turn_answer, as the person is to read it. It ends the turn.",
 			&mcp.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no}, map[string]any{"text": strProp("The answer, in Markdown")}, []string{"text"},
@@ -354,10 +402,10 @@ func (s *shell) cloudTools(id string) []appTool {
 					return errorResult("This turn doesn't take an answer here.")
 				}
 			}),
-		tool("turn_wait", "Wait for a turn's call", "Go on waiting for a call that isn't finished.", reads,
-			map[string]any{"call": strProp("The call, as the answer that it isn't finished names it")}, []string{"call"},
+		tool("turn_wait", "Wait for a turn's call", "Go on waiting for a call that isn't finished, or get an answer that never came. Without a call, the turn's latest calls are listed.", reads,
+			map[string]any{"call": strProp("The call, as the answer that it isn't finished or the list names it")}, nil,
 			func(ctx context.Context, c *cloudTurn, args map[string]any) *mcp.CallToolResult {
-				return c.wait(ctx, str(args, "call"))
+				return c.collect(ctx, str(args, "call"))
 			}),
 	}
 }

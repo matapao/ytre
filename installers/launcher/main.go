@@ -26,15 +26,16 @@ import (
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err := open(context.Background(), os.Args[1:]); err != nil {
+		slog.Error("open failed", "err", err) // on a Mac, the droplet shows it
 		shell.ShowError(err)
-		slog.Error("open failed", "err", err)
+		showError(context.Background(), err)
 		os.Exit(1)
 	}
 }
 
 func open(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "open" {
-		args = args[1:] // what links and file types of earlier versions say
+		args = args[1:] // the installers write it in every icon, file type and link
 	}
 	fs := flag.NewFlagSet(identity.This.Window, flag.ContinueOnError)
 	addr := fs.String("addr", identity.This.Address, "the shell's address")
@@ -49,6 +50,9 @@ func open(ctx context.Context, args []string) error {
 	}
 	server, err := beside(identity.This.Program)
 	if err != nil {
+		return err
+	}
+	if server, err = shell.TakePlace(ctx, *addr, *data, server); err != nil {
 		return err
 	}
 	return shell.Open(ctx, *addr, *data, *app, fs.Arg(0), !*browser, programs{ctx: ctx, server: server})

@@ -14,6 +14,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -85,11 +86,11 @@ func main() {
 		if err != nil {
 			fatal(cmd+" failed", "err", err)
 		}
-		fmt.Printf("installed %s %s (restart the shell to add its graph)\n", app.Name, app.Version)
+		fmt.Printf("installed %s %s\n", app.Name, app.Version)
 		return
 	case "remote":
 		if len(args) == 0 || args[0] != "join" {
-			fatal(usage("%s remote join -hub URL -creds FILE [-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE]").Error())
+			fatal(usage(joinUsage).Error())
 		}
 		if err := remoteJoin(args[1:]); err != nil {
 			fatal(cmd+" failed", "err", err)
@@ -111,7 +112,7 @@ func main() {
 	}
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	var o shell.Options
-	fs.StringVar(&o.Graph, "graph", "", "graph JSON file; without one the graph starts empty, and apps and their connections add to it")
+	fs.StringVar(&o.Graph, "graph", "", "graph JSON file, as internal/graph/README.md describes it; without one the graph starts empty, and apps and their connections add to it")
 	fs.StringVar(&o.Addr, "addr", identity.This.Address, "HTTP address: the shell at /, Streamable HTTP MCP at /mcp, the approvals API at /boxes and /rules")
 	fs.StringVar(&o.Data, "data", shell.DefaultData(), "the shell's data folder: its token, apps, their state, folders and connections, rules and log")
 	fs.BoolVar(&o.Stdio, "stdio", false, "serve MCP over stdio, for clients that start the server themselves")
@@ -176,10 +177,14 @@ func pairs(fs *flag.FlagSet, flag, usage string, m map[string]string) {
 	})
 }
 
-// gateway serves remote devices on a public address: a fixed name's TLS goes,
-// unread, to the host it routes to; a random name under the zone has its TLS
-// ended here, with the zone's certificate, and goes on as it came to the host
-// the name says, over the hub's subjects. Nothing of a connection is logged.
+// gateway serves remote devices on a public address. With -control it ends the
+// TLS of the names under the connector zone, each of which is made from the key
+// of one shell, and goes on in a second TLS to the shell with that key. Without
+// it, the TLS of a fixed name goes, unread, to the host it routes to, and that of
+// a sealed name to the host the name says. Any other random name under the zone
+// has its TLS ended here, with the zone's certificate, and what was sent goes on
+// as it came. All of it passes over the hub's subjects. Nothing of a connection
+// is logged.
 func gateway(args []string) error {
 	fs := flag.NewFlagSet("gateway", flag.ExitOnError)
 	listen := fs.String("listen", ":443", "the public address devices connect to")
@@ -191,7 +196,7 @@ func gateway(args []string) error {
 	conf.Edge = map[string]string{}
 	pairs(fs, "edge", "NAME=HOST: a fixed name whose TLS ends here, with -cert, for pages anyone opens (again for more)", conf.Edge)
 	pair := fs.String("pair", "", "a name this gateway serves the pairing page on, with -cert")
-	fs.StringVar(&conf.Zone, "zone", "", "the domain random names are under, whose TLS ends here")
+	fs.StringVar(&conf.Zone, "zone", "", "the domain random names are under: the TLS of all but the sealed ones ends here")
 	fs.StringVar(&conf.ConnZone, "connector-zone", "", "the domain AI chats' connectors are named under, whose TLS ends here with -cert: a public certificate, as chats in browsers reach them from their providers' servers (with a sealed -zone, its parent)")
 	fs.BoolVar(&conf.Control, "control", false, "serve the pinned control endpoint for MCP and, with gateway credentials, encrypted device traffic")
 	clientCert := fs.String("client-cert", "", "gateway identity certificate for the shell (PEM, with -control)")
@@ -237,24 +242,37 @@ func gateway(args []string) error {
 	if conf.Control {
 		inbox, name = "_INBOX.control", "control-gateway" // its NATS user is allowed these alone
 	}
-	opts := []nats.Option{nats.UserCredentials(*creds), nats.CustomInboxPrefix(inbox),
-		nats.MaxReconnects(-1), nats.Name(name), nats.RetryOnFailedConnect(true)}
-	if *ca != "" {
-		opts = append(opts, nats.RootCAs(*ca))
+	return atHub(*hub, *ca, []nats.Option{nats.UserCredentials(*creds), nats.CustomInboxPrefix(inbox), nats.Name(name)},
+		func(ctx context.Context, nc *nats.Conn) error {
+			ln, err := reach.Listen(ctx, *listen, 16384, nil)
+			if err != nil {
+				return err
+			}
+			slog.Info("gateway", "listen", *listen)
+			return transport.Gateway(ctx, ln, nc, conf)
+		})
+}
+
+// atHub serves with a connection to the hub until a signal comes. A hub that
+// is away is waited for. A connection that was closed for good is an error,
+// for whatever started the program to start it again.
+func atHub(hub, ca string, opts []nats.Option, serve func(context.Context, *nats.Conn) error) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	opts = append(opts, nats.MaxReconnects(-1), nats.RetryOnFailedConnect(true), nats.ClosedHandler(func(*nats.Conn) { stop() }))
+	if ca != "" {
+		opts = append(opts, nats.RootCAs(ca))
 	}
-	nc, err := transport.ConnectHub(*hub, opts...)
+	nc, err := transport.ConnectHub(hub, opts...)
 	if err != nil {
 		return err
 	}
 	defer nc.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	ln, err := reach.Listen(ctx, *listen, 16384, nil)
-	if err != nil {
-		return err
+	err = serve(ctx, nc)
+	if nc.IsClosed() {
+		return fmt.Errorf("the hub closed the connection: %w", cmp.Or(nc.LastError(), nats.ErrConnectionClosed))
 	}
-	slog.Info("gateway", "listen", *listen)
-	return transport.Gateway(ctx, ln, nc, conf)
+	return err
 }
 
 // enrollService is the hub's enrollment service: each shell turned on with
@@ -286,19 +304,11 @@ func enrollService(args []string) error {
 	if err != nil {
 		return err
 	}
-	opts := []nats.Option{nats.UserCredentials(*creds), nats.MaxReconnects(-1), nats.Name("enroll"), nats.RetryOnFailedConnect(true)}
-	if *ca != "" {
-		opts = append(opts, nats.RootCAs(*ca))
-	}
-	nc, err := transport.ConnectHub(*hub, opts...)
-	if err != nil {
-		return err
-	}
-	defer nc.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return service.Serve(ctx, nc)
+	return atHub(*hub, *ca, []nats.Option{nats.UserCredentials(*creds), nats.Name("enroll")}, service.Serve)
 }
+
+const joinUsage = "%s remote join -hub URL -creds FILE [-zone DOMAIN [-own [-pair NAME]]] [-connector-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-data D]\n" +
+	"       %s remote join -hub URL -creds FILE -control -connector-zone DOMAIN -wrap PAGES -gateway-pin HEX -host-signer KEY [-ca FILE] [-data D]"
 
 // remoteJoin keeps the hub and this shell's credentials, for remote devices.
 func remoteJoin(args []string) error {
@@ -325,13 +335,12 @@ func remoteJoin(args []string) error {
 	}
 	conf.Home, conf.Zone, conf.ConnZone = strings.ToLower(conf.Home), strings.ToLower(conf.Zone), strings.ToLower(conf.ConnZone)
 	if fs.NArg() != 0 || conf.Hub == "" || *creds == "" || len(conf.Public) == 0 && conf.Home == "" && conf.Zone == "" && conf.Wrap == "" {
-		return usage("%s remote join -hub URL -creds FILE [-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-data D]\n" +
-			"       %s remote join -hub URL -creds FILE -control -connector-zone DOMAIN -wrap PAGES -gateway-pin HEX -host-signer KEY [-ca FILE] [-data D]")
+		return usage(joinUsage)
 	}
 	got, err := shell.RemoteJoin(*data, conf, *creds, *ca)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("joined the hub as %s; restart the shell to use the new settings\n", got.Host)
+	fmt.Printf("joined the hub as %s: the shell uses it from its next start\n", got.Host)
 	return nil
 }

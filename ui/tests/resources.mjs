@@ -163,3 +163,48 @@ test("failed opens may retry and closing also releases a late connection", async
   await assert.rejects(retry, { name: "AbortError" });
   assert.ok(all.every(s => s.readyState === 3));
 });
+
+test("a room opens anew once its connection has ended for good", async t => {
+  const all = sockets(t);
+  const table = resources("test-token", { game: { kind: "room" } });
+  const open = async () => {
+    const opened = table.open("game");
+    all.at(-1).onopen();
+    return opened;
+  };
+  let game = await open();
+  for (const code of [4001, 4002, 1008]) {
+    all.at(-1).onclose({ code, reason: "" });
+    assert.ok(game.ended);
+    const next = await open();
+    assert.notEqual(next, game);
+    game = next;
+  }
+  assert.equal(all.length, 4);
+  all.at(-1).onclose({ code: 1013, reason: "" }); // a limit that passes: it connects again by itself
+  assert.ok(!game.ended);
+  assert.equal(await table.open("game"), game);
+  table.close();
+  assert.ok(game.ended);
+});
+
+test("a subject opens anew once its connection has ended", async t => {
+  const all = sockets(t);
+  const table = resources("test-token", { events: { kind: "subject", name: "events" } });
+  const first = table.open("events");
+  all[0].bind();
+  const before = await first;
+  assert.ok(await table.open("events"));
+  assert.equal(all.length, 1);
+  all[0].readyState = 3;
+  all[0].onclose({ reason: "" });
+  await assert.rejects(before.read(), /closed/);
+  const again = [table.open("events"), table.open("events")];
+  assert.equal(all.length, 2); // both wait for the same one
+  all[1].bind();
+  const [after] = await Promise.all(again);
+  all[1].onmessage({ data: Uint8Array.of(1, 0, 1, 7).buffer });
+  assert.deepEqual((await after.read()).bytes, Uint8Array.of(7));
+  table.close();
+  assert.ok(all.every(s => s.readyState === 3));
+});

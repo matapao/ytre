@@ -1,12 +1,12 @@
 // The network of a computer that runs ytre and nothing else (setup.go), for the person: on its own screen the first
 // time, and in the settings. Any other computer's network is its system's to set.
-import { api, errorMessage, errorStatus } from "./api.js";
+import { api, errorStatus, soon } from "./api.js";
 import { byId as $, h } from "./dom.js";
 import { qrImage } from "./qr.js";
-import { heading, networkForm, problem, zone } from "./setup.js";
+import { heading, networkForm, problem, refused, zone } from "./setup.js";
 import { product, w } from "./words.js";
 const path = "/shell/setup";
-const read = async () => (await api(path + "?zone=" + encodeURIComponent(zone())));
+const read = async () => (await api(path + "?zone=" + encodeURIComponent(zone()), { signal: soon() }));
 const send = (choice) => api(path, { method: "PUT", body: choice });
 /** The computer's network, or null where the system has it. */
 export async function hostSetup() {
@@ -41,7 +41,7 @@ export function firstSetup(s) {
         main.append(h("section", { class: "setup-scan" }, hotspotCode(now), h("div", {}, h("h2", { text: w("setupScan") }), h("p", { text: w("setupScanAbout", now.hotspot) }), now.password ? h("p", {}, w("setupPassword") + ": ", h("strong", { class: "setup-secret", text: now.password })) : null)), error, h("h2", { text: w("setupHere") }), networkForm(now, true, (choice) => {
             error.hidden = true;
             void send(choice).then(look, (err) => {
-                error.textContent = errorMessage(err);
+                error.textContent = refused(errorStatus(err), choice.wifi || now.hotspot);
                 error.hidden = false;
             });
         }));
@@ -91,7 +91,7 @@ export function setupNetwork(s) {
                 dialog.close();
                 return look();
             }, (err) => {
-                error.textContent = errorMessage(err);
+                error.textContent = refused(errorStatus(err), choice.wifi || now.hotspot);
                 error.hidden = false;
             });
         }), error, h("p", { class: "dialog-actions" }, h("button", { class: "button", type: "button", text: w("cancel"), onclick: () => dialog.close() })));

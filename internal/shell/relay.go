@@ -1,17 +1,25 @@
 package shell
 
-// The relay: another device's browser reaches an app of this shell from
-// anywhere, through a public gateway and the hub's subjects (indre/transport),
-// once `remote join` ran. The devices' home, and each app as a device first
-// opens it, gets a random name under the gateway's zone, which says nothing of the app, the shell or the person: the
-// gateway ends the device's TLS with the zone's certificate and passes what
-// the device sent here, as it came, with the name and nothing else. The AI
-// chats' connector has a random name the same way. Public names (the home,
-// public apps) are fixed, and their TLS passes the gateway unread, to end here
-// with a certificate of this shell's own. Nothing of a device's connection is
-// logged. This is the one part of the shell that knows of the hub.
+// The relay: how devices, AI chats and, for what is public, anyone reach this
+// shell from anywhere, through a public gateway and the hub's subjects (indre's
+// transport). It opens no port for this: it goes to the hub itself, as enroll.go
+// or `remote join` set it up.
+//
+// With -wrap, everything comes on the control channel (control.go): the gateway
+// ends the TLS and starts another to this shell's own key. What a device sends
+// there was encrypted in its browser (wrap.go).
+//
+// An older profile has that channel for AI chats alone, and data streams for
+// the rest. The TLS of a sealed name ends here, under the shell's own root
+// (ownroot.go), and so does a public name's (the home, public apps), unless the
+// gateway is set to end it. The TLS of a random name under the gateway's zone
+// ends in the gateway, which passes on what was sent, as it came, with the name.
+//
+// Every name but a public one is random, and says nothing of the app, the shell
+// or the person. Nothing of a connection is logged.
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -23,6 +31,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,16 +46,19 @@ import (
 	"golang.org/x/crypto/acme/autocert"
 )
 
-// relayConn is the remote's connection to the hub; its mu is held.
+// relayConn is the shell's way to the hub. The remote's mu is held.
 type relayConn struct {
-	nc          *nats.Conn
-	stop        context.CancelFunc // ends the connection to the hub; nil while there is none
-	stopped     chan struct{}      // closed once the connection stop ends has closed
+	hub         []*nats.Conn       // one for each road, nil while the hub refuses it
+	stop        context.CancelFunc // ends them; nil while the relay is off
+	stopped     chan struct{}      // closed once the connections stop ends have closed
 	publicRooms map[net.Conn]bool  // public room connections handed off by HTTP
 }
 
-// atHubLocked says whether the shell is at the hub now.
-func (rm *remote) atHubLocked() bool { return rm.nc != nil && rm.nc.IsConnected() }
+// atHubLocked says whether the hub passes the shell all it should now.
+func (rm *remote) atHubLocked() bool {
+	away := func(nc *nats.Conn) bool { return nc == nil || !nc.IsConnected() }
+	return len(rm.hub) != 0 && !slices.ContainsFunc(rm.hub, away)
+}
 
 // RemoteJoin keeps the hub's address, the apps' names and this shell's
 // credentials, for the shell to connect as it starts. The shell's name at the
@@ -336,15 +348,54 @@ func (rm *remote) publicFor(name string) (app string, home, ok bool) {
 	return app, false, true
 }
 
-// connect goes to the hub and serves the tunnel's streams, until disconnect or
-// ctx (the shell's) ends. switching is held.
+// road is one kind of stream the shell takes at the hub, over a connection of
+// its own: one the hub refuses leaves the other as it is.
+type road struct {
+	listen func(nc *nats.Conn, host string, most int) (*transport.Listener, error)
+	serve  func(ctx context.Context, l net.Listener) error // until ctx or l ends
+}
+
+// roads are the ones conf has, with what each needs in place.
+func (rm *remote) roads(conf RemoteConf) ([]road, error) {
+	var roads []road
+	if conf.Wrap != "" {
+		rm.mu.Lock()
+		defer rm.mu.Unlock()
+		if err := rm.ensureConnectorLocked(); err != nil {
+			return nil, err
+		}
+		if err := rm.ensureChannelKeyLocked(); err != nil {
+			return nil, err
+		}
+	} else {
+		tc, err := rm.dataTLS(conf)
+		if err != nil {
+			return nil, err
+		}
+		roads = append(roads, road{transport.Listen, func(ctx context.Context, l net.Listener) error { return rm.serveData(ctx, l, tc) }})
+	}
+	if conf.Control {
+		if err := conf.checkControlCredentials(rm.dir); err != nil {
+			return nil, err
+		}
+		roads = append(roads, road{transport.ListenControl, rm.serveControl})
+	}
+	return roads, nil
+}
+
+// connect goes to the hub and serves the streams it takes there, until
+// disconnect or ctx (the shell's) ends. The client finds a hub that is away
+// again by itself. One that refuses the shell is asked again, and a client
+// that was closed for good, as one refused twice is, is replaced. The log says
+// why, and the same again after an hour at the soonest. switching is held.
 func (rm *remote) connect(ctx context.Context) error {
 	if rm.next == nil || rm.stop != nil {
-		return nil // not serving yet, or already at the hub
+		return nil // not serving yet, or on already
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	conf, _ := rm.confNow()
 	status := func(*nats.Conn) {
 		rm.mu.Lock()
 		if ctx.Err() == nil {
@@ -352,7 +403,6 @@ func (rm *remote) connect(ctx context.Context) error {
 		}
 		rm.mu.Unlock()
 	}
-	conf, _ := rm.confNow()
 	opts := []nats.Option{nats.UserCredentials(conf.hubFile(rm.dir, "host.creds")),
 		nats.MaxReconnects(-1), nats.Name("ytre"), nats.RetryOnFailedConnect(true),
 		nats.ConnectHandler(status), nats.ReconnectHandler(status),
@@ -367,104 +417,120 @@ func (rm *remote) connect(ctx context.Context) error {
 	} else if conf.Pinned || !errors.Is(err, os.ErrNotExist) {
 		return errors.New("cannot read the hub's CA")
 	}
-	nc, err := transport.ConnectHub(conf.Hub, opts...)
+	roads, err := rm.roads(conf)
 	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		nc.Close()
-		return err
-	}
-	var data, control net.Listener
-	var tc *tls.Config
-	if conf.Wrap != "" {
-		rm.mu.Lock()
-		if err = rm.ensureConnectorLocked(); err == nil {
-			err = rm.ensureChannelKeyLocked()
-		}
-		rm.mu.Unlock()
-	} else if tc, err = rm.dataTLS(conf); err == nil {
-		data, err = transport.Listen(nc, conf.Host)
-	}
-	if err == nil && conf.Control {
-		control, err = rm.listenControl(conf, func(host string) (net.Listener, error) { return transport.ListenControl(nc, host) })
-	}
-	if err != nil {
-		if data != nil {
-			_ = data.Close()
-		}
-		nc.Close()
 		return err
 	}
 
 	relayCtx, stop := context.WithCancel(ctx)
-	stopped := make(chan struct{})
+	stopped, hub := make(chan struct{}), make([]*nats.Conn, len(roads))
 	rm.mu.Lock()
-	rm.nc, rm.stop, rm.stopped = nc, stop, stopped
+	rm.hub, rm.stop, rm.stopped = hub, stop, stopped
 	rm.publicRooms = make(map[net.Conn]bool)
-	rm.changedLocked()
 	rm.mu.Unlock()
-
-	var serving sync.WaitGroup
-	var servers []*http.Server
-	start := func(srv *http.Server, listeners ...net.Listener) {
-		servers = append(servers, srv)
-		for _, listener := range listeners {
-			serving.Go(func() {
-				if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-					slog.Warn("relay", "err", err)
-				}
-			})
+	at := func(i int, nc *nats.Conn) {
+		rm.mu.Lock()
+		hub[i] = nc
+		rm.changedLocked()
+		rm.mu.Unlock()
+	}
+	take := func(i int) (*transport.Listener, *nats.Conn, error) {
+		nc, err := transport.ConnectHub(conf.Hub, opts...)
+		if err != nil {
+			return nil, nil, err
 		}
+		l, err := roads[i].listen(nc, conf.Host, localConnections)
+		if err != nil {
+			nc.Close()
+			return nil, nil, err
+		}
+		at(i, nc)
+		return l, nc, nil
 	}
-	if control != nil {
-		start(rm.controlServer(relayCtx), control)
-	}
-	if data != nil {
-		// Legacy data profiles also serve public and device names. The stream
-		// name distinguishes HTTP at the gateway from shell-terminated TLS.
-		plain, sealed := newConnQueue(data.Addr()), newConnQueue(data.Addr())
+	var serving sync.WaitGroup
+	for i, r := range roads {
+		l, nc, err := take(i) // here, so what connect was called for can be asked of the shell at once
 		serving.Go(func() {
-			defer func() { _ = plain.Close(); _ = sealed.Close() }()
-			for {
-				c, err := data.Accept()
-				if err != nil {
+			said, when := "", time.Time{}
+			for ; ; l, nc, err = take(i) {
+				if err == nil {
+					if nc.IsConnected() {
+						said = ""
+					}
+					err = r.serve(relayCtx, l)
+					at(i, nil)
+					if relayCtx.Err() != nil {
+						rm.closeRelaySockets()
+						if nc.IsConnected() {
+							_ = nc.FlushTimeout(2 * time.Second)
+						}
+					}
+					if errors.Is(err, nats.ErrConnectionClosed) {
+						err = cmp.Or(nc.LastError(), err)
+					}
+					nc.Close()
+				}
+				if relayCtx.Err() != nil {
 					return
 				}
-				q := sealed
-				if transport.NameOf(c) != "" {
-					q = plain
+				if why := err.Error(); why != said || time.Since(when) > time.Hour {
+					said, when = why, time.Now()
+					slog.Warn("relay: the hub", "err", why)
 				}
-				if !q.put(c) {
-					_ = c.Close()
+				select {
+				case <-relayCtx.Done():
+					return
+				case <-time.After(rm.hubAgain):
 				}
 			}
 		})
-		hs := rm.deviceServer(relayCtx, rm.relayHandler(rm.next))
-		hs.Protocols = new(http.Protocols)
-		hs.Protocols.SetHTTP1(true)
-		hs.Protocols.SetHTTP2(true)
-		hs.Protocols.SetUnencryptedHTTP2(true)
-		start(hs, plain, tls.NewListener(sealed, tc))
 	}
 	go func() {
-		<-relayCtx.Done()
-		for _, srv := range servers {
-			_ = srv.Close()
-		}
-		if data != nil {
-			_ = data.Close()
-		}
 		serving.Wait()
-		rm.closeRelaySockets()
-		if nc.IsConnected() {
-			_ = nc.FlushTimeout(2 * time.Second)
-		}
-		nc.Close()
 		close(stopped)
 	}()
-	slog.Info("relay: at the hub", "control", control != nil)
+	slog.Info("relay: on", "control", conf.Control)
 	return nil
+}
+
+// serveControl serves the control streams l takes, until ctx or l ends.
+func (rm *remote) serveControl(ctx context.Context, l net.Listener) error {
+	srv := rm.controlServer(ctx)
+	defer func() { _ = srv.Close() }()
+	defer context.AfterFunc(ctx, func() { _ = srv.Close() })()
+	return srv.Serve(tls.NewListener(l, rm.controlTLS()))
+}
+
+// serveData serves a legacy profile's data streams, until ctx or l ends: its
+// public and its devices' names. One the gateway ended the TLS of comes with
+// its name, and the TLS of any other ends here, with tc.
+func (rm *remote) serveData(ctx context.Context, l net.Listener, tc *tls.Config) error {
+	hs := rm.deviceServer(ctx, rm.relayHandler(rm.next))
+	hs.Protocols = new(http.Protocols)
+	hs.Protocols.SetHTTP1(true)
+	hs.Protocols.SetHTTP2(true)
+	hs.Protocols.SetUnencryptedHTTP2(true)
+	plain, sealed := newConnQueue(l.Addr()), newConnQueue(l.Addr())
+	var serving sync.WaitGroup
+	defer serving.Wait()
+	defer func() { _ = hs.Close() }()
+	defer context.AfterFunc(ctx, func() { _ = hs.Close(); _ = l.Close() })()
+	for _, q := range []net.Listener{plain, tls.NewListener(sealed, tc)} {
+		serving.Go(func() { _ = hs.Serve(q) })
+	}
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return err
+		}
+		q := sealed
+		if transport.NameOf(c) != "" {
+			q = plain
+		}
+		if !q.put(c) {
+			_ = c.Close()
+		}
+	}
 }
 
 // Only legacy profiles use public certificates or a local device root.
@@ -570,7 +636,7 @@ func (q *connQueue) Addr() net.Addr { return q.addr }
 func (rm *remote) disconnect() {
 	rm.mu.Lock()
 	stop, stopped := rm.stop, rm.stopped
-	rm.nc, rm.stop, rm.stopped = nil, nil, nil
+	rm.hub, rm.stop, rm.stopped = nil, nil, nil
 	rm.changedLocked()
 	rm.mu.Unlock()
 	if stop != nil {

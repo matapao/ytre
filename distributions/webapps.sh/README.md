@@ -17,7 +17,8 @@ The Mac app is signed and notarized, and the Store signs the Windows package. Th
 ## The names it sets
 
 [identity.json](identity.json) has them all. Every copy people have was installed by these names, and an update finds it
-by them, so they never change. [tests.py](../../installers/tests.py) holds each of them.
+by them, so they never change. [identity_test.go](../../internal/identity/identity_test.go) holds each of them, and
+[tests.py](../../installers/tests.py) where the installers put them.
 
 | What | Name |
 | --- | --- |
@@ -27,8 +28,8 @@ by them, so they never change. [tests.py](../../installers/tests.py) holds each 
 | macOS bundle | `sh.webapps.shell`, and `sh.webapps.shell.dmg` for the disk image |
 | Windows installer | AppId `webapps-shell`, in `{autopf}\WebApps`, with `WebApps.App` for `.webapp` files |
 | Windows package | `Matapao.WebApps`, for the Microsoft Store |
-| Linux | `~/.local/opt/webapps-shell` and `~/.local/share/applications/webapps-shell.desktop` |
-| Data folder | `webapps-shell`, where each system keeps an app’s data |
+| Linux | `~/.local/opt/webapps-shell`, the command `~/.local/bin/webapps-shell`, the menu entry `~/.local/share/applications/webapps-shell.desktop` and the file type `~/.local/share/mime/packages/webapps-shell.xml` |
+| Data folder | `webapps-shell`, where each system keeps an app’s data. The Windows package’s is `.webapps-shell` in the home folder |
 | Links that open it | `webapps:` |
 | Address on the computer | `127.0.0.1:8099`, and ports from `47100` for devices on the same network |
 | Cookie that signs a device in | `webapps-device` |
@@ -49,8 +50,8 @@ DISTRIBUTION=distributions/webapps.sh installers/build.sh windows linux
 DISTRIBUTION=distributions/webapps.sh GOOS=linux GOARCH=amd64 installers/build.sh program
 ```
 
-The first makes the installers and the second a server’s program. The Mac disk image needs a Mac:
-[build.sh](../../installers/build.sh) says what it takes to sign it.
+The first makes the installers and the second a server’s program. Installers built this way have no hub to join.
+[Making a release](../../guides/making-a-release.md) says how they get one, and what the other downloads need.
 
 ## Where it runs
 

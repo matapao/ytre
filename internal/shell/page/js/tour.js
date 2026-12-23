@@ -8,13 +8,13 @@ const STEPS = [
     { at: "#to-make", title: "make", text: "tourMake", creator: true },
     { at: "#to-make", title: "make", text: "viewAbout", creator: false },
     { at: "#to-add", title: "addTitle", text: "addFirst", creator: false },
-    { at: "#to-split", title: "tourSplitTitle", text: "tourSplit" },
-    { at: "#to-edit", title: "tourEditTitle", text: "tourEdit", creator: true },
-    { at: "#to-edit", title: "tourEditTitle", text: "deleteHint", creator: false },
-    { at: "#to-chat", title: "tourChatTitle", text: "tourChat" },
-    { at: "#to-remote", title: "tourDevicesTitle", text: "tourDevices" },
-    { at: "#to-settings", title: "tourSettingsTitle", text: "tourSettings", creator: true },
-    { at: "#to-settings", title: "tourSettingsTitle", text: "tourSettingsMore", creator: false },
+    { at: "#to-split", title: "sideBySide", text: "tourSplit" },
+    { at: "#to-edit", title: "edit", text: "tourEdit", creator: true },
+    { at: "#to-edit", title: "edit", text: "deleteHint", creator: false },
+    { at: "#to-chat", title: "chat", text: "tourChat" },
+    { at: "#to-remote", title: "devicesTitle", text: "tourDevices" },
+    { at: "#to-settings", title: "settings", text: "tourSettings", creator: true },
+    { at: "#to-settings", title: "settings", text: "tourSettingsMore", creator: false },
 ];
 /** The tour; done is called once it is finished or skipped, and creator says whether Creator is on. */
 export function setupTour(done, creator) {
@@ -58,7 +58,7 @@ export function setupTour(done, creator) {
         const n = here.indexOf(step) + 1;
         const last = n === here.length;
         const next = h("button", { type: "button", class: "button primary", "aria-describedby": "tour-count tour-title tour-text",
-            text: last ? w("tourDone") : w("tourNext"), onclick: () => show(i + 1) });
+            text: last ? w("done") : w("tourNext"), onclick: () => show(i + 1) });
         box.replaceChildren(h("p", { id: "tour-count", class: "tour-count muted small", text: w("tourCount").replace("{n}", String(n)).replace("{m}", String(here.length)) }), h("h2", { id: "tour-title", text: w(step.title) }), h("p", { id: "tour-text", text: w(step.text) }), h("div", { class: "tour-actions" }, last ? null : h("button", { type: "button", class: "button", text: w("tourSkip"), onclick: finish }), next));
         box.hidden = false;
         place();

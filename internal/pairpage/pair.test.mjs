@@ -120,6 +120,7 @@ test("malformed or foreign targets offer no navigation or certificate", async ()
     target.replace(host, "short.host1234." + zone), target.replace(host, host + ":0"),
     target.replace(host, host + ":99999"), target.replace(host, "127.0.0.1"),
     target.replace(host, host + "/wrong/.."), target + "#fragment",
+    target.replace("/.webapps/pair", "/elsewhere"),
     target + "&code=ZZZZ2222", target.replace(path, "/.webapps/pair"), target.replace("ABCD2345", ""),
   ]) {
     const p = await page(n);

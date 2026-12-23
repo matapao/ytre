@@ -130,6 +130,8 @@ jobs:
           [xml]$x = Get-Content results\wack.xml
           "OVERALL $($x.REPORT.OVERALL_RESULT)"
           foreach ($t in $x.SelectNodes('//TEST')) { "$($t.RESULT.InnerText)  optional=$($t.OPTIONAL)  $($t.NAME)  $(($t.SelectNodes('.//MESSAGE') | ForEach-Object { $_.TEXT }) -join '; ')" }
+          $failed = $x.SelectNodes('//TEST') | Where-Object { $_.OPTIONAL -ne 'TRUE' -and $_.RESULT.InnerText -eq 'FAIL' } | ForEach-Object { $_.NAME }
+          if ($failed) { throw "failed: $($failed -join '; ')" }
           exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

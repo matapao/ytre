@@ -59,7 +59,8 @@ func (f *fake) run(_ context.Context, stdin, program string, args ...string) (st
 		}
 		return "wlan0:wifi:disconnected:\n" + out, nil
 	case strings.Contains(joined, "device wifi list"):
-		return "Home:40:WPA2\nHome:80:WPA2 WPA3\nCaf\\:e \\\\ 1:30:\nNew:20:WPA3\nWork:90:WPA2 802.1X\nOld:70:WEP\n:60:WPA2\n", nil
+		// Someone near has given an open network the name Home, twice.
+		return "Home:95:\nHome:40:WPA2\nHome:80:WPA2 WPA3\nHome:90:\nCaf\\:e \\\\ 1:30:\nNew:20:WPA3\nWork:90:WPA2 802.1X\nOld:70:WEP\n:60:WPA2\n", nil
 	case joined == "radio wifi on":
 		return "", nil
 	case joined == "-t -f UUID,NAME connection show":
@@ -76,6 +77,9 @@ func (f *fake) run(_ context.Context, stdin, program string, args ...string) (st
 	case strings.HasPrefix(joined, "connection edit"):
 		c := f.find("id", args[2])
 		for line := range strings.Lines(stdin) {
+			if strings.HasPrefix(line, "save") && line != "save temporary\n" {
+				c["saved"] = "yes"
+			}
 			for _, setting := range []string{"psk", "pmf"} {
 				if _, value, ok := strings.Cut(strings.TrimRight(line, "\n"), "."+setting+" "); ok {
 					c[setting] = value
@@ -98,6 +102,9 @@ func (f *fake) run(_ context.Context, stdin, program string, args ...string) (st
 		if c["mode"] != "ap" {
 			if f.firewalled {
 				f.t.Error("joined a network behind the hotspot's firewall")
+			}
+			if c["id"] != homeName && c["saved"] != "no" {
+				f.t.Error("saved a network before it worked")
 			}
 			want, near := f.near[c["ssid"]]
 			if f.unseen > 0 {

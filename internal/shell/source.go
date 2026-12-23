@@ -105,8 +105,10 @@ func (s *shell) sourceFiles(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"review": change.display(), "digest": hex.EncodeToString(change.manifest[:])})
 	case err != nil:
 		code := 400
-		if errors.Is(err, errSourceChanged) || errors.Is(err, errBusy) {
+		if errors.Is(err, errSourceChanged) {
 			code = 409
+		} else if errors.Is(err, errBusy) {
+			code = http.StatusLocked
 		}
 		writeJSON(w, code, map[string]string{"error": err.Error()})
 	default:

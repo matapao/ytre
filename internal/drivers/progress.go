@@ -198,7 +198,7 @@ func (p *reporter) finish(id string, content any, d fields) string {
 	case "ToolSearch":
 		return name // the runtime's own tool definitions, which its query names
 	case "mcp__webapps__read_app", "mcp__webapps__deploy_app", "mcp__webapps__install_app", "mcp__webapps__read_source",
-		"mcp__webapps__list_apps", "mcp__webapps__app_history", "mcp__webapps__app_changes", "mcp__webapps__restore_version":
+		"mcp__webapps__list_apps":
 		// ytre's own answers about the person's apps, as the apps' files are shown.
 		if size <= maxToolText {
 			detail(d, "output", text+parts.String())

@@ -127,6 +127,13 @@ func TestSavedTaskRun(t *testing.T) {
 	if r := h.Run(t.Context()); r.OK || !strings.Contains(r.Err, "couldn't be sent") {
 		t.Errorf("not sent: %+v", r)
 	}
+	for _, session := range []string{"", h.Session} {
+		old := h
+		old.Session, old.Driver.Program = session, fakeDriver(t, "claude-cloud", `echo "error: unknown option '--fixture'" >&2; exit 1`).Program
+		if r := old.Run(t.Context()); r.OK || !strings.Contains(r.Err, "too old") || !strings.Contains(r.Said, "--fixture") {
+			t.Errorf("too old, in session %q: %+v", session, r)
+		}
+	}
 	t.Setenv("SENT", `{"ok":true}`)
 	ctx, cancel := context.WithCancel(t.Context())
 	h.OnSession = func(string) { cancel() }

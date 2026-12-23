@@ -118,6 +118,9 @@ func (s *Server) Close() {
 	for _, h := range b.helds {
 		h.timer.Stop()
 		h.cancel()
+		if !h.Done {
+			b.record("ended", map[string]any{"call": h.ID, "node": h.Node, "stage": "the shell stopped", "isError": true})
+		}
 	}
 	b.helds = nil
 	for _, stop := range b.temporary {
@@ -670,6 +673,7 @@ func (s *Server) render(n *graph.Node, out *graph.Outcome) *mcp.CallToolResult {
 		text = "(empty result)"
 	}
 	res := TextResult(text) // cut on delivery, after the inbox
+	res.Content = append(res.Content, out.Content...)
 	res.StructuredContent = structured
 	if n.Attach != nil {
 		for _, ar := range n.Attach.Resources {

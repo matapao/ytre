@@ -157,7 +157,7 @@ func TestStorageInAFolder(t *testing.T) {
 	if res, _ := e.do("PUT", "/shell/apps/demo/lock", `{"locked":true}`, nil); res.StatusCode != 200 {
 		t.Fatal("lock")
 	}
-	if res, _ := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+newest.Name+`"}`, nil); res.StatusCode != 423 && res.StatusCode != 409 && res.StatusCode != 403 {
+	if res, _ := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+newest.Name+`"}`, nil); res.StatusCode != 409 {
 		t.Fatalf("back while locked: %d", res.StatusCode)
 	}
 	if res, _ := e.do("PUT", "/shell/apps/demo/storage", `{"folder":""}`, nil); res.StatusCode != 200 {

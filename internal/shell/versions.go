@@ -143,18 +143,49 @@ func readManifest(profile, version string) ([]entry, error) {
 	return entries, nil
 }
 
+// versionSize is how many bytes the version's files have together, 0 when it
+// can't be read.
+func versionSize(profile, version string) uint64 {
+	entries, _ := readManifest(profile, version)
+	var n uint64
+	for _, e := range entries {
+		n += uint64(max(e.Size, 0))
+	}
+	return n
+}
+
+// putAhead keeps the files of the app in dir as blobs before a version of them
+// is made, and lets go of revMu between them: each is flushed to the disk, and
+// every app's page would wait for them all. The version keeps what is missing.
+func putAhead(profile, dir string) {
+	root, err := confinedRoot(dir)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	paths, _ := filesOf(root)
+	for _, rel := range paths {
+		if f, err := appFile(root, rel); err == nil {
+			revMu.Lock()
+			_, _, _ = putBlob(profile, f)
+			revMu.Unlock()
+			_ = f.Close()
+		}
+	}
+}
+
 // snapshot keeps the files of the app in dir as blobs in profile, and says
 // the version they make. The version's manifest is kept with them.
 func snapshot(profile, dir string) ([]entry, string, error) {
-	paths, err := filesOf(dir)
-	if err != nil {
-		return nil, "", err
-	}
 	root, err := confinedRoot(dir)
 	if err != nil {
 		return nil, "", err
 	}
 	defer func() { _ = root.Close() }()
+	paths, err := filesOf(root)
+	if err != nil {
+		return nil, "", err
+	}
 	entries := make([]entry, 0, len(paths))
 	for _, rel := range paths {
 		f, err := appFile(root, rel)

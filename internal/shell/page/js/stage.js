@@ -6,7 +6,7 @@ import { byId as $, h, icon, reloadFrame } from "./dom.js";
 import { starterPreview } from "./creator.js";
 import { icons } from "./icons.js";
 import { CREATOR, MIN_SHARE, arrange, isWebView, makeOf, roomPage, viewOf } from "./layout.js";
-import { APP_ALLOW } from "./home.js";
+import { appFrame } from "./home.js";
 import { keptPage } from "./keep.js";
 import { w } from "./words.js";
 /** The same name in the tab title and the split controls. */
@@ -40,7 +40,7 @@ function navigation(stage, home, appAction) {
     const close = h("button", { type: "button", "aria-label": w("close"), onclick: () => menu.close() }, icon(icons.cross));
     const menu = h("dialog", { class: "stage-nav", "aria-label": label });
     const title = h("span", { class: "stage-title", dir: "auto" });
-    const controls = h("nav", { class: "stage-controls", "aria-label": label }, h("button", { type: "button", class: "stage-back", text: w("stageBack"),
+    const controls = h("nav", { class: "stage-controls", "aria-label": label }, h("button", { type: "button", class: "stage-back", text: w("back"),
         onclick: () => { menu.close(); history.back(); } }), h("button", { type: "button", class: "stage-home",
         onclick: () => { menu.close(); home(); } }, icon(icons.grid), w("stageHome")), title, appAction, close);
     menu.onclick = (e) => { if (e.target === menu)
@@ -195,18 +195,16 @@ async function openOnDevice(slot, frame, room) {
     }
     failed();
 }
-function appFrame(key, app) {
-    return h("iframe", {
-        class: "app-frame", dataset: { app: key },
-        src: app?.url ?? "about:blank",
-        title: app?.name || key,
-        allow: APP_ALLOW,
-    });
-}
+const frameOf = (key, app) => appFrame(app?.name || key, { src: app?.url ?? "about:blank", dataset: { app: key } });
 /** Opens app's page in slot as the stage of a device's home opens it, for the home to hold (holding.ts). Once more,
  *  it opens the page again. */
 export function heldFrame(slot, app) {
-    void openOnDevice(slot, appFrame(app.id, app));
+    void openOnDevice(slot, frameOf(app.id, app));
+}
+/** Says that what is shown has a newer version, and loads it only when the person asks. */
+export function newerNotice(said, loads, load) {
+    const notice = h("div", { class: "new-version", role: "status" }, h("span", { text: said }), h("button", { type: "button", class: "button primary", text: loads, onclick: load }), h("button", { type: "button", class: "button", text: w("newVersionLater"), onclick: () => notice.remove() }));
+    return notice;
 }
 export function setupStage(o) {
     const stage = $("stage");
@@ -357,7 +355,7 @@ export function setupStage(o) {
             slot = h("div", { class: "slot starter" }, starterPreview(app.name, () => edit(key)));
         }
         else {
-            const frame = appFrame(key, app);
+            const frame = frameOf(key, app);
             slot = h("div", { class: "slot" });
             if (o.paired && app) {
                 const room = invitation?.app === key ? invitation.page : undefined;
@@ -610,8 +608,7 @@ export function setupStage(o) {
             }
             if (slot.querySelector(".new-version"))
                 return;
-            const notice = h("div", { class: "new-version", role: "status" }, h("span", { text: w("newVersion", o.app(app)?.name ?? app) }), h("button", { type: "button", class: "button primary", text: w("newVersionShow"), onclick: () => shown.reload(app) }), h("button", { type: "button", class: "button", text: w("newVersionLater"), onclick: () => notice.remove() }));
-            slot.append(notice);
+            slot.append(newerNotice(w("newVersion", o.app(app)?.name ?? app), w("newVersionShow"), () => shown.reload(app)));
         },
     };
     // Turned, or the window made narrower: the same apps, placed again.

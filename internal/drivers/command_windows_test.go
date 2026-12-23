@@ -86,6 +86,31 @@ func TestWindowsHeadlessCommand(t *testing.T) {
 	}
 }
 
+// npm's .cmd starts node by its name when there is none beside it: the one on
+// PATH, never one the turn's own folder holds, where an app may put it.
+func TestWindowsRuntimeIgnoresTheTurnsFolder(t *testing.T) {
+	turn, node, npm := t.TempDir(), t.TempDir(), t.TempDir()
+	for path, body := range map[string]string{
+		filepath.Join(turn, "node.cmd"): "@echo planted\r\n",
+		filepath.Join(node, "node.cmd"): "@echo node\r\n",
+		filepath.Join(npm, "codex.cmd"): "@node\r\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", node+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd, err := Command(t.Context(), turn, filepath.Join(npm, "codex.cmd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	cmd.Stdout = &out
+	if err := Run(cmd); err != nil || strings.TrimSpace(out.String()) != "node" {
+		t.Fatalf("ran %q, error %v", out.String(), err)
+	}
+}
+
 // npm installs a .cmd shim. Output, which lists Codex's MCP servers for
 // Settings, uses the same headless path as a turn, with output redirected to
 // ytre.

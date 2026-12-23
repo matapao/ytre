@@ -10,4 +10,4 @@ A gateway opens streams and hears their replies. Enrollment has a public side th
 
 **Doesn't** sign anything or hold a key.
 
-**Proved by** `internal/shell/hub_permissions_test.go`, which connects each role to a NATS server and tries what it may and may not do.
+**Proved by** `permissions_test.go` (an unknown role is an error, and each known one is limited both ways) and `internal/shell/hub_permissions_test.go`, which connects each role to a NATS server and tries what it may and may not do.

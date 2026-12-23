@@ -1,12 +1,15 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Fake starts only: even on machines with browsers installed no window opens.
@@ -119,8 +122,8 @@ func TestInstalledApp(t *testing.T) {
 	}
 }
 
-// The system's opener gets the page, with the desktop's settings and the
-// person's PATH, and no credentials.
+// The system's opener gets the page, with the person's PATH and the settings
+// it finds the desktop and the default browser by, and no credentials.
 func TestBrowse(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake system opener is a shell script")
@@ -132,6 +135,8 @@ func TestBrowse(t *testing.T) {
 	}
 	const opener = `#!/bin/sh
 test "$HOME" = "$PATH" && test "$DISPLAY" = ":5" &&
+test "$KDE_FULL_SESSION$KDE_SESSION_VERSION$DESKTOP_SESSION" = true6plasma &&
+test "$XDG_CONFIG_HOME$XDG_DATA_HOME$XDG_CONFIG_DIRS" = /config/data/etc/xdg &&
 test -z "$WEBAPPS_SHELL_APPROVER_TOKEN$OPENAI_API_KEY$CODEX_HOME" &&
 printf '%s' "$1" > "$HOME/tab"
 `
@@ -140,7 +145,10 @@ printf '%s' "$1" > "$HOME/tab"
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", dir)
-	t.Setenv("DISPLAY", ":5")
+	for key, value := range map[string]string{"DISPLAY": ":5", "KDE_FULL_SESSION": "true", "KDE_SESSION_VERSION": "6", "DESKTOP_SESSION": "plasma",
+		"XDG_CONFIG_HOME": "/config", "XDG_DATA_HOME": "/data", "XDG_CONFIG_DIRS": "/etc/xdg"} {
+		t.Setenv(key, value)
+	}
 	for _, key := range []string{"WEBAPPS_SHELL_APPROVER_TOKEN", "OPENAI_API_KEY", "CODEX_HOME"} {
 		t.Setenv(key, "not-for-browser")
 	}
@@ -153,7 +161,134 @@ printf '%s' "$1" > "$HOME/tab"
 	}
 }
 
-// What links of earlier versions say still opens, and what can't be opened is said.
+// A browser from the snap store reads nothing in the hidden folders of the
+// home folder. As the default browser it gets the page in the home folder,
+// where it stays only until the page was used, or for as long as it may take.
+func TestBrowseWithSnaps(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fakes are shell scripts")
+	}
+	const secret, opener = "the open page", `#!/bin/sh
+file=${1#file://}
+case "$file" in "$HOME"/.*) exit 4 ;; esac
+cp -p "$file" "$HOME/.tab"
+[ -e "$HOME/.unused" ] || echo "a new one" >"$HOME/.config/ytre/open.html"
+[ ! -e "$HOME/.fails" ] || exit 3
+`
+	for _, tc := range []struct {
+		name, browser, state string
+		works                bool
+	}{
+		{"used", "firefox_firefox.desktop", "", true},
+		{"never used", "firefox_firefox.desktop", ".unused", true},
+		{"no browser opens", "firefox_firefox.desktop", ".fails", false},
+		{"another browser", "org.mozilla.firefox.desktop", "", false}, // the fake opener takes no hidden folder
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, bin, page := t.TempDir(), t.TempDir(), filepath.Join(".config", "ytre", "open.html")
+			for name, text := range map[string]string{
+				filepath.Join(bin, "xdg-open"):                          opener,
+				filepath.Join(bin, "xdg-mime"):                          "#!/bin/sh\n[ \"$*\" = \"query default text/html\" ] && echo " + tc.browser,
+				filepath.Join(home, page):                               secret,
+				filepath.Join(home, "snaps", "firefox_firefox.desktop"): "",
+				filepath.Join(home, cmp.Or(tc.state, ".works")):         "",
+			} {
+				if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o700), os.WriteFile(name, []byte(text), 0o700)); err != nil { //nolint:gosec // G306: fakes that run
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("HOME", home)
+			t.Setenv("PATH", bin+":/usr/bin:/bin")
+			entries, wait := snapEntries, snapWait
+			t.Cleanup(func() { snapEntries, snapWait = entries, wait })
+			snapEntries = filepath.Join(home, "snaps")
+			if tc.state == ".unused" {
+				snapWait = time.Millisecond
+			}
+			err := (programs{ctx: t.Context()}).browse("linux", "file://"+filepath.Join(home, page))
+			if (err == nil) != tc.works {
+				t.Fatal(err)
+			}
+			if tc.browser == "firefox_firefox.desktop" {
+				tab := filepath.Join(home, ".tab")
+				st, err := os.Stat(tab)
+				if b, e := os.ReadFile(tab); err != nil || e != nil || string(b) != secret || st.Mode().Perm() != 0o600 { //nolint:gosec // G304: the test's own folder
+					t.Fatalf("the browser got %q, %v %v", b, err, e)
+				}
+			}
+			if left, _ := filepath.Glob(filepath.Join(home, "*.html")); len(left) != 0 {
+				t.Fatalf("left in the home folder: %v", left)
+			}
+		})
+	}
+}
+
+// Nor can its window have a profile in the data folder, so what only starts
+// one opens no window.
+func TestNoWindowOfASnap(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"chromium":         "#!/bin/sh\nexec /usr/lib/chromium/chromium \"$@\"\n",
+		"chromium-browser": "#!/bin/sh\n\nif ! [ -x /snap/bin/chromium ]; then exit 1; fi\nexec /snap/bin/chromium \"$@\"\n",
+		"snap":             "\x7fELF",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(dir, "snap"), filepath.Join(dir, "brave")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	for name, want := range map[string]bool{"chromium": false, "chromium-browser": true, "brave": true, "missing": false} {
+		if got := startsSnap(filepath.Join(dir, name)); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// Why it didn't open is said on the desktop, by the first program there is
+// for that, in a sentence and without credentials. A person who closes it
+// gets no second one.
+func TestMessage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fakes are shell scripts")
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("DISPLAY", ":5")
+	t.Setenv("OPENAI_API_KEY", "not-for-a-message")
+	for _, name := range []string{"second", "third"} {
+		fake := "#!/bin/sh\necho \"$DISPLAY$OPENAI_API_KEY ${0##*/} $*\" >>\"$HOME/shown\"\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(fake), 0o700); err != nil { //nolint:gosec // G306: a fake that runs
+			t.Fatal(err)
+		}
+	}
+	before := messengers
+	t.Cleanup(func() { messengers = before })
+	messengers = [][]string{{filepath.Join(dir, "first")}, {filepath.Join(dir, "second"), "--error"}, {filepath.Join(dir, "third")}}
+	message(t.Context(), errors.New("the address is in use"))
+	if b, err := os.ReadFile(filepath.Join(dir, "shown")); err != nil || string(b) != ":5 second --error the address is in use.\n" { //nolint:gosec // G304: the test's own folder
+		t.Fatalf("shown: %q %v", b, err)
+	}
+}
+
+// A terminal has the error already. What a menu entry's program writes goes elsewhere.
+func TestTerminal(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "2")
+	for to, want := range map[string]bool{"/dev/pts/3": true, "/dev/tty2": true, "/dev/null": false, "socket:[4711]": false, "/home/person/.xsession-errors": false} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Skip("no links here:", err)
+		}
+		if got := isTerminal(link); got != want {
+			t.Errorf("%s: %v", to, got)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// What the installers write opens, and what can't be opened is said.
 func TestArguments(t *testing.T) {
 	for _, args := range [][]string{{"open", "a.webapp", "b.webapp"}, {"-unknown"}, {"open", "-app"}} {
 		if err := open(t.Context(), args); err == nil {

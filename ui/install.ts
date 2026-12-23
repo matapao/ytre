@@ -51,12 +51,21 @@ function show(): void {
   $("install-again").hidden = !can;
 }
 
-/** Pairs this browser with the session it has, for the installed app to go on with. */
-async function pair(): Promise<void> {
-  const started = await browserAccess({ op: "start" });
-  await browserAccess({ op: "approve", code: text(started?.code), window: true });
-  const paired = await browserAccess({ op: "poll", pending: text(started?.pending) });
-  if (text(paired?.browser)) rememberBrowser(text(paired?.browser));
+let pairing: Promise<void> | null = null;
+
+/** Pairs this browser with the session it has, for the installed app to go on with. Once in this page: another pairing
+ *  takes the place of the one the app may be signing in with. */
+function pair(): Promise<void> {
+  return pairing ??= (async () => {
+    const started = await browserAccess({ op: "start" });
+    await browserAccess({ op: "approve", code: text(started?.code), window: true });
+    const paired = await browserAccess({ op: "poll", pending: text(started?.pending) });
+    if (!text(paired?.browser)) throw new Error("not paired");
+    rememberBrowser(text(paired?.browser));
+  })().catch((err: unknown) => {
+    pairing = null;
+    throw err;
+  });
 }
 
 function keepPaired(): void {
@@ -64,10 +73,11 @@ function keepPaired(): void {
   void pair().catch(() => { /* The launcher opens this window until one is paired. */ });
 }
 
-/** Ends what pair did: starting anew forgets the window's pairing. */
+/** Ends what pair did. */
 async function unpair(): Promise<void> {
+  pairing = null;
   rememberBrowser("");
-  await browserAccess({ op: "start" });
+  await browserAccess({ op: "start", window: true });
 }
 
 async function install(): Promise<void> {

@@ -123,6 +123,12 @@ func TestLaunchHandsOverToNewerProgram(t *testing.T) {
 	handedOver(launcher{program: newer})
 	opened(launcher{program: printOf("the program as it started")}) // the older copy doesn't take over
 	handedOver(launcher{update: true})
+	// The person named the macOS app since this shell started, and an update took its place.
+	helpers := filepath.Join(t.TempDir(), "Mine.app", "Contents", "Helpers")
+	backupWrite(t, filepath.Join(helpers, filepath.Base(exe)), "the update")
+	e.s.namer.app = appBundleOf(filepath.Join(helpers, filepath.Base(exe)))
+	opened(launcher{program: newer})
+	handedOver(launcher{program: printOf("the update")})
 	if err := ask("not the token", launcher{update: true, program: newer}); !errors.Is(err, errWrongShell) {
 		t.Fatalf("without the token: %v", err)
 	}
@@ -390,12 +396,13 @@ func TestTurnAdmissionAndReplay(t *testing.T) {
 	e.present("codex", "claude-code")
 	ts := e.s.turns
 	spec := turnSpec{App: "demo", driver: drivers.Driver{Kind: "claude-code"}, Folder: "chat", Prompt: "test", Session: "local"}
-	if !ts.rememberSession(spec, spec.Session) || ts.issuer(spec) != "claude-code" {
+	name := ts.rememberSession(spec, spec.Session)
+	if kind, id := ts.issuer(spec); name == "" || kind != "claude-code" || id != spec.Session {
 		t.Fatal("session was not recorded")
 	}
 	for _, other := range []turnSpec{{App: "other", Folder: spec.Folder}, {App: spec.App, Folder: "other"}} {
 		other.Session = spec.Session
-		if ts.issuer(other) != "" {
+		if kind, _ := ts.issuer(other); kind != "" {
 			t.Fatal("session changed audience")
 		}
 	}

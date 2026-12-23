@@ -177,7 +177,7 @@ func TestScopedHostEnrollment(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "host.creds")
 	checkHubOperation(t, os.WriteFile(file, creds, 0o600))
 	checkHubOperation(t, checkControl(file, uc.Name, pub))
-	if controlAllowed(file, uc.Name) == nil || checkControl(file, uc.Name, account) == nil || checkControl(file, "otherhost", pub) == nil {
+	if checkControl(file, uc.Name, "") == nil || checkControl(file, uc.Name, account) == nil || checkControl(file, "otherhost", pub) == nil {
 		t.Fatal("accepted an unpinned or mismatched host identity")
 	}
 	// A role label cannot turn a data-only credential into a scoped one.
@@ -191,7 +191,7 @@ func TestScopedHostEnrollment(t *testing.T) {
 	checkHubOperation(t, err)
 	defer clear(old)
 	checkHubOperation(t, os.WriteFile(file, old, 0o600))
-	if controlAllowed(file, uc.Name) == nil || checkControl(file, uc.Name, pub) == nil {
+	if checkControl(file, uc.Name, "") == nil || checkControl(file, uc.Name, pub) == nil {
 		t.Fatal("a user tag granted control")
 	}
 }

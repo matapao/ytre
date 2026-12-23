@@ -22,11 +22,13 @@ import (
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
-// Delete is an owner operation. Permission to edit on another device never
-// includes deleting an installation. Read the whole confirmation before locking.
+// An app is deleted here, or on a device that manages the computer
+// (managing.go). Permission to change apps on another device never includes
+// it. Read the whole confirmation before locking.
 func (s *shell) deleteInstalled(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if r.Context().Value(deviceKey{}) != nil || id == "shell" || !appID.MatchString(id) {
+	d, _ := r.Context().Value(deviceKey{}).(*Device)
+	if d != nil && !d.Manage || id == "shell" || !appID.MatchString(id) {
 		http.NotFound(w, r)
 		return
 	}
@@ -38,6 +40,10 @@ func (s *shell) deleteInstalled(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
 	if len(versions) != 1 || err != nil || jsonutil.DecodeCommand(raw, &body) != nil || !body.Confirm || body.Build == "" {
 		http.Error(w, "confirm the app and version to delete", http.StatusBadRequest)
+		return
+	}
+	if !s.deviceCurrent(r, id) {
+		http.NotFound(w, r)
 		return
 	}
 	err = s.deleteApp(id, versions[0], body.Build)
@@ -59,12 +65,10 @@ func (s *shell) deleteApp(id, installation, build string) error {
 	if id == "shell" || !appID.MatchString(id) {
 		return errTurnReplaced
 	}
+	s.storage.mu.Lock()
+	defer s.storage.mu.Unlock()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
-	if s.storage != nil {
-		s.storage.mu.Lock()
-		defer s.storage.mu.Unlock()
-	}
 	revMu.Lock()
 	defer revMu.Unlock()
 	if err := checkDeletePaths(s.data, id); err != nil {
@@ -249,6 +253,7 @@ func (r *registry) ForgetApp(app string) error {
 		}
 		r.cancelSignIn(key)
 		if c := next[key]; c == nil {
+			r.revoke(old, old.Token)
 			if err := r.g.Replace(key, nil, nil); err != nil {
 				return err
 			}
@@ -273,7 +278,7 @@ func (s *shell) appNodes(app string) map[string]bool {
 func (st *storage) forget(id string) {
 	st.tmu.Lock()
 	defer st.tmu.Unlock()
-	if t := st.timers[id]; t != nil {
+	if t, waits := st.timers[id]; waits {
 		t.Stop()
 	}
 	delete(st.timers, id)

@@ -2,9 +2,9 @@ package shell
 
 // The shell's own tools, over MCP, for whatever system the person lets use
 // them: the shell's chat, an app's editor, and anything that speaks MCP and has
-// the shell added as a server (/mcp), Claude Code and Codex among them. None
-// of it needs AI. With them a system reads what an app's page can use, and puts
-// an app it made among the person's apps, where its icon shows on the shell's
+// the shell added as a server (/mcp), such as an agent runtime. None of it
+// needs AI. With them a system reads what an app's page can use, and puts an
+// app it made among the person's apps, where its icon shows on the shell's
 // home. They say what ytre offers, never how an app looks.
 
 import (
@@ -122,7 +122,7 @@ func appAPITool() appTool {
 	return appTool{
 		tool: &mcp.Tool{Name: "app_api", Title: "What an app can use", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 			Description: identity.Say("What a {product} app's page can use: app.json, its origin and token, and the API for its document, actions, ") +
-				"work, folders, live rooms, connections to services and calls waiting for the person.",
+				"work, folders, operations, live rooms, connections to services and calls waiting for the person.",
 			InputSchema: objectSchema(map[string]any{})},
 		run: func(map[string]any) *mcp.CallToolResult { return textResult(appAPI) },
 	}
@@ -135,7 +135,8 @@ any framework or library it uses too, copied or built into the folder, so it loa
 page takes the token from location.hash, keeps it (sessionStorage), and sends it with every call below as
 "Authorization: Bearer <token>", to its own origin. Its id is in its address (location.pathname is /apps/<id>/): the
 page reads it from there rather than writing it in, so a copy of the app, under an id of its own, works as well. An app
-reaches only its own document, turns, folders, connections and calls.
+reaches only its own document, turns, folders, connections and calls. A device that keeps the app opens it while this
+computer is away too: with no token in the address, and nothing below answers. Show what the page can without them.
 
 app.json
 - id: lowercase letters, digits and dashes. name, version, description. icon: an image file in the folder.
@@ -144,19 +145,26 @@ app.json
 - https (optional): [{"name", "method": "GET" | "POST", "url"}]: exact addresses the page may reach, each through
   GET or POST /shell/apps/<id>/https/<name>. The browser blocks direct external requests. Bundle assets
   locally and keep credentials out of the app. Changing these grants requires the owner's review in {product}.
+  The service gets the body, its Content-Type and, as Authorization, what the page gives as X-Authorization. The page
+  gets the service's status, Date, Content-Type and body. At most 1 MiB goes out and 8 MiB comes back, within 30 seconds,
+  with 64 requests of the app's at once. A refusal by {product} itself has X-Webapps-Shell: refused.
 - sandboxed (optional): ["folder"]: folders of the app with pages it shows but doesn't trust, such as a game it
   hosts. Their pages have an opaque origin, so they can't reach the app's data. Only the app's own pages may frame them.
+  On a device that uses a hub, such a page may get no other file: put its scripts, styles and pictures in the page itself.
+  A frame with a sandbox attribute gets no page of the app's there: leave the attribute out, as the folder does the same,
+  or give the frame its page in srcdoc.
 - graph and localTools (optional): tools the app came with, and whether they work in it. Keep them as they are.
 - operations (optional): what its pages can do, as MCP tools: [{"name", "title"?, "description", "inputSchema",
   "outputSchema", "annotations"?}]. Names use lowercase letters, digits and underscores. Schemas use only type,
   properties, required, additionalProperties, items, enum, const, minimum, maximum, minLength, maxLength and pattern,
   and describe an object. One that changes something (no "readOnlyHint": true) requires "idempotencyKey" (a string)
-  or "expectedVersion" in its input, so a retry is safe.
+  or "expectedVersion" in its input, so a call made again can be told from a new one.
 
 Its document
 - GET /shell/apps/<id>/state: the app's one JSON document (null before the first save), its revision in the ETag header.
 - PUT /shell/apps/<id>/state with "If-Match: <that ETag>" and the whole document (JSON, at most 64 MiB): 204 and the
-  new ETag, or 412 when another page saved first (read it again and make the change again).
+  new ETag, or 412 when another page saved first (read it again and make the change again). Any other answer means it
+  wasn't saved, such as when the computer's disk is nearly full: tell the person.
 
 Actions and optional work
 - import { registerActions } from "/.webapps/actions.js" offers what the page can do to the assistant beside the app:
@@ -165,11 +173,17 @@ Actions and optional work
 - GET /shell/work returns {available}. POST /shell/work gives a task to an agent runtime on the person's computer, with
   {"description":text, "context"?:[text, which the driver reads as "Context item 1:", "Context item 2:" and so on],
    "label"?:text, "destination"?:text, "folder"?:folder ("none" for temporary), "thread"?:earlier session in this folder,
-   "resources"?:[tool names], "actions"?:[{"name","description","input":JSON Schema}],
-   "operations"?:[names of its declared operations],
+   "files"?:[{"path": of a file in the folder, named to the driver}],
+   "resources"?:[tool names], "skipUnavailable"?:true to start without those that are gone, which "turn" then names,
+   "actions"?:[{"name","description","input":JSON Schema}], "operations"?:[names of its declared operations],
+   "route"?:{"entry":id, "mostAsks"?:number, "nodes":[{"id", "title"?, "description"?, "context"?:[text], "exports"?:[the
+   tools, actions and nodes it uses], "answer"?:true, "input"?:JSON Schema}]}: the entry node does the task, and asks each
+   node with "answer" as a tool named by its id,
    "keep"?:true to continue when the page closes}. The shell binds the app, and the person's Settings choose the driver. "work-chat" is reserved.
+  With "choice":{"options":[{"id","title","detail"?}]} and the description alone, done's text is {"id","reason"?} as JSON.
   This returns a Server-Sent Events stream. Requests to services still go through the outbox and inbox.
-  Events: turn {turn}, session {session}, activity {text: a line the driver says, or "Using" and a tool's name},
+  Events: turn {turn, unavailable?}, session {session}, ask {state, node, ask}: a node asked, activity {text: a line the driver says, "Using" and the name of one of these
+  tools, "Running a command", "Using a tool", or "Waiting for you" and for what, held?: the <item> of /boxes it waits on},
   tool {name}, call {id, name, arguments}: a function the page answers with POST /shell/turns/answer {"id", "result"}
   or {"id", "error"}; done {ok, text, error?, session?, cancelled?}.
 - GET /shell/turns?app=<id>: its turns. GET /shell/turns?turn=<turn>&after=<event id>: one's stream again.
@@ -177,31 +191,48 @@ Actions and optional work
 
 Its folders
 - /shell/folders/<id>/<folder>?op=list|read&path=<path in it> (GET), ?op=write|mkdir&path=… (POST; write's body is
-  the file), DELETE: the folder gone.
+  the file, at most 512 MiB), DELETE: the folder gone. A path written to has at most 32 names.
 
 Its connections: services a turn uses as tools, whose keys and sign-in {product} keeps
 - GET /shell/connections?app=<id>: {connections: its own, shared: the person's own and other apps' they let it use on
   their behalf}, each with its tools' names, which a turn's tools name. What a turn sends with a shared one waits for
-  the person, whatever the app's own rule for it.
-- POST /shell/connections {"app", "id", "kind": "mcp", "url", "title"?, "enabled": true}: an MCP server.
+  the person, whatever the app's own rule for it, and so does the answer.
+- POST /shell/connections {"app", "id", "kind": "mcp", "url", "title"?, "headers"?, "inputs"?, "enabled": true}: an MCP
+  server.
 - POST /shell/connections {"app", "id", "kind": "http", "base_url", "title"?, "headers"?, "inputs"?, "auth"?, "nodes", "enabled": true}:
   a web API. nodes are its calls by name: {"title", "description", "inputSchema", "annotations"?: {"readOnlyHint": true},
   "behind": {"call": {"method", "path": "/orders/{id}", "query": [arguments sent there; the rest go in the body]}}}.
-  Where headers, base_url and auth say {name}, {product} fills in the input of that name. auth is how it signs in with
-  OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
-- POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, signin (gives the address to open),
-  headers {"headers"}, inputs {"inputs"}. {product} keeps these values and never shows them back.
+  Where headers, addresses and auth say {name}, {product} fills in the input of that name. auth is how it signs in with
+  OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "revocationUrl"?: asked to end a sign-in that is lost here,
+  "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
+- POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, rediscover (reads an MCP server's tools
+  again, and enables it), signin (gives the address to open), signout, headers {"headers"}, inputs {"inputs"}, meta {"meta"}. {product}
+  keeps headers and inputs and never shows them back. "" removes one, and a change to them, the address or auth signs the
+  connection out. meta is the app's own notes on it, any JSON, which both kinds take when they are added too. A signin is
+  refused on a paired device: the service sends the person back to the computer {product} runs on.
+- A call to one has 120 seconds, and its answer is at most 16 MiB.
+- In the list, signedIn says whether a connection with auth is signed in, signingIn that the person is doing it now, and
+  signInError why it failed or ended.
 
 Its operations, between its pages
 - import { serve, call, list, follow, use } from "/.webapps/operations.js". It takes the token from the address;
-  use(token) gives it one kept elsewhere.
-- const stop = await serve("add_note", async ({text}, {from}) => ({count})) answers calls to add_note from the app's
-  pages, here or on a paired device, while this page is open. Arguments are checked against inputSchema before the
-  handler runs, and its result against outputSchema. from is the same for the same caller and says nothing more.
-- await call("add_note", {text}) is the result. A missing idempotencyKey is filled in. A failure has a code: nobody (no
-  page serves it now), lost (whether it ran is unknown), refused, invalid, timeout, cancelled or failed.
-- follow(e => …) hears each change to the document and folders, the document's revision first. Read the state again and
-  render from it, whoever made the change.
+  use(token) gives it one kept elsewhere. It connects again by itself. await list() is what app.json declares.
+- const stop = await serve("add_note", async ({text}, {from, signal, input, write}) => ({count})) answers calls to
+  add_note from the app's pages, here or on a paired device, while this page is open. Arguments are checked against
+  inputSchema before the handler runs, and its result against outputSchema. from is the same for the same caller and
+  says nothing more. signal is aborted when the call is cancelled or its time is up.
+- await call("add_note", {text}, {timeout:10000}) is the result. timeout is in milliseconds, an hour at most. Without
+  one, a call waits while this page isn't connected. signal, an AbortSignal, cancels it. A failure has a code: nobody
+  (no page serves it now), unavailable (no page took it, or this one has no token), busy (64 calls at once), lost
+  (whether it ran is unknown), refused, invalid, timeout, cancelled or failed.
+- To call again after lost or timeout and not do it twice, give args an idempotencyKey you made and the same one each
+  time: the page that answered gives its first result again while it stays open. A missing one is filled in, new for
+  each call.
+- Arguments and a result are at most 1 MiB. Longer data goes as bytes. call's input, a Uint8Array or an async iterable of
+  them, is what the handler reads with for await (const bytes of input). What it sends with await write(bytes) comes
+  to call's output, a function, in order and before the result.
+- follow(e => …) hears the document's revision, then each change. e.subject is "document", "folders/<name>", or
+  "folders" when work the app sent ended. Read the state again and render from it, whoever made the change.
 - Work the app sends with "operations":[names] may call those operations, as the tools <id>.<name>, while it runs. Each
   call goes to a page that serves it, with from the turn's own.
 
@@ -212,13 +243,24 @@ Live between its pages (a game on two phones, a quiz on a screen), without a ser
 - With sealed:canSeal() in place of code, only the pages in the room can read what it sends. canSeal is exported by the
   same module. Everyone else joins by a link from rooms.link, which carries the key.
 - To join: const at = joinFromLocation(); if it isn't null, await rooms.join({...at, name}). Or rooms.join({code, name}).
-- const l = await rooms.link({role}): l.url opens this page on another device and joins once. await rooms.qr(l.url) is
+- To come back after a reload: keep {room, resume} from what join returned in sessionStorage, with key: rooms.key if the
+  room is sealed, and join with that. The place is kept for 90 seconds, or open's grace, in seconds, a day at most.
+- const l = await rooms.link({role}): l.url opens this page on another device and joins once, within 5 minutes, or
+  link's ttl, in seconds, a day at most. The leader makes it, or the opener with room and owner. await rooms.qr(l.url) is
   its QR code as a data URL. The other device must be able to open the app: paired with {product}, or by a link it shared.
+  A link the app makes itself, with what it needs after the #, is given as await pageLink(href), from the same module.
 - rooms.send(data, {to:"all" | "leader" | a member's number}). rooms.state(data) sets this member's state, whole: who
-  joins or comes back gets everyone's. rooms.you, rooms.members and rooms.leading say who is here and who leads.
-- rooms.on("message", ({from, data}) => …), and "members" {members, leader}, "leader" {leader}, "state" {from, data},
-  "closed" {reason}, "connection" {connected}. It connects again by itself. Nothing is kept after the room ends, so
-  save what should last in the document. Let the leader decide what counts, and send the whole state, not steps.
+  joins or comes back gets everyone's. rooms.you and each of rooms.members are {n, name, role, observer, connected,
+  state}, n being the member's number. rooms.leading says whether this page leads.
+- rooms.sendBytes(bytes, {to, droppable:true}) sends a Uint8Array, and returns false when it didn't go. What is
+  droppable, such as a video's frames, is left out for a page that is behind.
+- rooms.on("message", ({from, data}) => …), and "bytes" {from, bytes}, "members" {members, leader}, "leader" {leader},
+  "state" {from, data}, "closed" {reason}, "connection" {connected, code}, "refused" {code, message}: something sent
+  wasn't taken. At most, a message is 128 KiB, a state 8 KiB and bytes 5 MiB.
+- It connects again by itself, and "connection" says connected:true once the page is back in its place. It doesn't after
+  code 4001 (the member connected elsewhere) or 1008, or after "closed" (the room ended, or the place was given up):
+  connect() again. Nothing is kept after the room ends, so save what should last in the document. Let the leader decide
+  what counts, and send the whole state, not steps.
 
 Optional resources for independent channels within this installation
 - GET /shell/apps/<id>/resources returns {resources:[{id,kind,name,target,method?}]} for all its pages.
@@ -231,10 +273,21 @@ Optional resources for independent channels within this installation
   Send the id as X-WebApps-Instance on that address's /https request. The header stays in {product}.
 - Up to 64 named instances per app. Names are unique per kind. DELETE /shell/apps/<id>/resources/<instance> to
   cancel and release. A restart, replacement or withdrawn grant ends the affected IDs. Never reuse an old ID.
+- On this computer, import { resources } from "/.webapps/resources.js" is one client for them, the document, folders and
+  rooms: const r = resources(token, {doc:{kind:"document"}, work:{kind:"service", tool:"books_find", instance:id}}),
+  then await r.open("doc"). And import { connect } from "/.webapps/wires.js" carries bytes between the app's pages that
+  give the same name: const w = await connect(token, ["pad"]), then w.send(1, bytes) and (await w.read(1)).bytes.
 - For a call with an instance, show its name, keep cards separate by item ID and send the instance and displayed
   digest with the person's decision. A standing approval for an instance ends when it does.
 
 Its calls waiting for the person: a tool's call in "ask" mode waits until the person decides
-- GET /boxes: those waiting. POST /boxes/<item>/approve or /reject.
+- GET /boxes: those waiting, each {id, call, box: "outbox" for the request or "inbox" for its answer, status, node,
+  request: {summary, arguments, digest}, content?: {text}}. With ?all=1 also those decided, for up to an
+  hour after the call ended.
+- POST /boxes/<id>/approve or /reject. Approve a request with {"arguments"} to send those instead, and an answer with
+  {"text"} to deliver that instead.
+- One with interrupted: true was sent, and nothing says that it was carried out: it was cut off, or an operation answered
+  with an error. Ask the person whether it arrived, and POST /shell/held/<id>/settle {"arrived": true or false}. Its
+  settled then says so.
 - One with borrowed: true uses a shared connection, on the person's authority. The page can't approve it, only reject it. The
   person decides in {product} itself, under "Waiting for you", on this computer. Show that it waits there.`)

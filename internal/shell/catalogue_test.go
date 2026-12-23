@@ -6,12 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/matapao/ytre/internal/identity"
@@ -180,6 +182,50 @@ func TestCatalogueInstall(t *testing.T) {
 	}
 }
 
+// An address that leads to each version's own file is where an app came from,
+// so the version it leads to next is the app's update. One installed from such
+// a file itself is still from there.
+func TestPackageBehindARedirect(t *testing.T) {
+	e := newShell(t)
+	var version atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest" {
+			http.Redirect(w, r, "/"+version.Load().(string), http.StatusFound) //nolint:forcetypeassert // only strings are stored
+			return
+		}
+		_, _ = w.Write(zipOf(t, map[string]string{"app.json": `{"id":"notes","version":"` + r.URL.Path[1:] + `"}`, "index.html": r.URL.Path}))
+	}))
+	t.Cleanup(srv.Close)
+	install := func(address, at string, update bool) {
+		t.Helper()
+		version.Store(at)
+		_, got := e.offer(t, `{"from":"`+address+`"}`, asJSON)
+		if got.Offer == nil || got.Offer.App.Version != at || update != (got.Offer.Installed != nil && got.Offer.Installed.Update) {
+			t.Fatalf("%s offers %+v", address, got.Offer)
+		}
+		if res, b := e.do("POST", "/shell/offers/"+got.Offer.ID, `{"keep":false}`, asJSON); res.StatusCode != 200 {
+			t.Fatalf("installing %s: %d %s", at, res.StatusCode, b)
+		}
+	}
+	install(srv.URL+"/latest", "1.0.0", false)
+	e.save("notes", `{"mine":true}`)
+	version.Store("2.0.0")
+	if _, b := e.do("GET", "/shell/updates", "", nil); !strings.Contains(b, `"version":"2.0.0"`) {
+		t.Fatalf("updates: %s", b)
+	}
+	install(srv.URL+"/latest", "2.0.0", true)
+	if !e.exists("state", "notes.json") {
+		t.Fatal("the update took the app's data")
+	}
+	if err := setMeta(e.data, "notes", func(m *appMeta) { m.Source = &source{From: srv.URL + "/3.0.0"} }); err != nil {
+		t.Fatal(err)
+	}
+	install(srv.URL+"/latest", "3.0.0", true)
+	if from := metaOf(e.data, "notes").Source.From; from != srv.URL+"/3.0.0" {
+		t.Fatalf("it is from %s now", from)
+	}
+}
+
 // Apps from one catalogue: a check of updates asks it once for them all.
 func TestUpdatesAskACatalogueOnce(t *testing.T) {
 	e := newShell(t)
@@ -259,6 +305,8 @@ func TestCataloguePackageFile(t *testing.T) {
 		"not a zip":          "hello",
 		"no app.json":        string(zipOf(t, map[string]string{"index.html": "x"})),
 		"outside":            string(zipOf(t, map[string]string{"app.json": `{"id":"evil"}`, "../escape.txt": "x"})),
+		"a colon in a name":  string(zipOf(t, map[string]string{"app.json": `{"id":"evil"}`, "a:b.txt": "x"})),
+		"a backslash in one": string(zipOf(t, map[string]string{"app.json": `{"id":"evil"}`, `a\b.txt`: "x"})),
 		"the shell's own id": string(zipOf(t, map[string]string{"app.json": `{"id":"shell"}`})),
 	} {
 		if st, got := e.offer(t, bad, nil); st != 400 || got.Error == "" {
@@ -273,23 +321,74 @@ func TestCataloguePackageFile(t *testing.T) {
 	}
 }
 
+// A package with more files and folders than an app may have, the folders its
+// paths name among them, or with folders deeper in each other, is refused
+// before any of it is written.
+func TestPackageFolders(t *testing.T) {
+	deep := func(folders int) map[string]string {
+		return map[string]string{"app.json": `{"id":"deep"}`, strings.Repeat("a/", folders) + "x.txt": "x"}
+	}
+	wide := map[string]string{"app.json": `{"id":"wide"}`}
+	for i := range maxAppEntries/(maxAppDepth-1) + 1 {
+		wide[fmt.Sprintf("%d/%sx.txt", i, strings.Repeat("a/", maxAppDepth-3))] = "x"
+	}
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		taken bool
+	}{
+		{"as deep as it may be", deep(maxAppDepth - 1), true},
+		{"too deep", deep(maxAppDepth), false},
+		{"far too deep", deep(1000), false},
+		{"few files in too many folders", wide, false},
+	} {
+		dir := t.TempDir()
+		_, err := unpackApp(zipOf(t, tc.files), dir)
+		if made := entryNames(t, dir); (err == nil) != tc.taken || !tc.taken && len(made) != 0 {
+			t.Errorf("%s: %v, and it left %d entries", tc.name, err, len(made))
+		}
+	}
+	// What an assistant writes and what is shared keep to the same depth.
+	for folders, taken := range map[int]bool{maxAppDepth - 1: true, maxAppDepth: false} {
+		file := strings.Repeat("a/", folders) + "x.txt"
+		if _, err := inApp(file); (err == nil) != taken {
+			t.Errorf("a file in %d folders, written by an assistant: %v", folders, err)
+		}
+		dir := t.TempDir()
+		backupWrite(t, filepath.Join(dir, filepath.FromSlash(file)), "x")
+		root, err := confinedRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scanPackage(root, nil); (err == nil) != taken {
+			t.Errorf("a file in %d folders, shared: %v", folders, err)
+		}
+		_ = root.Close()
+	}
+}
+
 // What leads nowhere fails before anything is unpacked: an address that isn't
-// https, a package other than its catalogue lists, an app it doesn't offer.
+// https, one with no app, an app its catalogue doesn't offer. What is wrong
+// with a package that was read there is another fault, for its maker.
 func TestCatalogueRefuses(t *testing.T) {
 	e := newShell(t)
 	s := newSite(t)
 	s.wrongSum = true
+	s.pkgs["/broken.webapp"] = zipOf(t, map[string]string{"index.html": "x"})
 	s.offer(t, "1.0.0", "1.0.0")
 	for _, from := range []string{"http://example.test/app.webapp", "ftp://example.test/x", "", s.URL + "/nothing-here"} {
-		if st, got := e.offer(t, `{"from":"`+from+`"}`, asJSON); st != 400 || got.Error == "" {
+		if st, got := e.offer(t, `{"from":"`+from+`"}`, asJSON); st != 502 || got.Error == "" {
 			t.Fatalf("%q: %d %+v", from, st, got)
 		}
+	}
+	if st, got := e.offer(t, `{"from":"`+s.URL+wellKnown+`","id":"nope"}`, asJSON); st != 502 || !strings.Contains(got.Error, "no app") {
+		t.Fatalf("an app not offered: %d %+v", st, got)
 	}
 	if st, got := e.offer(t, `{"from":"`+s.URL+wellKnown+`","id":"notes"}`, asJSON); st != 400 || !strings.Contains(got.Error, "SHA-256") {
 		t.Fatalf("a package other than listed: %d %+v", st, got)
 	}
-	if st, got := e.offer(t, `{"from":"`+s.URL+wellKnown+`","id":"nope"}`, asJSON); st != 400 || !strings.Contains(got.Error, "no app") {
-		t.Fatalf("an app not offered: %d %+v", st, got)
+	if st, got := e.offer(t, `{"from":"`+s.URL+`/broken.webapp"}`, asJSON); st != 400 || !strings.Contains(got.Error, "app.json") {
+		t.Fatalf("a package without its app.json: %d %+v", st, got)
 	}
 }
 

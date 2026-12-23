@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -196,6 +197,20 @@ func TestKeepOnDevice(t *testing.T) {
 		t.Fatal("the same build of other files")
 	}
 
+	// While it can't be read, the home is told that it is kept still.
+	manifest, err := readAppFile(dir, "app.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.touch("demo", "app.json", string(manifest[:len(manifest)/2]))
+	if got := d.seatApps(home); got.Keep != " demo" || len(got.Apps) != 1 {
+		t.Fatalf("demo, half written: %+v", got)
+	}
+	d.touch("demo", "app.json", string(manifest))
+	if got := d.seatApps(home); got.Keep != list(home).Build || len(got.Apps) != 2 {
+		t.Fatalf("demo, whole again: %+v", got)
+	}
+
 	// No longer kept: nothing is listed. No longer known: the page says to drop it.
 	if res, _ := d.do("PUT", device, `{"revision":3,"apps":["demo"]}`, nil); res.StatusCode != 204 {
 		t.Fatalf("no longer kept: %d", res.StatusCode)
@@ -211,6 +226,19 @@ func TestKeepOnDevice(t *testing.T) {
 	}
 	if st, b, h := d.read(home, "/", ""); st != 401 || !strings.Contains(b, web.Drop) || !strings.Contains(h.Get("Content-Security-Policy"), "frame-src https:") {
 		t.Fatalf("its home, forgotten: %d %s", st, b)
+	}
+}
+
+// A form another website sends to a device's home comes without the cookie. It drops nothing the device keeps.
+func TestOnlyAVisitDrops(t *testing.T) {
+	e := newShell(t)
+	via := deviceRoute{origin: "https://x.test"}
+	for method, want := range map[string]bool{"GET": true, "POST": false} {
+		w := httptest.NewRecorder()
+		e.s.remote.serveHome(w, httptest.NewRequestWithContext(t.Context(), method, via.origin+"/", nil), via)
+		if drops := strings.Contains(w.Body.String(), web.Drop); w.Code != http.StatusUnauthorized || drops != want {
+			t.Errorf("%s from a device not known here: %d, drops %v", method, w.Code, drops)
+		}
 	}
 }
 
@@ -234,20 +262,57 @@ func TestKeepNeedsOwnHTTPS(t *testing.T) {
 	}
 }
 
-// An app over the limit isn't kept.
+// An app over a limit can't be chosen, and one that has grown past it is no
+// longer listed. A folder's page is one file at two addresses.
 func TestKeepLimit(t *testing.T) {
-	e := newShell(t)
-	f, err := os.Create(filepath.Join(e.data, "apps", "demo", "large.bin"))
-	if err != nil {
+	d := newDirect(t)
+	dir := filepath.Join(d.data, "apps", "demo")
+	fill := func(kind string, n int) {
+		t.Helper()
+		for i := range n {
+			d.touch("demo", kind+strconv.Itoa(i), "")
+		}
+	}
+	for i := range maxKeptFiles/4 + 1 {
+		page := "page" + strconv.Itoa(i)
+		if err := os.Mkdir(filepath.Join(dir, page), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		d.touch("demo", filepath.Join(page, "index.html"), "")
+	}
+	fill("file", maxKeptFiles/2)
+	home, id := d.pairDirect(`{"apps":["demo"],"keep":["demo"]}`)
+	_, _, h := d.read(home, web.Open+"demo?keep", "")
+	base := "https://127.0.0.1:" + strconv.Itoa(d.port("demo"))
+	d.read(base, strings.TrimPrefix(h.Get("Location"), base), "")
+	check := func(what string, kept bool) {
+		t.Helper()
+		st, _, _ := d.read(base, web.Keep, "")
+		if got := d.seatApps(home); len(got.Apps) != 1 || (got.Apps[0].Keep != nil) != kept || (st == 200) != kept || !kept && st != 404 {
+			t.Fatalf("%s: %+v, %d", what, got, st)
+		}
+		if kept {
+			return
+		}
+		for method, path := range map[string]string{"PUT": "/shell/remote/devices/" + id, "POST": "/shell/remote/code"} {
+			body := `{"apps":["demo"],"keep":["demo"]` + map[string]string{"PUT": `,"revision":2`}[method] + `}`
+			if res, b := d.do(method, path, body, nil); res.StatusCode != http.StatusRequestEntityTooLarge {
+				t.Fatalf("%s, chosen by %s: %d %s", what, method, res.StatusCode, b)
+			}
+		}
+	}
+	check("an app within the limits", true)
+	large := filepath.Join(dir, "large.bin")
+	d.touch("demo", "large.bin", "")
+	if err := os.Truncate(large, maxKept+1); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Truncate(maxKept + 1); err != nil {
+	check("an app of too many bytes", false)
+	if err := os.Remove(large); err != nil {
 		t.Fatal(err)
 	}
-	_ = f.Close()
-	if _, err := e.s.keptFiles("demo"); err == nil {
-		t.Fatal("an app over the limit is kept")
-	}
+	fill("more", maxKeptFiles/4)
+	check("an app of too many files", false)
 }
 
 // The kept home imports nothing it doesn't keep.

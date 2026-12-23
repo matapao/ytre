@@ -16,11 +16,14 @@ func TestModules(t *testing.T) {
 		files[file] = &fstest.MapFile{Data: []byte("export const file = " + `"` + file + `"`)}
 	}
 	delete(files, "qr.js")
+	if InstalledModule(Rooms) || InstalledModule(Keeper) {
+		t.Error("a path that is no module passes for one")
+	}
 	mux := http.NewServeMux()
 	ServeModules(mux, files)
 	for p, file := range modules {
-		if !strings.HasPrefix(p, "/.webapps/") || !RoomsClient(p) && !InstalledModule(p) {
-			t.Errorf("%s is no module a page may load", p)
+		if !strings.HasPrefix(p, "/.webapps/") || RoomsClient(p) == InstalledModule(p) {
+			t.Errorf("%s isn't a module of the rooms' client alone, or of an installed app's page alone", p)
 		}
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, p, nil))

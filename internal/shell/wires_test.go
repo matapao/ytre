@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -368,4 +370,108 @@ func TestWireGrantProfiles(t *testing.T) {
 	check(b.s, grant, false)
 	legacy := &shell{data: a.data, wires: wireAccess{file: a.s.wires.file}}
 	check(legacy, mount.Approval{From: "demo", Resource: "score", To: "other"}, true)
+}
+
+// A page that opens sockets and names nothing keeps no other app out.
+func TestBindingSlots(t *testing.T) {
+	e := newShell(t)
+	installAnother(t, e, `{"id":"other","name":"Other"}`)
+	var waiting []*websocket.Conn
+	for range 16 {
+		waiting = append(waiting, dialWires(t, e, "demo", e.s.appOrigin("demo")))
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, res, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(e.base, "http")+web.Wires, &websocket.DialOptions{
+		Host: strings.TrimPrefix(e.s.appOrigin("demo"), "http://"), Subprotocols: []string{wire.Protocol}, HTTPHeader: http.Header{"Origin": {e.s.appOrigin("demo")}},
+	})
+	if res != nil && res.Body != nil {
+		_ = res.Body.Close()
+	}
+	if err == nil || res == nil || res.StatusCode != 503 {
+		t.Fatal("one more socket was let wait")
+	}
+	cycleWire(t, bindSubjects(t, e, "other", e.s.appToken("other")), 'A')
+	for _, ws := range waiting { // refused, they leave their places
+		if err := ws.Write(ctx, websocket.MessageText, []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := ws.Read(ctx); err == nil || ctx.Err() != nil {
+			t.Fatal("bound with no names")
+		}
+	}
+	cycleWire(t, bindSubjects(t, e, "demo", e.s.appToken("demo")), 'B')
+}
+
+// What a page sends is counted, and the credit it owes for what it was sent
+// isn't. Too much of what is optional is dropped. Too much of anything else
+// closes the socket, which says so.
+func TestWireBudget(t *testing.T) {
+	e := newShell(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	send := func(ws *websocket.Conn, b ...byte) error { return ws.Write(ctx, websocket.MessageBinary, b) }
+	bind := func(names ...string) *websocket.Conn {
+		ws := bindRequest(t, e, "demo", map[string]any{"token": e.s.appToken("demo"), "names": names})
+		if ws == nil {
+			t.Fatal("binding failed")
+		}
+		return ws
+	}
+
+	ws := bind("pad.1", "pad.*")
+	for range 20 { // of 64 frames, the most that may be under way, and credit for the copy of each
+		for range 64 {
+			checkHubOperation(t, send(ws, 1, wire.Data, 1, 'A'))
+		}
+		for copies := 0; copies < 64; {
+			_, b, err := ws.Read(ctx)
+			if err != nil {
+				t.Fatalf("the credit it gave ended it: %v", err)
+			}
+			if b[0] == 2 {
+				copies++
+				checkHubOperation(t, send(ws, 2, 8, 2, 128, 8))
+			}
+		}
+	}
+
+	ended := func(ws *websocket.Conn) <-chan error {
+		c := make(chan error, 1)
+		go func() {
+			for {
+				if _, _, err := ws.Read(ctx); err != nil {
+					c <- err
+					return
+				}
+			}
+		}()
+		return c
+	}
+	// Each frame has 99 copies, so 82 in a second are more than the app may have.
+	many := bind(append([]string{"pad.1"}, slices.Repeat([]string{"pad.*"}, 99)...)...)
+	_ = ended(many)
+	for range 200 {
+		checkHubOperation(t, send(many, 1, wire.Droppable, 1, 'A'))
+	}
+	if err := many.Ping(ctx); err != nil {
+		t.Fatalf("too many optional frames ended it: %v", err)
+	}
+	// One page has a limit of its own, 2,048 frames in a second.
+	one := bind("pad.1", "pad.2")
+	why := ended(one)
+	for range 3 * 2048 {
+		checkHubOperation(t, send(one, 1, wire.Droppable, 1, 'A'))
+	}
+	checkHubOperation(t, send(one, 2, wire.End, 0))
+	if err := one.Ping(ctx); err != nil {
+		t.Fatalf("too many optional frames of one page ended it: %v", err)
+	}
+	for ctx.Err() == nil && send(one, 1, wire.Data, 1, 'A') == nil {
+		continue // until it has sent more than fits in a second
+	}
+	var ce websocket.CloseError
+	if err := <-why; !errors.As(err, &ce) || ce.Code != websocket.StatusTryAgainLater || ce.Reason != "too much at once" {
+		t.Fatalf("too many frames ended it with %v", err)
+	}
 }

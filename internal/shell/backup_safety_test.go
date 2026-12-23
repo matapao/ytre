@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -130,6 +131,194 @@ func TestBackupLeavesOutDotNames(t *testing.T) {
 	}
 }
 
+// One list that can't be read, as a cloud may leave it, stops neither the next
+// backup, the pruning of this computer's older ones nor bringing one back. The
+// files stay, as that list may name any of them.
+func TestBackupBesideAnUnreadableList(t *testing.T) {
+	e, p := backupFixture(t)
+	st := e.s.storage
+	unused, err := p.put(strings.NewReader("in the list nobody can read"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * removeAfter)
+	if err := p.root.Chtimes(blob(unused), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.write("kept/20240101T000000Z-another.json", nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := range keepNewest {
+		k, _ := json.Marshal(keptApp{App: "demo", Lineage: st.lineage("demo"), Owner: st.owner, Computer: st.computer})
+		name := time.Date(2025, 1, 1, 0, 0, i, 0, time.UTC).Format("20060102T150405Z") + "-" + st.computer + ".json"
+		if err := p.write("kept/"+name, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.keep("demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.kept("demo")
+	if err != nil || len(list) != keepNewest || !p.has(blob(unused)) {
+		t.Fatalf("kept %d, the file there %t: %v", len(list), p.has(blob(unused)), err)
+	}
+	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "later")
+	if res, b := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+list[0].Name+`"}`, nil); res.StatusCode != 200 {
+		t.Fatalf("back: %d %s", res.StatusCode, b)
+	}
+	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
+}
+
+// A backup that stopped halfway leaves the file it was adding. It goes once it
+// is too old to be another computer's, still going.
+func TestBackupClearsWhatWasBeingAdded(t *testing.T) {
+	e, p := backupFixture(t)
+	const late, other = "files/.adding-late", "kept/20250101T000000Z-another.json.adding-late"
+	for _, name := range []string{late, other, "files/.adding-now"} {
+		if err := p.write(name, []byte("half")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * removeAfter)
+	if err := errors.Join(p.root.Chtimes(late, old, old), p.root.Chtimes(other, old, old)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.storage.keep("demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	if p.has(late) || p.has(other) || !p.has("files/.adding-now") {
+		t.Fatalf("left: %t %t, still being added: %t", p.has(late), p.has(other), p.has("files/.adding-now"))
+	}
+}
+
+// A page's file is backed up by whatever name the system let it have, and one
+// that can't be is named.
+func TestBackupOfAnyName(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no file has a colon in its name on Windows")
+	}
+	e, _ := backupFixture(t)
+	st := e.s.storage
+	const path = "/shell/folders/demo/notes?path=plan%2010:30.txt&op="
+	if res, b := e.do("POST", path+"write", "early", e.as("demo", nil)); res.StatusCode != 204 {
+		t.Fatalf("write: %d %s", res.StatusCode, b)
+	}
+	if err := st.keep("demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.kept("demo")
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	if res, _ := e.do("POST", path+"write", "late", e.as("demo", nil)); res.StatusCode != 204 {
+		t.Fatalf("write again: %d", res.StatusCode)
+	}
+	if res, b := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+list[0].Name+`"}`, nil); res.StatusCode != 200 {
+		t.Fatalf("back: %d %s", res.StatusCode, b)
+	}
+	if res, b := e.do("GET", path+"read", "", e.as("demo", nil)); res.StatusCode != 200 || b != "early" {
+		t.Fatalf("brought back: %d %q", res.StatusCode, b)
+	}
+	// No page writes such a name, but a turn's driver may.
+	odd := filepath.Join(e.data, "folders", "demo", "notes") + `/a\b`
+	backupWrite(t, odd, "odd")
+	if err := st.keep("demo", ""); err == nil || !strings.Contains(err.Error(), `notes/a\b`) {
+		t.Fatalf("the file isn't named: %v", err)
+	}
+	if err := os.Remove(odd); err != nil {
+		t.Fatal(err)
+	}
+	unread := filepath.Join(e.data, "folders", "demo", "notes", "mine.txt")
+	backupWrite(t, unread, "mine")
+	if err := os.Chmod(unread, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.keep("demo", ""); err == nil || !strings.Contains(err.Error(), "notes/mine.txt") {
+		t.Fatalf("the file isn't named: %v", err)
+	}
+}
+
+// A backup after a change that fails, as while its disk isn't there, is told
+// once, and tried again until it can be made.
+func TestFailedBackupIsToldAndTriedAgain(t *testing.T) {
+	e := newShell(t)
+	st := e.s.storage
+	st.delay = 0
+	disk := filepath.Join(t.TempDir(), "disk")
+	if err := setMeta(e.data, "demo", func(m *appMeta) { m.Storage = disk }); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		before := st.status("demo").At
+		st.changed("demo")
+		for deadline := time.Now().Add(10 * time.Second); st.status("demo").At.Equal(before); runtime.Gosched() {
+			if time.Now().After(deadline) {
+				t.Fatal("the backup never ran")
+			}
+		}
+		st.mu.Lock() // held until all of it is done
+		if st.status("demo").Error == "" {
+			t.Error("kept nowhere")
+		}
+		st.mu.Unlock()
+	}
+	res, b := e.do("GET", "/shell/activity", "", nil)
+	if res.StatusCode != 200 || strings.Count(b, `"what":"notKept"`) != 1 || !strings.Contains(b, "disk") {
+		t.Fatalf("activity: %d %s", res.StatusCode, b)
+	}
+	if err := os.Mkdir(disk, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.flush(); err != nil { // makes at once what waits
+		t.Fatal(err)
+	}
+	if list, err := st.kept("demo"); err != nil || len(list) != 1 {
+		t.Fatalf("nothing waited to be tried again: %v %v", list, err)
+	}
+	// Another folder that can't be used says nothing of the one that is.
+	body, _ := json.Marshal(map[string]string{"folder": filepath.Join(disk, "gone")})
+	if res, b := e.do("PUT", "/shell/apps/demo/storage", string(body), nil); res.StatusCode != 400 {
+		t.Fatalf("a folder that isn't there: %d %s", res.StatusCode, b)
+	}
+	if now := st.status("demo"); now.Error != "" {
+		t.Errorf("the folder in use says %q", now.Error)
+	}
+}
+
+// What ytre didn't come to back up, as when the power went, is backed up after
+// it starts again.
+func TestBackupAfterAStart(t *testing.T) {
+	e, _ := backupFixture(t)
+	e.save("demo", `{"v":1}`)
+	s, err := openShell(t.Context(), e.s.srv, e.data, e.s.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.storage.flush(); err != nil { // makes at once what waits
+		t.Fatal(err)
+	}
+	if list, err := s.storage.kept("demo"); err != nil || len(list) != 1 {
+		t.Fatalf("nothing waited to be backed up: %v %v", list, err)
+	}
+}
+
+// An app that changes again and again is backed up as well, 10 minutes after
+// the first change.
+func TestBackupOfAnAppThatKeepsChanging(t *testing.T) {
+	e, _ := backupFixture(t)
+	st, now := e.s.storage, time.Now()
+	st.now = func() time.Time { return now }
+	for range 3 {
+		st.changed("demo")
+		if !st.status("demo").At.IsZero() {
+			t.Fatal("backed up too early")
+		}
+		now = now.Add(4 * time.Minute)
+	}
+	st.changed("demo")
+	waitUntil(t, "it is never backed up", func() bool { return !st.status("demo").At.IsZero() })
+}
+
 func TestBackupSafetyFolderDeletion(t *testing.T) {
 	e, p := backupFixture(t)
 	st := e.s.storage
@@ -181,8 +370,8 @@ func TestBackupSafetyCorruptRestore(t *testing.T) {
 	backupWrite(t, page, "live")
 	check := func() {
 		t.Helper()
-		if _, err := st.restore("demo", restoreRequest{Name: list[0].Name}, false); err == nil {
-			t.Fatal("accepted invalid snapshot")
+		if res, _ := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+list[0].Name+`"}`, nil); res.StatusCode != 400 {
+			t.Fatal("accepted invalid snapshot", res.StatusCode)
 		}
 		backupCheck(t, doc, `{"v":2}`)
 		backupCheck(t, note, "new")

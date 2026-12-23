@@ -386,8 +386,9 @@ func TestDirectDevice(t *testing.T) {
 	}
 }
 
-// Direct listeners take connections from this computer's own kinds of network
-// alone: private, link-local, loopback, and a VPN's shared space.
+// Direct listeners take connections from this computer's own networks alone:
+// private, link-local, loopback, a VPN's shared space, and any other its own
+// address is in, as a home's public IPv6 addresses are.
 func TestDirectPeer(t *testing.T) {
 	for addr, want := range map[string]bool{
 		"127.0.0.1": true, "::1": true, "192.168.1.20": true, "10.0.0.2": true, "172.20.1.1": true,
@@ -395,6 +396,20 @@ func TestDirectPeer(t *testing.T) {
 		"8.8.8.8": false, "2001:db8::1": false, "100.128.0.1": false,
 	} {
 		if got := directPeer(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("%s: %v", addr, got)
+		}
+	}
+	for _, own := range ownAddresses() {
+		if !directPeer(own) {
+			t.Error("an address of this computer's own is refused")
+		}
+	}
+	networks := []netip.Prefix{netip.MustParsePrefix("2001:db8:1:2::10/64"), netip.MustParsePrefix("203.0.113.4/24"),
+		netip.MustParsePrefix("198.51.100.9/0")} // a tunnel for everything
+	for addr, want := range map[string]bool{
+		"2001:db8:1:2::99": true, "2001:db8:1:3::10": false, "203.0.113.99": true, "203.0.114.1": false, "198.51.100.10": false,
+	} {
+		if got := onNetwork(networks, netip.MustParseAddr(addr)); got != want {
 			t.Errorf("%s: %v", addr, got)
 		}
 	}
@@ -589,7 +604,7 @@ func TestDirectAndSealedRelay(t *testing.T) {
 	}
 }
 
-// pairRootFits: the gateway's pairing page (indre's pair.js) offers a root
+// pairRootFits: the gateway's pairing page (internal/pairpage) offers a root
 // only as one vouching for the shell the link goes to alone, and no other
 // site: a critical limit to that host's names, and no IP address of either
 // family. The root in a relay link is one.

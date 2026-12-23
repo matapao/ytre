@@ -5,13 +5,14 @@ package shell
 // reaches, alone or side by side, and the views it saved of them, its own
 // alone. A guest has just one read-only View and no app access.
 // One the person lets change apps (Device.Edit) also takes those apps
-// back to a version, locks them and copies them. A device never starts a turn:
-// no assistant, no editor, no agent runtime of this computer's at all. The devices, the
-// settings and the computer's name are this computer's alone, and a device's that manages it (managing.go).
-// The page leaves out what a device can't do, and the server refuses it all the same.
+// back to a version, locks them and copies them. No turn starts from here:
+// there is no assistant, no editor, no agent runtime of this computer's at all.
+// An app's own page is served elsewhere (serveApp) and starts that app's turns.
+// The devices, the settings and the computer's name are this computer's alone,
+// and a device's that manages it (managing.go). The page leaves out what a
+// device can't do, and the server refuses it all the same.
 
 import (
-	"context"
 	"crypto/subtle"
 	"errors"
 	"github.com/matapao/ytre/internal/web"
@@ -54,7 +55,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 		}
 	}
 	if !guest && keeping(w, r, func() *keepList {
-		apps, ok := rm.seatList(d, r.Host, via, true)
+		apps, _, ok := rm.seatList(d, r.Host, via, true)
 		if !ok {
 			return nil
 		}
@@ -90,7 +91,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 		// Always read the immutable ID again. A deleted View cannot
 		// be recovered by keeping a home tab or its token open.
 		v, err := rm.s.webViewByID(d.GuestView)
-		if err != nil || !rm.attach(r, d, deviceHome) {
+		if err != nil || !rm.stillReaches(d, deviceHome) {
 			http.NotFound(w, r)
 			return
 		}
@@ -100,7 +101,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 	may := func(view string) bool { return seesView(d, view) }
 	switch {
 	case d.Manage && managed(r.Method, p):
-		rm.asPerson(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, d)), true)
+		rm.asPerson(w, r.WithContext(fromDevice(r.Context(), d)), true)
 	case r.Method == http.MethodGet && p == "/shell/name":
 		writeJSON(w, 200, map[string]any{"name": rm.s.namer.Name(), "named": true})
 	case r.Method == http.MethodGet && p == "/shell/apps":
@@ -184,32 +185,47 @@ type seatKeep struct {
 
 // seatApps answers the apps d reaches; with what the shell keeps of each
 // (locks, copies) when it may change them. A home that only follows them asks
-// with ?status, and gets nothing of what the device keeps.
+// with ?status, and gets nothing of what the device keeps. The others get, in
+// keep, the build of the home that opens the kept apps, "" for none, and after
+// it each app that is kept and can't be read now, which stays as it is there.
 func (rm *remote) seatApps(w http.ResponseWriter, r *http.Request, d *Device, via deviceRoute) {
-	apps, ok := rm.seatList(d, r.Host, via, r.URL.RawQuery != "status")
+	apps, unread, ok := rm.seatList(d, r.Host, via, r.URL.RawQuery != "status")
 	if !ok {
 		http.Error(w, "the device changed", http.StatusForbidden)
 		return
 	}
-	got := map[string]any{"apps": apps, "edit": d.Edit}
+	got := map[string]any{"apps": apps, "edit": d.Edit, "page": ownBuild()}
+	build := ""
 	if home := keptHome(apps, via); home != nil {
-		got["keep"] = home.Build
+		build = home.Build
+	}
+	if keep := strings.Join(append([]string{build}, unread...), " "); keep != "" {
+		got["keep"] = keep
 	}
 	writeJSON(w, 200, got)
 }
 
 // seatList is the apps d reaches, for one that reached this computer at host.
-// With keep, also what it keeps of them, for which each one's files are read.
+// With keep, also what it keeps of them, for which each one's files are read,
+// and unread, those it keeps that can't be read or have no address now.
 // ok is false when the person changed the device meanwhile.
-func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (apps []seatApp, ok bool) {
+func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (apps []seatApp, unread []string, ok bool) {
 	revMu.RLock()
 	rm.mu.Lock()
 	current := rm.devices[d.ID]
-	valid := current != nil && current.Revision == d.Revision
+	if ok = current != nil && current.Revision == d.Revision; ok {
+		d = current.snapshot() // without an app replaced since the request read it
+	}
 	rm.mu.Unlock()
-	if !valid {
+	if !ok {
 		revMu.RUnlock()
-		return nil, false
+		return nil, nil, false
+	}
+	if keep = keep && via.canKeep(); keep {
+		unread = slices.DeleteFunc(slices.Clone(d.Keep), func(app string) bool { return !d.keeps(app) })
+	}
+	read := func(app string) {
+		unread = slices.DeleteFunc(unread, func(one string) bool { return one == app })
 	}
 	meta := rm.s.metaSnapshot()
 	apps = []seatApp{}
@@ -232,9 +248,12 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (
 		if a.Icon != "" {
 			sa.Icon = via.origin + web.Icon + a.ID
 		}
-		if keep && via.canKeep() && d.keeps(a.ID) {
-			if l, err := rm.s.keptFiles(a.ID); err == nil {
+		if keep && d.keeps(a.ID) {
+			l, err := rm.s.keptFiles(a.ID)
+			if err == nil {
 				sa.Keep = &seatKeep{Build: l.Build, icon: iconTypes[lowerExt(a.Icon)] && l.Files[(&url.URL{Path: a.Icon}).EscapedPath()] != ""}
+			} else if errors.Is(err, errKeepLarge) {
+				read(a.ID)
 			}
 		}
 		apps = append(apps, sa)
@@ -247,9 +266,11 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (
 		}
 		if a.Keep.Origin = rm.appOrigin(a.ID, host, via); a.Keep.Origin == "" {
 			apps[i].Keep = nil
+			continue
 		}
+		read(a.ID)
 	}
-	return apps, true
+	return apps, unread, true
 }
 
 // seatEdit serves a device that may change apps: the versions of the apps it
@@ -266,7 +287,7 @@ func (rm *remote) seatEdit(w http.ResponseWriter, r *http.Request, d *Device, p 
 	}
 	// The forwarded route runs with the owner's token. Check before dispatch
 	// and again in checkEditor while replacement is excluded.
-	if !d.Edit || !rm.attach(r, d, app) {
+	if !d.Edit || !rm.stillReaches(d, app) {
 		http.NotFound(w, r)
 		return
 	}
@@ -274,7 +295,7 @@ func (rm *remote) seatEdit(w http.ResponseWriter, r *http.Request, d *Device, p 
 	case m == http.MethodGet && (rest == "revisions" || strings.HasPrefix(rest, "revisions/")),
 		m == http.MethodPost && (rest == "restore" || rest == "copy"),
 		m == http.MethodPut && rest == "lock":
-		rm.asPerson(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, d)), true)
+		rm.asPerson(w, r.WithContext(fromDevice(r.Context(), d)), true)
 	default:
 		http.NotFound(w, r)
 	}

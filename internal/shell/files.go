@@ -2,16 +2,20 @@ package shell
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"github.com/matapao/ytre/internal/web"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -40,42 +44,88 @@ func confinedRoot(dir string) (*os.Root, error) {
 }
 
 func appFile(root *os.Root, rel string) (*os.File, error) {
-	if dotted(rel) {
+	if notServed(rel) {
 		return nil, fs.ErrPermission
 	}
 	return treeFile(root, rel)
 }
 
+// treePath says whether treeFile opens anything by rel: a path this system may
+// have, and no other reads as a longer one.
+func treePath(rel string) bool {
+	return fs.ValidPath(rel) && filepath.IsLocal(filepath.FromSlash(rel)) && !strings.Contains(rel, "\\")
+}
+
+// notServed says whether no address serves rel, or what it holds: an app has
+// the same files on each system, and Windows has no name with a colon.
+func notServed(rel string) bool { return dotted(rel) || !treePath(rel) || strings.Contains(rel, ":") }
+
+// walkFiles calls do with each folder and plain file under root, by its slash
+// path, a folder before what it holds. Links are left out, wherever they
+// lead, and so is anything else that isn't a plain file, and what a name that
+// leftOut says holds: notServed for an app's own files.
+func walkFiles(root *os.Root, leftOut func(name string) bool, do func(rel string, d fs.DirEntry) error) error {
+	return fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil || rel == ".":
+			return err
+		case d.IsDir() && leftOut(d.Name()):
+			return fs.SkipDir
+		case !d.IsDir() && (!d.Type().IsRegular() || leftOut(d.Name())):
+			return nil
+		}
+		return do(rel, d)
+	})
+}
+
+// treeFile opens rel, a plain file under root. Each folder on the way is
+// opened once, from the one above it, and is no link.
 func treeFile(root *os.Root, rel string) (*os.File, error) {
-	if !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\:") {
+	if !treePath(rel) {
 		return nil, fs.ErrPermission
 	}
-	var p string
-	var st fs.FileInfo
-	for part := range strings.SplitSeq(rel, "/") {
-		p = filepath.Join(p, part)
-		var err error
-		st, err = root.Lstat(p)
+	dir := root
+	defer func() {
+		if dir != root {
+			_ = dir.Close()
+		}
+	}()
+	for {
+		part, rest, more := strings.Cut(rel, "/")
+		st, err := dir.Lstat(part)
 		if err != nil {
 			return nil, err
 		}
-		if st.Mode()&os.ModeSymlink != 0 {
+		if !more {
+			if !st.Mode().IsRegular() {
+				return nil, fs.ErrPermission
+			}
+			f, err := dir.Open(part)
+			if err != nil {
+				return nil, err
+			}
+			now, err := f.Stat()
+			if err != nil || !os.SameFile(st, now) {
+				_ = f.Close()
+				return nil, fs.ErrPermission
+			}
+			return f, nil
+		}
+		if !st.IsDir() {
+			return nil, fs.ErrPermission
+		}
+		next, err := dir.OpenRoot(part)
+		if err != nil {
+			return nil, err
+		}
+		if dir != root {
+			_ = dir.Close()
+		}
+		dir, rel = next, rest
+		if now, err := dir.Stat("."); err != nil || !os.SameFile(st, now) {
 			return nil, fs.ErrPermission
 		}
 	}
-	if st == nil || !st.Mode().IsRegular() {
-		return nil, fs.ErrPermission
-	}
-	f, err := root.Open(p)
-	if err != nil {
-		return nil, err
-	}
-	now, err := f.Stat()
-	if err != nil || !os.SameFile(st, now) {
-		_ = f.Close()
-		return nil, fs.ErrPermission
-	}
-	return f, nil
 }
 
 // The user may choose the profile directory. Its credentials and grants
@@ -90,7 +140,7 @@ func readProfileFile(file string) ([]byte, error) {
 }
 
 func readAppFile(dir, rel string) ([]byte, error) {
-	if dotted(rel) {
+	if notServed(rel) {
 		return nil, fs.ErrPermission
 	}
 	return readConfined(dir, rel, -1)
@@ -188,7 +238,7 @@ func (s *shell) serveAppFile(w http.ResponseWriter, r *http.Request, id string) 
 		refuseChanged(w, r)
 		return
 	}
-	if sandboxed(app, "/apps/"+id+"/"+rel) {
+	if sandboxed(root, app, rel) {
 		var framers []string
 		if home, _ := r.Context().Value(framerKey{}).(string); home != "" {
 			framers = append(framers, home)
@@ -218,17 +268,67 @@ func atomicUpload(root *os.Root, p string, r io.Reader) error {
 
 var errUploadRevoked = errors.New("upload permission changed")
 
+// writing begins the name of each file this run of the program hasn't written
+// whole yet (uploadIf, writeAtomic). begun is such a name, of any run or of a
+// released version's upload. begunOwn is what released versions' other writers,
+// and internal/gates, name theirs: it goes for the shell's own folders alone, as
+// a file in an app's can have such a name.
+var (
+	writing  = ".writing-" + randID()[:8] + "-"
+	begun    = regexp.MustCompile(`^\.writing-([0-9a-f]{32}|[0-9a-f]{8}-.+)$`)
+	begunOwn = regexp.MustCompile(`^\.(log|reach-v1|rules|token|webapps-installation|[a-z0-9.-]+\.(creds|json|pem|revoked))-[0-9]+$`)
+)
+
+// withoutPath is err as an app's page is told it: what went wrong with a file, not
+// where the data folder is, which the log has.
+func withoutPath(err error) error {
+	var file *fs.PathError
+	if !errors.As(err, &file) {
+		return err
+	}
+	slog.Warn("an app's page was refused", "err", err)
+	return file.Err
+}
+
+// clearUploads removes what earlier runs hadn't written whole in the folders of
+// the apps. They can hold any number of files, so it runs while the shell
+// serves. What can't be read is left.
+func clearUploads(ctx context.Context, data string) {
+	for _, dir := range []string{"apps", "folders"} {
+		root, err := confinedRoot(filepath.Join(data, dir))
+		if err != nil {
+			continue
+		}
+		_ = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+			name := path.Base(rel)
+			switch {
+			case err != nil || rel == ".":
+			case d.IsDir() && dotted(name):
+				return fs.SkipDir
+			case d.Type().IsRegular() && begun.MatchString(name) && !strings.HasPrefix(name, writing):
+				if err := root.Remove(filepath.FromSlash(rel)); err != nil {
+					slog.Warn("could not remove what was half written", "err", err)
+				}
+			}
+			return ctx.Err()
+		})
+		_ = root.Close()
+	}
+}
+
 func uploadIf(root *os.Root, p string, r io.Reader, allowed func() bool) error {
 	if err := root.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return err
 	}
-	tmp := filepath.Join(filepath.Dir(p), ".writing-"+randID())
+	tmp := filepath.Join(filepath.Dir(p), writing+randID())
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(f, r)
-	if _, before := root.Lstat(p); err == nil && allowed == nil && errors.Is(before, fs.ErrNotExist) {
+	// A page can add many files to a folder, and a power cut takes only those
+	// it just added. What replaces a file could take that one with it.
+	if _, before := root.Lstat(p); err == nil && (allowed == nil || !errors.Is(before, fs.ErrNotExist)) {
 		err = f.Sync()
 	}
 	err = errors.Join(err, f.Close())

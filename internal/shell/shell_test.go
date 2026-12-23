@@ -435,13 +435,15 @@ func TestShellTurn(t *testing.T) {
 	ch := make(chan sse, 64)
 	go readEvents(res.Body, ch)
 	turnID, _ := next(t, ch, "turn").data["turn"].(string)
-	if s := next(t, ch, "session"); s.data["session"] != "sess-1" {
-		t.Fatalf("session: %v", s.data)
+	session, _ := next(t, ch, "session").data["session"].(string)
+	if !sessionName.MatchString(session) {
+		t.Fatalf("session: %q", session)
 	}
 	waitFile(t, filepath.Join(out, "ready"))
 	args := waitFile(t, filepath.Join(out, "args"))
-	// Its MCP server and its tools, beside the person's own config for the driver, which decides the rest.
-	for _, want := range []string{"--mcp-config", "--allowedTools\nmcp__webapps", "--append-system-prompt-file"} {
+	// Its MCP server and its tools, beside the person's own config for the driver, which decides the rest, and
+	// nothing from the folder, which the app writes.
+	for _, want := range []string{"--setting-sources\nuser\n", "--mcp-config", "--allowedTools\nmcp__webapps", "--append-system-prompt-file"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("args lack %q:\n%s", want, args)
 		}
@@ -451,7 +453,7 @@ func TestShellTurn(t *testing.T) {
 		t.Fatal("the fake's transport carries no token")
 	}
 	token, _ := strings.CutPrefix(tt.headers.Get("Authorization"), "Bearer ")
-	for _, not := range []string{"--strict-mcp-config", "--permission-mode", "--setting-sources", "--tools", token} {
+	for _, not := range []string{"--strict-mcp-config", "--permission-mode", "--tools", token} {
 		if strings.Contains(args, not) {
 			t.Fatalf("args have %q:\n%s", not, args)
 		}
@@ -550,7 +552,7 @@ func TestShellTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := next(t, ch, "done")
-	if done.data["ok"] != true || done.data["text"] != "All done" || done.data["session"] != "sess-1" {
+	if done.data["ok"] != true || done.data["text"] != "All done" || done.data["session"] != session {
 		t.Fatalf("done: %v", done.data)
 	}
 	if _, b := e.do("GET", "/shell/turns?app=demo", "", nil); !strings.Contains(b, `"endedAt"`) {

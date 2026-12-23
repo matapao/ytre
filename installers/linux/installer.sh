@@ -4,7 +4,7 @@
 #
 #   sh @FILE@-@FILE_VERSION@-linux-<arch>.run             install, step by step
 #   sh @FILE@-@FILE_VERSION@-linux-<arch>.run --yes       install with the defaults, asking nothing
-#   sh @FILE@-@FILE_VERSION@-linux-<arch>.run --dir DIR   install the program in DIR
+#   sh @FILE@-@FILE_VERSION@-linux-<arch>.run --dir DIR   install the program in DIR, where the next installer finds it
 #   sh @FILE@-@FILE_VERSION@-linux-<arch>.run --uninstall remove it again
 set -eu
 
@@ -14,7 +14,6 @@ NAME="@NAME@"
 PROGRAM="@PROGRAM@"
 WINDOW="@WINDOW@" # the launcher, which opens it
 SCHEME="@SCHEME@"
-OPEN="@OPEN@"
 CARRIES="@CARRIES@" # the app an app's own installer carries, or nothing
 # Whichever installer it is, $NAME is installed in one place, so an installer updates the one already there.
 DIR="$HOME/.local/opt/$PROGRAM"
@@ -27,6 +26,7 @@ MIME="$MIME_DIR/packages/$PROGRAM.xml"
 DATA="${XDG_CONFIG_HOME:-$HOME/.config}/@DATA@"
 
 YES=0
+CHOSEN="" # the folder was given
 MODE=do_install
 [ "$(basename "$0")" = uninstall.sh ] && MODE=do_uninstall
 while [ $# -gt 0 ]; do
@@ -35,9 +35,9 @@ while [ $# -gt 0 ]; do
 	-y | --yes) YES=1 ;;
 	--dir)
 		[ "$#" -gt 1 ] && [ -n "$2" ] || { echo "A folder is required after --dir." >&2; exit 2; }
-		DIR="$2"; shift ;;
+		DIR="$2" CHOSEN=1; shift ;;
 	--dir=) echo "A folder is required after --dir." >&2; exit 2 ;;
-	--dir=*) DIR="${1#--dir=}" ;;
+	--dir=*) DIR="${1#--dir=}" CHOSEN=1 ;;
 	-h | --help) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 0 ;;
 	*) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
 	esac
@@ -78,7 +78,7 @@ desktop_quote() {
 # the launcher's, or the program's of a version before the launcher.
 own_desktop() {
 	[ -f "$DESKTOP" ] && [ ! -L "$DESKTOP" ] || return 1
-	EXPECTED="Exec=$(desktop_quote "$DIR/$WINDOW") $OPEN %u" EARLIER="Exec=$(desktop_quote "$DIR/$PROGRAM") $OPEN %u" awk '
+	EXPECTED="Exec=$(desktop_quote "$DIR/$WINDOW") open %u" EARLIER="Exec=$(desktop_quote "$DIR/$PROGRAM") open %u" awk '
 		{ sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
 		/^\[/ { main = ($0 == "[Desktop Entry]"); sections += main }
 		main && /^Exec[[:space:]]*=/ { commands++; if ($0 == ENVIRON["EXPECTED"] || $0 == ENVIRON["EARLIER"]) matches++ }
@@ -105,9 +105,19 @@ own_mime() {
 
 fail() { echo "$*" >&2; exit 1; }
 
+# The folder it is installed in: where the command's link leads, if the receipt there says so too.
+installed_in() {
+	at="$(readlink "$LINK")" || return 1
+	at="${at%"/$PROGRAM"}"
+	[ -f "$at/.webapps-install" ] && [ "$(cat "$at/.webapps-install")" = "$at" ] && printf '%s\n' "$at"
+}
+
 check_menu() {
 	if [ -e "$LINK" ] || [ -L "$LINK" ]; then
-		[ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$DIR/$PROGRAM" ] || fail "Another program already uses $LINK."
+		if [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" != "$DIR/$PROGRAM" ]; then
+			if at="$(installed_in)"; then fail "$NAME is installed in $at. Choose that folder to update it, or uninstall it first."; fi
+			fail "Another program already uses $LINK."
+		fi
 	fi
 	if [ -L "$DESKTOP" ] || [ -L "$MIME" ] ||
 		{ [ -e "$DESKTOP" ] && ! own_desktop; } ||
@@ -116,9 +126,15 @@ check_menu() {
 	fi
 }
 
-# Installer-owned destinations only. Never follow a launcher to choose the root.
+# Installer-owned destinations only: an empty folder, or one with a receipt that names it.
 check_root() {
-	case "$DIR" in /*) ;; *) DIR="$PWD/$DIR" ;; esac
+	# A path that was typed here, or given as --dir=~/..., has been read by no shell.
+	case "$DIR" in
+	/*) ;;
+	\~/*) DIR="$HOME/${DIR#??}" ;;
+	\~*) fail "Write the folder's whole path in place of $DIR." ;;
+	*) DIR="$PWD/$DIR" ;;
+	esac
 	case "$DIR" in *'
 '*) fail "Pick a folder without line breaks." ;; esac
 	[ ! -L "$DIR" ] || fail "The installation folder is a link."
@@ -275,7 +291,7 @@ do_uninstall() {
 	check_root
 	if [ -d "$DIR" ]; then lock_install; fi
 	if [ ! -f "$DIR/.webapps-install" ]; then
-		echo "$NAME isn't installed for this user (nothing at $DIR or $DESKTOP)."
+		echo "$NAME isn't installed in $DIR."
 		exit 0
 	fi
 	echo "This removes:"
@@ -368,7 +384,7 @@ Type=Application
 Version=1.0
 Name=${menu_name:-$NAME}
 Comment=Open your web apps on this computer
-Exec=$(desktop_quote "$DIR/$WINDOW") $OPEN %u
+Exec=$(desktop_quote "$DIR/$WINDOW") open %u
 Icon=$DIR/icon.png
 Terminal=false
 Categories=Utility;
@@ -417,6 +433,7 @@ EOF_DESKTOP
 	echo "To uninstall: sh \"$DIR/uninstall.sh\" --uninstall"
 }
 
+if [ -z "$CHOSEN" ] && at="$(installed_in)"; then DIR="$at"; fi
 if [ "$MODE" = do_install ]; then do_install; else do_uninstall; fi
 exit 0
 __PAYLOAD__

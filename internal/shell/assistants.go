@@ -530,7 +530,7 @@ func (s *shell) appArg(args map[string]any) (AppInfo, *mcp.CallToolResult) {
 // inApp is p as a path in an app's folder, or why it isn't one.
 func inApp(p string) (string, error) {
 	clean := filepath.ToSlash(p)
-	if !fs.ValidPath(clean) || dotted(clean) || strings.ContainsAny(clean, "\\:\x00") || !filepath.IsLocal(p) {
+	if notServed(clean) || strings.Contains(clean, "\x00") || strings.Count(clean, "/") >= maxAppDepth {
 		return "", fmt.Errorf("%q is no file's path in the app", p)
 	}
 	return filepath.FromSlash(clean), nil
@@ -568,18 +568,19 @@ func (s *shell) readAppTool(args map[string]any) *mcp.CallToolResult {
 	}
 	defer func() { _ = root.Close() }()
 	var out strings.Builder
-	_ = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err == nil && rel != "." && strings.HasPrefix(d.Name(), ".") && d.IsDir() {
-			return filepath.SkipDir
+	err = walkFiles(root, notServed, func(rel string, d fs.DirEntry) error {
+		if d.IsDir() {
+			return nil
 		}
-		if err != nil || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".") {
-			return nil //nolint:nilerr // what can't be read isn't listed
-		}
-		if info, err := d.Info(); err == nil {
+		info, err := d.Info()
+		if err == nil {
 			fmt.Fprintf(&out, "%s (%d bytes)\n", rel, info.Size())
 		}
-		return nil
+		return err
 	})
+	if err != nil {
+		return errorResult("App files unavailable.")
+	}
 	return textResult(out.String())
 }
 
@@ -620,16 +621,7 @@ func (s *shell) deployTool(editor appEditor, who string, args map[string]any) *m
 		said.What = "changedOnly"
 	}
 	save := func() (AppInfo, string, error) {
-		message := who + ": " + note
-		app, rev, err := s.deploy(editor, id, made, files, remove, message)
-		// Wait outside the turn and revision locks, then repeat all identity,
-		// installation, fingerprint and permission checks before publishing.
-		var change *networkChange
-		if errors.As(err, &change) && editor.local != nil && editor.local.review != nil && editor.local.review(change) {
-			editor.approved = change
-			return s.deploy(editor, id, made, files, remove, message)
-		}
-		return app, rev, err
+		return s.deployReviewed(editor, id, made, files, remove, who+": "+note)
 	}
 	if local := editor.local; local != nil {
 		if made && !slices.ContainsFunc(files, func(f deployFile) bool { return f.Path == "index.html" && strings.TrimSpace(f.Text) != "" }) {
@@ -696,10 +688,36 @@ func editAppFiles(tmp string, files []deployFile, remove []string) error {
 	return nil
 }
 
+// deployReviewed is deploy, and once more when all it lacked was the person's
+// word for new addresses and they gave it in the turn's conversation.
+func (s *shell) deployReviewed(editor appEditor, id string, made bool, files []deployFile, remove []string, message string) (AppInfo, string, error) {
+	app, rev, err := s.deploy(editor, id, made, files, remove, message)
+	// Wait outside the turn and revision locks, then repeat all identity,
+	// installation, fingerprint and permission checks before publishing.
+	var change *networkChange
+	if errors.As(err, &change) && editor.local != nil && editor.local.review != nil && editor.local.review(change) {
+		editor.approved = change
+		return s.deploy(editor, id, made, files, remove, message)
+	}
+	return app, rev, err
+}
+
 // deploy writes files to app id and removes remove, as one new revision:
 // all of it, or nothing when the app it makes isn't one, or reaches outside
 // the computer otherwise than it did.
 func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFile, remove []string, message string) (AppInfo, string, error) {
+	if editor.chat != "" {
+		var n uint64
+		if !made { // the app is copied to change it
+			n = versionSize(s.data, head(s.data, id))
+		}
+		for _, f := range files {
+			n += uint64(len(f.Text))
+		}
+		if err := s.room(s.data, n); err != nil {
+			return AppInfo{}, "", err
+		}
+	}
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	local := editor.local
@@ -733,7 +751,7 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 			}
 		}
 	}
-	work, err := os.MkdirTemp(s.data, ".deploying-")
+	work, err := aside(s.data)
 	if err != nil {
 		return AppInfo{}, "", err
 	}
@@ -780,8 +798,8 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 		return fail(fmt.Errorf("its app.json: %w", err))
 	case after.ID != id:
 		return fail(fmt.Errorf("app.json's id stays %q", id))
-	case after.Editable != nil && !*after.Editable:
-		return fail(errMakerLocked)
+	case after.byMaker():
+		return fail(errNoMakerLock)
 	case editor.approved != nil && (editor.approved.app != id || editor.approved.manifest != after.manifestSum):
 		return fail(errNewReach)
 	case !sameReach(before, after):
@@ -825,7 +843,7 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 		previous = *a
 	}
 	if !made {
-		if _, err := commitLocked(s.data, id, "Before deployment"); err != nil {
+		if _, err := commitLocked(s.data, id, "As it was"); err != nil {
 			return fail(err)
 		}
 	}
@@ -870,6 +888,7 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 		s.retirePageChannels(after)
 	}
 	s.published(id, rev, nil)
+	s.declareOperations(after)
 	if local != nil && rev != "" {
 		local.savedApp, local.savedBuild = id, s.appAccess(id).build
 		delete(local.seen, id)
@@ -954,6 +973,9 @@ func (s *shell) restoreTool(chatID, who string, args map[string]any) *mcp.CallTo
 	}
 	if metaOf(s.data, app.ID).Locked {
 		return errorResult("%s", errLocked.Error())
+	}
+	if err := s.room(s.data, versionSize(s.data, str(args, "revision"))); err != nil {
+		return errorResult("%s", err.Error())
 	}
 	s.turns.mu.Lock()
 	if s.turns.makingLocked(app.ID) {

@@ -47,7 +47,8 @@ test("a wrapped room handles arbitrary chunk boundaries and sends ordered, bound
   stream.enqueue(incoming.slice(7));
   assert.deepEqual(await received, { from: 5, channel: 3, droppable: true, bytes: Uint8Array.of(4, 7) });
 
-  for (let i = 0; i < 129; i++) room.sendBytes(Uint8Array.of(i));
+  room.room = "r"; // as once joined: a page in no room sends no bytes
+  for (let i = 0; i < 129; i++) assert.ok(room.sendBytes(Uint8Array.of(i)));
   await next.promise;
   assert.equal(posts[0].length, 128 * 9);
   assert.deepEqual(posts[1], frame(2, [0, 0, 0, 128]));

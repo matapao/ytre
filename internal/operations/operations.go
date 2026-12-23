@@ -128,6 +128,9 @@ func (op *Operation) check() error {
 		raw  json.RawMessage
 		dst  **Schema
 	}{{"inputSchema", op.InputSchema, &op.input}, {"outputSchema", op.OutputSchema, &op.output}} {
+		if len(s.raw) == 0 {
+			return fmt.Errorf("%s: required", s.name)
+		}
 		if *s.dst, err = Compile(s.raw); err != nil {
 			return fmt.Errorf("%s%w", s.name, err)
 		}

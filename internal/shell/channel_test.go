@@ -67,7 +67,7 @@ func newWrappedRemote(t *testing.T) *remoteEnv {
 	checkHubOperation(t, err)
 
 	// The scoped host must have no second listener.
-	checkHubOperation(t, rm.nc.FlushTimeout(5*time.Second))
+	checkHubOperation(t, rm.hub[0].FlushTimeout(5*time.Second))
 	gw := h.connect(t, "gateway")
 	data, _, _ := transport.DataSubjects(conf.Host)
 	_, err = gw.Request(data, []byte("test"), 2*time.Second)

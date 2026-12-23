@@ -30,12 +30,19 @@ read only as far as you need.
 | [internal/hubconfig](internal/hubconfig/README.md), [deploy](deploy/README.md) | What each service may say on a hub, and how to set one up |
 | [internal/jsonutil](internal/jsonutil/README.md), [internal/textutil](internal/textutil/README.md) | Strict JSON, and short text for display |
 | [installers](installers/README.md), [installers/launcher](installers/launcher/README.md), [installers/device](installers/device/README.md) | What people download, the program they open it with, and the browser of a device without a person |
+| [.github/workflows](.github/workflows/README.md) | What GitHub checks and builds with each change |
+
+Three tests at the root hold for all of it. [principles_test.go](principles_test.go) finds a folder nobody describes, a
+link out of the repository and a connection opened past indre's guards. [kinds_test.go](kinds_test.go) finds a driver
+named outside `internal/drivers`, and a user agent that is read. [programs_test.go](programs_test.go) lists the few
+places where a program is started.
 
 ## Guides
 
 - [Using ytre](guides/using.md): install it, decide what an app may reach, connect a phone, integrate AI
 - [Building an app](guides/building-an-app.md)
 - [Making a distribution](guides/making-a-distribution.md)
+- [Making a release](guides/making-a-release.md)
 - [Running a hub](guides/running-a-hub.md)
 
 ## Run from source

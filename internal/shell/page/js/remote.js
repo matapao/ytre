@@ -7,7 +7,7 @@
 // one-time code (as a QR and as letters). What the shell has is pushed here as
 // it changes (one event stream), never asked for again.
 import { api, errorMessage, errorStatus, fromBase64, installationsOf, listIn, objectOf, stream } from "./api.js";
-import { byId as $, download, h, icon, refreshTimes, timeEl, grantButtons, appLabel } from "./dom.js";
+import { byId as $, download, h, holdPlace, icon, refreshTimes, timeEl, grantButtons, appLabel } from "./dom.js";
 import { icons } from "./icons.js";
 import { opening, show } from "./menu.js";
 import { qrImage } from "./qr.js";
@@ -120,6 +120,9 @@ function confirmation(label, name, dataset, approve, decline) {
     });
     return h("span", { class: "remote-device-actions" }, code, h("button", { type: "button", class: "button primary", text: w("remoteApprove"), "aria-label": w("remoteApprove") + " " + name, onclick: submit }), h("button", { type: "button", class: "button", text: w("remoteDecline"), "aria-label": w("remoteDecline") + " " + name, onclick: decline }));
 }
+/** Which row is whose, for holdPlace. A request is told from the next one of the same device or chat, so that a refresh
+ *  never moves a code or the keyboard to another request. */
+const rowOf = (id, approved, revision) => approved ? id : id + ":" + revision;
 /** What the chat may do: change the apps chosen, and make new ones. Taking part in turns, it uses what each turn was given. */
 function chatApps(a, apps) {
     if (!a.approved && !a.asked)
@@ -144,8 +147,8 @@ function chatApps(a, apps) {
         saving.delete(a.id);
         render(last);
     };
-    return h("div", { class: "conn-use", role: "group", "aria-label": a.label + " · " + w("aiManage") }, h("p", { class: "muted small", text: w("aiManage") }), grantButtons(apps, manage, (next) => void change({ manage: next }), busy), h("button", { type: "button", class: "conn-chip", disabled: busy, "aria-pressed": String(create),
-        text: w("aiCreate"), onclick: () => void change({ create: !create }) }), h("button", { type: "button", class: "conn-chip", disabled: busy, "aria-pressed": String(turns),
+    return h("div", { class: "conn-use", role: "group", "aria-label": a.label + " · " + w("aiManage") }, h("p", { class: "muted small", text: w("aiManage") }), grantButtons(apps, manage, (next) => void change({ manage: next }), busy), h("button", { type: "button", class: "conn-chip", "aria-disabled": busy && "true", "aria-pressed": String(create),
+        text: w("aiCreate"), onclick: () => void change({ create: !create }) }), h("button", { type: "button", class: "conn-chip", "aria-disabled": busy && "true", "aria-pressed": String(turns),
         text: w("aiTurns"), onclick: () => void change({ turns: !turns }) }), h("p", { class: "muted small", text: w("aiTurnsAbout") }));
 }
 function assistantRow(a, apps) {
@@ -157,7 +160,7 @@ function assistantRow(a, apps) {
         status = [w("aiEnterCode")];
     else
         status = [w("aiNotUsed")];
-    return h("li", { class: "remote-device" + (!a.approved && a.asked ? " waiting" : ""), dataset: { row: "ai:" + a.id + ":" + a.version } }, h("span", { class: "remote-device-text" }, h("strong", { text: a.label, title: a.client ?? "" }), h("span", { class: "muted small remote-device-status" }, status), chatApps(a, apps)), !a.approved && a.asked
+    return h("li", { class: "remote-device" + (!a.approved && a.asked ? " waiting" : ""), dataset: { row: rowOf("ai:" + a.id, a.approved, a.version) } }, h("span", { class: "remote-device-text" }, h("strong", { text: a.label, title: a.client ?? "" }), h("span", { class: "muted small remote-device-status" }, status), chatApps(a, apps)), !a.approved && a.asked
         ? confirmation("aiCodeLabel", a.label, { key: "ai:" + a.id + ":" + a.version }, (code) => void act(path + "/approve", "POST", { code, version: a.version, ...drafts.get(a.id) }), () => void act(path, "DELETE"))
         : h("span", { class: "remote-device-actions" }, h("button", { type: "button", class: "button", text: w("aiRemove"), "aria-label": w("aiRemove") + " " + a.label, onclick: () => void act(path, "DELETE") })));
 }
@@ -238,6 +241,8 @@ async function act(path, method, body, report = showError) {
     }
 }
 let step = null;
+/** Gives the keyboard back to the list as the dialog closes: what opened it may have been drawn anew meanwhile. */
+let giveBack;
 function guestWay(r) {
     return !!(r.on || (r.direct && r.directTLS));
 }
@@ -405,7 +410,7 @@ function showStep(next, changed = false) {
             }
             catch (err) {
                 if (step === next)
-                    fail(errorMessage(err));
+                    fail(refused(err));
             }
             finally {
                 again.disabled = false;
@@ -468,7 +473,7 @@ function showStep(next, changed = false) {
                 if (editing) {
                     if ("guestView" in scope)
                         return fail(w("scopeChanged"));
-                    await api("/shell/remote/devices/" + encodeURIComponent(editing.id), { method: "PUT", body: { ...scope, revision: editing.revision } });
+                    await api("/shell/remote/devices/" + encodeURIComponent(editing.id), { method: "PUT", body: { ...among(apps, scope), revision: editing.revision } });
                     if (step === next)
                         showStep(null);
                 }
@@ -481,7 +486,7 @@ function showStep(next, changed = false) {
             }
             catch (err) {
                 if (step === next)
-                    fail(errorMessage(err));
+                    fail(refused(err));
             }
             finally {
                 save.disabled = false;
@@ -499,9 +504,16 @@ function showStep(next, changed = false) {
         ];
     }
     dialog.replaceChildren(h("div", { class: "device-dialog-body" }, ...body));
-    if (!dialog.open)
+    if (!dialog.open) {
+        giveBack = holdPlace($("remote-devices"));
         dialog.showModal();
+    }
     (dialog.querySelector("input.remote-confirm") ?? $("device-dialog-title")).focus();
+}
+const refused = (err) => errorStatus(err) === 413 ? w("scopeKeepLarge") : errorMessage(err);
+/** What the person chose, with the installations they chose it among. */
+function among(apps, scope) {
+    return { ...scope, installations: installationsOf(apps, [...scope.apps, ...scope.serve, ...scope.keep]) };
 }
 async function requestCode(scope, apps) {
     const guest = "guestView" in scope;
@@ -509,7 +521,7 @@ async function requestCode(scope, apps) {
         throw new Error(w("guestUnavailable"));
     if (guest && !guestWay(last))
         throw new Error(w("guestTLS"));
-    const body = guest ? { guestView: scope.guestView } : { ...scope, installations: installationsOf(apps, scope.apps) };
+    const body = guest ? { guestView: scope.guestView } : among(apps, scope);
     const got = objectOf(await api("/shell/remote/code", { method: "POST", body }));
     if (!got)
         return null;
@@ -606,7 +618,7 @@ function deviceRow(d) {
         status = [w("remoteSeen"), " ", timeEl(d.seen)];
     else
         status = [w("remoteNotSeen")];
-    return h("li", { class: "remote-device" + (d.approved ? "" : " waiting") + (d.connected ? " live" : ""), dataset: { row: d.id + ":" + d.revision } }, h("span", { class: "remote-device-text" }, h("strong", { text: nameOf(d) }), h("span", { class: "muted small", text: deviceSummary(d) }), h("span", { class: "muted small remote-device-status" }, status)), d.approved
+    return h("li", { class: "remote-device" + (d.approved ? "" : " waiting") + (d.connected ? " live" : ""), dataset: { row: rowOf(d.id, d.approved, d.revision) } }, h("span", { class: "remote-device-text" }, h("strong", { text: nameOf(d) }), h("span", { class: "muted small", text: deviceSummary(d) }), h("span", { class: "muted small remote-device-status" }, status)), d.approved
         ? h("span", { class: "remote-device-actions" }, !d.guestView && !d.manage && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }), h("button", { type: "button", class: "button", text: w("remoteForget"), "aria-label": w("remoteForget") + " · " + deviceLabel(d),
             onclick: () => void act(path, "DELETE", { revision: d.revision }) }))
         : decide(d));
@@ -754,18 +766,7 @@ function render(r) {
     }
     last = r;
     // A code the person is typing stays as it is, and what has the keyboard keeps it, whatever comes.
-    const typed = new Map();
-    for (const el of document.querySelectorAll("input.remote-confirm")) {
-        if (el.value)
-            typed.set(keyOf(el), el.value);
-    }
-    const active = document.activeElement;
-    const region = active?.closest("#remote-menu, #remote-devices, #remote-ai");
-    const focused = region && active instanceof HTMLElement ? keyOf(active) : "";
-    for (const el of document.querySelectorAll("#remote-ai input")) {
-        if (el.value)
-            typed.set(keyOf(el), el.value);
-    }
+    const back = holdPlace($("remote-menu"), $("remote-devices"), $("remote-ai"), $("device-dialog"));
     renderStatus(r);
     renderMenu(r);
     for (const tell of listeners)
@@ -827,25 +828,7 @@ function render(r) {
     }
     else if ((appsChanged || guestChanged) && step?.kind === "add")
         showStep({ kind: "add" }, true);
-    for (const el of document.querySelectorAll("input.remote-confirm, #remote-ai input"))
-        el.value = typed.get(keyOf(el)) ?? "";
-    if (region && focused && !step) {
-        const controls = region.querySelectorAll("input, button:enabled, a, summary, h3[tabindex]");
-        const next = [...controls].find(el => keyOf(el) === focused);
-        const fallback = region.id === "remote-menu" ? $("to-remote")
-            : region.id === "remote-devices" ? $("remote-add") : region.querySelector("h3");
-        (next ?? fallback)?.focus();
-        if (next instanceof HTMLInputElement && active instanceof HTMLInputElement && active.selectionStart !== null) {
-            next.setSelectionRange(active.selectionStart, active.selectionEnd, active.selectionDirection ?? undefined);
-        }
-    }
-}
-/** A refresh must never move a code or a focused approval to another request. */
-function keyOf(el) {
-    const where = el.closest("#remote-menu") ? "menu:" : el.closest("#device-dialog") ? "dialog:" : "page:";
-    if (el instanceof HTMLInputElement)
-        return where + (el.dataset["key"] ?? "device:" + el.dataset["device"]);
-    return JSON.stringify([el.closest("[data-row]")?.dataset.row, el.tagName, el.className, el.textContent]);
+    back((box) => box.id === "remote-menu" ? $("to-remote") : box.id === "remote-devices" ? $("remote-add") : box.querySelector("h3"));
 }
 /** Hears the shell's other devices while the page shows; again a moment after the stream breaks. */
 async function listen() {
@@ -895,8 +878,10 @@ export function setupRemote(managing) {
     $("remote-add").addEventListener("click", addDevice);
     const dialog = $("device-dialog", HTMLDialogElement);
     dialog.addEventListener("close", () => {
-        if (!dialog.open)
-            step = null;
+        if (dialog.open)
+            return;
+        step = null;
+        giveBack?.(() => $("remote-add"));
     });
     $("remote-status").setAttribute("aria-live", "polite");
     $("remote-on").addEventListener("change", (e) => void switchHub(e.target.checked));

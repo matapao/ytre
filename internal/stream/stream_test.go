@@ -2,8 +2,10 @@ package stream
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -111,9 +113,10 @@ func TestDeadline(t *testing.T) {
 }
 
 // Messages arrive in order across batches, a POST for another binding or out
-// of turn is refused, and a page silent for two pings is gone.
+// of turn is refused, a frame is at most what the server sets, and a page
+// silent for two pings is gone.
 func TestConn(t *testing.T) {
-	var s Set
+	s := Set{MaxFrame: 16}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 	req.Header.Set("Accept", "application/octet-stream")
@@ -124,8 +127,13 @@ func TestConn(t *testing.T) {
 	key := rec.Body.Bytes()[5:21]
 	post := func(n uint32, binding string, body []byte, want int) {
 		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if want != 204 {
+			cancel() // what is refused waits for no reader
+		}
 		b := append(binary.BigEndian.AppendUint32(bytes.Clone(key), n), body...)
-		r := httptest.NewRequestWithContext(t.Context(), "POST", "/", bytes.NewReader(b))
+		r := httptest.NewRequestWithContext(ctx, "POST", "/", bytes.NewReader(b))
 		r.Header.Set("Content-Type", "application/octet-stream")
 		w := httptest.NewRecorder()
 		done := make(chan struct{})
@@ -149,8 +157,12 @@ func TestConn(t *testing.T) {
 	post(1, "device", msg, 409)
 	post(0, "device", append(record(4, nil), msg...), 204)
 	post(1, "device", msg, 204)
+	post(2, "device", record(2, make([]byte, 17)), 400)
 	if err := c.Write(t.Context(), websocket.MessageBinary, []byte{1, 2}); err != nil {
 		t.Fatal(err)
+	}
+	if err := c.Write(t.Context(), websocket.MessageBinary, make([]byte, 19)); !errors.Is(err, io.ErrShortBuffer) {
+		t.Fatalf("wrote a frame over the largest: %v", err)
 	}
 	for range 2 {
 		if err := c.Ping(t.Context()); err != nil {

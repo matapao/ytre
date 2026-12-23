@@ -38,7 +38,7 @@ type browserRequest struct {
 	Code    string `json:"code"`
 	Pending string `json:"pending"`
 	Browser string `json:"browser"`
-	Window  bool   `json:"window"` // with approve: the launcher's window pairs itself, for the app installed from it
+	Window  bool   `json:"window"` // with approve, the launcher's window pairs itself, for the app installed from it; with start, that app starts over
 }
 
 // The comparison code goes from the new window to an authenticated one.
@@ -118,7 +118,7 @@ func (s *shell) localBrowser(next http.Handler) http.Handler {
 			}
 		}
 		lockedReply(w, &s.launches.mu, func() (int, any) {
-			return s.browserReply(req, time.Now())
+			return s.browserReply(req, wallNow())
 		})
 	})
 }
@@ -176,9 +176,9 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 		}
 		return 401, nil
 	case "start":
-		// A browser that starts over may be the installed app, its key gone:
-		// the launcher opens its own window next, which pairs it again.
-		if !s.forgetWindow(file) {
+		// The installed app starts over once its key is gone: the launcher opens
+		// its own window next, which pairs it again.
+		if r.Window && !s.forgetWindow(file) {
 			return 500, nil
 		}
 		return l.newBrowserPair(now)
@@ -204,12 +204,8 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 	if len(l.tickets) >= 32 {
 		return 429, nil
 	}
-	var grants []browserGrant
-	raw, err := readStored(file, 8192)
-	if err == nil {
-		err = jsonutil.Decode(raw, &grants)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	grants, err := browserGrants(file)
+	if err != nil {
 		return 500, nil
 	}
 	grants = slices.DeleteFunc(grants, func(g browserGrant) bool { return !g.Until.After(now) })
@@ -229,12 +225,13 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 			return 401, nil
 		}
 	} else {
-		if len(grants) >= 32 {
-			return 429, nil
-		}
 		grant := browserGrant{Digest: digest, Until: now.Add(90 * 24 * time.Hour)}
 		if l.pending[pair].window {
+			grants = withoutWindow(grants) // the new pairing takes its place
 			grant.Window = launchMAC(s.token, s.data, "window", digest)
+		}
+		if len(grants) >= 32 {
+			return 429, nil
 		}
 		grants = append(grants, grant)
 		b, err := json.Marshal(grants)
@@ -248,18 +245,27 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 	return 200, result
 }
 
+// browserGrants are the browsers in file, those whose time is out too. There
+// are none before the first is paired.
+func browserGrants(file string) (grants []browserGrant, err error) {
+	raw, err := readStored(file, 8192)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err == nil {
+		err = jsonutil.Decode(raw, &grants)
+	}
+	return grants, err
+}
+
 // forgetWindow ends the pairing of the launcher's window (windowSignsIn), of
 // which there is one at most.
 func (s *shell) forgetWindow(file string) bool {
-	raw, err := readStored(file, 8192)
-	if errors.Is(err, fs.ErrNotExist) {
-		return true
-	}
-	var grants []browserGrant
-	if err != nil || jsonutil.Decode(raw, &grants) != nil {
+	grants, err := browserGrants(file)
+	if err != nil {
 		return false
 	}
-	kept := slices.DeleteFunc(slices.Clone(grants), func(g browserGrant) bool { return g.Window != "" })
+	kept := withoutWindow(slices.Clone(grants))
 	if len(kept) == len(grants) {
 		return true
 	}
@@ -267,15 +273,15 @@ func (s *shell) forgetWindow(file string) bool {
 	return err == nil && writeStored(file, b) == nil
 }
 
+func withoutWindow(grants []browserGrant) []browserGrant {
+	return slices.DeleteFunc(grants, func(g browserGrant) bool { return g.Window != "" })
+}
+
 // windowSignsIn says whether the app installed from the launcher's window can
 // sign in to data's shell at now: its pairing holds, and is of this token.
 func windowSignsIn(data, token string, now time.Time) bool {
-	raw, err := readStored(filepath.Join(data, "browsers.json"), 8192)
-	var grants []browserGrant
-	if err != nil || jsonutil.Decode(raw, &grants) != nil {
-		return false
-	}
-	return slices.ContainsFunc(grants, func(g browserGrant) bool {
+	grants, err := browserGrants(filepath.Join(data, "browsers.json"))
+	return err == nil && slices.ContainsFunc(grants, func(g browserGrant) bool {
 		want := launchMAC(token, data, "window", g.Digest)
 		return want != "" && g.Until.After(now) && subtle.ConstantTimeCompare([]byte(g.Window), []byte(want)) == 1
 	})

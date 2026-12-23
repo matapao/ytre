@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -48,7 +49,13 @@ class Host {
     this.sent.push(m);
     this.#waiter?.();
   }
+  // close is the page's, which a browser lets use these codes only.
   close(code = 1000, reason = "") {
+    if (code !== 1000 && !(code >= 3000 && code <= 4999)) throw new DOMException(`close(${code})`, "InvalidAccessError");
+    this.gone(code, reason);
+  }
+  // gone ends the connection from the other side, or between the two.
+  gone(code = 1006, reason = "") {
     if (this.closed) return;
     this.closed = { code, reason };
     queueMicrotask(() => this.onclose?.({ code, reason }));
@@ -153,6 +160,7 @@ async function took(host, n) {
 }
 const answered = structuredContent => JSON.stringify({ jsonrpc: "2.0", id: 1, result: { resultType: "complete", content: [], structuredContent } });
 
+const settled = () => new Promise(resolve => setImmediate(resolve));
 const nextSocket = () => new Promise(resolve => { socketWaiter = s => { socketWaiter = null; resolve(s); }; });
 
 const tools = [
@@ -180,9 +188,11 @@ test("a call is checked, sent as one tools/call request, and its result checked"
   const host = await connect();
   await assert.rejects(call("add", { title: "" }), e => e instanceof OperationError && e.code === "invalid");
 
-  const result = call("add", { title: "milk" });
+  const { signal } = new AbortController();
+  const result = call("add", { title: "milk" }, { signal });
   const m = await took(host, 2);
   assert.equal(m.h.n, 1);
+  assert.equal(getEventListeners(signal, "abort").length, 1);
   assert.ok(!dec.decode(m.sealed).includes("milk"));
   assert.equal(m.h.name, "demo.add");
   assert.equal(m.h.version, "2026-07-28");
@@ -195,6 +205,7 @@ test("a call is checked, sent as one tools/call request, and its result checked"
   assert.equal(req.params._meta["io.modelcontextprotocol/protocolVersion"], "2026-07-28");
   host.deliver({ n: 3, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({ count: 2 })));
   assert.deepEqual(await result, { count: 2 });
+  assert.equal(getEventListeners(signal, "abort").length, 0, "a signal that outlives the call keeps it");
 
   // A result that doesn't match the output schema, a failure and an error.
   const bad = call("add", { title: "x", idempotencyKey: "k" });
@@ -227,6 +238,104 @@ test("a call to a page that can't seal goes as it is, and one that was sealed ta
   host.deliver({ n: 6, op: "taken", id: (await host.next("call")).h.id, key: "A".repeat(1538) });
   await assert.rejects(wrong, e => e instanceof Error);
   assert.equal((await host.next()).h.op, "cancel", "a request was sent under a key that is none");
+});
+
+test("a call its caller stops waiting for is cancelled", async t => {
+  t.after(end);
+  const host = await connect();
+  const stop = new AbortController();
+  const given = call("add", { title: "milk" }, { signal: stop.signal });
+  const { h } = await took(host, 2);
+  stop.abort();
+  await assert.rejects(given, e => e.code === "cancelled");
+  assert.equal((await host.next("cancel")).h.id, h.id);
+  await assert.rejects(call("add", { title: "milk" }, { signal: stop.signal }), e => e.code === "cancelled");
+});
+
+test("a call whose caller can't take its output is cancelled", async t => {
+  t.after(end);
+  const host = await connect();
+  const given = call("demo.copy", {}, { output() { throw new Error("full"); } });
+  const m = await took(host, 2);
+  host.deliver({ n: 3, op: "data", id: m.h.id, stream: "out" }, new Uint8Array(await m.peer.record("out", enc.encode("one"), false)));
+  await host.next("read");
+  assert.equal((await host.next("cancel")).h.id, m.h.id);
+  await assert.rejects(given, /full/);
+});
+
+test("a call ends in its time or when its caller says so, connected or not", async t => {
+  t.after(end);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const opened = nextSocket();
+  use("t0k3n", { WebSocket: Host });
+  const stop = new AbortController();
+  const late = call("demo.copy", {}, { timeout: 1000 }), left = call("demo.copy", {}, { signal: stop.signal });
+  const early = call("add", { title: "milk" });
+  const host = await opened;
+  await host.next("hello");
+  stop.abort();
+  await assert.rejects(left, e => e.code === "cancelled");
+  t.mock.timers.tick(1000);
+  await assert.rejects(late, e => e.code === "timeout");
+
+  host.deliver({ op: "welcome", session: "s1", got: 0 });
+  host.deliver({ n: 1, op: "declared" }, JSON.stringify(tools));
+  const first = await took(host, 2);
+  assert.equal(JSON.parse(dec.decode(first.body)).params.arguments.title, "milk");
+  host.deliver({ n: 3, op: "result", id: first.h.id }, await first.peer.seal("answer", answered({ count: 1 })));
+  assert.deepEqual(await early, { count: 1 });
+
+  const sent = call("demo.copy", {}, { timeout: 1000 });
+  const { h } = await host.next("call");
+  assert.equal(h.deadline, 1000);
+  t.mock.timers.tick(1000);
+  await assert.rejects(sent, e => e.code === "timeout");
+  assert.equal((await host.next("cancel")).h.id, h.id);
+  assert.deepEqual(host.sent.filter(m => m.h.op !== "ack"), [], "a call that was over was sent");
+
+  // Once it is answered, neither ends it: its output is taken first.
+  const quit = new AbortController(), asked = Promise.withResolvers(), taken = Promise.withResolvers();
+  const slow = call("demo.copy", {}, { timeout: 1000, signal: quit.signal, output() { asked.resolve(); return taken.promise; } });
+  const m = await took(host, 4);
+  host.deliver({ n: 5, op: "data", id: m.h.id, stream: "out" }, new Uint8Array(await m.peer.record("out", enc.encode("one"), true)));
+  await asked.promise;
+  host.deliver({ n: 6, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({})));
+  t.mock.timers.tick(1000);
+  quit.abort();
+  taken.resolve();
+  assert.deepEqual(await slow, {});
+});
+
+test("a page that ended its connection opens none for what was under way", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", () => ({}));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  const stop = await serving;
+  let more, over, pieces = 0;
+  const waits = new Promise(resolve => { more = resolve; }), closed = new Promise(resolve => { over = resolve; });
+  const input = (async function* () {
+    try {
+      for (; pieces < 9; pieces++) {
+        if (pieces) await waits;
+        yield new Uint8Array(3);
+      }
+    } finally {
+      over();
+    }
+  })();
+  const given = call("demo.copy", {}, { input });
+  await took(host, 3);
+  await host.next("data");
+  const opened = sockets.length;
+  stop();
+  end();
+  await assert.rejects(given, e => e.code === "cancelled");
+  more();
+  await closed;
+  assert.equal(pieces, 1, "its input was read on");
+  assert.equal(sockets.length, opened);
 });
 
 test("a page opens a sealed call and seals its answer and its streams", async t => {
@@ -299,7 +408,7 @@ test("a page serves an operation: input and output are checked, and a key's resu
   });
   const s = await host.next("serve");
   assert.deepEqual(s.h.names, ["add"]);
-  host.deliver({ n: 2, op: "serving", names: ["add"] });
+  host.deliver({ n: 2, op: "serving", names: ["add", ...Array(127).fill("a".repeat(63))] }); // as many as an app may declare
   await serving;
 
   // The request's id goes back as it came, past 2^53 and with spacing.
@@ -327,13 +436,59 @@ test("a page serves an operation: input and output are checked, and a key's resu
   assert.equal(seen.length, 1);
 });
 
-test("a lost connection resumes its session, and a new session loses its calls", async t => {
+test("a write that fails fails the call, also when its handler doesn't wait for it", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", async (_args, { write }) => {
+    write(enc.encode("one"));
+    write("two"); // not bytes
+    write(enc.encode("three"));
+    await settled();
+    return { copied: 3 };
+  });
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  host.deliver({ n: 3, op: "offer", id: "h1", name: "copy" });
+  await host.next("take");
+  host.deliver({ n: 4, op: "run", id: "h1", name: "demo.copy", streams: ["out"] },
+    JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "demo.copy", arguments: {} } }));
+  assert.equal(dec.decode((await host.next("data")).body), "one");
+  await host.next("end");
+  assert.equal(JSON.parse(dec.decode((await host.next("result")).body)).result.isError, true);
+});
+
+test("a page that no longer serves a call it took says so, and its caller hears that", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", () => ({}));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  const stop = await serving;
+  host.deliver({ n: 3, op: "offer", id: "h1", name: "copy" });
+  await host.next("take");
+  stop();
+  await host.next("serve");
+  host.deliver({ n: 4, op: "run", id: "h1", name: "demo.copy", streams: ["out"] },
+    JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "demo.copy", arguments: {} } }));
+  const { result } = JSON.parse(dec.decode((await host.next("result")).body));
+  assert.match(result.content[0].text, /no longer serves/);
+
+  // The output of such a call ends before any of it came.
+  const given = call("demo.copy", {}, { output() {} });
+  const m = await took(host, 5);
+  host.deliver({ n: 6, op: "end", id: m.h.id, stream: "out" });
+  host.deliver({ n: 7, op: "result", id: m.h.id }, await m.peer.seal("answer", JSON.stringify({ jsonrpc: "2.0", id: 1, result })));
+  await assert.rejects(given, e => e.message === result.content[0].text);
+});
+
+test("a lost connection resumes its session, and a new session loses the calls a page took", async t => {
   t.after(end);
   const host = await connect();
   const first = call("demo.copy", {});
   const m = await took(host, 2);
   const again = nextSocket();
-  host.close(1006);
+  host.gone();
   const second = await again;
   const hello = await second.next("hello");
   assert.deepEqual(hello.h, { op: "hello", token: "t0k3n", session: "s1", got: 2 });
@@ -344,14 +499,190 @@ test("a lost connection resumes its session, and a new session loses its calls",
   second.deliver({ n: 3, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({})));
   assert.deepEqual(await first, {});
 
+  // A new session knows neither call. The one no page took is made again.
   const lost = call("demo.copy", {});
-  await second.next("call");
+  await took(second, 4);
+  const kept = call("add", { title: "milk" });
+  const untaken = await second.next("call");
   const third = nextSocket();
-  second.close(1006);
+  second.gone();
   const s3 = await third;
   await s3.next("hello");
   s3.deliver({ op: "welcome", session: "s2", got: 0 });
   await assert.rejects(lost, e => e.code === "lost");
+  const made = await took(s3, 1);
+  assert.deepEqual({ ...made.h, n: 0 }, { ...untaken.h, n: 0 });
+  s3.deliver({ n: 2, op: "result", id: made.h.id }, await made.peer.seal("answer", answered({ count: 1 })));
+  assert.deepEqual(await kept, { count: 1 });
+});
+
+test("a page that seals nothing makes a call again only if it never left", async t => {
+  const plain = await (async () => {
+    const real = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    Object.defineProperty(globalThis, "crypto", { configurable: true, value: { getRandomValues: a => a } });
+    try {
+      return await import("../../internal/shell/page/js/operations.js?plain");
+    } finally {
+      Object.defineProperty(globalThis, "crypto", real);
+    }
+  })();
+  t.after(plain.end);
+  const opened = nextSocket();
+  plain.use("t0k3n", { WebSocket: Host });
+  const went = plain.call("demo.copy", {});
+  const host = await opened;
+  await host.next("hello");
+  host.deliver({ op: "welcome", session: "s1", got: 0 });
+  host.deliver({ n: 1, op: "declared" }, JSON.stringify(tools));
+  assert.equal(JSON.parse(dec.decode((await host.next("call")).body)).params.name, "demo.copy");
+  const again = nextSocket();
+  host.gone();
+  await settled();
+  const waited = plain.call("add", { title: "milk" });
+  const streams = plain.call("demo.copy", {}, { input: new Uint8Array(3) }); // part of its input is on its way already
+  const second = await again;
+  await second.next("hello");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  await assert.rejects(went, e => e.code === "lost");
+  await assert.rejects(streams, e => e.code === "lost");
+  const made = await second.next("call");
+  assert.equal(JSON.parse(dec.decode(made.body)).params.arguments.title, "milk");
+  second.deliver({ n: 1, op: "result", id: made.h.id }, answered({ count: 1 }));
+  assert.deepEqual(await waited, { count: 1 });
+});
+
+test("what a page can't read ends its session, and it waits longer each time", async t => {
+  t.after(end);
+  const host = await connect();
+  const pending = call("demo.copy", {});
+  await took(host, 2);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const tooLarge = new Uint8Array((1 << 20) + 17);
+  host.deliver({ n: 3, op: "declared" }, tooLarge);
+  assert.equal(host.closed?.code, 4000);
+  await settled();
+  const again = nextSocket();
+  t.mock.timers.tick(320);
+  const second = await again;
+  assert.equal((await second.next("hello")).h.session, "");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  await assert.rejects(pending, e => e.code === "lost");
+  second.deliver({ n: 1, op: "declared" }, tooLarge);
+  await settled();
+  const opened = sockets.length;
+  t.mock.timers.tick(320);
+  assert.equal(sockets.length, opened, "the page tried as soon as the first time");
+  t.mock.timers.tick(320);
+  assert.equal(sockets.length, opened + 1);
+});
+
+test("each serve waits for its own answer, on a new session too", async t => {
+  t.after(end);
+  const host = await connect();
+  const first = serve("copy", () => ({}));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  (await first)();
+  const again = serve("copy", () => ({}));
+  assert.deepEqual((await host.next("serve")).h.names, []);
+  assert.deepEqual((await host.next("serve")).h.names, ["copy"]);
+  host.deliver({ n: 3, op: "serving", names: [] });
+  host.deliver({ n: 4, op: "serving", names: ["copy"] });
+  await again;
+
+  const asked = serve("add", () => ({ count: 1 }));
+  assert.deepEqual((await host.next("serve")).h.names, ["copy", "add"]);
+  const opened = nextSocket();
+  host.gone();
+  const second = await opened;
+  await second.next("hello");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  assert.deepEqual((await second.next("serve")).h.names, ["copy", "add"]);
+  second.deliver({ n: 1, op: "serving", names: ["copy", "add"] });
+  await asked;
+});
+
+test("on a new session a page serves before it calls again, so it can answer itself", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", () => ({ done: true }));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  follow(() => {});
+  await host.next("follow");
+  const opened = nextSocket();
+  host.gone();
+  const answer = call("demo.copy", {});
+  const second = await opened;
+  await second.next("hello");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  assert.deepEqual((await second.next("serve")).h.names, ["copy"]);
+  await second.next("follow");
+  const m = await second.next("call");
+  second.deliver({ n: 1, op: "offer", id: "h1", name: "copy", key: m.h.key });
+  second.deliver({ n: 2, op: "taken", id: m.h.id, key: (await second.next("take")).h.key });
+  second.deliver({ n: 3, op: "run", id: "h1", name: "demo.copy" }, (await second.next("request")).body);
+  second.deliver({ n: 4, op: "result", id: m.h.id }, (await second.next("result")).body);
+  assert.deepEqual(await answer, { done: true });
+});
+
+test("a page takes the calls of several callers at once, up to its limit", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", () => ({}));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  for (let i = 1; i <= 257; i++) host.deliver({ n: 2 + i, op: "offer", id: "h" + i, name: "copy" });
+  assert.equal(host.sent.filter(m => m.h.op === "take").length, 256);
+});
+
+test("an answer still being sealed as its session ends never answers the next session's call", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", args => args);
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  // begin is a call the page took, by the same id in each session: what sends its request comes back.
+  const begin = async (at, n, who) => {
+    const peer = await Peer.make();
+    at.deliver({ n, op: "offer", id: "h1", name: "copy", key: peer.key });
+    await peer.meet((await at.next("take")).h.key, "demo.copy", true);
+    const sealed = await peer.seal("request", JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "demo.copy", arguments: { who } } }));
+    return { peer, run: () => at.deliver({ n: n + 1, op: "run", id: "h1", name: "demo.copy" }, sealed) };
+  };
+  const old = await begin(host, 3, "old");
+  const seal = crypto.subtle.encrypt;
+  t.after(() => { delete crypto.subtle.encrypt; });
+  let release, over;
+  const held = new Promise(resolve => { release = resolve; }), sent = new Promise(resolve => { over = resolve; });
+  await new Promise(sealing => {
+    crypto.subtle.encrypt = async function (...args) {
+      delete crypto.subtle.encrypt;
+      sealing();
+      await held;
+      const out = await seal.apply(this, args);
+      setImmediate(over); // once the page has gone on with it
+      return out;
+    };
+    old.run();
+  });
+
+  const again = nextSocket();
+  host.gone();
+  const second = await again;
+  await second.next("hello");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  second.deliver({ n: 1, op: "declared" }, JSON.stringify(tools));
+  await second.next("serve");
+  const next = await begin(second, 2, "new");
+  release();
+  await sent;
+  next.run();
+  const { body } = await second.next("result");
+  assert.deepEqual(JSON.parse(dec.decode(await next.peer.open("answer", body))).result.structuredContent, { who: "new" });
 });
 
 test("a page that may not use them is told so", async t => {
@@ -359,7 +690,7 @@ test("a page that may not use them is told so", async t => {
   const host = await connect();
   const pending = call("demo.copy", {});
   await host.next("call");
-  host.close(1008, "not allowed");
+  host.gone(1008, "not allowed");
   await assert.rejects(pending, e => e.code === "refused");
 });
 
@@ -377,6 +708,26 @@ test("a page follows its app's state", async t => {
   follow(e => later.push(e));
   await Promise.resolve();
   assert.deepEqual(later.map(e => e.subject), ["document"]);
+});
+
+test("a page that asked to follow before it had a token follows once it has one", async t => {
+  const here = globalThis.location;
+  globalThis.location = new URL("http://demo.localhost:4721/apps/demo/");
+  const early = await import("../../internal/shell/page/js/operations.js?early");
+  globalThis.location = here;
+  t.after(early.end);
+  const refused = [], heard = [];
+  assert.throws(() => early.follow(e => refused.push(e)), e => e.code === "unavailable");
+  const opened = nextSocket();
+  early.use("t0k3n", { WebSocket: Host });
+  early.follow(e => heard.push(e));
+  const host = await opened;
+  await host.next("hello");
+  host.deliver({ op: "welcome", session: "s1", got: 0 });
+  await host.next("follow");
+  host.deliver({ n: 1, op: "state" }, JSON.stringify({ subject: "document" }));
+  assert.equal(heard.length, 1);
+  assert.equal(refused.length, 0, "a follower that was refused is told");
 });
 
 test("a call that is cancelled ends what its handler reads", async t => {

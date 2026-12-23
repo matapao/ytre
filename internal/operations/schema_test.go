@@ -2,6 +2,7 @@ package operations
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -82,16 +83,38 @@ func TestParse(t *testing.T) {
 			t.Errorf("accepted %s", bad)
 		}
 	}
-	many := "[" + strings.Repeat(`{"name":"m","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},`, MaxOperations) + "1]"
-	if _, err := Parse(json.RawMessage(many)); err == nil {
-		t.Error("accepted too many")
+	for schema, said := range map[string]string{
+		``:                           "operations[0]: outputSchema: required",
+		`,"outputSchema":{"type":1}`: "operations[0]: outputSchema/type: ",
+		`,"outputSchema":[]`:         "operations[0]: outputSchema: ",
+	} {
+		_, err := Parse(json.RawMessage(`[{"name":"m","description":"x","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}` + schema + `}]`))
+		if err == nil || !strings.HasPrefix(err.Error(), said) {
+			t.Errorf("%s is refused as %v, not %s…", schema, err, said)
+		}
+	}
+	for n, ok := range map[int]bool{MaxOperations: true, MaxOperations + 1: false} {
+		many := make([]string, n)
+		for i := range many {
+			many[i] = fmt.Sprintf(`{"name":"m%d","description":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}`, i)
+		}
+		if _, err := Parse(json.RawMessage("[" + strings.Join(many, ",") + "]")); (err == nil) != ok {
+			t.Errorf("%d operations: %v", n, err)
+		}
 	}
 	op := func(name, title, description, schema string) json.RawMessage {
 		return json.RawMessage(`[{"name":"` + name + `","title":"` + title + `","description":"` + description + `","inputSchema":` + schema +
 			`,"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]`)
 	}
 	const plain = `{"type":"object"}`
-	if _, err := Parse(op("m"+strings.Repeat("n", 62), strings.Repeat("t", 128), strings.Repeat("é", 2048), plain)); err != nil {
+	wide := func(nodes int) string {
+		properties := make([]string, nodes-1)
+		for i := range properties {
+			properties[i] = fmt.Sprintf(`"a%d":{}`, i)
+		}
+		return `{"type":"object","properties":{` + strings.Join(properties, ",") + `}}`
+	}
+	if _, err := Parse(op("m"+strings.Repeat("n", 62), strings.Repeat("t", 128), strings.Repeat("é", 2048), wide(maxNodes))); err != nil {
 		t.Errorf("refused one at the bounds: %v", err)
 	}
 	deep := plain
@@ -100,7 +123,7 @@ func TestParse(t *testing.T) {
 	}
 	for _, bad := range []json.RawMessage{
 		op("m"+strings.Repeat("n", 63), "", "x", plain), op("m", strings.Repeat("t", 129), "x", plain), op("m", "", strings.Repeat("d", 2049), plain),
-		op("m", "", "x", deep),
+		op("m", "", "x", deep), op("m", "", "x", wide(maxNodes+1)),
 		op("m", "", "x", `{"type":"object","properties":{"a":{"enum":[`+strings.Repeat(`1,`, 300)+`1]}}}`),
 		op("m", "", "x", `{"type":"object","properties":{"a":{"type":"string","pattern":"`+strings.Repeat("a", 257)+`"}}}`),
 	} {

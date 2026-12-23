@@ -1,6 +1,6 @@
 # deploy
 
-What a distribution's hub needs, for whoever runs one: a tool that makes its keys and settings, the services, and the DNS records.
+What a distribution's hub needs, for whoever runs one: a tool that makes its keys and settings, the services, and the DNS records. [Running a hub](../guides/running-a-hub.md) says how to set the servers up with them.
 
 ```sh
 go run ./deploy -h
@@ -12,15 +12,17 @@ The tool runs on a computer without a network and writes a new folder: the NATS 
 |---|---|
 | `nats-server.service` | the NATS server |
 | `webapps-gateway.service` | devices' encrypted traffic, forwarded unread |
-| `webapps-control-gateway.service` | sign-in and MCP over HTTPS, and sealed traffic from devices |
+| `webapps-control-gateway.service` | AI chats' sign-in and MCP, whose TLS ends in it, and with `-wrap` what devices encrypted in the browser |
 | `webapps-enroll-service.service` | credentials for a new shell |
 | `renew-edge.sh` | puts a gateway's renewed certificate from certbot in place after checking it against its key |
 | `dns.zone`, `caa.zone`, `certspotter.watchlist` | the records, with example names to replace |
 | [pages](pages) | the [page host](../cmd/pagehost/README.md), built from reviewed sources alone, for the distribution's pages domain and the hub's connector zone |
 
-With `-wrap`, the control gateway is the hub's one gateway: it gets a client certificate for the hub, and nothing is written for `webapps-gateway.service`. The hub's NATS certificate lasts 364 days and the offline CA 10 years. The tool makes both and renews neither.
+With `-wrap`, the control gateway is the hub's one gateway, and nothing is written for `webapps-gateway.service`. It signs in to the hub with its credentials, as every gateway does, and shows each computer a certificate of its own. Every installer has the fingerprint of that certificate's key, so another key cuts off every computer that has joined.
 
-**Promises.** Each service gets only its own credentials, and runs as a user of its own. The account's seed is written apart from them, to be kept offline. No service logs the address of who connects: a gateway logs only the address it listens on, and what the NATS server says of one connection is left out of the journal, which needs systemd 253. Only the enrollment settings are public, and those are what an installer carries.
+The hub's NATS certificate lasts 364 days, and the offline CA and the gateway's certificate 10 years. The tool makes them and renews none. The guide has the commands that renew the first.
+
+**Promises.** Each service gets only its own credentials, and runs as a user of its own. The account's seed is written apart from them, to be kept offline. No service logs the address of who connects: a gateway logs only the address it listens on, and what the NATS server says of one connection is left out of the journal, which needs systemd 253. Only the enrollment settings are public, and those are what an installer carries. A gateway or the enrollment service whose connection to the hub is closed for good, as when the hub refuses its sign-in twice in a row, ends with an error, and systemd starts it again.
 
 **Relies on** [hubconfig](../internal/hubconfig/README.md) for what each role may say and hear.
 
@@ -28,4 +30,4 @@ With `-wrap`, the control gateway is the hub's one gateway: it gets a client cer
 
 The unit names and folders have `webapps` in them, the names the running hub has.
 
-**Proved by** `main_test.go`, which refuses an existing folder and checks each file's permissions and each role's, with and without `-wrap`, and `log_test.go`, which starts a NATS server with the settings made here and checks that each line in its log with an address is one the service leaves out. What a gateway logs is read in `main.go` and indre's transport, not tested.
+**Proved by** `main_test.go`, which refuses an existing folder and checks each file's permissions and each role's, with and without `-wrap`, runs the guide's renewal on a hub that runs, and holds what the guide sets up and starts on each server against the services and what the tool made, and `log_test.go`, which starts a NATS server with the settings made here and checks that each line in its log with an address is one the service leaves out. What a gateway logs is read in `main.go` and indre's transport, not tested.

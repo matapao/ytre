@@ -8,8 +8,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/matapao/ytre/internal/graph"
 )
 
 const (
@@ -38,11 +36,7 @@ func (ts *turns) addQuestionTool(srv toolServer, t *turn) {
 			if !validQuestion(args) {
 				return errorResult("Give a question and optional text choices.")
 			}
-			shown, _ := graph.Redact(args).(map[string]any)
-			if !validQuestion(shown) {
-				return errorResult("The choices must be distinct after redaction.")
-			}
-			return ts.function(ctx, t, askUserTool, shown, "")
+			return ts.function(ctx, t, askUserTool, args, "")
 		}))
 }
 
@@ -125,8 +119,7 @@ func answerState(question, accepted bool) string {
 const maxEcho = 10_000
 
 // Only Claude's AskUserQuestion accepts extra input from the page. Claude
-// keys answers by the original question. The page sees the redacted text,
-// so two questions that look the same cannot safely be answered.
+// keys answers by the question, so the same one twice can't be answered.
 func permissionAnswer(args, answer map[string]any) map[string]any {
 	deny := map[string]any{"behavior": "deny", "message": "Permission denied"}
 	if answer["behavior"] != "allow" {
@@ -154,13 +147,12 @@ func permissionAnswer(args, answer map[string]any) map[string]any {
 			!optionalBool(q, "multiSelect") || !validChoices(q["options"], true) {
 			return deny
 		}
-		shown, _ := graph.Redact(text).(string)
-		reply, _ := remaining[shown].(string)
+		reply, _ := remaining[text].(string)
 		if !questionText(reply, maxAnswer) {
 			return deny
 		}
 		answers[text] = reply
-		delete(remaining, shown)
+		delete(remaining, text)
 	}
 	updated := maps.Clone(input)
 	updated["answers"] = answers

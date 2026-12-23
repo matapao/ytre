@@ -1,32 +1,42 @@
 # Building an app
 
-An app is a folder with `index.html`, its local assets and an `app.json` manifest.
+An app is a folder with `index.html`, its local assets and an `app.json` manifest. Links in it, and names that start
+with a dot or hold `\` or `:`, are left out. A package made elsewhere with `\` or `:` in a name is refused.
 
 ```json
 {"id":"counter","name":"Counter","version":"1.0.0"}
 ```
 
 Use a lowercase ID with letters, digits and dashes. Reserve `shell` for ytre.
-Bundle the assets the page needs offline. Add `graph` for tools, `https` for exact network grants and
+Bundle the assets the page needs offline. Add `graph` for tools, as the
+[graph file](../internal/graph/README.md) has them, `https` for exact network grants and
 `operations` for what the app’s pages can do, as MCP tools. An app’s turn calls one that changes something only
 once the person approves it, unless it is marked `destructiveHint: false` and `openWorldHint: false`. One marked
 `readOnlyHint` waits for the person only when it is also marked `openWorldHint`.
-A maker lock (`"editable": false`) allows only newer versions from the original source.
+A maker lock (`"editable": false`) allows only newer versions from the original source. It is set as the app is
+installed, and refused in a change saved to an app.
 Read the app token from the URL fragment and send `Authorization: Bearer <token>` only to the
 app’s own origin. The [app API](../internal/shell/apptools.go) describes the available operations.
+A device that keeps the app also opens it while the computer is away. Its address then has no token and nothing
+answers its requests, so show what the page can without them.
 
 | Need | Interface |
 | --- | --- |
-| Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts. |
-| Work with files | `/shell/folders/<app>/<folder>` |
+| Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts, and a refusal when the computer’s disk is nearly full. |
+| Work with files | `/shell/folders/<app>/<folder>`. Of two writes to one file, the last stays. |
 | Use a declared GET or POST address | `/shell/apps/<id>/https/<name>` |
 | Offer an existing control to Assistant | [registerActions](../ui/actions.ts) on the local app page |
 | Delegate a task and follow it | `/shell/work` and `/shell/turns`. ytre selects the runtime. |
 | Use a service in a task | Register its MCP server or web API at `/shell/connections`, or use a connector the person shares with the app. |
-| Separate connector sessions | `/shell/apps/<id>/resources` and [named resources](../ui/resources.ts) |
+| Separate connector sessions | `/shell/apps/<id>/resources` and [named resources](../ui/resources.ts) via `/.webapps/resources.js`, on the computer itself |
+| Carry bytes between the app’s pages on the computer itself | [Wires](../ui/wires.ts) via `/.webapps/wires.js` |
 | Share live state | [Rooms](../ui/rooms.ts) via `/.webapps/rooms.js`. Sealed rooms require a link with the key in its fragment. |
 | Serve and call the app’s operations, and follow its state | `serve`, `call`, `list` and `follow` from [operations](../internal/operations/README.md) via `/.webapps/operations.js` |
 
-Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root.
+Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root. It is at most
+128 MB, and unpacked at most 512 MB, 10,000 files and folders and 32 names to a path.
 A site can publish a [catalogue](../internal/shell/catalogue.go) at `/.well-known/webapps.json`.
 Include each package’s SHA-256. Users can paste the site address into **Add a web app**.
+
+An app can have [installers](../installers/README.md) of its own for macOS, Windows and Linux, which
+`APP=./counter installers/build.sh` makes. Each installs ytre, or updates the one that is there, and adds the app to it.

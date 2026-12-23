@@ -47,11 +47,12 @@ const (
 	maxLength  = 1 << 31 // the longest minLength or maxLength
 )
 
-// Compile checks raw against the subset and compiles it.
+// Compile checks raw against the subset and compiles it. An error starts with
+// where in the schema it is, for the caller to put the schema's name before it.
 func Compile(raw json.RawMessage) (*Schema, error) {
 	var v any
 	if err := jsonutil.Decode(raw, &v); err != nil {
-		return nil, errors.New("not JSON")
+		return nil, errors.New(": not JSON")
 	}
 	nodes := 0
 	return compile(v, "", 0, &nodes)

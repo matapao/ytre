@@ -1,6 +1,8 @@
 // The shell's API: the token, authorised requests, and Server-Sent Events read
 // from a fetch (EventSource cannot POST or send headers).
 
+import { w } from "./words.js";
+
 let prefix = "webapps-shell-";
 let held: string | undefined;
 
@@ -13,7 +15,7 @@ export function requireHomeWorker(): void {
   if (!wrappedHome()) return;
   const worker = navigator.serviceWorker?.controller?.scriptURL;
   if (!worker?.startsWith(location.origin + "/") || !/^\/sw-[\w-]{43}\.js$/.test(worker.slice(location.origin.length))) {
-    throw new ApiError(0, "The secure connection ended.");
+    throw new ApiError(0, w("secureEnded"));
   }
 }
 
@@ -68,7 +70,7 @@ export async function redeemLaunch(launch: string): Promise<string> {
 }
 
 /** These 401s can mean an expired code. They must not end the owner's session. */
-export async function browserAccess(body: { op: "start" } | { op: "resume"; browser: string } |
+export async function browserAccess(body: { op: "start"; window?: true } | { op: "resume"; browser: string } |
   { op: "poll"; pending: string } | { op: "approve"; code: string; window?: true } | { op: "forget" }) {
   const headers: Record<string, string> = { "Content-Type": "application/json", "X-WebApps-Browser": "1" };
   if (body.op === "approve" || body.op === "forget") headers.Authorization = "Bearer " + token();
@@ -144,13 +146,34 @@ function token(): string {
   }
 }
 
-/** Thrown for a non-2xx answer; `status` is the HTTP status. */
+/** Thrown for a non-2xx answer; `status` is the HTTP status, 0 for no answer. */
 class ApiError extends Error {
   readonly status: number;
 
-  constructor(status: number, message: string) {
-    super(message);
+  constructor(status: number, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.status = status;
+  }
+}
+
+/** Reads whose time ran out. A browser says of them only what it says of one that the page gave up itself. */
+const late = new WeakSet<AbortSignal>();
+
+/** The limit of what is read again and again: an answer that never comes must not keep the next from being asked for. */
+export function soon(limit = new AbortController(), ms = 30_000): AbortSignal {
+  setTimeout(() => {
+    late.add(limit.signal);
+    limit.abort();
+  }, ms);
+  return limit.signal;
+}
+
+/** What the network gives. A browser tells in words of its own that it gave nothing, or not in time. */
+async function answered<T>(answer: Promise<T>, signal?: AbortSignal): Promise<T> {
+  try {
+    return await answer;
+  } catch (err) {
+    throw err instanceof TypeError || (signal && late.has(signal)) ? new ApiError(0, w("noContact")) : err;
   }
 }
 
@@ -162,6 +185,11 @@ export function errorStatus(err: unknown): number {
 /** What went wrong, in words, whatever was thrown. */
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/** What the shell said itself, where the page has words of its own for it, or "". */
+export function shellReason(err: unknown): string {
+  return err instanceof Error && typeof err.cause === "string" ? err.cause : "";
 }
 
 /** The bytes base64 says. */
@@ -206,23 +234,25 @@ export function onUnauthorised(fn: () => void): void {
   unauthorisedListeners.add(fn);
 }
 
-async function failure(res: Response): Promise<ApiError> {
-  let message = "";
+async function failure(res: Response, told: ApiOptions["told"] = {}): Promise<ApiError> {
+  let said = "", away = false;
   try {
     const body = (await res.text()).trim();
-    if (body) {
-      try {
-        const parsed: unknown = JSON.parse(body);
-        message = isRecord(parsed) ? text(parsed.error).trim() || text(parsed.message).trim() : text(parsed).trim();
-      } catch {
-        if (!res.headers.get("Content-Type")?.includes("json")) message = body;
-      }
+    try {
+      const parsed: unknown = JSON.parse(body);
+      said = isRecord(parsed) ? text(parsed.error).trim() || text(parsed.message).trim() : text(parsed).trim();
+    } catch {
+      // A gateway answers for a computer that is away, with a page of its own or only the status.
+      away = res.status >= 502 && res.status <= 504;
+      if (res.headers.get("Content-Type")?.startsWith("text/plain")) said = body;
     }
   } catch {
     // keep the status line
   }
   if (res.status === 401) unauthorisedListeners.forEach((fn) => fn());
-  return new ApiError(res.status, message || (res.status + " " + res.statusText).trim());
+  if (away) return new ApiError(res.status, w("noContact"));
+  const words = told[res.status];
+  return new ApiError(res.status, words ?? (said || (res.status + " " + res.statusText).trim()), { cause: words && said });
 }
 
 interface ApiOptions {
@@ -232,10 +262,12 @@ interface ApiOptions {
   accept?: string;
   /** The installation at which the person opened the editor, even for a legacy app (""). */
   installation?: string;
+  /** What a status means here, in the page's words. What the shell says itself is in English. */
+  told?: Record<number, string>;
 }
 
 /** One authenticated request path for JSON, event streams and packages. */
-export async function apiResponse(path: string, { method = "GET", body, signal, installation, accept }: ApiOptions = {}): Promise<Response> {
+export async function apiResponse(path: string, { method = "GET", body, signal, installation, accept, told }: ApiOptions = {}): Promise<Response> {
   const headers: Record<string, string> = { Authorization: "Bearer " + token() };
   const init: RequestInit = { method, headers, cache: "no-store", redirect: "error" };
   if (signal) init.signal = signal;
@@ -246,15 +278,20 @@ export async function apiResponse(path: string, { method = "GET", body, signal, 
     init.body = body instanceof Blob ? body : JSON.stringify(body);
   }
   requireHomeWorker();
-  const res = await fetch(path, init);
-  if (!res.ok) throw await failure(res);
+  const res = await answered(fetch(path, init), signal);
+  if (!res.ok) throw await failure(res, told);
   return res;
+}
+
+/** Resolves to the whole body as it came. */
+export async function apiText(path: string, options?: ApiOptions): Promise<string> {
+  const res = await apiResponse(path, options);
+  return answered(res.text(), options?.signal);
 }
 
 /** Resolves to the parsed body, or null for an empty one. */
 export async function api(path: string, options?: ApiOptions): Promise<unknown> {
-  const res = await apiResponse(path, options);
-  const answer = await res.text();
+  const answer = await apiText(path, options);
   return answer ? (JSON.parse(answer) as unknown) : null;
 }
 
@@ -295,7 +332,7 @@ interface StreamOptions {
  */
 export async function stream(path: string, { body, signal, onEvent, onOpen }: StreamOptions): Promise<void> {
   const res = await apiResponse(path, { method: body === undefined ? "GET" : "POST", body, signal, accept: "text/event-stream" });
-  if (!res.body) throw new ApiError(0, "The answer has no body to read.");
+  if (!res.body) throw new ApiError(0, w("noContact"));
   onOpen?.();
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -325,7 +362,7 @@ async function readEvents(reader: ReadableStreamDefaultReader<string>, onEvent: 
     event = { event: "message", id: "", data: [] };
   };
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await answered(reader.read());
     if (!done) buffer += value;
     let nl: number;
     while ((nl = buffer.search(/\r\n|\r|\n/)) !== -1) {

@@ -171,31 +171,33 @@ func TestWorkTurn(t *testing.T) {
 	if strings.Contains(owner, "private") || !strings.Contains(owner, `"label":"Atask"`) || !strings.Contains(owner, `"destination":"https://example.invalid/…"`) {
 		t.Fatalf("wrong work summary: %s", owner)
 	}
-	if done := finishWork(t, out, ch, "Ready"); done["ok"] != true || done["session"] != "sess-1" {
+	done := finishWork(t, out, ch, "Ready")
+	thread, _ := done["session"].(string)
+	if done["ok"] != true || !sessionName.MatchString(thread) {
 		t.Fatalf("work failed: %v", done)
 	}
 	if res, body := e.do("GET", "/shell/turns?turn="+id, "", e.as("demo", nil)); res.StatusCode != 200 || !strings.Contains(body, "Ready") {
 		t.Fatal("app lost its own stream")
 	}
 	// A thread stays with the driver that issued it, whichever the person puts first.
-	spec.Session = "sess-1"
+	spec.Session = thread
 	claude := e.s.order()[0]
 	e.drive(drivers.Driver{Kind: "codex", Program: claude.Program}, claude)
-	if d, err := ts.pick(spec); err != nil || d != claude {
+	if d, _, err := ts.pick(spec); err != nil || d != claude {
 		t.Fatalf("resumption changed drivers: %+v %v", d, err)
 	}
 	spec.Session = ""
-	if d, _ := ts.pick(spec); d.Kind != "codex" {
+	if d, _, _ := ts.pick(spec); d.Kind != "codex" {
 		t.Fatal("new work skipped the first driver")
 	}
-	spec.Session = "sess-1"
+	spec.Session = thread
 	spec.Folder = "other"
-	if _, err := ts.pick(spec); err == nil {
+	if _, _, err := ts.pick(spec); err == nil {
 		t.Fatal("a thread crossed folders")
 	}
 	replaceFromFile(t, e, "demo")
 	spec.Folder = "notes"
-	if _, err := ts.pick(spec); err == nil {
+	if _, _, err := ts.pick(spec); err == nil {
 		t.Fatal("a thread crossed installations")
 	}
 	// Even a retained stale history record must remain inaccessible.

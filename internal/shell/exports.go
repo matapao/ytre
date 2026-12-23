@@ -64,22 +64,13 @@ func scanPackage(root *os.Root, w io.Writer) (map[string]string, error) {
 	left := int64(maxExpanded)
 	sums := map[string]string{}
 	entries := 0
-	err := fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if rel == "." {
-			return nil
-		}
-		if strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
+	err := walkFiles(root, notServed, func(rel string, d fs.DirEntry) error {
 		entries++
 		if entries > maxAppEntries {
 			return errors.New("too many package entries")
+		}
+		if strings.Count(rel, "/") >= maxAppDepth {
+			return errTooDeep
 		}
 		if d.IsDir() {
 			return nil
@@ -225,9 +216,9 @@ func (s *shell) preparePackage(app AppInfo) (io.ReadSeeker, string, func(), erro
 }
 
 func exportError(w http.ResponseWriter, err error) {
+	code, reason := http.StatusConflict, "package unavailable"
 	if errors.Is(err, errPackageBusy) {
-		http.Error(w, "try again later", http.StatusServiceUnavailable)
-		return
+		code, reason = http.StatusServiceUnavailable, "try again later"
 	}
-	http.Error(w, "package unavailable", http.StatusConflict)
+	writeJSON(w, code, map[string]any{"error": reason})
 }

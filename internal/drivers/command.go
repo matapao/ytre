@@ -25,8 +25,8 @@ var plainID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/+\[\]-]{0,199}$`)
 // Command is a runtime's official command, run as it is in dir: what cmd.exe
 // would read refused when it is a .cmd or .bat, as is a network folder, where
 // cmd.exe won't start (it starts in the Windows folder instead); with the
-// program's own folder first on its PATH; and stopping it ends the whole
-// process tree.
+// program's own folder first on its PATH; and stopping it ends what it
+// started too (prepareRuntime).
 func Command(ctx context.Context, dir, prog string, args ...string) (*exec.Cmd, error) {
 	switch strings.ToLower(filepath.Ext(prog)) {
 	case ".cmd", ".bat":
@@ -82,17 +82,16 @@ func Run(cmd *exec.Cmd) error {
 }
 
 // Ended is how a command ended: a runtime that exited well, though what it
-// started kept its output open past WaitDelay, ended well, and what it
-// started is stopped with it.
+// started kept its output open past WaitDelay, ended well. What it left running
+// ends with it, however it ended.
 func Ended(cmd *exec.Cmd, err error) error {
 	defer release(cmd)
-	if err != nil && cmd.ProcessState != nil {
-		// An unsuccessful exit masks ErrWaitDelay even when a process it
-		// started inherited stdout. End the group on either kind of failure.
-		endLeft(cmd)
-		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
-			return nil
-		}
+	if cmd.ProcessState == nil {
+		return err
+	}
+	endLeft(cmd)
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+		return nil
 	}
 	return err
 }

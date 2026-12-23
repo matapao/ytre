@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -110,16 +111,32 @@ func TestChallengeLifetime(t *testing.T) {
 	})
 }
 
+// first is a page's first POST. It calls read whenever its body is read.
+func first(t *testing.T, read func()) *http.Request {
+	t.Helper()
+	page, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := bytes.NewReader(append([]byte{1}, page.PublicKey().Bytes()...))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/channel", b)
+	r.Body = io.NopCloser(reader(func(p []byte) (int, error) { read(); return b.Read(p) }))
+	r.Header.Set("Origin", "https://page.test")
+	r.Header.Set("Content-Type", "application/octet-stream")
+	return r
+}
+
+type reader func([]byte) (int, error)
+
+func (f reader) Read(p []byte) (int, error) { return f(p) }
+
+// Each is refused before any of its body is read.
 func TestRejectEnvelope(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var s Server
+	var s *Server
 	for name, change := range map[string]func(*http.Request){
 		"cookie":         func(r *http.Request) { r.Header.Add("Cookie", "a=b") },
 		"bearer":         func(r *http.Request) { r.Header.Add("Authorization", "Bearer test") },
@@ -130,11 +147,12 @@ func TestRejectEnvelope(t *testing.T) {
 		"unknown length": func(r *http.Request) { r.ContentLength = -1 },
 		"oversize":       func(r *http.Request) { r.ContentLength = maxRequest + overhead2 + 1 },
 		"extra type":     func(r *http.Request) { r.Header.Add("Content-Type", "text/plain") },
+		"exchanges":      func(*http.Request) { s.active = maxActive },
+		"read at once":   func(*http.Request) { s.buffered = maxBytes },
 	} {
 		t.Run(name, func(t *testing.T) {
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/channel", bytes.NewReader(append([]byte{1}, client.PublicKey().Bytes()...)))
-			req.Header.Set("Origin", "https://page.test")
-			req.Header.Set("Content-Type", "application/octet-stream")
+			s = new(Server)
+			req := first(t, func() { t.Error("read") })
 			change(req)
 			w := httptest.NewRecorder()
 			s.Serve(w, req, key, nil)
@@ -143,21 +161,35 @@ func TestRejectEnvelope(t *testing.T) {
 			}
 		})
 	}
-	// Full: 128 exchanges, or 128 MiB read at once.
-	for name, full := range map[string]func(){
-		"exchanges": func() { s.active = maxActive },
-		"read":      func() { s.active, s.buffered = 0, maxBytes },
-	} {
-		full()
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/channel", bytes.NewReader(append([]byte{1}, client.PublicKey().Bytes()...)))
-		req.Header.Set("Origin", "https://page.test")
-		req.Header.Set("Content-Type", "application/octet-stream")
-		w := httptest.NewRecorder()
-		s.Serve(w, req, key, nil)
-		if w.Code != http.StatusBadRequest || len(s.waiting) != 0 {
-			t.Fatalf("%s: accepted past the bound", name)
-		}
+}
+
+// arriving is an answer whose request has until then to arrive.
+type arriving struct {
+	*httptest.ResponseRecorder
+	until time.Time
+}
+
+func (a *arriving) SetReadDeadline(t time.Time) error {
+	a.until = t
+	return nil
+}
+
+func TestArrival(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
 	}
+	synctest.Test(t, func(t *testing.T) {
+		w := &arriving{ResponseRecorder: httptest.NewRecorder()}
+		new(Server).Serve(w, first(t, func() {
+			if left := time.Until(w.until); left != lifetime {
+				t.Errorf("a request has %v to arrive", left)
+			}
+		}), key, nil)
+		if w.Code != http.StatusOK || w.Body.Len() == 0 || !w.until.IsZero() {
+			t.Errorf("%d, and the request still has until %v", w.Code, w.until)
+		}
+	})
 }
 
 // A reply is at most 1 GiB, in at most 2^20 records.

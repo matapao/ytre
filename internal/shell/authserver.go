@@ -267,6 +267,11 @@ func supportsPublicAuth(method, supported json.RawMessage) bool {
 	return json.Unmarshal(supported, &methods) == nil && !slices.Contains(methods, "") && slices.Contains(methods, "none")
 }
 
+// documentClient reads the document the chat names as its own. The address is
+// https alone (documentID), only a public one answers, and no redirect is
+// followed (documentFetcher).
+//
+//nolint:gosec // G704: the request is guarded as above
 func (rm *remote) documentClient(ctx context.Context, id string) (clientMeta, error) {
 	rm.mu.Lock()
 	if e, ok := rm.oauth.documents[id]; ok && time.Now().Before(e.until) {
@@ -277,12 +282,12 @@ func (rm *remote) documentClient(ctx context.Context, id string) (clientMeta, er
 	rm.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", id, nil) //nolint:gosec // G704: the chat names its own document, by https alone (documentID)
+	req, err := http.NewRequestWithContext(ctx, "GET", id, nil)
 	if err != nil {
 		return clientMeta{}, err
 	}
 	req.Header.Set("Accept", "application/json")
-	res, err := fetch.Do(req) //nolint:gosec // G704: only a public address answers, and no redirect is followed (documentFetcher)
+	res, err := fetch.Do(req)
 	if err != nil {
 		return clientMeta{}, fmt.Errorf("its metadata document: %w", err)
 	}
@@ -326,7 +331,7 @@ func (rm *remote) documentClient(ctx context.Context, id string) (clientMeta, er
 		}
 	}
 	if len(rm.oauth.documents) < maxClients {
-		rm.oauth.documents[id] = documentEntry{client: c, until: time.Now().Add(metadataAge)}
+		rm.oauth.documents[id] = documentEntry{client: c, until: wallNow().Add(metadataAge)}
 	}
 	rm.mu.Unlock()
 	return c, nil
@@ -486,7 +491,7 @@ func (rm *remote) authorizeRequest(w http.ResponseWriter, r *http.Request, name 
 		return
 	}
 	id := randID()
-	now := time.Now()
+	now := wallNow()
 	rm.mu.Lock()
 	for k, a := range rm.oauth.requests {
 		if now.After(a.until) {
@@ -559,7 +564,7 @@ func (rm *remote) authorizeAnswer(w http.ResponseWriter, r *http.Request, name s
 		label = "AI chat"
 	}
 	rm.oauth.codes[hashOf(code)] = &authCode{client: req.client.id, redirect: req.redirect, challenge: req.challenge,
-		label: label, manage: slices.Clone(c.manage), create: c.create, until: time.Now().Add(authCodeAge), from: c}
+		label: label, manage: slices.Clone(c.manage), create: c.create, until: wallNow().Add(authCodeAge), from: c}
 	c.signed = true
 	delete(rm.oauth.requests, form.Get("request"))
 	rm.changedLocked()
@@ -648,7 +653,7 @@ func (rm *remote) refreshGrantLocked(token string) (grant *Assistant, reused boo
 // issueLocked gives a chat a new access token and a new refresh token,
 // rotating its last one out.
 func (rm *remote) issueLocked(a *Assistant) (access, refresh string) {
-	now := time.Now()
+	now := wallNow()
 	for h, t := range rm.oauth.access {
 		if now.After(t.until) {
 			delete(rm.oauth.access, h)
@@ -667,7 +672,7 @@ func tokenAnswer(access, refresh string) map[string]any {
 }
 
 func (rm *remote) redeemCodeLocked(form url.Values) (int, any) {
-	now := time.Now()
+	now := wallNow()
 	for h, c := range rm.oauth.codes {
 		if now.After(c.until.Add(time.Hour)) { // kept past its life a while, to see it used twice
 			delete(rm.oauth.codes, h)
@@ -838,7 +843,7 @@ func (rm *remote) serveRegister(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, 400, "invalid_client_metadata", "response type: code")
 		return
 	}
-	now := time.Now()
+	now := wallNow()
 	c := &oauthClient{ID: randID(), Name: cleanName(meta.ClientName), Redirects: meta.RedirectURIs, Added: now}
 	w.Header().Set("Pragma", "no-cache")
 	lockedReply(w, &rm.mu, func() (int, any) {
@@ -949,7 +954,7 @@ func (s *shell) connectRoutes(mux *http.ServeMux, joined func(http.HandlerFunc) 
 			if err := rm.ensureConnectorLocked(); err != nil {
 				return 500, err
 			}
-			rm.oauth.connect = &connectWindow{code: sixDigits(), until: time.Now().Add(connectLife), label: oneLine(cleanName(body.Label), 40),
+			rm.oauth.connect = &connectWindow{code: sixDigits(), until: wallNow().Add(connectLife), label: oneLine(cleanName(body.Label), 40),
 				manage: managed, create: body.Create}
 			rm.changedLocked()
 			return 200, rm.connectViewLocked()

@@ -14,6 +14,7 @@ package shell
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -39,7 +40,8 @@ import (
 const (
 	maxBackupBytes int64 = 4 << 30
 	maxBackupIndex       = 16 << 20
-	keepAfter            = 20 * time.Second   // a change is kept this long after the last one
+	keepAfter            = 20 * time.Second   // a change is kept this long after the last one,
+	keepAgain            = 10 * time.Minute   // or this long after the first, and one that couldn't be is tried again after this
 	keepNewest           = 100                // this many times kept, per computer, stay
 	removeAfter          = 7 * 24 * time.Hour // a file nothing lists any more goes when this old
 )
@@ -47,11 +49,15 @@ const (
 var (
 	keptName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-(?:[0-9]{9}-[0-9a-f]{32}-)?[a-z0-9-]{1,40}\.json$`)
 
-	errNotHere = errors.New("not all of it is in the folder yet: if it's in a cloud, let it finish syncing and try again")
+	errNotHere  = errors.New("not all of it is in the folder yet: if it's in a cloud, let it finish syncing and try again")
+	errFileName = errors.New("this computer can't bring back a file by this name")
 )
 
 // localFolder is a folder on this computer, which nothing outside it is reached through.
-type localFolder struct{ root *os.Root }
+type localFolder struct {
+	root *os.Root
+	room func(n uint64) error // whether n more bytes may be written there; nil when the person asked
+}
 
 func openFolder(dir string) (*localFolder, error) {
 	if !filepath.IsAbs(dir) {
@@ -112,6 +118,9 @@ func (f *localFolder) put(r io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if f.room != nil {
+		r = whileRoom{r, f.room}
+	}
 	h := sha256.New()
 	_, err = io.Copy(io.MultiWriter(out, h), r)
 	if cerr := out.Close(); err == nil {
@@ -167,6 +176,11 @@ func (f *localFolder) remove(name string) error { return f.root.Remove(name) }
 func (f *localFolder) close() error             { return f.root.Close() }
 
 func (f *localFolder) write(name string, b []byte) error {
+	if f.room != nil {
+		if err := f.room(uint64(len(b))); err != nil {
+			return err
+		}
+	}
 	if err := f.root.MkdirAll(path.Dir(name), 0o700); err != nil {
 		return err
 	}
@@ -179,6 +193,20 @@ func (f *localFolder) write(name string, b []byte) error {
 		return err
 	}
 	return nil
+}
+
+// clearAdding removes what a put or a write that stopped was adding to dir,
+// once it is too old to be another computer's, still going.
+func (f *localFolder) clearAdding(dir string) {
+	list, _ := f.list(dir)
+	for _, e := range list {
+		if !strings.Contains(e.Name(), ".adding-") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > removeAfter {
+			_ = f.remove(dir + "/" + e.Name())
+		}
+	}
 }
 
 // keptApp is one time an app was kept: what each of its files was.
@@ -228,11 +256,20 @@ type storage struct {
 	now      func() time.Time
 	delay    time.Duration
 
-	mu sync.Mutex // one keeping at a time
+	// mu is held as a backup is made or brought back, and as an app is
+	// installed or deleted: one at a time. That can take minutes, so it is
+	// taken before the turn lock and revMu, never by one that holds either.
+	mu sync.Mutex
 
 	tmu    sync.Mutex
-	timers map[string]*time.Timer
+	timers map[string]keepTimer
 	last   map[string]keepStatus
+}
+
+// keepTimer is a backup to come, of what changed since.
+type keepTimer struct {
+	*time.Timer
+	since time.Time
 }
 
 func newStorage(s *shell) *storage {
@@ -244,7 +281,7 @@ func newStorage(s *shell) *storage {
 	}
 	key := sha256.Sum256([]byte("snapshot owner\x00" + identity))
 	return &storage{s: s, computer: computerName(), owner: hex.EncodeToString(key[:16]), now: time.Now, delay: keepAfter,
-		timers: map[string]*time.Timer{}, last: map[string]keepStatus{}}
+		timers: map[string]keepTimer{}, last: map[string]keepStatus{}}
 }
 
 // isSum says whether s is a SHA-256 in lower-case hex, as a blob is named.
@@ -285,30 +322,55 @@ func labelOf(host string) string {
 	return name
 }
 
-// changed says an app changed: it is kept a while after its last change.
+// changed says an app changed: it is kept a while after its last change, and
+// one that keeps changing a while after the first.
 func (st *storage) changed(id string) {
 	if id == "" || metaOf(st.s.data, id).Storage == "" {
 		return
 	}
 	st.tmu.Lock()
 	defer st.tmu.Unlock()
-	if t := st.timers[id]; t != nil {
+	now := st.now()
+	t, waits := st.timers[id]
+	if waits {
 		t.Stop()
+	} else {
+		t.since = now
 	}
-	var timer *time.Timer
-	timer = time.AfterFunc(st.delay, func() {
+	st.keepAfterLocked(id, t.since, min(st.delay, t.since.Add(keepAgain).Sub(now)))
+}
+
+// keepAfterLocked keeps the app after wait, unless it changes before that. If
+// it can't be kept, the person is told, once, and it is tried again. tmu is held.
+func (st *storage) keepAfterLocked(id string, since time.Time, wait time.Duration) {
+	t := keepTimer{since: since}
+	t.Timer = time.AfterFunc(wait, func() {
 		st.mu.Lock()
 		defer st.mu.Unlock()
 		st.tmu.Lock()
-		if st.timers[id] != timer {
+		if st.timers[id].Timer != t.Timer {
 			st.tmu.Unlock()
 			return
 		}
 		delete(st.timers, id)
+		told := st.last[id].Error != ""
 		st.tmu.Unlock()
-		_ = st.keepLocked(id, "")
+		err := st.keepLocked(id, "")
+		if err == nil {
+			return
+		}
+		if !told {
+			app, _ := st.s.installed(id)
+			name := cmp.Or(app.Name, id)
+			st.s.note(activity{Kind: "app", App: id, Text: fmt.Sprintf("Couldn't keep %s in its folder: %v", name, err), What: "notKept", With: []string{name, err.Error()}})
+		}
+		st.tmu.Lock()
+		defer st.tmu.Unlock()
+		if _, waits := st.timers[id]; !waits { // it didn't change meanwhile
+			st.keepAfterLocked(id, st.now(), keepAgain)
+		}
 	})
-	st.timers[id] = timer
+	st.timers[id] = t
 }
 
 func (st *storage) status(id string) keepStatus {
@@ -326,13 +388,18 @@ func (st *storage) keep(id, folder string) error {
 }
 
 func (st *storage) keepLocked(id, folder string) error {
-	if folder == "" {
-		folder = metaOf(st.s.data, id).Storage
+	chosen := metaOf(st.s.data, id).Storage
+	alone := folder == "" // after a change, with nobody asking
+	if alone {
+		folder = chosen
 	}
 	if folder == "" {
 		return nil
 	}
-	err := st.keepIn(id, folder)
+	err := st.keepIn(id, folder, alone)
+	if err != nil && folder != chosen {
+		return err // the one it is kept in is as it was
+	}
 	st.tmu.Lock()
 	st.last[id] = keepStatus{At: time.Now().UTC(), Error: errText(err)}
 	st.tmu.Unlock()
@@ -362,7 +429,7 @@ func (st *storage) lineage(id string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (st *storage) keepIn(id, folder string) error {
+func (st *storage) keepIn(id, folder string, alone bool) error {
 	lineage := st.lineage(id)
 	app, ok := st.s.verifiedApp(id)
 	if !ok {
@@ -373,14 +440,17 @@ func (st *storage) keepIn(id, folder string) error {
 		return err
 	}
 	defer func() { _ = p.close() }()
+	if alone {
+		p.room = func(n uint64) error { return st.s.room(folder, n) }
+	}
 	k := keptApp{Lineage: lineage, App: id, Name: app.Name, Version: app.Version, Revision: head(st.s.data, id),
 		At: st.now().UTC(), Owner: st.owner, Computer: st.computer, Files: map[string]string{}}
 	budget := snapshotLimit{bytes: maxBackupBytes, entries: maxAppEntries}
-	if err := budget.add(p, appDir(st.s.data, id), k.Files); err != nil {
+	if err := budget.add(p, appDir(st.s.data, id), notServed, k.Files); err != nil {
 		return err
 	}
 	folders := map[string]string{}
-	if err := budget.add(p, filepath.Join(st.s.data, "folders", id), folders); err != nil {
+	if err := budget.add(p, filepath.Join(st.s.data, "folders", id), dotted, folders); err != nil {
 		return err
 	}
 	if err := validateKeptFolders(folders); err != nil {
@@ -438,9 +508,9 @@ type snapshotLimit struct {
 	entries int
 }
 
-// add stores every file below dir, by its path below dir, but those a dot
-// starts and what is in folders so named, which are never an app's.
-func (st *snapshotLimit) add(p *localFolder, dir string, into map[string]string) error {
+// add stores every file below dir, by its path below dir, but links and what
+// a name that leftOut says holds.
+func (st *snapshotLimit) add(p *localFolder, dir string, leftOut func(name string) bool, into map[string]string) error {
 	root, err := confinedRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) && filepath.Base(filepath.Dir(dir)) == "folders" {
 		return nil
@@ -449,29 +519,23 @@ func (st *snapshotLimit) add(p *localFolder, dir string, into map[string]string)
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	return fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if rel != "." && strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
+	return walkFiles(root, leftOut, func(rel string, d fs.DirEntry) error {
 		if d.IsDir() {
 			return nil
 		}
-		if !d.Type().IsRegular() {
-			return fmt.Errorf("not a regular file: %s", rel)
+		if err := st.addFile(p, root, rel, into); err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
 		}
-		return st.addFile(p, root, rel, into)
+		return nil
 	})
 }
 
 // addFile reads the file once to know it, and again only to store it when
 // the place doesn't hold it already.
 func (st *snapshotLimit) addFile(p *localFolder, root *os.Root, rel string, into map[string]string) error {
+	if !validSnapshotPath(rel) {
+		return errFileName
+	}
 	f, err := treeFile(root, rel)
 	if err != nil {
 		return err
@@ -481,7 +545,7 @@ func (st *snapshotLimit) addFile(p *localFolder, root *os.Root, rel string, into
 	if err != nil {
 		return err
 	}
-	if st.entries <= 0 || info.Size() > st.bytes || !validSnapshotPath(rel) {
+	if st.entries <= 0 || info.Size() > st.bytes {
 		return errors.New("the file cannot be restored within the backup limits")
 	}
 	st.bytes -= info.Size()
@@ -510,14 +574,13 @@ func (st *snapshotLimit) addFile(p *localFolder, root *os.Root, rel string, into
 // nothing lists any more that are old enough not to be another computer's,
 // still on its way.
 func (st *storage) tidy(p *localFolder, list []fs.DirEntry, lineage string) error {
+	p.clearAdding("files")
+	p.clearAdding("kept")
 	mine := 1 // the one just kept
 	removed := false
 	for _, e := range list {
 		snapshot, err := readKept(p, e.Name())
-		if err != nil {
-			return err
-		}
-		if snapshot.Computer != st.computer || !snapshot.belongs(st.owner, lineage) {
+		if err != nil || snapshot.Computer != st.computer || !snapshot.belongs(st.owner, lineage) {
 			continue
 		}
 		if mine++; mine > keepNewest {
@@ -557,7 +620,7 @@ func (st *storage) tidy(p *localFolder, list []fs.DirEntry, lineage string) erro
 		return err
 	}
 	for _, d := range dirs {
-		if !d.IsDir() { // what put was still adding when it stopped
+		if !d.IsDir() { // what a put is adding
 			continue
 		}
 		files, err := p.list("files/" + d.Name())
@@ -746,14 +809,19 @@ func (s *shell) storageRoutes(mux *http.ServeMux) {
 			writeJSON(w, 400, map[string]any{"error": `the body is {"folder": "<a folder>" | ""}`})
 			return
 		}
+		folder := strings.TrimSpace(*body.Folder)
+		lineage := s.storage.lineage(app.ID)
+		if folder != "" {
+			folder = filepath.Clean(folder)
+			// It is kept there once before it is the app's storage: a folder it can't be kept in isn't one.
+			if err := s.storage.keep(app.ID, folder); err != nil {
+				writeJSON(w, 400, map[string]any{"error": err.Error()})
+				return
+			}
+		}
 		s.edit(w, r, app.ID, func() (int, any) {
-			folder := strings.TrimSpace(*body.Folder)
-			if folder != "" {
-				folder = filepath.Clean(folder)
-				// It is kept there once before it is the app's storage: a folder it can't be kept in isn't one.
-				if err := s.storage.keep(app.ID, folder); err != nil {
-					return 400, err
-				}
+			if s.storage.lineage(app.ID) != lineage {
+				return 409, "the app was replaced, reload it"
 			}
 			if err := setMeta(s.data, app.ID, func(m *appMeta) { m.Storage = folder }); err != nil {
 				return 500, err
@@ -787,14 +855,14 @@ func validateKeptFolders(folders map[string]string) error {
 	for rel := range folders {
 		name, _, _ := strings.Cut(rel, "/")
 		if !validSnapshotPath(rel) || !folderName.MatchString(name) {
-			return fmt.Errorf("a file outside the app: %s", rel)
+			return fmt.Errorf("%s: %w", rel, errFileName)
 		}
 	}
 	return nil
 }
 
 func validSnapshotPath(rel string) bool {
-	return fs.ValidPath(rel) && rel != "." && filepath.IsLocal(filepath.FromSlash(rel)) && !strings.ContainsAny(rel, "\\:") && !slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool { return strings.EqualFold(part, ".git") })
+	return treePath(rel) && rel != "." && !slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool { return strings.EqualFold(part, ".git") })
 }
 
 // Compare real directories including aliases through symbolic links.
@@ -831,8 +899,13 @@ func (st *storage) destination(dir, id string) (*localFolder, error) {
 	if !appID.MatchString(id) {
 		return nil, fs.ErrInvalid
 	}
+	parent, err := openFolder(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = parent.close() }()
 	if nested, err := inside(st.s.data, dir); err != nil || nested {
-		return nil, errors.New(identity.Say("choose an existing backup folder outside the {product} data folder"))
+		return nil, errors.New(identity.Say("choose a backup folder outside the {product} data folder"))
 	}
 	// The profile itself can also be inside a cloud folder.
 	dst := filepath.Join(dir, identity.This.Name)
@@ -844,11 +917,6 @@ func (st *storage) destination(dir, id string) (*localFolder, error) {
 			return nil, errors.New("backup and data folders overlap")
 		}
 	}
-	parent, err := openFolder(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = parent.close() }()
 	ours, err := parent.subfolder(identity.This.Name)
 	if err != nil {
 		return nil, err

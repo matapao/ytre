@@ -7,7 +7,7 @@ package graph
 //   - a payload: plain JSON that says exactly what will be sent. It is what
 //     binds a request to the wire. Approvers see a display copy with private
 //     fields removed. Credentials stay with the configured client.
-//   - an Outcome: the text and data that came back.
+//   - an Outcome: the text, other parts and data that came back.
 //   - discovered tools: ordinary nodes whose "call" is the kind's own JSON.
 //
 // Two kinds exist now: http and mcp, both reached at an address. Another
@@ -190,13 +190,19 @@ func (h *httpConn) abs(path string) (string, error) {
 	return address, nil
 }
 
+// display is a call's address as it is shown: without the path and query of the
+// service's own address, which can hold a key, and whole where the call names
+// another.
 func (h *httpConn) display(address string) string {
 	base := strings.TrimRight(h.base, "/")
-	path, ok := strings.CutPrefix(address, base)
-	if !ok || strings.Contains(base, "?") {
+	path, under := strings.CutPrefix(address, base)
+	switch {
+	case under && strings.Contains(base, "?"): // what follows is in the query too, and can't be told from a key
 		return DisplayEndpoint(address)
+	case under && (path == "" || path[0] == '/' || path[0] == '?'):
+		address = DisplayEndpoint(base) + path
 	}
-	return DisplayEndpoint(base) + privateText.ReplaceAllString(path, "[redacted]")
+	return strings.ReplaceAll(address, url.QueryEscape(hidden), hidden)
 }
 
 // paramText is an argument as a URL's path or query carries it: a string,
@@ -455,7 +461,9 @@ func refusal(raw []byte, moved string) string {
 }
 
 func (h *httpConn) Tools(_ json.RawMessage, out *Outcome) ([]Discovered, error) {
-	return fromOpenAPI(out.Text)
+	found, left, err := fromOpenAPI(out.Text)
+	out.LeftOut = left
+	return found, err
 }
 
 // ------------------------------------------------------------------- mcp ---
@@ -643,11 +651,11 @@ func (m *mcpConn) Send(ctx context.Context, p map[string]any) (*Outcome, error) 
 			}
 			return nil, fmt.Errorf("MCP call failed")
 		}
-		text := joinText(r)
+		text, rest := partsOf(r)
 		if r.IsError {
 			return nil, fmt.Errorf("%s", Redact(text))
 		}
-		return &Outcome{Text: text, Data: r.StructuredContent}, nil
+		return &Outcome{Text: text, Content: rest, Data: r.StructuredContent}, nil
 	}
 	return nil, fmt.Errorf("mcp: unknown method %v", p["method"])
 }
@@ -694,6 +702,7 @@ func (m *mcpConn) Tools(_ json.RawMessage, out *Outcome) ([]Discovered, error) {
 	found := make([]Discovered, 0, len(list))
 	for _, t := range list {
 		if t == nil || t.Name == "" {
+			out.LeftOut = append(out.LeftOut, "a tool without a name")
 			continue
 		}
 		ann := map[string]any{}

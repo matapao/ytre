@@ -155,7 +155,7 @@ func folderWrite(root *os.Root, args map[string]any) *mcp.CallToolResult {
 		}
 	}
 	name = path.Clean(name)
-	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:") || dotted(name) {
+	if name == "." || notServed(name) {
 		return errorResult("That isn't a name a file here can have.")
 	}
 	if len(b) > maxFolderFile {

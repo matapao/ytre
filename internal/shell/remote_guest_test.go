@@ -233,19 +233,15 @@ func TestRemoteGuestHTTPS(t *testing.T) {
 	if res, err := d.get("GET", home, "/shell/seat", "", nil); err != nil || res.StatusCode != 200 {
 		t.Fatal("HTTPS guest seat")
 	}
-	// The same browser pairs again on the connection it has. That one is the
-	// first device's and ends with the refusal; the next request gets another.
+	// The same browser pairs again, and goes on with the connection it has.
 	if pair(home, guestCode(t, d.shellEnv, view)) != 303 {
 		t.Fatal("paired again")
 	}
 	devices = d.view().Devices
 	id = devices[slices.IndexFunc(devices, func(one *Device) bool { return one.ID != id })].ID
 	approve()
-	if res, err := d.get("GET", home, "/", "", nil); err != nil || res.StatusCode != 421 {
-		t.Fatal("a reused connection kept its first device's place")
-	}
 	if res, err := d.get("GET", home, "/", "", nil); err != nil || res.StatusCode != 200 {
-		t.Fatal("paired again, and still refused")
+		t.Fatal("paired again, and refused")
 	}
 	rm.mu.Lock()
 	rm.devices[id].Added = time.Now().Add(-2 * deviceLife)

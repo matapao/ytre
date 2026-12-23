@@ -1,24 +1,27 @@
 // The setup page (setup.html), at the computer's plain address: the network is chosen here, and then the first device
 // that shows it has the password gets its link. Nothing is sent as it is typed (seal.ts).
 
-import { fromBase64, isRecord, text } from "./api.js";
+import { fromBase64, isRecord, soon, text } from "./api.js";
 import { byId as $, download, h } from "./dom.js";
 import { seal } from "./seal.js";
-import { afterwards, type Choice, heading, networkForm, now, problem, type Setup, zone } from "./setup.js";
+import { afterwards, type Choice, heading, networkForm, now, problem, refused, type Setup, zone } from "./setup.js";
 import { lang, product, w } from "./words.js";
 
 const body = $("setup");
 let shown = "";
 let linked = false;
+let key = ""; // the computer's, which it makes anew as it starts
 
 async function state(): Promise<Setup> {
-  const res = await fetch("/setup/state?zone=" + encodeURIComponent(zone()), { cache: "no-store" });
+  const res = await fetch("/setup/state?zone=" + encodeURIComponent(zone()), { cache: "no-store", signal: soon() });
   if (!res.ok) throw new Error(String(res.status));
-  return (await res.json()) as Setup;
+  const s = (await res.json()) as Setup;
+  key = s.key;
+  return s;
 }
 
-async function send(path: string, s: Setup, message: unknown, secret = ""): Promise<{ status: number; answer: unknown }> {
-  const { sealed, open } = seal(s.key, message, secret);
+async function send(path: string, message: unknown, secret = ""): Promise<{ status: number; answer: unknown }> {
+  const { sealed, open } = seal(key, message, secret);
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sealed) });
   const got: unknown = res.status === 202 || res.status === 204 ? null : await res.json();
   return { status: res.status, answer: res.status === 200 && isRecord(got) ? open(text(got.box)) : got };
@@ -71,12 +74,14 @@ function confirm(s: Setup, choice: Choice): void {
   const buttons = h("p", { class: "dialog-actions" }, back, join);
   join.addEventListener("click", () => {
     join.disabled = back.disabled = true;
-    void send("/setup", s, choice).then(({ status, answer }) => {
-      if (status !== 202) throw new Error(isRecord(answer) ? text(answer.error) : "");
-      buttons.replaceWith(h("p", { role: "status", text: w("setupJoining", choice.wifi || s.hotspot) }));
-      shown = "joining";
-    }).catch((err: unknown) => {
-      failed.textContent = err instanceof Error && err.message ? err.message : w("setupNoAnswer");
+    const name = choice.wifi || s.hotspot;
+    void send("/setup", choice).then(({ status }) => status, () => 0).then((status) => {
+      if (status === 202) {
+        buttons.replaceWith(h("p", { role: "status", text: w("setupJoining", name) }));
+        shown = "joining";
+        return;
+      }
+      failed.textContent = refused(status, name);
       failed.hidden = false;
       join.disabled = back.disabled = false;
     });
@@ -96,13 +101,11 @@ function showClaim(s: Setup): void {
     e.preventDefault();
     button.disabled = true;
     failed.hidden = true;
-    void send("/setup/claim", s, { now: now() }, password.value.trim()).then(({ status, answer }) => {
-      if (status !== 200 || !isRecord(answer)) {
-        throw new Error(status === 403 ? w("setupClaimWrong") : status === 429 ? w("setupClaimWait") : isRecord(answer) ? text(answer.error) : "");
-      }
-      showLink(text(answer.link), text(answer.root));
-    }).catch((err: unknown) => {
-      failed.textContent = err instanceof Error && err.message ? err.message : w("setupNoAnswer");
+    void send("/setup/claim", { now: now() }, password.value.trim()).catch(() => ({ status: 0, answer: null })).then(({ status, answer }) => {
+      const got: Record<string, unknown> = status === 200 && isRecord(answer) ? answer : {};
+      const link = text(got.link);
+      if (link.startsWith("https://")) return showLink(link, text(got.root));
+      failed.textContent = w(status === 0 ? "setupNoAnswer" : status === 403 ? "setupClaimWrong" : status === 429 ? "setupClaimWait" : "setupClaimFailed");
       failed.hidden = false;
       button.disabled = false;
     });
@@ -112,7 +115,6 @@ function showClaim(s: Setup): void {
 
 /** The link works once. Without the hub the device needs this computer's certificate first. */
 function showLink(link: string, root: string): void {
-  if (!/^https:\/\//.test(link)) throw new Error(w("setupNoAnswer"));
   linked = true;
   if (!root) {
     location.assign(link);

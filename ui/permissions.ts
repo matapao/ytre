@@ -1,5 +1,6 @@
-// A driver asks once per operation. The preview uses only the server's
-// redacted input. Neither the preview nor the full details are sent back.
+// A driver asks once per operation. The preview uses only the input as the
+// server shows it: whole, but for the values of fields named as secrets.
+// Neither the preview nor the full details are sent back.
 import { exactReviewNumbers, isRecord, text } from "./api.js";
 import { h, timeEl } from "./dom.js";
 import { product, w } from "./words.js";

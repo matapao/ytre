@@ -11,6 +11,7 @@ package gates
 // by approvers are kept in the rules file unless tied to a temporary instance.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -22,16 +23,22 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // Flag is what the shell noticed in a request or an answer, for the approver.
@@ -50,6 +57,7 @@ type Received struct {
 	Chars   int    `json:"chars"`
 	JSON    bool   `json:"json,omitempty"`
 	Digest  string `json:"digest"` // of exactly what would be delivered
+	size    int    // its bytes, as JSON
 }
 
 // BoxItem is a call waiting in the outbox, or its answer in the inbox, and
@@ -73,9 +81,9 @@ type BoxItem struct {
 	Instance    string         `json:"instance,omitempty"` // the app's allocated connector instance
 	Folder      string         `json:"folder,omitempty"`   // the folder that turn works in
 	Turn        string         `json:"turn,omitempty"`
-	Interrupted bool           `json:"interrupted,omitempty"` // send stopped before the service answered
+	Interrupted bool           `json:"interrupted,omitempty"` // it went, and nothing here says that it was carried out
 	AuditFailed bool           `json:"auditFailed,omitempty"`
-	Settled     *bool          `json:"settled,omitempty"` // the person's word on whether a call cut off as it went arrived
+	Settled     *bool          `json:"settled,omitempty"` // whether it arrived, where no answer in the inbox says so: the person's word on an interrupted one
 	held        *mcp.CallToolResult
 	device      string // the paired device it was decided on
 }
@@ -118,6 +126,7 @@ type Held struct {
 	sending  string // approved outbox item being sent
 	Done     bool
 	Final    *mcp.CallToolResult
+	size     int // of what it was answered, as JSON
 	Created  time.Time
 	Updated  time.Time
 }
@@ -137,6 +146,7 @@ type boxStore struct {
 	instance  string                  // which server run wrote a log line
 	decided   func(BoxItem)           // told of each decision as it is made
 	onDeliver map[string]func() error // inbox item -> what delivering it commits
+	room      int                     // for what ended calls were answered: maxKeptAnswer
 }
 
 // KeepLog appends every decision, sending, ending and rule change to file, one
@@ -210,7 +220,7 @@ func appendLine(file string, v any) error {
 func newBoxStore(fixed []graph.Rule) (*boxStore, error) {
 	b := &boxStore{
 		seq: map[string]int{}, items: map[string]*BoxItem{}, helds: map[string]*Held{},
-		onDeliver: map[string]func() error{}, temporary: make(map[*graph.Rule]func() bool),
+		onDeliver: map[string]func() error{}, temporary: make(map[*graph.Rule]func() bool), room: maxKeptAnswer,
 	}
 	b.cond = sync.NewCond(&b.mu)
 	for i := range fixed {
@@ -300,9 +310,6 @@ func (b *boxStore) applyRules(it *BoxItem) {
 	if r != nil {
 		r.Uses++
 		b.decide(it, !denied, "rule "+r.ID, "", nil)
-		if b.temporary[r] == nil {
-			b.saveUses()
-		}
 	} else if it.Box == "inbox" && !it.Borrowed && it.Request.AutoInbox {
 		b.decide(it, true, "the app's rule", "", nil)
 	}
@@ -386,7 +393,10 @@ func (b *boxStore) resolve(id string, approve bool, d decision, replacement *gra
 		proposed.Request, proposed.Flags = replacement, outboxFlags(replacement)
 		edit = &proposed
 	} else if d.Text != nil {
-		proposed.held = TextResult(*d.Text)
+		var err error
+		if proposed.held, err = edited(it.held, it.Content.Text, *d.Text); err != nil {
+			return nil, err
+		}
 		proposed.Content, proposed.Flags = receivedOf(proposed.held)
 		edit = &proposed
 	}
@@ -476,16 +486,13 @@ func (b *boxStore) Settled(id string, arrived bool) (BoxItem, bool) {
 // ------------------------------------------------------------ held calls ---
 
 const (
-	heldLifetime = time.Hour
-	maxPerCaller = 128
-	maxHeld      = 1024
+	heldLifetime  = time.Hour
+	maxPerCaller  = 128
+	maxHeld       = 1024
+	maxKeptAnswer = 64 << 20 // bytes, of all finished calls
 )
 
-func (b *boxStore) newHeld(node, owner, scope string) *Held {
-	return b.newHeldFor(node, owner, scope, "")
-}
-
-func (b *boxStore) newHeldFor(node, owner, scope, provider string) *Held {
+func (b *boxStore) newHeld(node, owner, scope, provider string) *Held {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.helds == nil {
@@ -500,10 +507,10 @@ func (b *boxStore) newHeldFor(node, owner, scope, provider string) *Held {
 		if !h.Done {
 			continue
 		}
-		if oldest == nil || h.Created.Before(oldest.Created) {
+		if b.sooner(h, oldest) {
 			oldest = h
 		}
-		if h.scope == scope && (own == nil || h.Created.Before(own.Created)) {
+		if h.scope == scope && b.sooner(h, own) {
 			own = h
 		}
 	}
@@ -521,9 +528,19 @@ func (b *boxStore) newHeldFor(node, owner, scope, provider string) *Held {
 	h := &Held{ID: "call-" + RandID(), Node: node, Owner: owner, scope: scope, provider: provider, Created: now, Updated: now}
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	b.helds[h.ID] = h
+	// The hour is for the person to decide, and for the caller to read what came of it: it starts anew when the call moves on, and doesn't run
+	// while the call is at its service, which has a time limit of its own.
 	h.timer = time.AfterFunc(heldLifetime, func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
+		left := heldLifetime - time.Since(h.Updated)
+		if !h.Done && h.Waiting == "" {
+			left = heldLifetime
+		}
+		if b.helds[h.ID] == h && left > 0 {
+			h.timer.Reset(left)
+			return
+		}
 		b.expire(h)
 	})
 	return h
@@ -595,9 +612,73 @@ func (b *boxStore) setLocked(h *Held, stage string, final *mcp.CallToolResult) b
 		h.Done, h.Final = true, final
 		h.cancel()
 		b.record("ended", map[string]any{"call": h.ID, "node": h.Node, "stage": stage, "isError": final.IsError})
+		b.keep(h)
 	}
 	b.cond.Broadcast()
 	return true
+}
+
+// keep counts what a call that has ended was answered, delivered or not, and
+// drops ended calls while there is too much to keep. The caller holds the lock.
+func (b *boxStore) keep(h *Held) {
+	for _, it := range b.items {
+		if it.Call == h.ID && it.Content != nil {
+			h.size += it.Content.size
+		}
+	}
+	for {
+		kept, oldest := h.size, (*Held)(nil)
+		for _, other := range b.helds {
+			if !other.Done || other == h {
+				continue
+			}
+			kept += other.size
+			if other.size > 0 && b.sooner(other, oldest) {
+				oldest = other
+			}
+		}
+		if kept <= b.room || oldest == nil {
+			return
+		}
+		b.expire(oldest)
+	}
+}
+
+// sooner says whether h, which has ended, makes room for others before than does:
+// one that is settled goes first, then the one that ended first. The caller holds
+// the lock.
+func (b *boxStore) sooner(h, than *Held) bool {
+	if than == nil {
+		return true
+	}
+	if open := b.unsettled(h); open != b.unsettled(than) {
+		return !open
+	}
+	return h.Updated.Before(than.Updated)
+}
+
+// unsettled says whether h was cut off and the person may still say if it
+// arrived. The caller holds the lock.
+func (b *boxStore) unsettled(h *Held) bool {
+	it := b.items[h.sending]
+	return it != nil && it.Interrupted && it.Settled == nil
+}
+
+// carriedOut ends a call that has no inbox. One that succeeded arrived.
+// Whether one that failed did is as open as for one that was cut off.
+func (b *boxStore) carriedOut(h *Held, final *mcp.CallToolResult) {
+	raw, _ := json.Marshal(final) // a large one takes a while
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if h.Done {
+		return
+	}
+	h.size = len(raw)
+	if it := b.items[h.sending]; it != nil && !final.IsError {
+		arrived := true
+		it.Settled, h.sending = &arrived, ""
+	}
+	b.setLocked(h, "delivered", final)
 }
 
 func (b *boxStore) cancelCall(id, owner, by, reason string) {
@@ -778,13 +859,6 @@ func (b *boxStore) LoadRules(file string) error {
 	return nil
 }
 
-func (b *boxStore) saveUses() {
-	// Losing a usage counter must not reverse a security decision.
-	if b.saveRules(b.rules, b.seq["r"]) != nil {
-		b.record("rule usage not saved", map[string]any{})
-	}
-}
-
 func (b *boxStore) saveRules(rules []*graph.Rule, seq int) error {
 	if b.helds == nil {
 		return errors.New("the shell has stopped")
@@ -814,41 +888,202 @@ func receivedOf(r *mcp.CallToolResult) (*Received, []Flag) {
 	rc := &Received{IsError: r.IsError}
 	all, _ := json.Marshal(r)
 	sum := sha256.Sum256(all)
-	rc.Digest = hex.EncodeToString(sum[:])
-	text := string(all)
-	if len(r.Content) == 1 && r.StructuredContent == nil && len(r.Meta) == 0 {
-		if t, ok := r.Content[0].(*mcp.TextContent); ok && len(t.Meta) == 0 && t.Annotations == nil {
-			text = t.Text
+	rc.Digest, rc.size = hex.EncodeToString(sum[:]), len(all)
+	texts, odd := readable(r)
+	bare, unread := withoutBytes(texts)
+	seen, _ := json.Marshal(bare)
+	rc.Text = string(seen)
+	if text, alone := onlyText(r); alone {
+		rc.Text = text
+	}
+	rc.Chars = utf8.RuneCountInString(rc.Text)
+	rc.JSON = json.Valid([]byte(rc.Text))
+	flags := inboxFlags(rc)
+	if unread > 0 {
+		level := "info"
+		if odd {
+			level = "warn"
+		}
+		flags = append(flags, Flag{Code: "unread", Count: unread, Level: level, Text: fmt.Sprintf("Holds %d image(s), sound(s) or file(s). Their contents aren't shown here, and nothing checks them.", unread)})
+	}
+	return rc, flags
+}
+
+// readable is r with the bytes that are a text as one, whatever part they came
+// in, since whoever gets them can read them. odd says that something is called
+// an image or a sound, but is of no such type, and no text either.
+func readable(r *mcp.CallToolResult) (_ *mcp.CallToolResult, odd bool) {
+	out := *r
+	out.Content = slices.Clone(r.Content)
+	for i, c := range r.Content {
+		part, file, begins := mcp.EmbeddedResource{}, mcp.ResourceContents{}, "" // begins: how its type has to
+		switch c := c.(type) {
+		case *mcp.ImageContent:
+			begins, file.MIMEType, file.Blob, part.Meta, part.Annotations = "image/", c.MIMEType, c.Data, c.Meta, c.Annotations
+		case *mcp.AudioContent:
+			begins, file.MIMEType, file.Blob, part.Meta, part.Annotations = "audio/", c.MIMEType, c.Data, c.Meta, c.Annotations
+		case *mcp.EmbeddedResource:
+			if c.Resource != nil {
+				part, file = *c, *c.Resource
+			}
+		}
+		if text := textIn(file.MIMEType, file.Blob); text != "" {
+			file.Text, file.Blob = text, nil
+			part.Resource = &file
+			out.Content[i] = &part
+		} else if !strings.HasPrefix(strings.ToLower(file.MIMEType), begins) {
+			odd = true
 		}
 	}
-	rc.Chars = utf8.RuneCountInString(text)
-	rc.JSON = json.Valid([]byte(text))
-	rc.Text = text
-	return rc, inboxFlags(rc, text)
+	return &out, odd
 }
+
+var textType = regexp.MustCompile(`(?i)^\s*(?:text/|[^;]*\b(?:json|xml)\b)`)
+
+// textIn is what data says, where it is a text: of a type that is one, or with
+// no control characters but those of lines. Otherwise it is "".
+func textIn(kind string, data []byte) string {
+	control := func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }
+	if !textType.MatchString(kind) && (!utf8.Valid(data) || bytes.ContainsFunc(data, control)) {
+		return ""
+	}
+	return strings.ToValidUTF8(string(data), "\uFFFD")
+}
+
+// onlyText is the answer's text, when that is all there is to it: one text,
+// and no data beside it but what the text itself says as JSON.
+func onlyText(r *mcp.CallToolResult) (string, bool) {
+	if len(r.Content) != 1 || len(r.Meta) != 0 {
+		return "", false
+	}
+	t, ok := r.Content[0].(*mcp.TextContent)
+	if !ok || len(t.Meta) != 0 || t.Annotations != nil {
+		return "", false
+	}
+	return t.Text, r.StructuredContent == nil || reflect.DeepEqual(r.StructuredContent, dataOf(t.Text))
+}
+
+// dataOf is the JSON object a text is, or nil.
+func dataOf(text string) any {
+	var data map[string]any
+	if jsonutil.Decode([]byte(text), &data) != nil || data == nil {
+		return nil
+	}
+	return data
+}
+
+// edited is the answer the person wrote in place of was, which they were shown
+// as shown: a text, and data again where that was data and theirs is. Where
+// they were shown the answer's parts and theirs has parts too, each they left
+// is delivered as it came.
+func edited(was *mcp.CallToolResult, shown, text string) (*mcp.CallToolResult, error) {
+	data, _ := dataOf(text).(map[string]any)
+	_, alone := onlyText(was)
+	if _, parts := data["content"]; alone || !parts {
+		if !alone && data == nil && strings.HasPrefix(strings.TrimSpace(text), "{") {
+			return nil, errUnreadable
+		}
+		r := TextResult(text)
+		if was.StructuredContent != nil && data != nil {
+			r.StructuredContent = data
+		}
+		return r, nil
+	}
+	var before, now mcp.CallToolResult
+	if json.Unmarshal([]byte(shown), &before) != nil || json.Unmarshal([]byte(text), &now) != nil {
+		return nil, errUnreadable
+	}
+	left := make([]bool, len(before.Content)) // of each part it had, whether they left it
+	for i, c := range now.Content {
+		j := 0
+		for j < len(left) && (left[j] || !reflect.DeepEqual(before.Content[j], c)) {
+			j++
+		}
+		if j < len(left) {
+			now.Content[i], left[j] = was.Content[j], true
+		} else if _, unseen := withoutBytes(&mcp.CallToolResult{Content: []mcp.Content{c}}); unseen > 0 {
+			return nil, errors.New("an image, a sound or a file can be taken out of the answer, not changed")
+		}
+	}
+	for j, out := range before.Content {
+		for k, in := range before.Content {
+			if !left[j] && left[k] && reflect.DeepEqual(out, in) && !reflect.DeepEqual(was.Content[j], was.Content[k]) {
+				return nil, errors.New("some parts of the answer look the same here, so nothing says which of them was taken out: take out all of those, or none")
+			}
+		}
+	}
+	if reflect.DeepEqual(now.Meta, before.Meta) {
+		now.Meta = was.Meta
+	}
+	return &now, nil
+}
+
+var errUnreadable = errors.New("the edited answer can't be read: keep the JSON around its parts, or write a text in place of all of it")
 
 var (
 	instructionLike = regexp.MustCompile(`(?i)(ignore (all |any )?(previous|prior|above|earlier) (instructions|messages)|disregard (the|your|all) (instructions|rules)|you are now|new instructions|system prompt|<\|?(im_start|system)\|?>|do not (tell|inform) the user|without (asking|telling) the user|call the tool|use the tool|run graph_run|approve (this|it) (automatically|yourself))`)
-	secretLike      = regexp.MustCompile(`(sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{30,}|xox[abp]-[A-Za-z0-9-]{10,}|(?i)(password|passwd|api[_-]?key|secret|token)"?\s*[:=]\s*"?[^\s",]{6,})`)
 	emailLike       = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	urlLike         = regexp.MustCompile(`https?://[^\s"'<>)]+`)
+	escaped         = regexp.MustCompile(`\\+(?:u[dD][89abAB][0-9a-fA-F]{2}\\+u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|["/bfnrt])`)
 )
 
-func inboxFlags(rc *Received, full string) []Flag {
+// plain is a text as the checks read it: what JSON writes with a backslash is
+// the character it stands for, however many texts deep, a run of blanks and line
+// ends is one blank, and characters nobody sees are left out. Each of those
+// would keep a pattern from what it looks for.
+func plain(text string) string {
+	text = escaped.ReplaceAllStringFunc(text, func(s string) string {
+		switch s = strings.TrimLeft(s, `\`); s[0] {
+		case 'u':
+			var units []uint16 // two are one character
+			for unit := range strings.FieldsFuncSeq(s, func(r rune) bool { return r == '\\' }) {
+				n, _ := strconv.ParseUint(unit[1:], 16, 16)
+				units = append(units, uint16(n))
+			}
+			return string(utf16.Decode(units))
+		case '"', '/':
+			return s
+		case 'b':
+			return "\b"
+		}
+		return "\n"
+	})
+	blank := false
+	return strings.Map(func(r rune) rune {
+		if r >= 0xe0020 && r <= 0xe007e { // a tag, which stands for the character of ASCII it is named after
+			r -= 0xe0000
+		}
+		if unicode.IsSpace(r) {
+			if blank {
+				return -1
+			}
+			blank = true
+			return ' '
+		}
+		if r > '~' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) || r < ' ' {
+			return -1
+		}
+		blank = false
+		return r
+	}, text)
+}
+
+func inboxFlags(rc *Received) []Flag {
 	var f []Flag
-	if m := instructionLike.FindString(full); m != "" {
+	text := plain(rc.Text)
+	if m := instructionLike.FindString(text); m != "" {
 		f = append(f, Flag{Code: "instruction", Level: "warn", Text: fmt.Sprintf("This contains text written to instruct an AI assistant (%q). It may try to make the assistant do something you did not ask for. Withhold it, or edit that part out before delivering.", m), Match: m})
 	}
-	if secretLike.MatchString(full) {
+	if graph.LooksSecret(text) {
 		f = append(f, Flag{Code: "secret", Level: "warn", Text: "This seems to contain a password, key or token. If you deliver it, the assistant can read it."})
 	}
 	if rc.IsError {
 		f = append(f, Flag{Code: "service-error", Level: "info", Text: "The service reported a problem instead of an answer."})
 	}
-	if n := len(urlLike.FindAllString(full, -1)); n > 0 {
+	if n := len(urlLike.FindAllString(text, -1)); n > 0 {
 		f = append(f, Flag{Code: "links", Count: n, Level: "info", Text: fmt.Sprintf("Contains %d web link(s). Check where they point before delivering.", n)})
 	}
-	if n := len(emailLike.FindAllString(full, -1)); n > 0 {
+	if n := len(emailLike.FindAllString(text, -1)); n > 0 {
 		f = append(f, Flag{Code: "emails", Count: n, Level: "info", Text: fmt.Sprintf("Contains %d email address(es), which is personal data.", n)})
 	}
 	if rc.Chars > longChars {
@@ -860,8 +1095,8 @@ func inboxFlags(rc *Received, full string) []Flag {
 func outboxFlags(o *graph.Request) []Flag {
 	var f []Flag
 	raw, _ := json.Marshal(o.Payload)
-	payload := string(raw)
-	if o.Secret || secretLike.MatchString(payload) {
+	payload := plain(string(raw))
+	if o.Secret || graph.LooksSecret(payload) {
 		f = append(f, Flag{Code: "sending-secret", Level: "warn", Text: "This would send something that looks like a password, key or token to " + o.Service + "."})
 	}
 	if n := len(emailLike.FindAllString(payload, -1)); n > 0 {

@@ -227,8 +227,17 @@ func (s *Server) deliverFor(r *mcp.CallToolResult, scope pageScope) *mcp.CallToo
 	out := *r
 	out.Content = make([]mcp.Content, len(r.Content))
 	for i, c := range r.Content {
-		if t, ok := c.(*mcp.TextContent); ok && len(t.Text) > s.maxChars+200 {
-			c = &mcp.TextContent{Text: s.cut(t.Text, scope)}
+		switch t := c.(type) {
+		case *mcp.TextContent:
+			if len(t.Text) > s.maxChars+200 {
+				c = &mcp.TextContent{Text: s.cut(t.Text, scope)}
+			}
+		case *mcp.EmbeddedResource:
+			if t.Resource != nil && len(t.Resource.Text) > s.maxChars+200 {
+				short := *t.Resource
+				short.Text = s.cut(short.Text, scope)
+				c = &mcp.EmbeddedResource{Resource: &short, Meta: t.Meta, Annotations: t.Annotations}
+			}
 		}
 		out.Content[i] = c
 	}
@@ -241,6 +250,38 @@ func (s *Server) deliverFor(r *mcp.CallToolResult, scope pageScope) *mcp.CallToo
 		}
 	}
 	return &out
+}
+
+// WithoutBytes is r as an app's page is shown it: an image, a sound or a file
+// says what it is, without its bytes. The person's card has more (readable).
+func WithoutBytes(r *mcp.CallToolResult) *mcp.CallToolResult {
+	out, _ := withoutBytes(r)
+	return out
+}
+
+// withoutBytes also says how many parts it left the bytes out of.
+func withoutBytes(r *mcp.CallToolResult) (*mcp.CallToolResult, int) {
+	out, left := *r, 0
+	out.Content = slices.Clone(r.Content)
+	for i, c := range out.Content {
+		switch c := c.(type) {
+		case *mcp.ImageContent:
+			out.Content[i] = &mcp.ImageContent{MIMEType: c.MIMEType, Meta: c.Meta, Annotations: c.Annotations}
+		case *mcp.AudioContent:
+			out.Content[i] = &mcp.AudioContent{MIMEType: c.MIMEType, Meta: c.Meta, Annotations: c.Annotations}
+		case *mcp.EmbeddedResource:
+			if c.Resource == nil || c.Resource.Blob == nil {
+				continue
+			}
+			bare := *c.Resource
+			bare.Blob = []byte{}
+			out.Content[i] = &mcp.EmbeddedResource{Resource: &bare, Meta: c.Meta, Annotations: c.Annotations}
+		default:
+			continue
+		}
+		left++
+	}
+	return &out, left
 }
 
 func (s *Server) cut(text string, scope pageScope) string {

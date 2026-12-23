@@ -231,7 +231,9 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 }
 
 // Scan looks for networks, the strongest first. It leaves out those that need
-// more than a password, and those with protection so old that it is none.
+// more than a password, and those with protection so old that it is none. Of
+// those with one name it has the strongest, and an open one only when no other
+// has a password: anyone near can give theirs a name.
 func (m *Manager) Scan(ctx context.Context) ([]Wifi, error) {
 	dev, _, err := m.device(ctx)
 	if err != nil {
@@ -256,7 +258,9 @@ func (m *Manager) Scan(ctx context.Context) ([]Wifi, error) {
 			continue
 		}
 		signal, _ := strconv.Atoi(f[1])
-		if had, ok := best[f[0]]; !ok || signal > had.Signal {
+		had, seen := best[f[0]]
+		open, was := sec == Open, had.Security == Open
+		if !seen || was && !open || was == open && signal > had.Signal {
 			best[f[0]] = Wifi{Name: f[0], Signal: signal, Security: sec}
 		}
 	}

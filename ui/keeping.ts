@@ -4,7 +4,7 @@
 // with it. A build is stored beside the one before, and takes its place once all of it is there.
 
 const STORE = "webapps-kept-";
-export const LIST = "/.webapps/keep";
+const LIST = "/.webapps/keep";
 const WORKER = "/.webapps/keep.js";
 /** Marks what is asked for to be stored: the worker leaves it to the computer. */
 const STORING = "X-WebApps-Keep";

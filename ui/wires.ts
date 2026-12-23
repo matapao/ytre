@@ -118,6 +118,7 @@ export class Wires {
   #next = 0;
   #scheduled = false;
   #closed = false;
+  #why = "wire closed";
 
   constructor(socket: WebSocket, ids: readonly number[]) {
     if (socket.readyState !== WebSocket.OPEN || socket.protocol !== protocol) invalid();
@@ -128,7 +129,11 @@ export class Wires {
     this.#ids = [...this.#streams.keys()];
     this.#socket = socket;
     socket.binaryType = "arraybuffer";
-    socket.onerror = socket.onclose = () => this.close();
+    socket.onerror = () => this.close();
+    socket.onclose = ({ reason }) => {
+      if (reason && !this.#closed) this.#why += ": " + reason;
+      this.close();
+    };
     socket.onmessage = ({ data }) => {
       if (this.#closed) return;
       try {
@@ -158,7 +163,7 @@ export class Wires {
   /** False means the queue is full. A terminal frame always fits. */
   send(id: number, bytes: Uint8Array, flags = Data): boolean {
     const s = this.#stream(id);
-    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN || s.writeEnd) throw new Error("wire closed");
+    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN || s.writeEnd) throw new Error(this.#why);
     const f = { flags, bytes };
     check(f);
     const last = s.outgoing.at(-1);
@@ -183,11 +188,14 @@ export class Wires {
       delete s.wake;
     }
     const f = s.incoming.shift();
-    if (!f) throw new Error("wire closed");
+    if (!f) throw new Error(this.#why);
     s.grant += cost(f);
     if (s.grant) this.#schedule();
     return f;
   }
+
+  /** True once either end has closed it. Connect again for another. */
+  get closed(): boolean { return this.#closed; }
 
   /** Close every wire, cancelling unsent data and releasing the bindings. */
   close(): void {

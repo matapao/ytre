@@ -84,23 +84,25 @@ func (ts *turns) operation(ctx context.Context, t *turn, op *operations.Operatio
 		}
 		return operationResult(op, answer)
 	}
+	generation := ts.s.appHost(app)
+	var input map[string]any
+	_ = json.Unmarshal(op.InputSchema, &input) // read as a schema when it was declared
+	r := graph.Inside(graph.InsideCall{Node: name, Owner: app, Service: app, Summary: op.Description, Effect: op.Effect(),
+		Input: input, Args: args, Body: body, Current: func() bool {
+			a, ok := ts.s.installed(app)
+			return ok && ts.s.appHost(app) == generation && slices.ContainsFunc(a.operations, func(o operations.Operation) bool { return o.Name == op.Name })
+		}})
+	r.Origin = &graph.Origin{App: app, Folder: t.spec.origin(), Turn: t.ID, Device: t.spec.device}
 	if !op.Waits() {
-		out = call(ctx)
+		out = ts.s.srv.SendInside(ctx, r, call)
 		return out
 	}
 	// It waits for the person, who approves these exact bytes.
-	service := app
-	if a, ok := ts.s.installed(app); ok && a.Name != "" {
-		service = a.Name
+	if h := ts.s.srv.HoldInside(r, call); h.ID == "" {
+		out = h.Final
+	} else {
+		out = ts.awaitHeld(ctx, t, h.ID, maxWait*time.Second)
 	}
-	generation := ts.s.appHost(app)
-	r := graph.Inside(name, app, service, op.Description, args, body, op.Effect(), func() bool {
-		a, ok := ts.s.installed(app)
-		return ok && ts.s.appHost(app) == generation && slices.ContainsFunc(a.operations, func(o operations.Operation) bool { return o.Name == op.Name })
-	})
-	r.Origin = &graph.Origin{App: app, Folder: t.spec.origin(), Turn: t.ID, Device: t.spec.device}
-	h := ts.s.srv.HoldInside(r, call)
-	out = ts.awaitHeld(ctx, t, h.ID, maxWait*time.Second)
 	return out
 }
 

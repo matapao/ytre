@@ -25,7 +25,7 @@ func personOnly(h http.HandlerFunc) http.HandlerFunc {
 // Check the grant and installation at admission, with replacement excluded.
 // Clients without an editor header ask for the current installation.
 func (s *shell) checkEditor(r *http.Request, id string) (int, string) {
-	if d, _ := r.Context().Value(deviceKey{}).(*Device); d != nil && (!d.Edit || s.remote == nil || !s.remote.attach(r, d, id)) {
+	if d, _ := r.Context().Value(deviceKey{}).(*Device); d != nil && (!d.Edit || s.remote == nil || !s.remote.stillReaches(d, id)) {
 		return 404, "404 page not found"
 	}
 	if v := r.Header.Values("X-WebApps-Installation"); len(v) > 0 && (len(v) != 1 || v[0] != metaOf(s.data, id).Installation) {
@@ -34,17 +34,24 @@ func (s *shell) checkEditor(r *http.Request, id string) (int, string) {
 	return 0, ""
 }
 
-// The body may have arrived slowly. Check after reading it.
+// The body may have arrived slowly. Check after reading it. What waiting cures
+// has a status of its own.
 func (s *shell) edit(w http.ResponseWriter, r *http.Request, id string, change func() (int, any)) {
-	lockedReply(w, &s.turns.mu, func() (int, any) {
+	lockedReply(w, &s.turns.mu, s.admitted(r, id, change))
+}
+
+// admitted is change, made only if the request may change the app and nothing
+// else does. The turn lock is held as it is made.
+func (s *shell) admitted(r *http.Request, id string, change func() (int, any)) func() (int, any) {
+	return func() (int, any) {
 		if code, reason := s.checkEditor(r, id); code != 0 {
 			return code, reason
 		}
 		if s.turns.makingLocked(id) {
-			return 409, errBusy
+			return http.StatusLocked, errBusy
 		}
 		return change()
-	})
+	}
 }
 
 func (s *shell) appHistory(w http.ResponseWriter, r *http.Request) {
@@ -77,8 +84,13 @@ func (s *shell) appHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *shell) editUnlockedApp(w http.ResponseWriter, r *http.Request, change func(AppInfo) (int, any)) {
+	lockedReply(w, &s.turns.mu, s.admittedUnlocked(r, change))
+}
+
+// admittedUnlocked is admitted for an app that isn't locked.
+func (s *shell) admittedUnlocked(r *http.Request, change func(AppInfo) (int, any)) func() (int, any) {
 	id := r.PathValue("id")
-	s.edit(w, r, id, func() (int, any) {
+	return s.admitted(r, id, func() (int, any) {
 		app, ok := s.installed(id)
 		if !ok {
 			return 404, errors.New("no such app")
@@ -171,22 +183,11 @@ func (s *shell) makingRoutes(mux *http.ServeMux) {
 		s.edit(w, r, app.ID, func() (int, any) {
 			revMu.Lock()
 			defer revMu.Unlock()
-			m := metaOf(s.data, app.ID)
-			if m.Maker {
+			if metaOf(s.data, app.ID).Maker {
 				return 409, errMakerLocked
 			}
-			if *body.Locked && !m.Locked {
-				if err := seal(s.data, app.ID); err != nil {
-					return 500, err
-				}
-			}
-			if err := setMeta(s.data, app.ID, func(m *appMeta) { m.Locked = *body.Locked }); err != nil {
+			if err := setLock(s.data, app.ID, *body.Locked); err != nil {
 				return 500, err
-			}
-			if !*body.Locked {
-				if err := unseal(s.data, app.ID); err != nil {
-					return 500, err
-				}
 			}
 			return 200, map[string]any{"locked": *body.Locked}
 		})

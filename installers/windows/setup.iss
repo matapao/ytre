@@ -6,7 +6,7 @@
 ; program that serves, for the command line too), icon.ico and, for an app, apps\<its id>, which the program adds to the apps it
 ; has as it starts. Stem and FileVersion: the setup's file name (the distribution's, or the app's id and version).
 ; FirstArgs and FirstTitle: what the Finished page opens (open, or open -app <its id>), and its name.
-; Steps: Welcome, Select Destination, Ready, Installing, Finished (with "Open <FirstTitle>").
+; Steps: Welcome, Ready, Installing, Finished (with "Open <FirstTitle>").
 
 #ifndef Arch
   #define Arch "x64"
@@ -41,7 +41,9 @@ AppPublisher={#Title}
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\{#Folder}
 DisableWelcomePage=no
-DisableDirPage=no
+; It asks for no folder: every account on the computer may change one made at the top of a drive.
+; An update goes where the earlier one is (UsePreviousAppDir).
+DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=no
 ArchitecturesAllowed={#Allowed}
@@ -406,7 +408,7 @@ var
 begin
   Dir := ExpandConstant('{app}');
   Receipt := Dir + '\.webapps-install';
-  Result := 'Choose an empty directory or an existing {#Title} installation.';
+  Result := Dir + ' has files of another program. Move them, then install {#Title} again.';
   if IsLink(Dir) or IsLink(Dir + '\{#Program}.exe') or IsLink(Dir + '\{#Window}.exe') or IsLink(Dir + '\icon.ico') or
      IsLink(Dir + '\unins000.exe') or IsLink(Dir + '\start-menu-sha256') or
      IsLink(Dir + '\start-menu-name') or IsLink(Receipt) or DirExists(Receipt) then Exit;

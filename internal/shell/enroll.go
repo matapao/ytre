@@ -2,7 +2,7 @@ package shell
 
 // Enrolling: a shell joins as the person turns its hub switch on. A change
 // of hub identity requires confirmation. It makes a key of its own, asks
-// the hub's enrollment service (ServeEnroll, which the hub's owner runs) with
+// the hub's enrollment service (EnrollmentSigner, which the hub's owner runs) with
 // public credentials that may ask that and nothing else, and is given its
 // credentials: a random name of its own, which may take only the streams to
 // that name. The seed of its key never leaves this computer. Nothing about
@@ -24,7 +24,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/matapao/indre/transport"
@@ -447,14 +446,6 @@ func matchesHostScope(scope *jwt.UserScope, pub string) bool {
 	return scope.Key == pub && scope.Role == want.Role && reflect.DeepEqual(scope.Template, want.Template)
 }
 
-// ServeEnroll is the hub's enrollment service: each ask with a user's public
-// key is answered with credentials for a new host, signed by signer (the
-// account's key, or one of its signing keys; account is then the account's
-// public key). It keeps and logs nothing of an ask. It serves until ctx ends.
-func ServeEnroll(ctx context.Context, nc *nats.Conn, signer nkeys.KeyPair, account string) error {
-	return (&EnrollmentSigner{key: signer, account: account}).Serve(ctx, nc)
-}
-
 // Require the dedicated service user for a channel signer. Keep legacy
 // deployments that authenticate without a user JWT on their existing queue.
 func (s *EnrollmentSigner) matchesService(nc *nats.Conn) bool {
@@ -472,59 +463,64 @@ func (s *EnrollmentSigner) matchesService(nc *nats.Conn) bool {
 	return s.wrapped && cmp.Or(uc.IssuerAccount, uc.Issuer) == s.account
 }
 
-// Serve signs a host's public user key only. Its name is generated here, never
-// taken from a request or a user tag.
+// Serve is the hub's enrollment service. Each ask with a user's public key is
+// answered with credentials for a new host, signed by s. The host's name is
+// made here, never taken from a request or a user tag. It keeps and logs
+// nothing of an ask. It serves until ctx ends, or the hub ends it.
 func (s *EnrollmentSigner) Serve(ctx context.Context, nc *nats.Conn) error {
-	// The verified account template chooses the queue. A mismatched service
-	// credential must fail at startup, before NATS can silently deny a SUB.
+	// The verified account template chooses the queue, so credentials for
+	// another one must not get as far as subscribing.
 	if !s.matchesService(nc) {
 		return errors.New("enrollment service credentials do not match the signer policy")
 	}
 	route := hubconfig.EnrollmentFor(s.wrapped)
-	// Unsubscribe alone does not wait for a callback. The caller can erase
-	// the signing key as soon as Serve returns.
-	var signing sync.Mutex
-	sub, err := nc.QueueSubscribe(route.Subject, route.Queue, func(m *nats.Msg) {
-		signing.Lock()
-		defer signing.Unlock()
-		if ctx.Err() != nil || s.wrapped && !strings.HasPrefix(m.Reply, route.Inbox()+".") {
-			return
-		}
-		var ask struct {
-			Key string `json:"key"`
-		}
-		answer := func(v map[string]string) {
-			b, _ := json.Marshal(v)
-			_ = m.Respond(b)
-		}
-		if json.Unmarshal(m.Data, &ask) != nil || !nkeys.IsValidPublicUserKey(ask.Key) {
-			answer(map[string]string{"error": "send a user's public key"})
-			return
-		}
-		uc := hostClaims(ask.Key, newHost())
-		if s.scoped {
-			if s.expires != 0 && time.Now().Unix() >= s.expires {
-				answer(map[string]string{"error": "enrollment authority expired"})
-				return
-			}
-			uc.SetScoped(true)
-			uc.Expires = s.expires
-		}
-		if pub, _ := s.key.PublicKey(); s.account != "" && s.account != pub {
-			uc.IssuerAccount = s.account
-		}
-		tok, err := uc.Encode(s.key)
-		if err != nil {
-			answer(map[string]string{"error": "couldn't sign"})
-			return
-		}
-		answer(map[string]string{"jwt": tok})
-	})
+	sub, err := nc.QueueSubscribeSync(route.Subject, route.Queue)
 	if err != nil {
 		return err
 	}
-	<-ctx.Done()
-	signing.Lock()
-	defer signing.Unlock()
-	return sub.Unsubscribe()
+	defer context.AfterFunc(ctx, func() { _ = sub.Unsubscribe() })()
+	for {
+		m, err := sub.NextMsg(time.Hour) // NextMsgWithContext hears no refusal that comes while it waits
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case err == nil:
+			if !s.wrapped || strings.HasPrefix(m.Reply, route.Inbox()+".") {
+				b, _ := json.Marshal(s.answer(m.Data))
+				_ = m.Respond(b)
+			}
+		case errors.Is(err, nats.ErrTimeout):
+		case errors.Is(err, nats.ErrSlowConsumer), errors.Is(err, nats.ErrNoResponders):
+			// That one lost asks, or was none: a message that looks like the hub's own answer.
+		default:
+			return err
+		}
+	}
+}
+
+// answer is what an ask gets: a new host's credentials, or why not.
+func (s *EnrollmentSigner) answer(b []byte) map[string]string {
+	refuse := func(why string) map[string]string { return map[string]string{"error": why} }
+	var ask struct {
+		Key string `json:"key"`
+	}
+	if json.Unmarshal(b, &ask) != nil || !nkeys.IsValidPublicUserKey(ask.Key) {
+		return refuse("send a user's public key")
+	}
+	uc := hostClaims(ask.Key, newHost())
+	if s.scoped {
+		if s.expires != 0 && time.Now().Unix() >= s.expires {
+			return refuse("enrollment authority expired")
+		}
+		uc.SetScoped(true)
+		uc.Expires = s.expires
+	}
+	if pub, _ := s.key.PublicKey(); s.account != "" && s.account != pub {
+		uc.IssuerAccount = s.account
+	}
+	tok, err := uc.Encode(s.key)
+	if err != nil {
+		return refuse("couldn't sign")
+	}
+	return map[string]string{"jwt": tok}
 }

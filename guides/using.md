@@ -16,8 +16,13 @@ Use separate accounts on a shared computer. Any other browser shows a code: open
 Pair a browser** in an existing window and enter the code within five minutes. Only enter a code from your own
 browser.
 
-To update, finish active tasks and replace the Mac app or rerun the installer. Keep the data
-folder. Browser storage stays with the profile that created it.
+To update, finish active tasks and run the new installer. On a Mac, drag the new app to Applications and open it there:
+if you named the one you have, the new one takes its place and name. The setup for Windows stops if ytre still runs, also
+without a window: restart Windows, and run it before you open ytre. The Microsoft Store updates what it installed. Keep
+the data folder. Browser storage stays with the profile that created it.
+
+To remove ytre, drag it to the Trash on a Mac, uninstall it in the settings of Windows, or run its Linux installer with
+`--uninstall`. The data folder stays, with your web apps in it, until you delete it.
 
 ## The home screen
 
@@ -25,9 +30,14 @@ folder. Browser storage stays with the profile that created it.
   Check the source and network access before installing. Choose **Keep both** to preserve an existing
   app when the new one comes from another source. Replacing it clears its data, history and grants.
 - **Side by side** opens two to four apps. **Save together** keeps the layout as one tile.
-  **Back** follows the current history. **All web apps** returns home. On small screens, tap the edge handle.
+  **Back** follows the current history. **All web apps** returns home. In an installed window on a small screen, and
+  in a tab in full screen, both are behind the handle at the left edge.
 - **Creator** edits HTML, CSS and JavaScript. Save to preview and restore earlier versions in **History**.
   Use **Edit** to copy, lock or share an app. **Delete web app** permanently removes its data and history.
+- **Storage** in Creator also keeps a web app and what you saved in it in a folder you choose, such as on a disk or in
+  your cloud, after each change. The newest 100 from each computer stay. Bring one back from there; one from another
+  computer, or from before the web app was deleted or replaced, comes back as a copy. They are not encrypted. If one
+  can’t be made, **Activity** says why, and ytre tries again every ten minutes.
 - **Assistant** can arrange the screen. In a split, choose one pane to use that app’s registered
   actions. Review each action before it runs. Creator has a separate conversation for editing files.
 - When an open app’s code changes, it loads again by itself. If you have used it since it loaded, choose
@@ -61,50 +71,58 @@ an app starts goes to the first one that is on and has its program, in the order
 an app can delegate a task.
 
 Codex can also work in its maker's cloud, on the account Codex is signed in to. Turn on **Codex Cloud**; the Codex
-program on the computer starts it, from version 0.175. To use your apps and files it needs an AI chat from the same account, connected under
-**Other devices** with **Take part in ytre's turns** on. The computer has to be on, as the conversation, the apps and
-their data stay there. What a turn is given is read in that cloud.
+program on the computer starts it, and you are told if it is too old. To use your apps and files it needs an AI chat from the same account, connected under
+**Other devices** with **Take part in ytre's tasks** on. The computer has to be on, as the conversation, the apps and
+their data stay there. What a task is given is read in that cloud.
 
 Claude Code can do the same. At claude.ai/code/routines, save a task with ytre's connector and no other, with a text such
 as: "ytre starts this task for a conversation. The messages come next. Until the first one, answer only: ready." Turn its
 schedule off. Then give the link to it under **Claude Code in the cloud** and turn that on. ytre asks you, in
-**Activity**, before each new conversation there, and waits nearly five minutes for your answer.
+**Activity**, before each new conversation there, and waits nearly five minutes for your answer. **Always allow…**
+holds for the app that asked, and no other.
 
 In ChatGPT, the app's **Permissions** decide what Codex may use in the cloud, where nobody is there to approve. It
 refuses what it would ask about.
 
 An agent runtime keeps the permissions your user has on the computer. ytre provides no OS sandbox.
 It reads, edits and writes files in the folder a task works in without asking. Codex on Windows does so
-only if its own settings allow it. In your own conversations it asks before
-what needs approval elsewhere.
+only if its own settings allow it. In your own conversations Claude Code asks you
+before what needs approval elsewhere. Codex asks nothing, and does what its own sandbox allows.
 An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
 [drivers](../internal/drivers/README.md) says what ytre asks of each runtime.
+
+An agent runtime you start yourself can use ytre’s tools as well. On the command line, `ytre runtimes` prints the command
+that adds them to each one, and says where its key is.
 
 ## Use a Raspberry Pi
 
 The card is for a Raspberry Pi 3, 4, 400, 5 or 500, which then runs ytre and nothing else. Use a memory card of 8 GB or more.
-Everything on it is replaced.
+Everything on it is replaced. A newer version comes the same way, without the web apps and data of the old card.
 
 1. In Raspberry Pi Imager, choose the model, then **Use custom** and the downloaded `.img.xz` file, then the card. Its
    other settings have no effect.
-2. Put the card in the Raspberry Pi and turn it on. With a screen connected, scan the code it shows, or fill in the form
-   there. Without one, join the open hotspot that has the program's name. The setup page opens, or you open
-   `10.42.0.1`.
+2. Put the card in the Raspberry Pi and turn it on, with no earlier card connected: either could start. With a screen,
+   scan the code it shows, or fill in the form there. Without one, join the open hotspot that has the program's name.
+   The setup page opens, or you open `10.42.0.1`.
 3. Choose your Wi-Fi network, the network cable or **Only its own hotspot**. Write down the computer's password. It is
    for managing the computer and for its hotspot. Choose whether online AI chats may reach it, and choose **Next**.
 4. Do what the page says next. The address it gives asks for the computer's password, and makes the device that has
    it the one that manages the computer. On your own network, the device installs the computer's certificate first.
 
 That device adds web apps, answers requests, pairs other devices and has the settings. Creator, Assistant and connectors
-are on the Raspberry Pi's own screen alone. After 30 days, the device gives the password again.
+are on the Raspberry Pi's own screen alone. The device manages the computer until it is forgotten or hasn't been used
+for 30 days. When no device manages it, the next one that gives the password does. Everyone who joins the hotspot has
+that password. The screen asks for none: anyone who is at it can do all this.
 
 **Settings → Network** changes the network and the password. If the network is gone for a minute, the hotspot opens with the
 computer's password, and the same page takes another network. The old one is tried again every five minutes while no
 one uses the page. With **Only its own hotspot**, a cable connected to the Raspberry Pi gives its devices internet. The
 device that sets it up gives it the time.
 
-To start over, put an empty file named `start-over` on the card from another computer. The network, the password and the
-managing device are forgotten, and your apps are kept. What was saved in the last ten seconds is lost if the power is cut.
+To start over, put an empty file named `start-over` on the card from another computer. The network, the password, every
+device and every AI chat are forgotten, and your apps are kept. What was saved in the last ten seconds is lost if the
+power is cut. If the data on the card can't be read, the Raspberry Pi restarts again and again. Starting over then
+removes your apps too.
 
 ## Decide what an app may reach
 
@@ -118,20 +136,26 @@ turn on.
 | --- | --- |
 | Source you added | Assistant and Creator read the address and those under it without asking, as many times as they need. Each read is logged. A question sent to it waits for approval, which you can give for good. |
 | Any other address, for Assistant and Creator | Your agent runtime’s own web access and permissions apply. |
-| Connector you share with an app | The outbox holds each request for approval unless a rule covers it. The inbox checks the reply and holds it when review is needed. |
-| Connector of the app’s own | The app can send without asking. The same rules and checks of replies apply. |
+| Connector you share with an app | The outbox holds each request for approval, and the inbox each reply. |
+| Connector of the app’s own | The app can send without asking. The inbox checks the reply and holds it when review is needed. |
 | Page network access | Review the method and host before saving or installing. Calls to an approved URL bypass the outbox. |
 | External chat over MCP | Choose which apps the chat can edit. Permission to create apps is separate. The editing tools expose code and history. Changed code runs with the app’s existing access. |
 
 An app’s rules apply only to its own tools. The owner controls access to shared connectors.
+**Always allow** keeps your answer as a rule, in `rules.json` in the data folder. The interface doesn't list rules or
+take one back. An app's own rules go when you delete the app.
 A call on a shared connector waits under **Waiting for you** on the computer. The app’s page can stop it, never approve it.
-Stopping a turn cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
+Stopping a task cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
 and how the call ended. It leaves out what a call carried.
 Sharing a connector separates requests and approvals by installation. The service still sees the
 same account. Use separate accounts to keep records apart at that service.
-Enter keys in **Settings**. Keep the local data folder and backups private. They contain credentials.
+Enter keys in **Settings**. Sign in to a service on the computer ytre runs on, not on a paired device: the service
+sends you back to that computer.
+Keep the local data folder and backups private. They contain credentials.
 Only install code you trust. Browser restrictions leave some ways to send data, including navigation
-and WebRTC.
+and WebRTC. Once you have clicked in an app, most browsers also let its page fill the screen, open windows, or
+replace the whole window with a page that looks like ytre. Such a page has none of your access and can approve
+nothing, but it gets what you type in it.
 
 ## Connect another device
 
@@ -141,9 +165,9 @@ what each means for the connection.
 - **Direct** uses Wi-Fi, a hotspot or a private VPN. Choose **Download certificate** and compare the full
   SHA-256 fingerprint on both screens before trusting it. Never bypass a certificate warning.
   Older HTTP installations need direct access switched off and back on, then fresh pairing over HTTPS.
-- **Hub** works away from home. A sealed connection ends TLS on your computer.
-  In experimental `-wrap` mode, the browser encrypts content for your computer. Older configurations
-  that end device TLS at the gateway let the gateway and hub read the traffic.
+- **Hub** works away from home. On a hub with `-wrap`, the device's browser encrypts what it sends for your computer,
+  and the gateway and the hub can't read it. On one without, a sealed connection's TLS ends on your computer. Older
+  configurations that end a device's TLS at the gateway let the gateway and hub read the traffic.
 
 For standard AI chat connections, the gateway decrypts the stream in memory and encrypts it again
 before forwarding it through the hub. It does not parse the messages. The chat provider’s retention
@@ -154,7 +178,8 @@ the device shows. Change its access or choose **Forget** there at any time.
 
 **Keep on this device** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
 off until you choose an app, and suits apps that don't need the computer. Once a mark shows on the app's icon, its files
-are there. **Forget** removes them when the device next reaches your computer, and can't remove them from one that is
+are there. An app of more than 100 MB or 2,000 files can't be kept, and one that grows past that no longer is.
+**Forget** removes them when the device next reaches your computer, and can't remove them from one that is
 offline. The device's browser may remove them itself, and a private window keeps none.
 
 **Share read-only** gives a guest one saved View. Each device keeps its own layouts.

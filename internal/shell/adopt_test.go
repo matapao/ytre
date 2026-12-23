@@ -163,6 +163,20 @@ func TestRestsOnceUnused(t *testing.T) {
 			}
 		}
 	})
+	t.Run("beside the window", func(t *testing.T) {
+		for path, stays := range map[string]time.Duration{"/shell/apps": restAfter, "/shell/browser": restAfterTab} {
+			u := usage{window: start}
+			h := u.counted(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), "POST", path, nil))
+			closed := later(time.Hour)
+			if u.unused(closed, true) || u.unused(closed.Add(restAfter-time.Second), false) || u.unused(u.asked.Add(stays-time.Second), false) {
+				t.Errorf("%s: ended while it may be hidden", path)
+			}
+			if !u.unused(closed.Add(stays), false) {
+				t.Errorf("%s: stayed for good", path)
+			}
+		}
+	})
 	t.Run("a request", func(t *testing.T) {
 		u := usage{window: start}
 		h := u.counted(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

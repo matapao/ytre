@@ -12,6 +12,7 @@ package shell
 // here and on the device.
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -125,8 +126,8 @@ func (c RemoteConf) connectorZone() string {
 // Device is a device that used a one-time code.
 type Device struct {
 	ID       string `json:"id"`
-	Revision uint64 `json:"revision"`
-	Label    string `json:"label"` // what the person called it as it paired: how both ends know it
+	Revision uint64 `json:"revision"` // changes with what the person lets it do, and ends what it had open
+	Label    string `json:"label"`    // what the person called it as it paired: how both ends know it
 	// All: it reaches every app, those added later too; else Apps alone.
 	All  bool     `json:"all,omitempty"`
 	Apps []string `json:"apps,omitempty"`
@@ -151,6 +152,7 @@ type Device struct {
 	Added     time.Time         `json:"added"`
 	Seen      time.Time         `json:"seen,omitzero"`
 	savedSeen time.Time         // last value successfully written to state.json
+	renewed   time.Time         // when a managing device was last given its cookie again
 	Approved  bool              `json:"approved"`
 	Direct    bool              `json:"direct,omitempty"`    // paired directly, not through the relay, and reaches it that way alone
 	Live      bool              `json:"connected,omitempty"` // connected now: the person's view only, never kept
@@ -167,6 +169,14 @@ func (d *Device) reaches(app string) bool {
 
 // serves says whether the device's pages may serve app's operations.
 func (d *Device) serves(app string) bool { return d.reaches(app) && slices.Contains(d.Serve, app) }
+
+// snapshot is the device as it is now, to read once remote.mu is let go:
+// without its secrets, and with lists of its own, which are changed in place.
+func (d *Device) snapshot() *Device {
+	cp := *d
+	cp.Keys, cp.Apps, cp.Serve, cp.Keep = nil, slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
+	return &cp
+}
 
 // remoteState is what the person and the devices change: state.json.
 type remoteState struct {
@@ -206,23 +216,27 @@ type pairCode struct {
 type entryToken struct {
 	device, app string
 	keep        bool // to the page that keeps the app's files, not to the app
-	revision    uint64
 	until       time.Time
 }
+
+// use is what a connection carries: a device's requests to an app, or to its
+// home (key).
+type use struct{ device, key string }
 
 type remote struct {
 	wrapped     wrappedRelay
 	s           *shell
 	dir         string
-	confMu      sync.RWMutex // conf and joined: written under it and mu, read under either
-	conf        RemoteConf   // as joined; changed only as the hub switch enrolls
-	joined      bool         // `remote join` ran: the relay may be on
-	reconnect   string       // binds confirmation to this startup's pending hub replacement
-	tls         *tls.Config  // nil: certificates from Let's Encrypt
-	own         *ownRoot     // the shell's own root, for sealed names: nil without
-	directIP    string       // the address apps' direct listeners listen on: "" for all of this computer's
-	directFirst int          // the first port apps' direct listeners are given: 0 for directFirstPort
-	steady      bool         // directly it is reached by its name, wherever its address changes to (setup.go)
+	confMu      sync.RWMutex  // conf and joined: written under it and mu, read under either
+	conf        RemoteConf    // as joined; changed only as the hub switch enrolls
+	joined      bool          // `remote join` ran: the relay may be on
+	reconnect   string        // binds confirmation to this startup's pending hub replacement
+	tls         *tls.Config   // nil: certificates from Let's Encrypt
+	own         *ownRoot      // the shell's own root, for sealed names: nil without
+	directIP    string        // the address apps' direct listeners listen on: "" for all of this computer's
+	directFirst int           // the first port apps' direct listeners are given: 0 for directFirstPort
+	steady      bool          // directly it is reached by its name, wherever its address changes to (setup.go)
+	hubAgain    time.Duration // between two tries at a hub that refuses the shell
 
 	switching sync.Mutex // one change of the relay or the direct listeners at a time
 	ctx       context.Context
@@ -244,10 +258,9 @@ type remote struct {
 	devices     map[string]*Device
 	code        pairCode              // the live one-time code, if any
 	entryTokens map[string]entryToken // entry tokens given and not used yet
-	relayConn                         // the hub's connection, while there is one
+	relayConn                         // the way to the hub, while the relay is on
 	expire      *time.Timer           // at the next device's end: it goes, and the person sees it go
-	conns       map[net.Conn]string   // a device's open connections -> the device
-	live        map[string]int        // device -> its open connections
+	conns       map[net.Conn][]use    // devices' open connections, and what each carries
 	ring        chan struct{}         // closed, and made anew, as anything the person sees changes
 
 	cleanup       []string // saved views left to remove, including those of expired devices
@@ -262,6 +275,11 @@ type remote struct {
 // gone says whether a device is no longer one: past its life, or not approved
 // in time.
 func gone(d *Device) bool { return time.Now().After(ends(d)) }
+
+// wallNow is the time by this computer's clock alone. What is let in for a
+// time counts it from here: time.Now also reads a clock that stands still
+// while the computer sleeps, and an age goes by that one when it can.
+func wallNow() time.Time { return time.Now().Round(0) }
 
 // confirmCode is what a device that asks to connect shows, and the person
 // enters on this computer to approve it: so the device approved is the one in
@@ -318,18 +336,22 @@ func closeDeviceConns(cs []net.Conn) {
 
 func (rm *remote) deviceConnsLocked(which func(*Device) bool) []net.Conn {
 	var cs []net.Conn
-	for c, id := range rm.conns {
-		if d := rm.devices[id]; d == nil || which(d) {
+	for c, uses := range rm.conns {
+		if slices.ContainsFunc(uses, func(u use) bool { d := rm.devices[u.device]; return d == nil || which(d) }) {
 			cs = append(cs, c)
 		}
 	}
 	return cs
 }
 
-// ends is when d is no longer a device (gone).
+// ends is when d is no longer a device (gone). One that manages this computer
+// is one while it is used.
 func ends(d *Device) time.Time {
-	if !d.Approved {
+	switch {
+	case !d.Approved:
 		return d.Added.Add(pendingLife)
+	case d.Manage && d.Seen.After(d.Added):
+		return d.Seen.Add(deviceLife)
 	}
 	return d.Added.Add(deviceLife)
 }
@@ -386,8 +408,8 @@ func remoteDir(data string) string { return filepath.Join(data, "remote") }
 // openRemote reads what `remote join` wrote, if it ran, and the state since.
 func openRemote(s *shell) (*remote, error) {
 	dir := remoteDir(s.data)
-	rm := &remote{s: s, dir: dir, done: make(chan struct{}), names: map[string]string{}, devices: map[string]*Device{}, entryTokens: map[string]entryToken{},
-		ports: map[string]int{}, listeners: map[string]*directListener{}, conns: map[net.Conn]string{}, live: map[string]int{}, ring: make(chan struct{}),
+	rm := &remote{s: s, dir: dir, hubAgain: 10 * time.Second, done: make(chan struct{}), names: map[string]string{}, devices: map[string]*Device{}, entryTokens: map[string]entryToken{},
+		ports: map[string]int{}, listeners: map[string]*directListener{}, conns: map[net.Conn][]use{}, ring: make(chan struct{}),
 		assistants: map[string]*Assistant{}, aiServers: map[string]*mcp.Server{}}
 	rm.clients = map[string]*oauthClient{}
 	rm.oauth = oauthState{requests: map[string]*authRequest{}, codes: map[string]*authCode{}, access: map[string]accessToken{},
@@ -639,7 +661,8 @@ func (rm *remote) writeStateLocked(file string) error {
 
 // An unrelated install ends outstanding entry tokens, selected grants and pending
 // pairings. Devices granted every future app keep that choice but must return
-// through their home, at a new origin, with a new cookie.
+// through their home, at a new origin, with a new cookie. What a device has
+// open of other apps stays open.
 func (rm *remote) forgetApp(id string) error {
 	rm.switching.Lock()
 	defer rm.switching.Unlock()
@@ -667,16 +690,8 @@ func (rm *remote) forgetApp(id string) error {
 		rm.retired = append(rm.retired, port)
 		delete(rm.ports, id)
 	}
-	affected := map[string]bool{}
 	for _, d := range rm.devices {
-		// Even a picker that didn't previously select this app names the
-		// former installation. Require a fresh choice after replacement.
-		d.Revision++
-		if !d.reaches(id) && d.Keys[id] == "" {
-			continue
-		}
-		affected[d.ID] = true
-		if !d.Approved && !d.All {
+		if !d.Approved && !d.All && d.reaches(id) {
 			delete(rm.devices, d.ID)
 			continue
 		}
@@ -689,7 +704,12 @@ func (rm *remote) forgetApp(id string) error {
 		a.Manage = slices.DeleteFunc(a.Manage, func(app string) bool { return app == id })
 		a.Version++
 	}
-	active := rm.deviceConnsLocked(func(d *Device) bool { return affected[d.ID] })
+	var active []net.Conn
+	for c, uses := range rm.conns {
+		if slices.ContainsFunc(uses, func(u use) bool { return u.key == id }) {
+			active = append(active, c)
+		}
+	}
 	// Always persist restrictions, even on a retry with nothing left in
 	// memory to remove. The fallback also protects a restart before retry.
 	err := rm.saveLocked()
@@ -777,8 +797,9 @@ func (rm *remote) deviceServer(ctx context.Context, next http.Handler) *http.Ser
 		rm.work.Add(1)
 		rm.mu.Unlock()
 		defer rm.work.Done()
-		next.ServeHTTP(w, r)
+		serveTimed(next, w, r)
 	}))
+	srv.HTTP2 = &http.HTTP2Config{WriteByteTimeout: turnWait} // for what all its requests write
 	srv.BaseContext = func(net.Listener) context.Context { return ctx }
 	srv.ErrorLog = log.New(io.Discard, "", 0) // it would name the device's address
 	srv.ConnContext = func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) }
@@ -790,47 +811,131 @@ func (rm *remote) deviceServer(ctx context.Context, next http.Handler) *http.Ser
 	return srv
 }
 
+// timed is a request of a device, an AI chat or a public page. Its other end has
+// turnWait for each read of the body and each write of the answer, or the time
+// the handler sets: nothing else tells that a gateway vanished. A handler with
+// nothing to say for longer is left alone.
+type timed struct {
+	http.ResponseWriter
+	conn        *http.ResponseController
+	body        io.ReadCloser
+	arrived     bool      // the body, to its end
+	read, write time.Time // what the handler set
+}
+
+func serveTimed(next http.Handler, w http.ResponseWriter, r *http.Request) {
+	t := &timed{ResponseWriter: w, conn: http.NewResponseController(w), body: r.Body}
+	if r.Body != http.NoBody {
+		r.Body = t
+		_ = t.conn.SetReadDeadline(time.Now().Add(turnWait)) // for a body the handler doesn't read, too
+	}
+	next.ServeHTTP(t, r)
+	_ = t.conn.SetWriteDeadline(t.writeBy()) // for what the server still has to send
+}
+
+func (t *timed) writeBy() time.Time { return cmp.Or(t.write, time.Now().Add(turnWait)) }
+
+func (t *timed) Read(b []byte) (int, error) {
+	if !t.arrived {
+		_ = t.conn.SetReadDeadline(cmp.Or(t.read, time.Now().Add(turnWait)))
+	}
+	n, err := t.body.Read(b)
+	t.arrived = t.arrived || errors.Is(err, io.EOF)
+	return n, err
+}
+
+func (t *timed) Close() error { return t.body.Close() }
+
+func (t *timed) Write(b []byte) (n int, err error) {
+	defer func() { _ = t.conn.SetWriteDeadline(time.Time{}) }()
+	for {
+		_ = t.conn.SetWriteDeadline(t.writeBy())
+		k, err := t.ResponseWriter.Write(b[n:min(len(b), n+64<<10)])
+		if n += k; err != nil || n == len(b) {
+			return n, err
+		}
+	}
+}
+
+func (t *timed) FlushError() error {
+	defer func() { _ = t.conn.SetWriteDeadline(time.Time{}) }()
+	_ = t.conn.SetWriteDeadline(t.writeBy())
+	return t.conn.Flush()
+}
+
+func (t *timed) SetReadDeadline(at time.Time) error {
+	t.read = at
+	return nil
+}
+
+func (t *timed) SetWriteDeadline(at time.Time) error {
+	t.write = at
+	return nil
+}
+
+func (t *timed) Unwrap() http.ResponseWriter { return t.ResponseWriter } // for a WebSocket, which ends before its handler does
+
 type connKey struct{}
 type deviceKey struct{}
+
+// fromDevice marks what is asked as d's: for the checks below the request's
+// own, and for the record of what is decided.
+func fromDevice(ctx context.Context, d *Device) context.Context {
+	return gates.FromDevice(context.WithValue(ctx, deviceKey{}, d), d.ID)
+}
 
 // An app on a device uses the app's local credential after forwarding.
 // Check the original device grant again after reading a potentially slow body.
 func (s *shell) deviceCurrent(r *http.Request, app string) bool {
 	d, _ := r.Context().Value(deviceKey{}).(*Device)
-	return d == nil || s.remote != nil && r.Context().Err() == nil && s.remote.attach(r, d, app)
+	return d == nil || s.remote != nil && r.Context().Err() == nil && s.remote.stillReaches(d, app)
 }
 
-// attach counts the request's connection as the device's: it is connected.
-// False when the device was forgotten, or no longer reaches key (an app, or
-// deviceHome), since it was read: the request goes no further.
+// attach counts the request's connection as the device's, for key (an app, or
+// deviceHome): it is connected, and closed when either goes. False when the
+// device was forgotten, or no longer reaches key, since it was read: the
+// request goes no further.
 func (rm *remote) attach(r *http.Request, device *Device, key string) bool {
-	return rm.attachStatus(r, device, key) == http.StatusOK
-}
-
-// A browser can reuse a connection after pairing again. Keep that
-// connection bound to its original device and ask for a fresh one.
-func (rm *remote) attachStatus(r *http.Request, device *Device, key string) int {
-	id := device.ID
 	c, _ := r.Context().Value(connKey{}).(net.Conn)
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	if !rm.reachesLocked(device, key) {
-		return http.StatusUnauthorized
+		return false
 	}
-	if c == nil {
-		return http.StatusOK
+	now, uses := use{device.ID, key}, rm.conns[c]
+	if c == nil || slices.Contains(uses, now) {
+		return true
 	}
-	if owner, ok := rm.conns[c]; ok {
-		if owner != id {
-			return http.StatusMisdirectedRequest
-		}
-		return http.StatusOK
+	if r.ProtoMajor < 2 {
+		uses = nil // it carries one request at a time, so those before this are answered
 	}
-	rm.conns[c] = id
-	if rm.live[id]++; rm.live[id] == 1 {
+	rm.carriesLocked(c, append(uses, now))
+	return true
+}
+
+// carriesLocked notes what c carries, nothing once it is closed, and tells
+// the person's page when a device is connected by it, or no longer is.
+func (rm *remote) carriesLocked(c net.Conn, uses []use) {
+	before := rm.connectedLocked()
+	if len(uses) == 0 {
+		delete(rm.conns, c)
+	} else {
+		rm.conns[c] = uses
+	}
+	if !maps.Equal(before, rm.connectedLocked()) {
 		rm.changedLocked()
 	}
-	return http.StatusOK
+}
+
+// connectedLocked are the devices with an open connection.
+func (rm *remote) connectedLocked() map[string]bool {
+	on := map[string]bool{}
+	for _, uses := range rm.conns {
+		for _, u := range uses {
+			on[u.device] = true
+		}
+	}
+	return on
 }
 
 // reachesLocked says whether device, as it was read, is still one, and still
@@ -841,8 +946,8 @@ func (rm *remote) reachesLocked(device *Device, key string) bool {
 		(!d.Direct || rm.direct) && (d.Direct || !rm.off) && (rm.ctx == nil || rm.ctx.Err() == nil)
 }
 
-// stillReaches is reachesLocked for a connection that outlives the request
-// that opened it.
+// stillReaches is reachesLocked for what outlives the check its request
+// began with: one whose body came slowly, or a live connection.
 func (rm *remote) stillReaches(device *Device, key string) bool {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
@@ -852,14 +957,8 @@ func (rm *remote) stillReaches(device *Device, key string) bool {
 func (rm *remote) detach(c net.Conn) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	id, ok := rm.conns[c]
-	if !ok {
-		return
-	}
-	delete(rm.conns, c)
-	if rm.live[id]--; rm.live[id] <= 0 {
-		delete(rm.live, id)
-		rm.changedLocked()
+	if len(rm.conns[c]) != 0 {
+		rm.carriesLocked(c, nil)
 	}
 }
 
@@ -945,8 +1044,10 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 	words := pageWords(r)
 	switch {
 	case d == nil:
+		// What another site has a browser send here, a form of its, comes
+		// without the cookie from a device that has one.
 		script := ""
-		if via.canKeep() {
+		if via.canKeep() && r.Method == http.MethodGet {
 			script = dropScript
 		}
 		devicePage(w, http.StatusUnauthorized, words.scan, "", script)
@@ -956,11 +1057,12 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 			`<p class="confirm">`+rm.confirmCode(d.ID)+`</p>`, waitScript)
 		return
 	}
-	if status := rm.attachStatus(r, d, deviceHome); status != http.StatusOK {
-		rm.cantOpen(w, r, status, via)
+	if !rm.attach(r, d, deviceHome) {
+		devicePage(w, http.StatusUnauthorized, words.cantOpen, "", "")
 		return
 	}
 	rm.saw(d)
+	rm.renew(w, r, d, via)
 	if d.GuestView != "" {
 		rm.seat(w, r, d, via)
 		return
@@ -974,18 +1076,6 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 		return
 	}
 	rm.seat(w, r, d, via)
-}
-
-// cantOpen says so. A browser paired again may still use the connection of the
-// device it was: that connection ends here, and the page asks again on another.
-// A wrapped reply can't end the connection that carries it.
-func (rm *remote) cantOpen(w http.ResponseWriter, r *http.Request, status int, via deviceRoute) {
-	script := ""
-	if status == http.StatusMisdirectedRequest && via.proof == "" {
-		w.Header().Set("Connection", "close")
-		script = againScript
-	}
-	devicePage(w, status, pageWords(r).cantOpen, "", script)
 }
 
 // appOrigin is app's own address for a device that reached this computer at
@@ -1034,7 +1124,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		return
 	}
 	rm.mu.Lock()
-	if current := rm.devices[d.ID]; current == nil || current.Revision != d.Revision {
+	if !rm.reachesLocked(d, app) {
 		rm.mu.Unlock()
 		http.Error(w, "the device changed", http.StatusForbidden)
 		return
@@ -1049,7 +1139,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 	}
 	target := web.Launch
 	if r.Method != http.MethodHead {
-		now := time.Now()
+		now := wallNow()
 		for k, ps := range rm.entryTokens {
 			if now.After(ps.until) {
 				delete(rm.entryTokens, k)
@@ -1057,7 +1147,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		}
 		p := randID() + randID()
 		rm.entryTokens[p] = entryToken{device: d.ID, app: app, keep: r.URL.RawQuery == "keep" && via.canKeep() && d.keeps(app),
-			revision: d.Revision, until: now.Add(entryTokenLife)}
+			until: now.Add(entryTokenLife)}
 		if via.proof != "" {
 			target = rm.wrapped.fragment(rm.conn, url.Values{"p": {p}, "o": {via.origin}, "b": {hashOf(d.ID + "\x00" + origin)}})
 		} else {
@@ -1082,7 +1172,7 @@ var iconTypes = map[string]bool{".svg": true, ".png": true, ".jpg": true, ".jpeg
 func (rm *remote) icon(w http.ResponseWriter, r *http.Request, d *Device, app string) {
 	revMu.RLock()
 	a, ok := rm.s.verifiedApp(app)
-	if !ok || !d.reaches(app) || a.Icon == "" || r.Method != http.MethodGet || !iconTypes[lowerExt(a.Icon)] || !rm.attach(r, d, app) {
+	if !ok || !d.reaches(app) || a.Icon == "" || r.Method != http.MethodGet || !iconTypes[lowerExt(a.Icon)] || !rm.stillReaches(d, app) {
 		revMu.RUnlock()
 		http.NotFound(w, r)
 		return
@@ -1123,7 +1213,7 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 	delete(rm.entryTokens, p)
 	d := rm.devices[ps.device]
 	if !ok || r.Method != http.MethodGet || time.Now().After(ps.until) || ps.app != app || !rm.appHereLocked(app, via) ||
-		d == nil || gone(d) || !d.Approved || d.Revision != ps.revision || d.Direct != via.direct || !d.reaches(app) ||
+		d == nil || gone(d) || !d.Approved || d.Direct != via.direct || !d.reaches(app) ||
 		via.proof != "" && !rm.bindAppLocked(via.proof, ps) {
 		rm.mu.Unlock()
 		devicePage(w, http.StatusForbidden, pageWords(r).scan, "", "")
@@ -1246,14 +1336,15 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		http.Redirect(w, r, again, http.StatusSeeOther)
 		return
 	}
-	if status := rm.attachStatus(r, d, app); status != http.StatusOK {
+	if !rm.attach(r, d, app) {
 		lease.RUnlock()
-		rm.cantOpen(w, r, status, via)
+		devicePage(w, http.StatusUnauthorized, pageWords(r).cantOpen, "", "")
 		return
 	}
 	token := rm.deviceToken(d.ID, app, via.direct)
 	lease.RUnlock()
 	rm.saw(d)
+	rm.renew(w, r, d, via)
 	if keeping(w, r, func() *keepList {
 		if !via.canKeep() || !d.keeps(app) {
 			return nil
@@ -1299,8 +1390,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 			defer rm.detach(c)
 		}
 	}
-	ctx := gates.FromDevice(context.WithValue(r.Context(), deviceKey{}, d), d.ID)
-	ctx = context.WithValue(ctx, pageOriginKey{}, strings.ToLower(via.origin))
+	ctx := context.WithValue(fromDevice(r.Context(), d), pageOriginKey{}, strings.ToLower(via.origin))
 	if p == web.Operations {
 		ctx = context.WithValue(ctx, pageTokenKey{}, token) // its first message carries it
 	}
@@ -1419,9 +1509,7 @@ func (rm *remote) deviceOf(r *http.Request, key string, via deviceRoute) *Device
 	if want := d.Keys[key]; want == "" || subtle.ConstantTimeCompare([]byte(hash), []byte(want)) != 1 {
 		return nil
 	}
-	cp := *d
-	cp.Keys, cp.Apps, cp.Serve, cp.Keep = nil, slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
-	return &cp
+	return d.snapshot()
 }
 
 func (rm *remote) saw(d *Device) {
@@ -1431,7 +1519,7 @@ func (rm *remote) saw(d *Device) {
 	if kept == nil {
 		return
 	}
-	now := time.Now()
+	now := wallNow()
 	// Kept on disk the first time, and hourly: not on every request.
 	save := kept.savedSeen.IsZero() || now.Sub(kept.savedSeen) >= time.Hour
 	kept.Seen = now
@@ -1480,9 +1568,9 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		code := pairingCode(r.PostFormValue("code"))
 		label := deviceLabel(r.PostFormValue("name"))
 		rm.mu.Lock()
-		named := rm.code.accepts(code, via) && rm.code.Approved // named by the person, as they approved it
+		unnamed := rm.code.accepts(code, via) && !rm.code.Approved // by the person, as they approve one they make
 		rm.mu.Unlock()
-		if label == "" && !named { // asked again, the code still good: it is how both ends will know the device
+		if label == "" && unnamed { // asked again, the code still good: it is how both ends will know the device
 			devicePage(w, http.StatusBadRequest, words.needName, pairForm(words, code), "")
 			return
 		}
@@ -1505,13 +1593,11 @@ func (rm *remote) newCode(sc scope) pairCode {
 	// a code only for the installation it chose, on one side of any swap.
 	revMu.RLock()
 	defer revMu.RUnlock()
-	for _, app := range sc.Apps {
-		if metaOf(rm.s.data, app).Installation != sc.Installations[app] {
-			return pairCode{}
-		}
+	if !rm.s.asChosen(sc) {
+		return pairCode{}
 	}
 	sc.Installations = nil
-	pc := pairCode{code: freshCode(), until: time.Now().Add(codeLife), scope: sc}
+	pc := pairCode{code: freshCode(), until: wallNow().Add(codeLife), scope: sc}
 	rm.mu.Lock()
 	if rm.conf.Wrap != "" && !rm.off {
 		pc.wrapped = freshCode()
@@ -1619,7 +1705,7 @@ func (rm *remote) redeem(code, label string, via deviceRoute) (id, secret string
 		label = pc.Label // the person named it as they approved it
 	}
 	rm.devices[id] = &Device{ID: id, Revision: 1, Label: label, All: pc.All, Apps: slices.Clone(pc.Apps), Edit: pc.Edit, GuestView: pc.GuestView,
-		Serve: slices.Clone(pc.Serve), Keep: slices.Clone(pc.Keep), Keys: map[string]string{deviceHome: credential}, Added: time.Now(), Direct: via.direct,
+		Serve: slices.Clone(pc.Serve), Keep: slices.Clone(pc.Keep), Keys: map[string]string{deviceHome: credential}, Added: wallNow(), Direct: via.direct,
 		Manage: pc.manage, Approved: pc.manage || pc.Approved} // manage: it showed the password, and no one else could approve it
 	if err := rm.saveLocked(); err != nil {
 		delete(rm.devices, id)
@@ -1652,15 +1738,15 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 		apps = append(apps, remoteApp{ID: a.ID, Name: a.Name, Installation: metaOf(s.data, a.ID).Installation})
 	}
 	rm.mu.Lock()
+	on := rm.connectedLocked()
 	devices := []*Device{}
 	for _, d := range rm.devices {
 		if gone(d) {
 			continue
 		}
-		cp := *d
-		cp.Keys, cp.Live = nil, rm.live[d.ID] > 0
-		cp.Apps, cp.Serve, cp.Keep = slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
-		devices = append(devices, &cp)
+		cp := d.snapshot()
+		cp.Live = on[d.ID]
+		devices = append(devices, cp)
 	}
 	sort.Slice(devices, func(i, j int) bool { return devices[i].Added.Before(devices[j].Added) })
 	v := map[string]any{"joined": rm.joined, "on": rm.joined && !rm.off, "canJoin": !rm.joined && s.enroll != nil, "connected": rm.atHubLocked(), "direct": rm.direct, "directTLS": rm.directTLS,
@@ -1771,7 +1857,24 @@ func (s *shell) readScope(w http.ResponseWriter, r *http.Request) (scope, bool) 
 			return sc, false
 		}
 	}
+	for _, app := range sc.Keep {
+		revMu.RLock()
+		_, err := s.keptFiles(app)
+		revMu.RUnlock()
+		if errors.Is(err, errKeepLarge) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": err.Error() + ": " + app})
+			return sc, false
+		}
+	}
 	return sc, true
+}
+
+// asChosen says whether each app sc names is the installation the person saw as
+// they chose it, and not one that took its place since. revMu is held.
+func (s *shell) asChosen(sc scope) bool {
+	return !slices.ContainsFunc(slices.Concat(sc.Apps, sc.Serve, sc.Keep), func(app string) bool {
+		return metaOf(s.data, app).Installation != sc.Installations[app]
+	})
 }
 
 func readSwitch(w http.ResponseWriter, r *http.Request) (on bool, reconnect string, ok bool) {
@@ -1907,7 +2010,7 @@ func (rm *remote) pairing(sc scope) (*pairLinks, int, error) {
 	sc.Revision = 0
 	pc := rm.newCode(sc)
 	if pc.code == "" {
-		return nil, http.StatusConflict, errors.New("the apps have changed")
+		return nil, http.StatusConflict, errAppsChanged
 	}
 	rm.mu.Lock()
 	var wrappedLink string
@@ -2032,7 +2135,7 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		s.remote.change(w, r.PathValue("d"), sc.Revision, func(rm *remote, d *Device) error {
+		change := func(rm *remote, d *Device) error {
 			if d.GuestView != "" {
 				return errors.New("pair a new device to change guest access")
 			}
@@ -2047,6 +2150,15 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 			}
 			rm.closeLocked(func(o *Device) bool { return o.ID == d.ID })
 			return nil
+		}
+		// On one side of any replacement of an app the person chose.
+		lockedReply(w, revMu.RLocker(), func() (int, any) {
+			if !s.asChosen(sc) {
+				return http.StatusConflict, errAppsChanged
+			}
+			s.remote.mu.Lock()
+			defer s.remote.mu.Unlock()
+			return s.remote.changeLocked(r.PathValue("d"), sc.Revision, change)
 		})
 	}))
 	// Approved with the code the device shows: the person has it in front of them.
@@ -2091,40 +2203,46 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 	s.connectRoutes(mux, joined)
 }
 
+var errAppsChanged = errors.New("the apps have changed")
+
+// change makes one change of the person's to a device, if it is as the person
+// saw it.
 func (rm *remote) change(w http.ResponseWriter, id string, revision uint64, f func(*remote, *Device) error) {
-	lockedReply(w, &rm.mu, func() (int, any) {
-		d := rm.devices[id]
-		if d == nil || gone(d) {
-			return 404, errors.New("no such device")
-		}
-		if revision == 0 || d.Revision != revision {
-			return http.StatusConflict, errors.New("the device's permissions have changed")
-		}
-		before := *d
-		if err := f(rm, d); err != nil {
-			return http.StatusConflict, err
-		}
-		d.Revision++
-		if err := rm.saveLocked(); err != nil {
-			if rm.devices[id] != nil {
-				d.Approved = d.Approved && before.Approved
-				d.Edit = d.Edit && before.Edit
-				d.Serve = slices.DeleteFunc(slices.Clone(d.Serve), func(app string) bool { return !before.serves(app) })
-				d.Keep = slices.DeleteFunc(slices.Clone(d.Keep), func(app string) bool { return !before.keeps(app) })
-				if !before.All {
-					if d.All {
-						d.Apps = before.Apps
-					} else {
-						d.Apps = slices.DeleteFunc(slices.Clone(d.Apps), func(app string) bool { return !before.reaches(app) })
-					}
-					d.All = false
+	lockedReply(w, &rm.mu, func() (int, any) { return rm.changeLocked(id, revision, f) })
+}
+
+func (rm *remote) changeLocked(id string, revision uint64, f func(*remote, *Device) error) (int, any) {
+	d := rm.devices[id]
+	if d == nil || gone(d) {
+		return 404, errors.New("no such device")
+	}
+	if revision == 0 || d.Revision != revision {
+		return http.StatusConflict, errors.New("the device's permissions have changed")
+	}
+	before := *d
+	if err := f(rm, d); err != nil {
+		return http.StatusConflict, err
+	}
+	d.Revision++
+	if err := rm.saveLocked(); err != nil {
+		if rm.devices[id] != nil {
+			d.Approved = d.Approved && before.Approved
+			d.Edit = d.Edit && before.Edit
+			d.Serve = slices.DeleteFunc(slices.Clone(d.Serve), func(app string) bool { return !before.serves(app) })
+			d.Keep = slices.DeleteFunc(slices.Clone(d.Keep), func(app string) bool { return !before.keeps(app) })
+			if !before.All {
+				if d.All {
+					d.Apps = before.Apps
+				} else {
+					d.Apps = slices.DeleteFunc(slices.Clone(d.Apps), func(app string) bool { return !before.reaches(app) })
 				}
+				d.All = false
 			}
-			rm.revokedLocked()
-			return 500, err
 		}
-		return 204, nil
-	})
+		rm.revokedLocked()
+		return 500, err
+	}
+	return 204, nil
 }
 
 // ------------------------------------------------- the device's pages ---
@@ -2182,11 +2300,10 @@ func pageWords(r *http.Request) deviceWords {
 }
 
 // The device's pages' scripts, at most one a page: waitScript asks again
-// the moment the person decides (web.Wait); againScript asks again shortly;
-// submitScript sends the page's form once it is read.
+// the moment the person decides (web.Wait); submitScript sends the page's
+// form once it is read.
 const (
 	waitScript   = `new EventSource("` + web.Wait + `").onmessage = () => location.reload();`
-	againScript  = `setTimeout(() => location.reload(), 300);`
 	submitScript = `addEventListener("DOMContentLoaded", () => document.forms[0].submit());`
 )
 

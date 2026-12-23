@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -149,32 +148,30 @@ func TestControlAllowed(t *testing.T) {
 		}
 		return f
 	}
-	if err := controlAllowed(write(hostClaims(upub, "h6h6h6h6")), "h6h6h6h6"); err != nil {
+	if err := checkControl(write(hostClaims(upub, "h6h6h6h6")), "h6h6h6h6", ""); err != nil {
 		t.Fatalf("enrolled now: %v", err)
 	}
 	old := jwt.NewUserClaims(upub)
 	old.Sub.Allow.Add("tunnel.h6h6h6h6.open", "tunnel.h6h6h6h6.*.up")
 	old.Pub.Allow.Add("tunnel.h6h6h6h6.*.down")
-	if err := controlAllowed(write(old), "h6h6h6h6"); err == nil || !strings.Contains(err.Error(), "join the hub again") {
+	if err := checkControl(write(old), "h6h6h6h6", ""); err == nil || !strings.Contains(err.Error(), "join the hub again") {
 		t.Fatalf("enrolled before: %v", err)
 	}
-	if err := controlAllowed(write(hostClaims(upub, "h6h6h6h6")), "h7h7h7h7"); err == nil {
+	if err := checkControl(write(hostClaims(upub, "h6h6h6h6")), "h7h7h7h7", ""); err == nil {
 		t.Fatal("another host's credentials")
 	}
-	conf := RemoteConf{Host: "h6h6h6h6", Alternate: true}
+	conf := RemoteConf{Host: "h6h6h6h6", Control: true, Alternate: true}
 	if err := os.Rename(write(hostClaims(upub, conf.Host)), conf.hubFile(dir, "host.creds")); err != nil {
 		t.Fatal(err)
 	}
 	write(old)
 	rm := &remote{dir: dir}
-	stop := errors.New("accepted credentials")
-	take := func(string) (net.Listener, error) { return nil, stop }
-	if _, err := rm.listenControl(conf, take); !errors.Is(err, stop) {
+	if _, err := rm.roads(conf); err != nil {
 		t.Fatalf("ignored active enrollment: %v", err)
 	}
 	conf.Alternate = false
-	if _, err := rm.listenControl(conf, take); err == nil || errors.Is(err, stop) {
-		t.Fatalf("accepted inactive enrollment: %v", err)
+	if _, err := rm.roads(conf); err == nil {
+		t.Fatal("accepted inactive enrollment")
 	}
 }
 

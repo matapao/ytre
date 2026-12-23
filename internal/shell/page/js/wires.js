@@ -9,7 +9,7 @@ var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot write private member to an object whose class did not declare it");
     return (kind === "a" ? f.call(receiver, value) : f ? f.value = value : state.set(receiver, value)), value;
 };
-var _Wires_instances, _Wires_socket, _Wires_streams, _Wires_ids, _Wires_next, _Wires_scheduled, _Wires_closed, _Wires_stream, _Wires_schedule, _Wires_flush;
+var _Wires_instances, _Wires_socket, _Wires_streams, _Wires_ids, _Wires_next, _Wires_scheduled, _Wires_closed, _Wires_why, _Wires_stream, _Wires_schedule, _Wires_flush;
 // The owner authenticates the session and agrees on the bindings
 // before handing this client an open, dedicated socket.
 export const protocol = "indre.wires.v1";
@@ -129,6 +129,7 @@ export class Wires {
         _Wires_next.set(this, 0);
         _Wires_scheduled.set(this, false);
         _Wires_closed.set(this, false);
+        _Wires_why.set(this, "wire closed");
         if (socket.readyState !== WebSocket.OPEN || socket.protocol !== protocol)
             invalid();
         for (const id of ids) {
@@ -139,7 +140,12 @@ export class Wires {
         __classPrivateFieldSet(this, _Wires_ids, [...__classPrivateFieldGet(this, _Wires_streams, "f").keys()], "f");
         __classPrivateFieldSet(this, _Wires_socket, socket, "f");
         socket.binaryType = "arraybuffer";
-        socket.onerror = socket.onclose = () => this.close();
+        socket.onerror = () => this.close();
+        socket.onclose = ({ reason }) => {
+            if (reason && !__classPrivateFieldGet(this, _Wires_closed, "f"))
+                __classPrivateFieldSet(this, _Wires_why, __classPrivateFieldGet(this, _Wires_why, "f") + (": " + reason), "f");
+            this.close();
+        };
         socket.onmessage = ({ data }) => {
             if (__classPrivateFieldGet(this, _Wires_closed, "f"))
                 return;
@@ -169,7 +175,7 @@ export class Wires {
     send(id, bytes, flags = Data) {
         const s = __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_stream).call(this, id);
         if (__classPrivateFieldGet(this, _Wires_closed, "f") || __classPrivateFieldGet(this, _Wires_socket, "f").readyState !== WebSocket.OPEN || s.writeEnd)
-            throw new Error("wire closed");
+            throw new Error(__classPrivateFieldGet(this, _Wires_why, "f"));
         const f = { flags, bytes };
         check(f);
         const last = s.outgoing.at(-1);
@@ -197,12 +203,14 @@ export class Wires {
         }
         const f = s.incoming.shift();
         if (!f)
-            throw new Error("wire closed");
+            throw new Error(__classPrivateFieldGet(this, _Wires_why, "f"));
         s.grant += cost(f);
         if (s.grant)
             __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_schedule).call(this);
         return f;
     }
+    /** True once either end has closed it. Connect again for another. */
+    get closed() { return __classPrivateFieldGet(this, _Wires_closed, "f"); }
     /** Close every wire, cancelling unsent data and releasing the bindings. */
     close() {
         if (__classPrivateFieldGet(this, _Wires_closed, "f"))
@@ -215,7 +223,7 @@ export class Wires {
         __classPrivateFieldGet(this, _Wires_socket, "f").close();
     }
 }
-_Wires_socket = new WeakMap(), _Wires_streams = new WeakMap(), _Wires_ids = new WeakMap(), _Wires_next = new WeakMap(), _Wires_scheduled = new WeakMap(), _Wires_closed = new WeakMap(), _Wires_instances = new WeakSet(), _Wires_stream = function _Wires_stream(id) {
+_Wires_socket = new WeakMap(), _Wires_streams = new WeakMap(), _Wires_ids = new WeakMap(), _Wires_next = new WeakMap(), _Wires_scheduled = new WeakMap(), _Wires_closed = new WeakMap(), _Wires_why = new WeakMap(), _Wires_instances = new WeakSet(), _Wires_stream = function _Wires_stream(id) {
     return __classPrivateFieldGet(this, _Wires_streams, "f").get(id) ?? invalid();
 }, _Wires_schedule = function _Wires_schedule() {
     if (__classPrivateFieldGet(this, _Wires_scheduled, "f") || __classPrivateFieldGet(this, _Wires_closed, "f"))

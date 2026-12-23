@@ -26,24 +26,29 @@ export function resources(token, mounts) {
             headers: { Authorization: "Bearer " + token, ...headers },
         });
     }
-    // Share concurrent opens. A failed connection may be retried, and a
+    // Share concurrent opens, and the client until it ends. A failed connection may be retried, and a
     // connection that finishes after close is immediately released.
-    function connection(start, close) {
-        let pending;
-        return () => pending ??= start().then(client => {
-            if (signal.aborted) {
-                close(client);
-                signal.throwIfAborted();
-            }
-            signal.addEventListener("abort", () => close(client), { once: true });
-            return client;
-        }, err => {
-            pending = undefined;
-            throw err;
-        });
+    function connection(start, close, ended) {
+        let pending, open;
+        signal.addEventListener("abort", () => { if (open !== undefined)
+            close(open); }, { once: true });
+        return () => {
+            if (open !== undefined && ended(open))
+                pending = open = undefined;
+            return pending ??= start().then(client => {
+                if (signal.aborted) {
+                    close(client);
+                    signal.throwIfAborted();
+                }
+                return open = client;
+            }, err => {
+                pending = undefined;
+                throw err;
+            });
+        };
     }
     const bindings = [];
-    const subjects = connection(() => wires(token, bindings), client => client.close());
+    const subjects = connection(() => wires(token, bindings), client => client.close(), client => client.closed);
     const json = { "Content-Type": "application/json" };
     function document() {
         const path = "/shell/apps/" + app + "/state";
@@ -119,7 +124,7 @@ export function resources(token, mounts) {
                 table.set(name, document);
                 break;
             case "room":
-                table.set(name, connection(rooms, client => client.end()));
+                table.set(name, connection(rooms, client => client.end(), client => client.ended));
                 break;
             case "subject":
                 table.set(name, subject(target));

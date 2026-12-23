@@ -3,7 +3,7 @@
 // (parts.ts), and the latest activity follows (activity.ts).
 
 import { connectorSummary, type ConnectorSummary } from "./connectors.js";
-import { byId as $, h } from "./dom.js";
+import { byId as $, h, holdPlace } from "./dom.js";
 import { onRemote, type RemoteSummary } from "./remote.js";
 import { w } from "./words.js";
 
@@ -14,7 +14,7 @@ export function setupOverview(pending: () => number, withConnectors: boolean): (
   let request = 0;
 
   const row = (title: string, state: string, href: string): HTMLElement =>
-    h("li", {}, h("a", { class: "overview-row", href }, h("span", {}, h("strong", { text: title }), h("span", { class: "muted", text: state }))));
+    h("li", {}, h("a", { class: "overview-row", href, "data-key": title }, h("span", {}, h("strong", { text: title }), h("span", { class: "muted", text: state }))));
   const names = (list: string[]): string => list.length ? list.join(", ") : w("overviewNone");
 
   function render(): void {
@@ -37,14 +37,11 @@ export function setupOverview(pending: () => number, withConnectors: boolean): (
         ...(connectors?.sources.length ? [row(w("sources"), names(connectors.sources), "#settings=connectors")] : []),
         row(w("overviewReach"), connectors ? names(connectors.reach) : w("overviewUnknown"), "#settings=connectors"));
     }
-    const focused = document.activeElement?.closest("#overview-waiting, #overview-access") ? document.activeElement?.textContent : undefined;
+    const giveBack = holdPlace($("overview-waiting"), $("overview-access"));
     $("overview-waiting").replaceChildren(...waiting);
     $("overview-waiting-block").hidden = waiting.length === 0;
     $("overview-access").replaceChildren(...access);
-    if (focused === undefined) return;
-    // The same line keeps the keyboard, by its title when its state has changed.
-    const rows = [...document.querySelectorAll<HTMLElement>(".overview-row")];
-    (rows.find((r) => r.textContent === focused) ?? rows.find((r) => focused?.startsWith(r.querySelector("strong")?.textContent ?? "\n")))?.focus({ preventScroll: true });
+    giveBack();
   }
 
   onRemote((summary) => {

@@ -189,7 +189,7 @@ var offerID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 // then the launcher opens this shell, and the update waits for its next start.
 func (s *shell) handsOver(r *http.Request) bool {
 	program := r.Header.Get("X-WebApps-Program")
-	replaced := program != "" && program != s.program && s.exe != "" && programPrint(s.exe) == program
+	replaced := program != "" && program != s.program && s.exe != "" && programPrint(s.namer.whereNow(s.exe)) == program
 	if s.stepDown == nil || !replaced && r.Header.Get("X-WebApps-Update") != "1" {
 		return false
 	}
@@ -251,6 +251,19 @@ func awaitProfile(ctx context.Context, data string) error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// askToStepDown has the shell that runs on data step down, and waits until it
+// has let the folder go. One that has work to finish goes on.
+func askToStepDown(ctx context.Context, addr, data string) error {
+	if tok, err := storedToken(data); err == nil {
+		client := launcherClient()
+		defer client.CloseIdleConnections()
+		if err := reachShell(ctx, client, addr, tok, data, launcher{update: true}); errors.Is(err, errHandedOver) {
+			return awaitProfile(ctx, data)
+		}
+	}
+	return nil
 }
 
 var (

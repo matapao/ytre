@@ -28,6 +28,7 @@ inputs=$(build_go list -mod=readonly -buildvcs=false -deps \
   -f '{{if not .Standard}}{{.ImportPath}}:{{join .EmbedFiles " "}}{{end}}' ./cmd/pagehost)
 if [ "$inputs" != 'github.com/matapao/indre/x/reach:
 github.com/matapao/ytre/internal/channel:client.js mlkem.js
+github.com/matapao/ytre/internal/jsonutil:
 github.com/matapao/ytre/internal/identity:ytre.json
 github.com/matapao/ytre/internal/pagehost:index.html worker.js
 github.com/matapao/ytre/cmd/pagehost:' ]; then
@@ -39,7 +40,10 @@ fi
 python3 -I installers/identity.py overlay "$work/overlay.json" "$distribution"
 mkdir -p "$context/workers"
 for worker in "$@"; do
-  test -f "$worker" && test ! -L "$worker" || exit 1
+  if [ ! -f "$worker" ] || [ -L "$worker" ]; then
+    echo "$worker is not a file." >&2
+    exit 1
+  fi
   cp -- "$worker" "$context/workers/"
 done
 build_go build -overlay "$work/overlay.json" -mod=readonly -buildvcs=false -trimpath -o "$work/check" ./cmd/pagehost

@@ -121,8 +121,6 @@ func (s *shell) appOrigin(id string) string {
 	return origin
 }
 
-// A serialized origin uses ASCII. EqualFold alone also accepts Unicode
-// equivalents of some ASCII letters, such as the long s.
 // caller is who a request of the API is from: "" for the person, on the
 // shell's own origin with its token, or the app on its own origin with its
 // own token; ok is false for anyone else, and for a page of another origin.
@@ -268,6 +266,17 @@ func (s *shell) appAccess(id string) *appAccess {
 		entry, _ = s.access.LoadOrStore(id, &appAccess{build: randID()})
 	}
 	return entry.(*appAccess) //nolint:forcetypeassert // appAccess is the only writer and stores only *appAccess values
+}
+
+// replacing says whether something takes the app's place now. A backup that is
+// brought back does so for minutes, and without the turn lock.
+func (s *shell) replacing(id string) bool {
+	access := s.appAccess(id)
+	if !access.TryRLock() {
+		return true
+	}
+	access.RUnlock()
+	return false
 }
 
 // Under revMu, mark only a published change to the app's files. The two

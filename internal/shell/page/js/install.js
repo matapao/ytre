@@ -43,22 +43,31 @@ function show() {
     $("install").hidden = !can || stored(LATER);
     $("install-again").hidden = !can;
 }
-/** Pairs this browser with the session it has, for the installed app to go on with. */
-async function pair() {
-    const started = await browserAccess({ op: "start" });
-    await browserAccess({ op: "approve", code: text(started?.code), window: true });
-    const paired = await browserAccess({ op: "poll", pending: text(started?.pending) });
-    if (text(paired?.browser))
+let pairing = null;
+/** Pairs this browser with the session it has, for the installed app to go on with. Once in this page: another pairing
+ *  takes the place of the one the app may be signing in with. */
+function pair() {
+    return pairing ??= (async () => {
+        const started = await browserAccess({ op: "start" });
+        await browserAccess({ op: "approve", code: text(started?.code), window: true });
+        const paired = await browserAccess({ op: "poll", pending: text(started?.pending) });
+        if (!text(paired?.browser))
+            throw new Error("not paired");
         rememberBrowser(text(paired?.browser));
+    })().catch((err) => {
+        pairing = null;
+        throw err;
+    });
 }
 function keepPaired() {
     store(INSTALLED);
     void pair().catch(() => { });
 }
-/** Ends what pair did: starting anew forgets the window's pairing. */
+/** Ends what pair did. */
 async function unpair() {
+    pairing = null;
     rememberBrowser("");
-    await browserAccess({ op: "start" });
+    await browserAccess({ op: "start", window: true });
 }
 async function install() {
     const event = offered;

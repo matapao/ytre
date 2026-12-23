@@ -1,10 +1,11 @@
 // The activity in Settings, the latest of it on the first page, refreshed only while either is visible.
-import { api, errorMessage, errorStatus, listIn } from "./api.js";
+import { api, errorMessage, errorStatus, listIn, soon } from "./api.js";
 import { byId as $, h, refreshTimes, timeEl, timestamp } from "./dom.js";
 import { isWord, w } from "./words.js";
-const KIND_LABEL = { turn: w("kindTurn"), decision: w("kindDecision"), call: w("kindCall"), app: w("kindApp") };
+const KIND_LABEL = { turn: w("kindTurn"), decision: w("kindDecision"), app: w("kindApp") };
 /** The shell's own names for who decided, who worked and where an app came from. */
 const NAMED = { approver: w("byYou"), "the app's rule": w("byAppRule"), expired: w("byExpired"),
+    "the turn (stopped)": w("byStopped"), "the turn (no longer waiting)": w("byDone"), "the caller (cancelled)": w("byCaller"),
     "a file": w("fromFile"), Assistant: w("chat"), Creator: w("creator") };
 /** What happened, in the page's language. A name this page doesn't know shows the shell's own text. */
 function sentence(it) {
@@ -15,7 +16,7 @@ function sentence(it) {
     const names = it.with ?? [];
     const at = it.what === "replied" || it.what === "couldNotFinish" ? 0 : names.length - 1;
     const own = ["replied", "couldNotFinish", "installed", "requestApproved", "requestDeclined", "replyApproved", "replyDeclined"].includes(it.what ?? "");
-    return w(key, ...names.map((name, i) => own && i === at ? NAMED[name] ?? name : name));
+    return w(key, ...names.map((name, i) => own && i === at ? NAMED[name] ?? (name.startsWith("rule ") ? w("byRule") : name) : name));
 }
 export function setupActivity(active) {
     const visible = () => active() && document.visibilityState === "visible";
@@ -28,7 +29,7 @@ export function setupActivity(active) {
             return;
         busy = true;
         try {
-            const got = await api("/shell/activity");
+            const got = await api("/shell/activity", { signal: soon() });
             if (!visible())
                 return;
             renderActivity(listIn(got, "items"));

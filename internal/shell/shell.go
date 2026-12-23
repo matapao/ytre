@@ -87,9 +87,13 @@ type shell struct {
 	opStreams         *pagestream.Set
 	resources         resources.Registry
 	wires             wireAccess
-	binding           chan struct{}
+	binding           map[string]int // the pages of each app about to name their live subjects; bindingMu
+	bindingMu         sync.Mutex
 
 	storage *storage
+	// The last of the disk, in bytes and in files, which only the person and
+	// the shell use (space.go).
+	reserve, reserveFiles uint64
 
 	// The program it runs as, kept as it started, and how it steps down for
 	// a newer one (launch.go). stepDown is nil where nothing serves it.
@@ -196,7 +200,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		return nil, err
 	}
 	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers,
-		look: func(string) string { return "" }}
+		look: func(string) string { return "" }, reserve: lastOfDisk, reserveFiles: lastFiles}
 	if err := s.initReach(); err != nil {
 		return nil, err
 	}
@@ -215,7 +219,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 	context.AfterFunc(ctx, s.rooms.Close)
 	s.openOperations(ctx)
 	context.AfterFunc(ctx, s.resources.Close)
-	s.binding = make(chan struct{}, 64)
+	s.binding = make(map[string]int)
 	if err := s.wires.load(s); err != nil {
 		slog.Warn("wire imports disabled", "err", err)
 	}
@@ -236,6 +240,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		if !s.validApp(app, metaOf(data, app.ID)) {
 			continue
 		}
+		s.storage.changed(app.ID) // it may have, with no time left to back it up
 		if err := s.addGraph(app); err != nil {
 			s.note(graphFailed(app.ID, err))
 		}
@@ -329,15 +334,19 @@ func (s *shell) installed(id string) (AppInfo, bool) {
 	return app, err == nil && app.ID == id
 }
 
-// sandboxed says whether p, a path of app's, is in one of its sandboxed folders.
-func sandboxed(app AppInfo, p string) bool {
-	p = path.Clean("/" + p)
-	for _, f := range app.Sandboxed {
-		if p == app.URL+f || strings.HasPrefix(p, app.URL+f+"/") {
-			return true
-		}
+// sandboxed says whether rel, a file of app's under root, is in one of its
+// sandboxed folders. The folder on the disk decides, not how rel spells it:
+// a disk may open one folder by several names.
+func sandboxed(root *os.Root, app AppInfo, rel string) bool {
+	if len(app.Sandboxed) == 0 {
+		return false
 	}
-	return false
+	top, _, _ := strings.Cut(rel, "/")
+	folder, err := root.Lstat(top)
+	return err != nil || slices.ContainsFunc(app.Sandboxed, func(name string) bool {
+		st, err := root.Lstat(name)
+		return err == nil && os.SameFile(folder, st)
+	})
 }
 
 // parsed keeps the operations of the app.json files read lately, by the
@@ -371,13 +380,17 @@ func parseOperations(manifest [32]byte, raw json.RawMessage) ([]operations.Opera
 }
 
 func readApp(dir string) (AppInfo, error) {
-	var app AppInfo
 	b, err := readAppFile(dir, "app.json")
-	app.manifestSum = sha256.Sum256(b)
 	if err != nil {
-		return app, err
+		return AppInfo{}, err
 	}
-	if err := jsonutil.DecodeObject(b, &app, "id", "version"); err != nil {
+	return appFrom(b)
+}
+
+// appFrom is the app that manifest, an app.json, describes.
+func appFrom(manifest []byte) (AppInfo, error) {
+	app := AppInfo{manifestSum: sha256.Sum256(manifest)}
+	if err := jsonutil.DecodeObject(manifest, &app, "id", "version"); err != nil {
 		return app, fmt.Errorf("app.json: %w", err)
 	}
 	if !appID.MatchString(app.ID) {
@@ -389,6 +402,7 @@ func readApp(dir string) (AppInfo, error) {
 	if app.Name == "" {
 		app.Name = app.ID
 	}
+	var err error
 	if app.operations, err = parseOperations(app.manifestSum, app.Operations); err != nil {
 		return app, fmt.Errorf("app.json: %w", err)
 	}
@@ -651,13 +665,27 @@ func (s *shell) folder(app, name string, make bool) (string, error) {
 	return dir, nil
 }
 
-// Check pre-existing work folders too. Older pages could write runtime
-// settings or Git metadata either in a task or alongside an app's tasks.
-// Leave the original files available for recovery without running in them.
+// workFolder is app's folder called name, for a driver to start in. Older pages
+// could write runtime settings or Git metadata either in a task or alongside
+// an app's tasks: they stay for recovery, and no turn starts there. In the
+// shell's own folders one driver may write, without asking, what another runs
+// as settings, so these are set aside before each turn.
 func (s *shell) workFolder(app, name string) (string, error) {
 	dir, err := s.folder(app, name, true)
-	if err != nil || app == "shell" {
-		return dir, err
+	if err != nil {
+		return "", err
+	}
+	if app == "shell" {
+		names := settingNames
+		if bareRepository(dir) {
+			names = append(slices.Clone(names), "HEAD")
+		}
+		revMu.Lock()
+		err = moveAside(s.data, app, dir, names)
+		revMu.Unlock()
+		if err != nil {
+			return "", err
+		}
 	}
 	return dir, driverMayStart(dir)
 }
@@ -699,11 +727,8 @@ func bareRepository(dir string) bool {
 // the app's (it is never served, kept in a version or copied), to aside in the
 // app's history folder, which goes with the app: a repository or a driver's
 // settings among them would be taken as more than files. An app installed from
-// a folder before kept them, and a driver may write them. The first of each
-// name stays, and of those after it the last, in aside/last: two at most.
-// revMu is held.
+// a folder before kept them, and a driver may write them. revMu is held.
 func setAside(data, id, dir string) error {
-	to := filepath.Join(revDir(data, id), "aside")
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -711,12 +736,29 @@ func setAside(data, id, dir string) error {
 	if err != nil {
 		return err
 	}
+	var names []string
 	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasPrefix(name, ".") {
+		if strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	return moveAside(data, id, dir, names)
+}
+
+// moveAside moves those of names that are in dir to aside in id's history
+// folder. The first of each name stays there, and of those after it the last,
+// in aside/last: two at most. revMu is held.
+func moveAside(data, id, dir string, names []string) error {
+	to := filepath.Join(revDir(data, id), "aside")
+	for _, name := range names {
+		from, kept := filepath.Join(dir, name), filepath.Join(to, name)
+		info, err := os.Lstat(from)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		from, kept := filepath.Join(dir, name), filepath.Join(to, name)
+		if err != nil {
+			return err
+		}
 		if there, err := existsForSwap(kept); err != nil {
 			return err
 		} else if there {
@@ -728,13 +770,13 @@ func setAside(data, id, dir string) error {
 		if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
 			return err
 		}
-		if e.IsDir() {
+		if info.IsDir() {
 			writable(dir, name) // a folder moves to another only if it can be written: its ".." changes
 		}
 		if err := os.Rename(from, kept); err != nil {
 			return err
 		}
-		slog.Info("set aside from an app's folder what a name that starts with a dot holds", "app", id, "name", name)
+		slog.Info("set aside from a folder a driver works in", "app", id, "name", name)
 	}
 	return nil
 }
@@ -907,6 +949,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 		out := map[string]any{"apps": apps}
 		if who == "" {
 			out["parts"] = readParts(s.data)
+			out["page"] = ownBuild()
 		}
 		writeJSON(w, 200, out)
 	}))
@@ -961,8 +1004,8 @@ func (s *shell) Routes(mux *http.ServeMux) {
 			if err != nil {
 				return 404, map[string]any{"error": "no such folder"}
 			}
-			if err := os.RemoveAll(dir); err != nil {
-				return 500, err
+			if err := removeTree(dir); err != nil {
+				return 500, withoutPath(err)
 			}
 			s.storage.changed(app)
 			s.changed(app, "folders/"+name, actor(r), map[string]any{})
@@ -1062,7 +1105,7 @@ func (s *shell) readFolder(w http.ResponseWriter, r *http.Request) {
 func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 	dir, err := s.folder(r.PathValue("app"), r.PathValue("folder"), true)
 	if err != nil {
-		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		writeJSON(w, 400, map[string]any{"error": withoutPath(err).Error()})
 		return
 	}
 	root, err := confinedRoot(dir)
@@ -1074,11 +1117,18 @@ func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 403, map[string]any{"error": "outside the folder"})
 		return
 	}
+	if strings.Count(filepath.ToSlash(p), "/") >= maxAppDepth {
+		writeJSON(w, 400, map[string]any{"error": errTooDeep.Error()})
+		return
+	}
+	room := s.roomFor(r)
 	switch r.URL.Query().Get("op") {
 	case "mkdir":
-		err = root.MkdirAll(p, 0700)
+		if err = room(0); err == nil {
+			err = root.MkdirAll(p, 0700)
+		}
 	case "write":
-		err = uploadIf(root, p, http.MaxBytesReader(w, r.Body, 512<<20), func() bool {
+		err = uploadIf(root, p, whileRoom{http.MaxBytesReader(w, r.Body, 512<<20), room}, func() bool {
 			return s.deviceCurrent(r, r.PathValue("app"))
 		})
 		if errors.Is(err, errUploadRevoked) {
@@ -1090,7 +1140,7 @@ func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeJSON(w, 500, map[string]any{"error": withoutPath(err).Error()})
 		return
 	}
 	s.storage.changed(r.PathValue("app"))

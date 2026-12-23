@@ -5,17 +5,24 @@
 # At the card's first start this gives the data partition the rest of the card and makes its file system. The mark of a
 # first start goes last, so a start that was cut off begins again.
 set -eu
-card=$(sed -n 's/.*root=PARTUUID=\([0-9a-f]*\)-0[23].*/\1/p' /proc/cmdline)
-udevadm settle --timeout=20 || :
-start=$(readlink -f "/dev/disk/by-partuuid/$card-01")
-data=$(readlink -f "/dev/disk/by-partuuid/$card-04")
 own=/run/ytre-card
 mkdir -p "$own/start" /run/ytre
+udevadm settle --timeout=20 || :
+# Every card has the same signature, and another may be connected. So the card is the disk the system was mounted from,
+# and its partitions are those the kernel lists under it, never what a name leads to.
+while read -r _ _ dev _ at _; do [ "$at" != /sysroot ] || number=$dev; done </proc/self/mountinfo
+disk=$(readlink -f "/sys/dev/block/$number/..")
+for part in "$disk"/*/partition; do
+	name=${part%/partition}
+	case $(cat "$part") in
+	1) start=/dev/${name##*/} ;;
+	4) data=/dev/${name##*/} ;;
+	esac
+done
 
 make_data() {
-	disk=$(readlink -f "/sys/class/block/${data##*/}/..")
 	sectors=$(cat "$disk/size")
-	from=$(cat "/sys/class/block/${data##*/}/start")
+	from=$(cat "$disk/${data##*/}/start")
 	# One sixteenth of the card stays unused, for its controller to spread the writes over.
 	to=$(((sectors - sectors / 16) / 8192 * 8192))
 	echo "start=$from, size=$((to - from))" | sfdisk --quiet --no-reread --no-tell-kernel -N 4 "/dev/${disk##*/}"
@@ -37,7 +44,7 @@ fi
 # cut can't leave a name with nothing in it.
 open="mount -t ext4 -o noatime,lazytime,commit=10,nodelalloc $data /sysroot/data"
 # A data partition that can't be read is made anew only when the person asks to start over.
-$open || { [ "$over" ] && make_data && $open; }
+$open || { [ "$over" ] || exit 1; make_data; $open; }
 [ ! "$over" ] || : >/run/ytre/start-over
 if [ "$over" ] || [ -e "$own/start/first-start" ]; then
 	sync
@@ -51,12 +58,25 @@ mkdir -p "$system"
 [ -e /sysroot/data/home ] || { cp -a /sysroot/home "$system/home" && mv "$system/home" /sysroot/data/home; }
 [ -e "$system/systemd" ] || { cp -a /sysroot/var/lib/systemd "$system/new" && mv "$system/new" "$system/systemd"; }
 [ -e "$system/networks" ] || mkdir -m 700 "$system/networks"
-[ -s "$system/machine-id" ] || tr -d - </proc/sys/kernel/random/uuid >"$system/machine-id"
+# A new data partition is a new computer. Its name on the network has an end of its own, so two of them there aren't taken
+# for each other. One that was set up without it keeps the name people know.
+if [ ! -s "$system/machine-id" ]; then
+	id=$(tr -d - </proc/sys/kernel/random/uuid)
+	echo "@HOST@-${id%"${id#????}"}" >"$system/hostname"
+	echo "$id" >"$system/machine-id"
+fi
 for over in etc var; do
 	mkdir -p "$own/$over/upper" "$own/$over/work"
 	mount -t overlay -o "lowerdir=/sysroot/$over,upperdir=$own/$over/upper,workdir=$own/$over/work" "$over" "/sysroot/$over"
 done
 cat "$system/machine-id" >/sysroot/etc/machine-id
+if [ -s "$system/hostname" ]; then
+	name=$(cat "$system/hostname")
+	echo "$name" >/sysroot/etc/hostname
+	names=/sysroot/etc/NetworkManager/dnsmasq-shared.d/ytre.conf
+	text=$(sed "s|/@HOST@|/$name|" "$names")
+	echo "$text" >"$names"
+fi
 mount --bind /sysroot/data/home /sysroot/home
 mount --bind "$system/networks" /sysroot/etc/NetworkManager/system-connections
 mount --bind "$system/systemd" /sysroot/var/lib/systemd

@@ -1,5 +1,6 @@
 // The shell's API: the token, authorised requests, and Server-Sent Events read
 // from a fetch (EventSource cannot POST or send headers).
+import { w } from "./words.js";
 let prefix = "webapps-shell-";
 let held;
 export function wrappedHome() {
@@ -11,7 +12,7 @@ export function requireHomeWorker() {
         return;
     const worker = navigator.serviceWorker?.controller?.scriptURL;
     if (!worker?.startsWith(location.origin + "/") || !/^\/sw-[\w-]{43}\.js$/.test(worker.slice(location.origin.length))) {
-        throw new ApiError(0, "The secure connection ended.");
+        throw new ApiError(0, w("secureEnded"));
     }
 }
 /** A different data folder can later use the same home address. Choose the
@@ -147,11 +148,30 @@ function token() {
         return "";
     }
 }
-/** Thrown for a non-2xx answer; `status` is the HTTP status. */
+/** Thrown for a non-2xx answer; `status` is the HTTP status, 0 for no answer. */
 class ApiError extends Error {
-    constructor(status, message) {
-        super(message);
+    constructor(status, message, options) {
+        super(message, options);
         this.status = status;
+    }
+}
+/** Reads whose time ran out. A browser says of them only what it says of one that the page gave up itself. */
+const late = new WeakSet();
+/** The limit of what is read again and again: an answer that never comes must not keep the next from being asked for. */
+export function soon(limit = new AbortController(), ms = 30_000) {
+    setTimeout(() => {
+        late.add(limit.signal);
+        limit.abort();
+    }, ms);
+    return limit.signal;
+}
+/** What the network gives. A browser tells in words of its own that it gave nothing, or not in time. */
+async function answered(answer, signal) {
+    try {
+        return await answer;
+    }
+    catch (err) {
+        throw err instanceof TypeError || (signal && late.has(signal)) ? new ApiError(0, w("noContact")) : err;
     }
 }
 /** The HTTP status of an ApiError, 0 for anything else thrown. */
@@ -161,6 +181,10 @@ export function errorStatus(err) {
 /** What went wrong, in words, whatever was thrown. */
 export function errorMessage(err) {
     return err instanceof Error ? err.message : String(err);
+}
+/** What the shell said itself, where the page has words of its own for it, or "". */
+export function shellReason(err) {
+    return err instanceof Error && typeof err.cause === "string" ? err.cause : "";
 }
 /** The bytes base64 says. */
 export function fromBase64(b64) {
@@ -197,19 +221,19 @@ const unauthorisedListeners = new Set();
 export function onUnauthorised(fn) {
     unauthorisedListeners.add(fn);
 }
-async function failure(res) {
-    let message = "";
+async function failure(res, told = {}) {
+    let said = "", away = false;
     try {
         const body = (await res.text()).trim();
-        if (body) {
-            try {
-                const parsed = JSON.parse(body);
-                message = isRecord(parsed) ? text(parsed.error).trim() || text(parsed.message).trim() : text(parsed).trim();
-            }
-            catch {
-                if (!res.headers.get("Content-Type")?.includes("json"))
-                    message = body;
-            }
+        try {
+            const parsed = JSON.parse(body);
+            said = isRecord(parsed) ? text(parsed.error).trim() || text(parsed.message).trim() : text(parsed).trim();
+        }
+        catch {
+            // A gateway answers for a computer that is away, with a page of its own or only the status.
+            away = res.status >= 502 && res.status <= 504;
+            if (res.headers.get("Content-Type")?.startsWith("text/plain"))
+                said = body;
         }
     }
     catch {
@@ -217,10 +241,13 @@ async function failure(res) {
     }
     if (res.status === 401)
         unauthorisedListeners.forEach((fn) => fn());
-    return new ApiError(res.status, message || (res.status + " " + res.statusText).trim());
+    if (away)
+        return new ApiError(res.status, w("noContact"));
+    const words = told[res.status];
+    return new ApiError(res.status, words ?? (said || (res.status + " " + res.statusText).trim()), { cause: words && said });
 }
 /** One authenticated request path for JSON, event streams and packages. */
-export async function apiResponse(path, { method = "GET", body, signal, installation, accept } = {}) {
+export async function apiResponse(path, { method = "GET", body, signal, installation, accept, told } = {}) {
     const headers = { Authorization: "Bearer " + token() };
     const init = { method, headers, cache: "no-store", redirect: "error" };
     if (signal)
@@ -234,15 +261,19 @@ export async function apiResponse(path, { method = "GET", body, signal, installa
         init.body = body instanceof Blob ? body : JSON.stringify(body);
     }
     requireHomeWorker();
-    const res = await fetch(path, init);
+    const res = await answered(fetch(path, init), signal);
     if (!res.ok)
-        throw await failure(res);
+        throw await failure(res, told);
     return res;
+}
+/** Resolves to the whole body as it came. */
+export async function apiText(path, options) {
+    const res = await apiResponse(path, options);
+    return answered(res.text(), options?.signal);
 }
 /** Resolves to the parsed body, or null for an empty one. */
 export async function api(path, options) {
-    const res = await apiResponse(path, options);
-    const answer = await res.text();
+    const answer = await apiText(path, options);
     return answer ? JSON.parse(answer) : null;
 }
 /** Keep the exact numbers in a request shown for review, including across JSON checkpoints. */
@@ -267,7 +298,7 @@ export const exactReviewNumbers = JSON.stringify(parseReview(sample)) === sample
 export async function stream(path, { body, signal, onEvent, onOpen }) {
     const res = await apiResponse(path, { method: body === undefined ? "GET" : "POST", body, signal, accept: "text/event-stream" });
     if (!res.body)
-        throw new ApiError(0, "The answer has no body to read.");
+        throw new ApiError(0, w("noContact"));
     onOpen?.();
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     try {
@@ -298,7 +329,7 @@ async function readEvents(reader, onEvent) {
         event = { event: "message", id: "", data: [] };
     };
     for (;;) {
-        const { value, done } = await reader.read();
+        const { value, done } = await answered(reader.read());
         if (!done)
             buffer += value;
         let nl;

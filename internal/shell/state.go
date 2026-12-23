@@ -51,7 +51,7 @@ func (s *appState) get(w http.ResponseWriter) {
 	b, rev, err := s.read()
 	s.mu.Unlock()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeJSON(w, 500, map[string]any{"error": withoutPath(err).Error()})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -74,12 +74,12 @@ func (s *shell) putState(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "the document must be JSON, at most 64 MiB"})
 		return
 	}
-	if !s.mayWrite(w, r) {
+	if !s.mayWrite(w, r, int64(len(b))) {
 		return
 	}
 	rev, status, err := st.write(b, r.Header.Get("If-Match"))
 	if err != nil {
-		writeJSON(w, status, map[string]any{"error": err.Error()})
+		writeJSON(w, status, map[string]any{"error": withoutPath(err).Error()})
 		return
 	}
 	w.Header().Set("ETag", rev)

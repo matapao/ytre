@@ -372,16 +372,23 @@ func TestBusyCallerEvictsItsOwnContinuations(t *testing.T) {
 	}
 	s, _, _ := muxBefore(t, "http://127.0.0.1:9")
 	b := s.boxes
-	quiet := b.newHeld("test", "one", "app:first")
+	quiet := b.newHeld("test", "one", "app:first", "")
 	b.set(quiet, "done", TextResult("first"))
-	busy := b.newHeld("test", "two", "app:busy")
+	busy := b.newHeld("test", "two", "app:busy", "")
 	b.set(busy, "done", TextResult("second"))
 	for i := range maxHeld - 2 {
-		b.newHeld("test", "other", strconv.Itoa(i))
+		b.newHeld("test", "other", strconv.Itoa(i), "")
 	}
-	b.newHeld("test", "three", "app:busy")
-	if _, ok := b.Held(quiet.ID); !ok {
-		t.Fatal("a busy app displaced another app's only finished call")
+	b.newHeld("test", "three", "app:busy", "")
+	if _, ok := b.Held(quiet.ID); !ok || len(b.helds) != maxHeld {
+		t.Fatalf("a busy app displaced another app's only finished call, or %d are held", len(b.helds))
+	}
+	// The next takes the place of that one, and then no place is left.
+	if h := b.newHeld("test", "four", "app:four", ""); h.Done || len(b.helds) != maxHeld {
+		t.Fatalf("%+v, with %d held", h.Final, len(b.helds))
+	}
+	if h := b.newHeld("test", "five", "app:five", ""); !h.Done || h.ID != "" || !h.Final.IsError || len(b.helds) != maxHeld {
+		t.Fatalf("one more was held, %d in all", len(b.helds))
 	}
 }
 
@@ -462,7 +469,7 @@ func TestWarningMetadata(t *testing.T) {
 
 func TestRepeatedPollingKeepsTheSamePage(t *testing.T) {
 	s, _, _, _ := localMux(t)
-	h := s.boxes.newHeld("big", "stdio", "stdio")
+	h := s.boxes.newHeld("big", "stdio", "stdio", "")
 	answer := TextResult(strings.Repeat("a", s.maxChars+500))
 	s.boxes.set(h, "done", answer)
 	read := func() string {
