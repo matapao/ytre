@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -390,6 +392,57 @@ func TestSaveWhileItIsBackedUp(t *testing.T) {
 				t.Fatal(err)
 			}
 			if list, err := st.kept("demo"); err != nil || len(list) != 1 {
+				t.Errorf("backups: %v %v", list, err)
+			}
+		})
+	}
+}
+
+// A file or a folder of the app's that goes while the app is backed up is no
+// failure to tell either, and what goes from the backup's own folder is one.
+func TestGoneWhileItIsBackedUp(t *testing.T) {
+	for _, gone := range []string{"notes/2.txt", "notes/deep", ""} {
+		t.Run(gone, func(t *testing.T) {
+			if gone == "" && runtime.GOOS == "windows" {
+				t.Skip("a folder stays there while a file in it is open")
+			}
+			e, p := backupFixture(t)
+			st, folder := e.s.storage, filepath.Join(e.data, "folders", "demo")
+			if err := st.keep("demo", ""); err != nil { // from here on, only what is new is stored
+				t.Fatal(err)
+			}
+			for _, name := range []string{"notes/1.txt", "notes/2.txt", "notes/deep/3.txt"} {
+				backupWrite(t, filepath.Join(folder, filepath.FromSlash(name)), name)
+			}
+			begun := make(chan struct{})
+			var once sync.Once
+			e.s.free = func(string) (uint64, uint64, bool) { // asked as the first of them is stored
+				once.Do(func() {
+					defer close(begun)
+					at := filepath.Join(folder, filepath.FromSlash(gone))
+					if gone == "" {
+						at = filepath.Join(p.root.Name(), "files")
+					}
+					if err := os.RemoveAll(at); err != nil {
+						t.Error(err)
+					}
+				})
+				return math.MaxUint64, math.MaxUint64, true
+			}
+			st.delay = 0
+			st.changed("demo")
+			<-begun
+			st.mu.Lock() // held until all of it is done
+			last := st.status("demo")
+			st.mu.Unlock()
+			_, b := e.do("GET", "/shell/activity", "", nil)
+			if told := strings.Contains(b, `"what":"notKept"`); told != (last.Error != "") || told != (gone == "") {
+				t.Errorf("told %+v: %s", last, b)
+			}
+			if err := st.flush(); err != nil { // makes at once what waits
+				t.Fatal(err)
+			}
+			if list, err := st.kept("demo"); err != nil || len(list) != 2 {
 				t.Errorf("backups: %v %v", list, err)
 			}
 		})

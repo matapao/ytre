@@ -52,11 +52,10 @@ func lockedFile(t *testing.T, name string) {
 	}
 	aside := filepath.Join(revDir(e.data, "demo"), "aside")
 	backupCheck(t, filepath.Join(aside, ".env"), "first")
-	if name == ".held" { // all from there on, in the folder it was in
-		aside = filepath.Join(aside, "demo.previous")
-		backupCheck(t, filepath.Join(aside, name), "held")
-	}
 	backupCheck(t, filepath.Join(aside, ".later"), "later")
+	if name == ".held" { // in the folder it was in
+		backupCheck(t, filepath.Join(aside, "demo.previous", name), "held")
+	}
 	e.touch("demo", name, "held")
 	lock()
 	body, headers := e.deleteRequest("demo")

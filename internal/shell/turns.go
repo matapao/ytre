@@ -595,10 +595,8 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	case spec.Make != "":
 		dir = appDir(ts.s.data, spec.Make)
 		revMu.Lock()
-		if err = setAside(ts.s.data, spec.Make, dir); err == nil {
-			err = driverMayStart(dir)
-		}
-		if err == nil { // what the person goes back to from the turn
+		_ = setAside(ts.s.data, spec.Make, dir)    // one that stays is no setting, or no driver starts
+		if err = driverMayStart(dir); err == nil { // what the person goes back to from the turn
 			_, err = commitLocked(ts.s.data, spec.Make, "As it was")
 		}
 		revMu.Unlock()

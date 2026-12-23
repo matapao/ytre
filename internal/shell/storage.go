@@ -403,7 +403,7 @@ func (st *storage) keepLocked(id, folder string) error {
 	if err != nil && (st.lineage(id) != lineage || head(st.s.data, id) != revision) {
 		return errChanged // whatever it couldn't read, it was the app from before
 	}
-	if err != nil && folder != chosen {
+	if err != nil && folder != chosen || errors.Is(err, errChanged) {
 		return err // the one it is kept in is as it was
 	}
 	st.tmu.Lock()
@@ -515,7 +515,8 @@ type snapshotLimit struct {
 }
 
 // add stores every file below dir, by its path below dir, but links and what
-// a name that leftOut says holds.
+// a name that leftOut says holds. It is errChanged when one of them, or a folder
+// they are in, goes meanwhile.
 func (st *snapshotLimit) add(p *localFolder, dir string, leftOut func(name string) bool, into map[string]string) error {
 	root, err := confinedRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) && filepath.Base(filepath.Dir(dir)) == "folders" {
@@ -525,15 +526,20 @@ func (st *snapshotLimit) add(p *localFolder, dir string, leftOut func(name strin
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	return walkFiles(root, leftOut, func(rel string, d fs.DirEntry) error {
+	var kept error // or why a file isn't
+	err = walkFiles(root, leftOut, func(rel string, d fs.DirEntry) error {
 		if d.IsDir() {
 			return nil
 		}
 		if err := st.addFile(p, root, rel, into); err != nil {
-			return fmt.Errorf("%s: %w", rel, err)
+			kept = fmt.Errorf("%s: %w", rel, err)
 		}
-		return nil
+		return kept
 	})
+	if kept == nil && errors.Is(err, fs.ErrNotExist) {
+		return errChanged
+	}
+	return err
 }
 
 // addFile reads the file once to know it, and again only to store it when
@@ -543,6 +549,9 @@ func (st *snapshotLimit) addFile(p *localFolder, root *os.Root, rel string, into
 		return errFileName
 	}
 	f, err := treeFile(root, rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return errChanged
+	}
 	if err != nil {
 		return err
 	}
