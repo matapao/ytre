@@ -35,6 +35,7 @@ import (
 
 	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/matapao/ytre/internal/resources"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // Version is the program's version, as its MCP clients and servers give it.
@@ -391,18 +392,18 @@ func (g *Graph) add(raw string, n *Node, importer string) error {
 	}
 	terms := Terms(raw)
 	if len(terms) == 0 {
-		return fmt.Errorf("node %q: name has no terms", raw)
+		return fmt.Errorf("%q: a name needs a letter from a to z or a digit", raw)
 	}
 	name := strings.Join(terms, "_")
-	if len(name) > 56 {
-		return fmt.Errorf("node %q: name longer than 56 characters (keep %s_<name> under the 64-character tool-name limit)", raw, "mcp__server__")
+	if len(name) > 56 { // mcp__server__<name> stays within the 64 characters a tool's name can have
+		return fmt.Errorf("%q: a name has at most 56 characters", textutil.Clip(raw, 100))
 	}
 	key := setKey(terms)
 	if importer != "" && (reservedTool(name) || reservedTool(n.LocalName)) {
 		return fmt.Errorf("reserved tool name %q", name)
 	}
 	if other, dup := g.keys[key]; dup {
-		return fmt.Errorf("node %q: same term set as %q", raw, other)
+		return fmt.Errorf("%q: its name has the same words as %q", raw, other)
 	}
 	n.Name, n.terms, n.key, n.importer = name, terms, key, importer
 	if n.InputSchema == nil {

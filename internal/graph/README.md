@@ -4,13 +4,13 @@ The names ytre can call, and what is behind each.
 
 A node is a name with a title, a description, a JSON Schema for its input, annotations, and an output schema where the service has one. It is the shape of an MCP tool. Behind it, and never shown to a caller, is a client and the call to make. A client is one of two kinds ([kinds.go](kinds.go)): an HTTP API or an MCP server, each reached at its address. Neither involves a model.
 
-A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A node can also open others, or discover them from an MCP server or an OpenAPI description. `Find` searches them all by terms.
+A name is a set of terms, each of letters from a to z and digits, so `shop_orders` and `orders_shop` are one name. It has at most 56 characters. A node can also open others, or discover them from an MCP server or an OpenAPI description. `Find` searches them all by terms.
 
 **Promises**
 
 - `Plan` makes the whole request before anything is sent. What it returns is what goes out and what the person sees, which leaves out only the values of fields named as secrets, here or at the service, and the path of the service's own address. Both are marked as hidden. `Inside` makes the same for a call that stays on the person's devices but waits for them, an app's operation or the start of a conversation in a provider's cloud: its digest is the SHA-256 of its exact bytes, and the graph never sends it.
 - A call counts as a read only where the kind can tell, such as an HTTP GET. A service's own word for it isn't enough, but can make a read count as a change.
-- A replacement or a discovery is taken whole or not at all. An operation of an OpenAPI description that needs what a call can't carry, such as a file or a header of its own, isn't offered: `Outcome.LeftOut` names each and why. A discovered tool whose name is taken has its source's name added. Two that would still share a name are refused.
+- A replacement is taken whole or not at all, and so is what a discovery offers. `Outcome.LeftOut` names what it can't offer, and why: an operation of an OpenAPI description that needs what a call can't carry, such as a file or a header of its own, or whose input refers to what the description doesn't have, and a tool whose name or schema the graph can't have. A discovered tool whose name is taken has its source's name added, and is left out if that is taken too.
 - No client starts a program. A graph that names one, as an agent runtime or as an MCP server run as a command, is refused.
 - A client or node an app adds always goes through the gates. Only the operator's own graph file can mark one as internal.
 - Each app and instance has its own session at an MCP server.

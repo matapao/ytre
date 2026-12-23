@@ -63,6 +63,7 @@ func fromOpenAPI(text string) (found []Discovered, left []string, err error) {
 		left = append(left, line)
 	}
 	sizes := map[string]int{}
+	missing := "" // what a schema refers to and isn't here
 	var resolve func(v any, depth int) any
 	resolve = func(v any, depth int) any {
 		if remaining < 0 {
@@ -70,9 +71,15 @@ func fromOpenAPI(text string) (found []Discovered, left []string, err error) {
 		}
 		switch x := v.(type) {
 		case map[string]any:
-			if r, ok := x["$ref"].(string); ok && depth < 8 {
+			if r, ok := x["$ref"].(string); ok {
+				if depth == 8 {
+					return map[string]any{} // a schema in itself: what is deeper can be anything
+				}
 				name := strings.TrimPrefix(r, "#/components/schemas/")
-				component := doc.Components.Schemas[name]
+				component, known := doc.Components.Schemas[name]
+				if !known {
+					missing = r
+				}
 				if sizes[name] == 0 {
 					b, err := json.Marshal(component)
 					if err != nil {
@@ -159,7 +166,11 @@ func fromOpenAPI(text string) (found []Discovered, left []string, err error) {
 				return nil, err
 			}
 		}
+		missing = ""
 		spec, in, err := oaInput(m, p, params, body, schema)
+		if err == nil && missing != "" {
+			err = fmt.Errorf("its schema refers to %s, which can't be read", missing)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -227,9 +238,6 @@ func fromOpenAPI(text string) (found []Discovered, left []string, err error) {
 	}
 	if remaining < 0 {
 		return nil, nil, fmt.Errorf("OpenAPI schema expansion exceeds 16 MiB")
-	}
-	if len(found) == 0 && len(left) > 0 {
-		return nil, nil, fmt.Errorf("none of its operations can be called: %s", textutil.Clip(strings.Join(left, "; "), 2000))
 	}
 	return found, left, nil
 }

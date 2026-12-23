@@ -119,10 +119,10 @@ func TestDeleteSelectorsSurviveDiscovery(t *testing.T) {
 		}
 		args[name] = v
 	}
-	if _, _, err := fromOpenAPI(strings.ReplaceAll(doc, "selector", "batch")); err == nil {
+	if _, left, _ := fromOpenAPI(strings.ReplaceAll(doc, "selector", "batch")); len(left) != 1 {
 		t.Fatal("ambiguous query and body selector accepted")
 	}
-	if _, _, err := fromOpenAPI(strings.ReplaceAll(doc, "selector", "folder")); err == nil {
+	if _, left, _ := fromOpenAPI(strings.ReplaceAll(doc, "selector", "folder")); len(left) != 1 {
 		t.Fatal("ambiguous path and body selector accepted")
 	}
 	bodyOnly := strings.ReplaceAll(doc, `"selector":{"type":"string"},`, "")
@@ -141,7 +141,7 @@ func TestDeleteSelectorsSurviveDiscovery(t *testing.T) {
 func TestDescriptionIsTakenWholeOrNamed(t *testing.T) {
 	const doc = `{
 	  "components":{
-	    "schemas":{"order":{"type":"object","properties":{"item":{"type":"string"}},"required":["item"]}},
+	    "schemas":{"order":{"type":"object","properties":{"item":{"type":"string"},"parts":{"type":"array","items":{"$ref":"#/components/schemas/order"}}},"required":["item"]}},
 	    "parameters":{"shop":{"in":"path","name":"shop","required":true,"schema":{"type":"string"}},
 	      "limit":{"in":"query","name":"limit","schema":{"type":"integer"}},
 	      "alias":{"$ref":"#/components/parameters/limit"},"loop":{"$ref":"#/components/parameters/loop"}},
@@ -160,7 +160,8 @@ func TestDescriptionIsTakenWholeOrNamed(t *testing.T) {
 	      "delete":{"operationId":"clear","parameters":"none"}},
 	    "/far":{
 	      "get":{"operationId":"far","parameters":[{"$ref":"other.json#/limit"}]},
-	      "post":{"operationId":"loop","parameters":[{"$ref":"#/components/parameters/loop"}]}},
+	      "post":{"operationId":"loop","parameters":[{"$ref":"#/components/parameters/loop"}]},
+	      "put":{"operationId":"apart","requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"to":{"$ref":"other.json#/to"}}}}}}}},
 	    "/moved":{"$ref":"moved.json"}
 	  }}`
 	found, left, err := fromOpenAPI(doc)
@@ -192,23 +193,70 @@ func TestDescriptionIsTakenWholeOrNamed(t *testing.T) {
 		if (found[i].Node.OutputSchema != nil) != (name == "order") {
 			t.Errorf("%s: output schema %v", name, found[i].Node.OutputSchema)
 		}
+		if in, _ := json.Marshal(found[i].Node.InputSchema); strings.Contains(string(in), "$ref") {
+			t.Errorf("%s: what its schema refers to isn't in it: %s", name, in)
+		}
 	}
 	if len(found) != 2 {
 		t.Errorf("%d operations found", len(found))
 	}
 	said := strings.Join(left, "\n")
 	for _, want := range []string{"ask (OPTIONS /{shop}/orders): ", "upload (POST /files): its body is multipart/form-data", "files (GET /files): it needs the header X-Tenant",
-		"swap (PUT /files): ", "clear (DELETE /files): ", "far (GET /far): ", "loop (POST /far): ", "/moved: "} {
+		"swap (PUT /files): ", "clear (DELETE /files): ", "far (GET /far): ", "loop (POST /far): ", "/moved: ",
+		"apart (PUT /far): its schema refers to other.json#/to, which can't be read"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("%q isn't said to be left out:\n%s", want, said)
 		}
 	}
-	if len(left) != 8 {
+	if len(left) != 9 {
 		t.Errorf("%d left out", len(left))
 	}
 	out := &Outcome{Data: map[string]any{"tools": []*mcp.Tool{nil, {Name: "a"}, {Title: "b"}}}}
 	if found, err := (&mcpConn{}).Tools(nil, out); err != nil || len(found) != 1 || len(out.LeftOut) != 2 {
 		t.Error("an MCP server's tools", found, out.LeftOut, err)
+	}
+}
+
+// One tool the graph can't have doesn't keep the others of a discovery out.
+func TestUnusableToolsAreLeftOut(t *testing.T) {
+	g, err := Load("", []byte(`{"nodes":{"shop":{"behind":{"client":"shop","discover":{}}}},"clients":{"shop":{"kind":"mcp","url":"https://test.invalid/mcp"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g.Close)
+	r, err := g.Plan(g.Node("shop"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("long ", 1000) + strings.Repeat("a", 60)
+	tools := []*mcp.Tool{{Name: "検索"}, {Name: "---"}, {Name: long}, {Name: "graph_query"}, {Name: "odd", InputSchema: map[string]any{"x-mcp-header": "Odd"}},
+		{Name: "get_user"}, {Name: "user-get"}, {Name: "GetUser"}, {Name: "find", InputSchema: map[string]any{"type": "object"}}}
+	out := &Outcome{Data: map[string]any{"tools": tools}}
+	found, err := r.Found(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, d := range found {
+		names = append(names, d.Name)
+	}
+	if got := strings.Join(names, " "); got != "get_user user_get_shop find" {
+		t.Errorf("found %s", got)
+	}
+	said := strings.Join(out.LeftOut, "\n")
+	for _, name := range []string{"検索", "---", "long long", "graph_query", "odd", "GetUser"} {
+		if !strings.Contains(said, name) {
+			t.Errorf("%q isn't said to be left out:\n%s", name, said)
+		}
+	}
+	if len(out.LeftOut) != 6 || len(said) > 1000 {
+		t.Errorf("%d left out:\n%s", len(out.LeftOut), said)
+	}
+	if err := g.Commit(g.Node("shop"), found); err != nil || g.Node("find") == nil {
+		t.Fatal("not taken in", err)
+	}
+	if _, err := r.Found(&Outcome{Data: map[string]any{"tools": tools[:2]}}); err == nil {
+		t.Error("a discovery with nothing to offer succeeded")
 	}
 }
 
