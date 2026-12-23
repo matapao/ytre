@@ -29,20 +29,28 @@ var directFirstPort, _ = strconv.Atoi(identity.This.Direct)
 // or a carrier's network.
 var sharedSpace = netip.MustParsePrefix("100.64.0.0/10")
 
-// directPeer says whether a connection's remote address is on a network of
-// this computer's own kind: loopback, private, link-local or shared. Any
-// other is closed as it comes, and is answered nothing.
+// directPeer says whether a connection's remote address is on one of this
+// computer's own networks: loopback, private, link-local or shared, or one its
+// own address is in, as a home's public IPv6 addresses are. Any other is
+// closed as it comes, and is answered nothing.
 func directPeer(ip netip.Addr) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || sharedSpace.Contains(ip)
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || sharedSpace.Contains(ip) || onNetwork(ownNetworks(), ip)
 }
 
-// ownAddresses are this computer's addresses, on its interfaces that are up.
-func ownAddresses() []netip.Addr {
+// onNetwork says whether ip is in one of networks. One of every address, as
+// some tunnels have, says nothing.
+func onNetwork(networks []netip.Prefix, ip netip.Addr) bool {
+	return slices.ContainsFunc(networks, func(n netip.Prefix) bool { return n.Bits() > 0 && n.Contains(ip) })
+}
+
+// ownNetworks are the networks this computer's interfaces that are up are in,
+// each with this computer's address there.
+func ownNetworks() []netip.Prefix {
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
-	var out []netip.Addr
+	var out []netip.Prefix
 	for _, i := range ifs {
 		if i.Flags&net.FlagUp == 0 {
 			continue
@@ -56,9 +64,21 @@ func ownAddresses() []netip.Addr {
 			if !ok {
 				continue
 			}
-			if ip, ok := netip.AddrFromSlice(n.IP); ok && !ip.Unmap().IsLinkLocalUnicast() {
-				out = append(out, ip.Unmap())
+			if ip, ok := netip.AddrFromSlice(n.IP); ok {
+				ones, _ := n.Mask.Size()
+				out = append(out, netip.PrefixFrom(ip.Unmap(), ones))
 			}
+		}
+	}
+	return out
+}
+
+// ownAddresses are this computer's addresses that aren't link-local.
+func ownAddresses() []netip.Addr {
+	var out []netip.Addr
+	for _, n := range ownNetworks() {
+		if !n.Addr().IsLinkLocalUnicast() {
+			out = append(out, n.Addr())
 		}
 	}
 	return out
