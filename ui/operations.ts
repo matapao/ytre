@@ -670,6 +670,10 @@ class Incoming implements AsyncIterable<Uint8Array> {
     this.#wake?.();
   }
 
+  get over(): boolean {
+    return this.#ended !== null;
+  }
+
   end(e?: Error): void {
     this.#ended ??= e ?? true;
     this.#wake?.();
@@ -1166,7 +1170,7 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
       const { output, seals: by } = p, write = o.output;
       if (output && write) {
         p.done = (async () => { for await (const chunk of by ? by.out.opened(output) : output) await write(chunk); })();
-        p.done.catch(() => {});
+        p.done.catch((e: Error) => { if (!output.over) cancel(id, e); }); // nobody reads the rest
       }
       if (o.input && p.credit) {
         const input = o.input instanceof Uint8Array ? [o.input] : o.input;

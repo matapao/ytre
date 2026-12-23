@@ -700,6 +700,9 @@ class Incoming {
         __classPrivateFieldGet(this, _Incoming_chunks, "f").push(b);
         (_a = __classPrivateFieldGet(this, _Incoming_wake, "f")) === null || _a === void 0 ? void 0 : _a.call(this);
     }
+    get over() {
+        return __classPrivateFieldGet(this, _Incoming_ended, "f") !== null;
+    }
     end(e) {
         var _a;
         var _b;
@@ -1222,7 +1225,8 @@ export async function call(name, args = {}, o = {}) {
                     }
                     finally { if (e_4) throw e_4.error; }
                 } })();
-                p.done.catch(() => { });
+                p.done.catch((e) => { if (!output.over)
+                    cancel(id, e); }); // nobody reads the rest
             }
             if (o.input && p.credit) {
                 const input = o.input instanceof Uint8Array ? [o.input] : o.input;

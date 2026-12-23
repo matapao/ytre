@@ -252,6 +252,17 @@ test("a call its caller stops waiting for is cancelled", async t => {
   await assert.rejects(call("add", { title: "milk" }, { signal: stop.signal }), e => e.code === "cancelled");
 });
 
+test("a call whose caller can't take its output is cancelled", async t => {
+  t.after(end);
+  const host = await connect();
+  const given = call("demo.copy", {}, { output() { throw new Error("full"); } });
+  const m = await took(host, 2);
+  host.deliver({ n: 3, op: "data", id: m.h.id, stream: "out" }, new Uint8Array(await m.peer.record("out", enc.encode("one"), false)));
+  await host.next("read");
+  assert.equal((await host.next("cancel")).h.id, m.h.id);
+  await assert.rejects(given, /full/);
+});
+
 test("a call ends in its time or when its caller says so, connected or not", async t => {
   t.after(end);
   t.mock.timers.enable({ apis: ["setTimeout"] });
