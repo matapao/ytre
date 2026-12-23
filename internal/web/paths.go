@@ -52,9 +52,7 @@ func RoomsClient(p string) bool { return p == RoomsModule || p == QRModule }
 
 // InstalledModule says whether p is a module of an installed app's page,
 // apart from its sockets.
-func InstalledModule(p string) bool {
-	return p == ActionsModule || p == ResourcesModule || p == WiresModule || p == OperationsModule || p == MLKEMModule
-}
+func InstalledModule(p string) bool { return modules[p] != "" && !RoomsClient(p) }
 
 // ServeModules serves each module on mux from files, which has each by its
 // file's name.

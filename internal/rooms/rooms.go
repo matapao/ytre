@@ -29,13 +29,15 @@ import (
 	"github.com/matapao/ytre/internal/stream"
 )
 
-// Close codes: RFC 6455's, and the rooms' own.
+// Close codes: RFC 6455's, and the rooms' own. A page connects again after
+// any but ClosePolicy, CloseReplaced and CloseRoomEnded.
 const (
 	CloseNormal    = websocket.StatusNormalClosure
 	CloseData      = websocket.StatusInvalidFramePayloadData
-	ClosePolicy    = websocket.StatusPolicyViolation
+	ClosePolicy    = websocket.StatusPolicyViolation // a message that breaks the protocol
 	CloseTooBig    = websocket.StatusMessageTooBig
-	CloseReplaced  = websocket.StatusCode(4001) // the same member connected again
+	CloseBusy      = websocket.StatusTryAgainLater // a limit that passes
+	CloseReplaced  = websocket.StatusCode(4001)    // the same member connected again
 	CloseRoomEnded = websocket.StatusCode(4002)
 )
 
@@ -134,53 +136,46 @@ func New() *Manager {
 	return m
 }
 
-// Close ends every room.
+// Close closes every page's socket at once. The rooms go with the manager.
 func (m *Manager) Close() {
 	m.once.Do(func() {
 		close(m.stop)
+		var sockets []stream.Socket
 		m.mu.Lock()
 		m.closed = true
-		for _, a := range m.apps {
-			for _, r := range a.rooms {
-				m.endLocked(r, "stopping")
+		for c := range m.clients {
+			if c.sock != nil {
+				sockets = append(sockets, c.sock)
 			}
 		}
-		m.disconnectLocked(nil)
+		m.mu.Unlock()
+		for _, s := range sockets {
+			_ = s.CloseNow()
+		}
 	})
 }
 
-// Forget closes open rooms and sockets, including sockets that have not
-// joined a room yet. A pending upgrade must still belong to the same group.
+// Forget ends app's rooms and closes its pages' sockets, once each has been
+// told why. It waits for none of them. A page in no room may connect again,
+// to the app as it is then.
 func (m *Manager) Forget(app string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	a := m.apps[app]
 	if a == nil {
-		m.mu.Unlock()
 		return
 	}
+	const reason = "app replaced"
 	for _, r := range a.rooms {
-		m.endLocked(r, "app replaced")
+		m.endLocked(r, reason)
+	}
+	for c := range m.clients {
+		// A member's close is queued already. A socket still opening finds its group gone.
+		if c.group == a && c.sock != nil {
+			c.closeAfter(websocket.StatusGoingAway, reason)
+		}
 	}
 	delete(m.apps, app)
-	m.disconnectLocked(a)
-}
-
-// disconnectLocked releases the manager lock before closing sockets. A nil
-// group means the whole manager is stopping.
-func (m *Manager) disconnectLocked(group *appRooms) {
-	var sockets []stream.Socket
-	for c := range m.clients {
-		if group != nil && c.group != group {
-			continue
-		}
-		if c.sock != nil {
-			sockets = append(sockets, c.sock)
-		}
-	}
-	m.mu.Unlock()
-	for _, s := range sockets {
-		_ = s.CloseNow()
-	}
 }
 
 func (m *Manager) admit(w http.ResponseWriter, app, origin string, current func() bool) *client {
@@ -398,7 +393,7 @@ func (c *client) handle(e event.Event) {
 		}
 		_ = out.SetExtension(extFrom, c.me.n)
 		if !m.fanout(c.room.clients(), eventFrame(out), false) {
-			c.fail(e, "limit", "room traffic limit")
+			c.fail(e, "limit", errBusy.Error())
 			return
 		}
 		c.me.state = state
@@ -618,7 +613,7 @@ func (c *client) roomByCodeLocked(e event.Event, code string) *room {
 	now := time.Now()
 	if c.wrong >= wrongPerConn || a.wrong >= wrongPerApp && now.Sub(a.wrongAt) < time.Minute {
 		c.fail(e, "rate", "too many wrong codes: wait a minute")
-		c.closeAfter(ClosePolicy, "too many wrong codes")
+		c.closeAfter(CloseBusy, "too many wrong codes")
 		return nil
 	}
 	if r := a.codes[readCode(code)]; r != nil {
@@ -751,7 +746,7 @@ func (c *client) sendLocked(e event.Event) {
 	}
 	out := group.Message(e, c.roomSource(), TypeMessage, c.me.n)
 	if !c.m.fanout(to, eventFrame(out), false) {
-		c.fail(e, "limit", "room traffic limit")
+		c.fail(e, "limit", errBusy.Error())
 	}
 }
 
@@ -766,7 +761,7 @@ func (c *client) binary(msg []byte) error {
 	c.m.mu.Lock()
 	defer c.m.mu.Unlock()
 	if c.me == nil {
-		return errors.New("join a room first")
+		return nil // still on their way as the page left, or the room ended
 	}
 	to := "all"
 	switch msg[1] {
@@ -784,7 +779,7 @@ func (c *client) binary(msg []byte) error {
 	out[1] = byte(c.me.n) //nolint:gosec // G115: a member's number is 1 to 253
 	droppable := msg[2]&1 != 0
 	if !c.m.fanout(targets, frame{typ: websocket.MessageBinary, b: out}, droppable) && !droppable {
-		return errors.New("room traffic limit")
+		return errBusy
 	}
 	return nil
 }
@@ -896,11 +891,16 @@ func (m *Manager) listLocked(app string) []listed {
 	return out
 }
 
-// removeLocked takes me out of r, and the lead with it.
-func (m *Manager) removeLocked(r *room, me *member) {
+// dropLocked frees me's number and its place in the limits.
+func (m *Manager) dropLocked(r *room, me *member) {
 	delete(r.members, me.n)
 	m.members--
 	m.app(r.app).members--
+}
+
+// removeLocked takes me out of r, and the lead with it.
+func (m *Manager) removeLocked(r *room, me *member) {
+	m.dropLocked(r, me)
 	if r.leader == me.n {
 		r.leader, r.leaderAway = 0, time.Time{}
 		m.electLocked(r)
@@ -984,9 +984,7 @@ func (m *Manager) tidyLocked(now time.Time) {
 					pending = append(pending, me.c)
 				}
 				if me.c == nil && now.Sub(me.away) > r.grace {
-					delete(r.members, me.n)
-					m.members--
-					m.app(r.app).members--
+					m.dropLocked(r, me)
 					changed = true
 				}
 			}

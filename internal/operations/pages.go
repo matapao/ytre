@@ -1,7 +1,7 @@
 package operations
 
 // The pages' connections, protocol webapps.operations.v1. Each message is a
-// JSON line of at most 8 KiB, a newline, and a body of at most 1 MiB that
+// JSON line of at most 16 KiB, a newline, and a body of at most 1 MiB that
 // passes through unread: a call's MCP request, its answer, a state event or
 // stream bytes.
 //
@@ -10,7 +10,7 @@ package operations
 // session and how many it got. Every other message but ack is numbered with
 // n, from 1 in each direction. Each side keeps what it sent until the other
 // acknowledges it, so a connection that comes back within the grace resumes
-// where it was; a session that is away longer ends, and its calls are lost.
+// where it was; a session that is away longer ends, and its calls with it.
 //
 // A page says which of its app's operations it holds (serve, the whole
 // list). A call to one is offered to the page that said so last; a page
@@ -73,16 +73,18 @@ func isHalf(key string, size int) bool {
 const MaxMessage = maxHead + 1 + maxBody + sealSize
 
 const (
-	maxHead        = 8 << 10
+	maxHead        = 16 << 10 // more than the names of MaxOperations take
 	maxBody        = 1 << 20
 	sealSize       = 16        // what sealing adds to a body
 	maxUnacked     = 1024      // numbered messages waiting to be acknowledged
 	maxUnackedSize = 16 << 20  // and their bytes
-	maxAllUnacked  = 256 << 20 // and those of every session together
+	maxAppUnacked  = 256 << 20 // and those of one app's sessions together
+	maxAllUnacked  = 512 << 20 // and of every session
 	chunk          = 64 << 10  // stream bytes in one message
 	window         = 256 << 10
 	maxSessions    = 256
 	appSessions    = 64
+	callerSessions = 48               // of an app's, one identity's, by its stamp
 	maxCallerOps   = 64               // calls one identity has under way at once, by its stamp
 	maxPageOps     = 4 * maxCallerOps // calls a page has waiting for it at once: more than one caller can have
 	maxDeadline    = int64(time.Hour / time.Millisecond)
@@ -117,11 +119,14 @@ type Pages struct {
 	takeWait time.Duration // a page that doesn't take an offer is passed over
 }
 
+// appOps is an app as it is installed now. Its sessions keep theirs, so one
+// that ends after the app was replaced counts for nothing in the new one's limits.
 type appOps struct {
 	id       string
 	ops      map[string]*Operation
 	declared []byte // the tools, as the pages get them
 	sessions int
+	unacked  atomic.Int64 // bytes its sessions keep until acknowledged
 }
 
 // New serves pages. state is the app's current state event, which a page
@@ -145,9 +150,9 @@ func (p *Pages) Close() {
 	p.mu.Unlock()
 }
 
-// Declare sets app's operations, as its app.json declares them now. Pages
-// open to it get the new list, and an operation that is gone is no longer
-// answered.
+// Declare sets app's operations, as its app.json declares them now: none,
+// and an error, when the list is larger than a message's body. Pages open to
+// it get the new list, and an operation that is gone is no longer answered.
 func (p *Pages) Declare(app string, ops []Operation) error {
 	declared := []json.RawMessage{}
 	byName := map[string]*Operation{}
@@ -156,6 +161,9 @@ func (p *Pages) Declare(app string, ops []Operation) error {
 		declared = append(declared, ops[i].Tool(app))
 	}
 	b, _ := json.Marshal(declared)
+	if len(b) > maxBody { // no page could be told of them
+		return errors.Join(errors.New("app.json's operations are over 1 MiB together"), p.Declare(app, nil))
+	}
 	p.mu.Lock()
 	a, err := p.appLocked(app)
 	if err != nil {
@@ -266,6 +274,7 @@ type unacked struct {
 // session is one page's, across its connections.
 type session struct {
 	p   *Pages
+	app *appOps
 	id  string
 	who Identity
 
@@ -371,10 +380,11 @@ func (p *Pages) session(id string, who Identity) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(p.byID) >= maxSessions || a.sessions >= appSessions {
+	callers := p.sessionsLocked(who.App, func(s *session) bool { return s.who.From == who.From })
+	if len(p.byID) >= maxSessions || a.sessions >= appSessions || len(callers) >= callerSessions {
 		return nil, errors.New("too many connections")
 	}
-	s := &session{p: p, id: newSecret(), who: who, wake: make(chan struct{}, 1), calls: map[string]*pageCall{},
+	s := &session{p: p, app: a, id: newSecret(), who: who, wake: make(chan struct{}, 1), calls: map[string]*pageCall{},
 		offers: map[string]*offer{}, streams: map[string]*inbound{}, credit: map[string]*outbound{}, done: make(chan struct{})}
 	p.byID[s.id] = s
 	a.sessions++
@@ -429,12 +439,19 @@ func (s *session) ackLocked(n uint64) {
 		freed += len(s.out[drop].b)
 		drop++
 	}
-	s.outSize -= freed
+	s.holdLocked(-freed)
 	clear(s.out[:drop]) // the array behind it lives on
 	s.out = s.out[drop:]
 	s.written = max(0, s.written-drop)
-	s.p.unacked.Add(-int64(freed))
 	s.acked = max(s.acked, n)
+}
+
+// holdLocked counts n more bytes that the session keeps, or fewer, and says
+// whether it, its app's sessions or all of them together keep too many.
+func (s *session) holdLocked(n int) (over bool) {
+	s.outSize += n
+	app, all := s.app.unacked.Add(int64(n)), s.p.unacked.Add(int64(n))
+	return s.outSize > maxUnackedSize || app > maxAppUnacked || all > maxAllUnacked
 }
 
 // send queues a numbered message. A page that leaves too much unacknowledged
@@ -449,9 +466,7 @@ func (s *session) send(h head, body []byte) {
 	h.N = s.sent
 	b := encode(h, body)
 	s.out = append(s.out, unacked{n: h.N, b: b})
-	s.outSize += len(b)
-	all := s.p.unacked.Add(int64(len(b)))
-	over := len(s.out) > maxUnacked || s.outSize > maxUnackedSize || all > maxAllUnacked
+	over := s.holdLocked(len(b)) || len(s.out) > maxUnacked
 	s.ringLocked()
 	s.mu.Unlock()
 	if over {
@@ -464,8 +479,13 @@ func (s *session) writer(ctx context.Context, c stream.Socket, gen int) {
 	defer ping.Stop()
 	for {
 		s.mu.Lock()
-		if s.gen != gen || s.ended {
+		if s.gen != gen {
 			s.mu.Unlock()
+			return // attach closes this one
+		}
+		if s.ended {
+			s.mu.Unlock()
+			_ = c.Close(websocket.StatusNormalClosure, "session ended")
 			return
 		}
 		var next []byte
@@ -499,8 +519,6 @@ func (s *session) writer(ctx context.Context, c stream.Socket, gen int) {
 		case <-ctx.Done():
 			return
 		case <-s.done:
-			_ = c.Close(websocket.StatusNormalClosure, "session ended")
-			return
 		}
 	}
 }
@@ -525,9 +543,9 @@ func (s *session) reader(ctx context.Context, c stream.Socket) {
 		}
 		s.mu.Lock()
 		switch {
-		case h.N <= s.got:
+		case s.ended, h.N <= s.got:
 			s.mu.Unlock()
-			continue // sent again across a reconnect
+			continue // too late, or sent again across a reconnect
 		case h.N != s.got+1:
 			s.mu.Unlock()
 			_ = c.Close(websocket.StatusPolicyViolation, "out of step")
@@ -538,7 +556,7 @@ func (s *session) reader(ctx context.Context, c stream.Socket) {
 		s.mu.Unlock()
 		if !s.who.current() {
 			s.end()
-			return
+			continue // until the writer has closed the connection
 		}
 		if !s.handle(h, body) { //nolint:contextcheck // a page's calls belong to its session, which outlives this connection
 			_ = c.Close(websocket.StatusPolicyViolation, "invalid "+h.Op)
@@ -586,7 +604,7 @@ func (s *session) ackNowLocked() {
 }
 
 // end ends the session: its calls are cancelled or lost, and it holds
-// nothing.
+// nothing. It waits for no page: the writer closes the connection.
 func (s *session) end() {
 	s.mu.Lock()
 	if s.ended {
@@ -608,18 +626,12 @@ func (s *session) end() {
 		o.fail()
 	}
 	s.serving = nil
-	s.p.unacked.Add(-int64(s.outSize))
-	s.out, s.outSize = nil, 0
-	conn := s.conn
+	s.holdLocked(-s.outSize)
+	s.out = nil
 	s.mu.Unlock()
-	if conn != nil {
-		_ = conn.Close(websocket.StatusNormalClosure, "session ended")
-	}
 	s.p.mu.Lock()
 	delete(s.p.byID, s.id)
-	if a := s.p.apps[s.who.App]; a != nil {
-		a.sessions--
-	}
+	s.app.sessions--
 	s.p.mu.Unlock()
 }
 
@@ -860,7 +872,9 @@ func (p *Pages) offer(ctx context.Context, app, name string, r *delivery) ([]byt
 
 func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]byte, error) {
 	s.mu.Lock()
-	if s.ended || len(s.offers) >= maxPageOps {
+	// Calls given up at once leave their messages behind. They may take half
+	// of what a page that is away or slow can have waiting, never its session.
+	if s.ended || len(s.offers) >= maxPageOps || len(s.out) > maxUnacked/2 {
 		s.mu.Unlock()
 		return nil, errNotTaken
 	}
@@ -949,10 +963,10 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 		}
 		select {
 		case <-copied:
+			return b, nil
 		case <-ctx.Done():
-		case <-s.done:
+			return nil, ctx.Err()
 		}
-		return b, nil
 	case <-s.done:
 		return nil, &failure{"lost", "the page that held it went away; whether it was carried out is unknown"}
 	case <-ctx.Done():
@@ -1040,7 +1054,7 @@ func (s *session) pageCalls(h head, body []byte) bool {
 			res, err = s.p.offer(ctx, app, op, r)
 		}
 		if out != nil {
-			out.close(nil)
+			out.close(err)
 		}
 		s.release(in, out)
 		if err != nil {

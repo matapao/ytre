@@ -23,7 +23,7 @@ export type Failure = (code: string, message: string) => Error;
 
 // A WebSocket bypasses the browser's encrypted channel. A page served by
 // the worker uses fetch in both directions and cannot fall back on reconnect.
-export function controlled(): boolean {
+function controlled(): boolean {
   if (typeof navigator === "undefined" || typeof location === "undefined") return false;
   const worker = navigator.serviceWorker?.controller?.scriptURL;
   return !!worker && worker.startsWith(location.origin + "/") && /^\/sw-[\w-]{43}\.js$/.test(worker.slice(location.origin.length));
@@ -36,7 +36,11 @@ export function wrappedPage(): boolean {
     /^a[a-z2-7]{26}\./.test(location.hostname));
 }
 
+// What the rooms take at most (internal/rooms): a frame of bytes with its
+// header, a message with its envelope, and a member's state.
 const FRAME_LIMIT = 5 << 20;
+const TEXT_LIMIT = 128 << 10;
+const STATE_LIMIT = 8 << 10;
 
 // The streaming GET starts with a random capability. Every POST carries it
 // and the next batch number. Both directions frame messages with a kind
@@ -349,7 +353,10 @@ type Events = {
   leader: { leader: number };
   state: { from: number; data: unknown };
   closed: { reason: string };
-  /** The socket is up, or went: its close code and reason (4001: this member connected again elsewhere). */
+  /** A message, a state or bytes that weren't taken, too large or over a limit: nothing answers one that was. */
+  refused: RoomsError;
+  /** The socket is up, with this page's place in the room if it had one, or went: its close code and reason
+   * (4001: this member connected again elsewhere). */
   connection: { connected: boolean; code?: number; reason?: string };
 };
 
@@ -372,17 +379,10 @@ interface Write {
 const carried = new Map<string, string>();
 const linkID = (room: string, ticket: string): string => JSON.stringify([room, ticket]);
 
-const subtle = (): SubtleCrypto | undefined => (typeof crypto !== "undefined" ? crypto.subtle : undefined);
 const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
-const sealable = (): boolean =>
-  typeof crypto !== "undefined" &&
-  typeof crypto.getRandomValues === "function" &&
-  !!subtle() &&
-  typeof TextEncoder !== "undefined" &&
-  typeof TextDecoder !== "undefined" &&
-  typeof location !== "undefined" &&
-  location.protocol === "https:";
+// Whether text is over max bytes in UTF-8, where a character of it takes three at most.
+const over = (text: string, max: number): boolean => text.length * 3 > max && encode(text).length > max;
 const toB64 = (b: Uint8Array): string => {
   let t = "";
   for (let i = 0; i < b.length; i++) t += String.fromCharCode(b[i] ?? 0);
@@ -398,15 +398,14 @@ const isSealed = (v: unknown): v is { sealed: string } =>
   typeof v === "object" && v !== null && typeof (v as { sealed?: unknown }).sealed === "string";
 
 async function roomSeal(room: string, text: string): Promise<Seal> {
-  if (!sealable()) throw new RoomsError("unsupported", "This page can't seal a room.");
+  if (!canSeal()) throw new RoomsError("unsupported", "This page can't seal a room.");
   if (!room || !/^[A-Za-z0-9_-]{43}$/.test(text)) throw new RoomsError("invalid", "Invalid sealed room link.");
-  // The algorithm as an object: Chrome before 41 takes no bare name.
-  const key = await subtle()!.importKey("raw", fromB64(text), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  const key = await crypto.subtle.importKey("raw", fromB64(text), "AES-GCM", false, ["encrypt", "decrypt"]);
   return { room, text, key };
 }
 
 async function decrypt(seal: Seal, bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
-  return new Uint8Array(await subtle()!.decrypt(
+  return new Uint8Array(await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: encode(seal.room) },
     seal.key,
     bytes.subarray(12),
@@ -520,7 +519,12 @@ export class Rooms {
   }
 
   /** Opens the socket: resolves once it is open. */
-  start(): Promise<void> {
+  async start(): Promise<void> {
+    await this.#start();
+    this.#emit("connection", { connected: true });
+  }
+
+  #start(): Promise<void> {
     if (this.#ended || this.#ws) return Promise.reject(new RoomsError("unavailable", "this socket can't be started"));
     return new Promise((resolve, reject) => {
       const ws = wrapped ? new PageStream(PATH, (code, message) => new RoomsError(code, message)) : new this.#WS(this.#url, PROTOCOL);
@@ -531,7 +535,6 @@ export class Rooms {
         if (this.#ended) return;
         opened = true;
         this.#tries = 0;
-        this.#emit("connection", { connected: true });
         resolve();
       };
       ws.onmessage = (ev: MessageEvent) => this.#heard(ev.data);
@@ -571,7 +574,7 @@ export class Rooms {
       const write = this.#out[0]!;
       try {
         const iv = crypto.getRandomValues(new Uint8Array(12));
-        const ct = new Uint8Array(await subtle()!.encrypt(
+        const ct = new Uint8Array(await crypto.subtle.encrypt(
           { name: "AES-GCM", iv, additionalData: encode(seal.room) }, seal.key, write.plain,
         ));
         if (write !== this.#out[0]) return;
@@ -617,16 +620,17 @@ export class Rooms {
     } catch {
       return;
     }
-    const waiting = e.inreplyto === undefined ? undefined : this.#pending.get(e.inreplyto);
-    if (waiting && e.inreplyto !== undefined && e.source === this.#source
-        && (e.type === waiting.expected || e.type === "webapps.room.error")) {
+    const waiting = e.inreplyto === undefined || e.source !== this.#source ? undefined : this.#pending.get(e.inreplyto);
+    const d = (e.data ?? {}) as { code?: string; message?: string };
+    const refused = e.type === "webapps.room.error" ? new RoomsError(d.code ?? "error", d.message ?? "refused") : null;
+    if (waiting && e.inreplyto !== undefined && (refused || e.type === waiting.expected)) {
       this.#pending.delete(e.inreplyto);
-      if (e.type === "webapps.room.error") {
-        const d = (e.data ?? {}) as { code?: string; message?: string };
-        waiting.reject(new RoomsError(d.code ?? "error", d.message ?? "refused"));
-      } else {
-        waiting.resolve(e.data);
-      }
+      if (refused) waiting.reject(refused);
+      else waiting.resolve(e.data);
+      return;
+    }
+    if (refused) {
+      this.#emit("refused", refused);
       return;
     }
     if (this.#joining && !this.room) return;
@@ -690,8 +694,9 @@ export class Rooms {
     this.#emit("closed", { reason });
   }
 
-  // The socket went: every request fails, and unless the room ended or the
-  // page left, it connects again and takes its place back.
+  // The socket went: every request fails. It connects again and takes its
+  // place back, unless the page left, the room ended (4002), the same member
+  // connected elsewhere (4001) or the page broke the protocol (1008).
   #lost(code: number, reason: string): void {
     this.#ws = null;
     // An old socket's pending decryptions must never deliver controls into
@@ -706,12 +711,16 @@ export class Rooms {
     const wait = Math.min(10_000, 250 * 2 ** this.#tries++);
     this.#reconnect = setTimeout(() => {
       if (this.#ended || this.#ws) return;
-      this.start()
+      this.#start()
         .then(async () => {
           const again = this.#rejoin;
-          if (again) await this.join(again).catch(() => {
+          try {
+            if (again) await this.join(again);
+          } catch {
             if (this.#ws) this.#closed("expired");
-          });
+            return;
+          }
+          this.#emit("connection", { connected: true });
         })
         .catch(() => this.#lost(1006, ""));
     }, wait);
@@ -722,7 +731,11 @@ export class Rooms {
     if (!ws || ws.readyState !== WebSocket.OPEN) throw new RoomsError("disconnected", "not connected");
     const e: Envelope = { specversion: "1.0", type, source: location.pathname, id: nextID(), ...ext };
     if (data !== undefined) e.data = data;
-    ws.send(JSON.stringify(e));
+    const text = JSON.stringify(e);
+    if (over(text, TEXT_LIMIT)) throw new RoomsError("limit", "a message is at most 128 KiB");
+    if (type === "webapps.room.state" && over(text, STATE_LIMIT) && over(JSON.stringify(data), STATE_LIMIT))
+      throw new RoomsError("limit", "a state is at most 8 KiB");
+    ws.send(text);
     return e.id;
   }
 
@@ -740,7 +753,7 @@ export class Rooms {
   /** Opens a room; join it (with its owner) to be in it. */
   async open(o: OpenOptions = {}): Promise<Opened> {
     const { sealed, ...rest } = o;
-    if (sealed && (o.code || !sealable()))
+    if (sealed && (o.code || !canSeal()))
       throw new RoomsError("unsupported", o.code ? "A room with a typed code can't be sealed." : "This page can't seal a room.");
     const opened = await this.#ask<Opened>("webapps.room.open", rest);
     const seal = sealed ? await roomSeal(opened.room, toB64(crypto.getRandomValues(new Uint8Array(32)))) : null;
@@ -802,14 +815,25 @@ export class Rooms {
   #publish(type: string, data: unknown, ext: Partial<Envelope> = {}): void {
     if (this.#joining) throw new RoomsError("unavailable", "a join is in progress");
     if (!this.#active) {
-      this.#send(type, data, ext);
+      this.#post(type, data, ext);
       return;
     }
-    if (!this.#encrypt(this.#active, encode(JSON.stringify(data)), bytes => this.#send(type, { sealed: toB64(bytes) }, ext)))
+    if (!this.#encrypt(this.#active, encode(JSON.stringify(data)), bytes => this.#post(type, { sealed: toB64(bytes) }, ext)))
       throw new RoomsError("unavailable", "too many messages waiting for encryption");
   }
 
-  /** A message to everyone else, the leader or one member, as JSON. */
+  // Sending what is too large would cost the page its connection. It is
+  // refused here, with the event the rooms' own refusals give.
+  #post(type: string, data: unknown, ext: Partial<Envelope>): void {
+    try {
+      this.#send(type, data, ext);
+    } catch (err) {
+      if (!(err instanceof RoomsError) || err.code !== "limit") throw err;
+      this.#emit("refused", err);
+    }
+  }
+
+  /** A message to everyone else, the leader or one member, as JSON: at most 128 KiB with its envelope and seal. */
   send(data: unknown, o: Address = {}): void {
     const { to, channel } = address(o);
     const ext: Partial<Envelope> = {};
@@ -821,12 +845,17 @@ export class Rooms {
   /**
    * Bytes to everyone else, the leader or one member, as they are. Droppable
    * ones (a stream's, which the next replaces) are left out for a reader
-   * already behind, and not sent while this socket is: it says whether it sent.
+   * already behind, and not sent while this socket is. It says whether it
+   * sent: not while the page is in no room or the connection is away.
    */
   sendBytes(bytes: Uint8Array, o: Address & { droppable?: boolean } = {}): boolean {
     const { to, channel } = address(o);
     const ws = this.#ws;
-    if (this.#joining || !ws || ws.readyState !== WebSocket.OPEN) return false;
+    if (!this.room || this.#joining || !ws || ws.readyState !== WebSocket.OPEN) return false;
+    if (bytes.length + 3 + (this.#active ? 28 : 0) > FRAME_LIMIT) { // a header, and a seal's IV and tag
+      this.#emit("refused", new RoomsError("limit", "a frame of bytes is at most 5 MiB"));
+      return false;
+    }
     if (o.droppable && this.buffered > BEHIND) return false;
     const head = [channel, to === "leader" ? 255 : to === "all" ? 0 : to, o.droppable ? 1 : 0];
     const frameOf = (body: Uint8Array): Uint8Array<ArrayBuffer> => {
@@ -845,7 +874,7 @@ export class Rooms {
     return (this.#ws?.bufferedAmount ?? 0) + this.#queued;
   }
 
-  /** This member's state: everyone hears it, and members() shows it. */
+  /** This member's state, at most 8 KiB: everyone hears it, and members shows it. */
   state(data: unknown): void {
     this.#publish("webapps.room.state", data);
   }
@@ -924,9 +953,9 @@ export class Rooms {
   }
 }
 
-/** Whether this page can seal a room: a secure page (https) with Web Crypto, or the old phones' stand-ins. */
+/** Whether this page can seal a room: Web Crypto needs https. */
 export function canSeal(): boolean {
-  return sealable();
+  return !!crypto.subtle && location.protocol === "https:";
 }
 
 /** Connect to this app's rooms with the same transport security as the page. */

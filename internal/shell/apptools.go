@@ -122,7 +122,7 @@ func appAPITool() appTool {
 	return appTool{
 		tool: &mcp.Tool{Name: "app_api", Title: "What an app can use", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 			Description: identity.Say("What a {product} app's page can use: app.json, its origin and token, and the API for its document, actions, ") +
-				"work, folders, live rooms, connections to services and calls waiting for the person.",
+				"work, folders, operations, live rooms, connections to services and calls waiting for the person.",
 			InputSchema: objectSchema(map[string]any{})},
 		run: func(map[string]any) *mcp.CallToolResult { return textResult(appAPI) },
 	}
@@ -135,7 +135,8 @@ any framework or library it uses too, copied or built into the folder, so it loa
 page takes the token from location.hash, keeps it (sessionStorage), and sends it with every call below as
 "Authorization: Bearer <token>", to its own origin. Its id is in its address (location.pathname is /apps/<id>/): the
 page reads it from there rather than writing it in, so a copy of the app, under an id of its own, works as well. An app
-reaches only its own document, turns, folders, connections and calls.
+reaches only its own document, turns, folders, connections and calls. A device that keeps the app opens it while this
+computer is away too: with no token in the address, and nothing below answers. Show what the page can without them.
 
 app.json
 - id: lowercase letters, digits and dashes. name, version, description. icon: an image file in the folder.
@@ -151,7 +152,7 @@ app.json
   "outputSchema", "annotations"?}]. Names use lowercase letters, digits and underscores. Schemas use only type,
   properties, required, additionalProperties, items, enum, const, minimum, maximum, minLength, maxLength and pattern,
   and describe an object. One that changes something (no "readOnlyHint": true) requires "idempotencyKey" (a string)
-  or "expectedVersion" in its input, so a retry is safe.
+  or "expectedVersion" in its input, so a call made again can be told from a new one.
 
 Its document
 - GET /shell/apps/<id>/state: the app's one JSON document (null before the first save), its revision in the ETag header.
@@ -200,14 +201,23 @@ Its connections: services a turn uses as tools, whose keys and sign-in {product}
 
 Its operations, between its pages
 - import { serve, call, list, follow, use } from "/.webapps/operations.js". It takes the token from the address;
-  use(token) gives it one kept elsewhere.
-- const stop = await serve("add_note", async ({text}, {from}) => ({count})) answers calls to add_note from the app's
-  pages, here or on a paired device, while this page is open. Arguments are checked against inputSchema before the
-  handler runs, and its result against outputSchema. from is the same for the same caller and says nothing more.
-- await call("add_note", {text}) is the result. A missing idempotencyKey is filled in. A failure has a code: nobody (no
-  page serves it now), lost (whether it ran is unknown), refused, invalid, timeout, cancelled or failed.
-- follow(e => …) hears each change to the document and folders, the document's revision first. Read the state again and
-  render from it, whoever made the change.
+  use(token) gives it one kept elsewhere. It connects again by itself. await list() is what app.json declares.
+- const stop = await serve("add_note", async ({text}, {from, signal, input, write}) => ({count})) answers calls to
+  add_note from the app's pages, here or on a paired device, while this page is open. Arguments are checked against
+  inputSchema before the handler runs, and its result against outputSchema. from is the same for the same caller and
+  says nothing more. signal is aborted when the call is cancelled or its time is up.
+- await call("add_note", {text}, {timeout:10000}) is the result. timeout is in milliseconds, an hour at most. Without
+  one, a call waits while this page isn't connected. signal, an AbortSignal, cancels it. A failure has a code: nobody
+  (no page serves it now), unavailable (no page took it, or this one has no token), busy (64 calls at once), lost
+  (whether it ran is unknown), refused, invalid, timeout, cancelled or failed.
+- To call again after lost or timeout and not do it twice, give args an idempotencyKey you made and the same one each
+  time: the page that answered gives its first result again while it stays open. A missing one is filled in, new for
+  each call.
+- Arguments and a result are at most 1 MiB. Longer data goes as bytes. call's input, a Uint8Array or an async iterable of
+  them, is what the handler reads with for await (const bytes of input). What it sends with await write(bytes) comes
+  to call's output, a function, in order and before the result.
+- follow(e => …) hears the document's revision, then each change. e.subject is "document", "folders/<name>", or
+  "folders" when work the app sent ended. Read the state again and render from it, whoever made the change.
 - Work the app sends with "operations":[names] may call those operations, as the tools <id>.<name>, while it runs. Each
   call goes to a page that serves it, with from the turn's own.
 
@@ -218,13 +228,24 @@ Live between its pages (a game on two phones, a quiz on a screen), without a ser
 - With sealed:canSeal() in place of code, only the pages in the room can read what it sends. canSeal is exported by the
   same module. Everyone else joins by a link from rooms.link, which carries the key.
 - To join: const at = joinFromLocation(); if it isn't null, await rooms.join({...at, name}). Or rooms.join({code, name}).
-- const l = await rooms.link({role}): l.url opens this page on another device and joins once. await rooms.qr(l.url) is
+- To come back after a reload: keep {room, resume} from what join returned in sessionStorage, with key: rooms.key if the
+  room is sealed, and join with that. The place is kept for 90 seconds, or open's grace, in seconds, a day at most.
+- const l = await rooms.link({role}): l.url opens this page on another device and joins once, within 5 minutes, or
+  link's ttl, in seconds, a day at most. The leader makes it, or the opener with room and owner. await rooms.qr(l.url) is
   its QR code as a data URL. The other device must be able to open the app: paired with {product}, or by a link it shared.
+  A link the app makes itself, with what it needs after the #, is given as await pageLink(href), from the same module.
 - rooms.send(data, {to:"all" | "leader" | a member's number}). rooms.state(data) sets this member's state, whole: who
-  joins or comes back gets everyone's. rooms.you, rooms.members and rooms.leading say who is here and who leads.
-- rooms.on("message", ({from, data}) => …), and "members" {members, leader}, "leader" {leader}, "state" {from, data},
-  "closed" {reason}, "connection" {connected}. It connects again by itself. Nothing is kept after the room ends, so
-  save what should last in the document. Let the leader decide what counts, and send the whole state, not steps.
+  joins or comes back gets everyone's. rooms.you and each of rooms.members are {n, name, role, observer, connected,
+  state}, n being the member's number. rooms.leading says whether this page leads.
+- rooms.sendBytes(bytes, {to, droppable:true}) sends a Uint8Array, and returns false when it didn't go. What is
+  droppable, such as a video's frames, is left out for a page that is behind.
+- rooms.on("message", ({from, data}) => …), and "bytes" {from, bytes}, "members" {members, leader}, "leader" {leader},
+  "state" {from, data}, "closed" {reason}, "connection" {connected, code}, "refused" {code, message}: something sent
+  wasn't taken. At most, a message is 128 KiB, a state 8 KiB and bytes 5 MiB.
+- It connects again by itself, and "connection" says connected:true once the page is back in its place. It doesn't after
+  code 4001 (the member connected elsewhere) or 1008, or after "closed" (the room ended, or the place was given up):
+  connect() again. Nothing is kept after the room ends, so save what should last in the document. Let the leader decide
+  what counts, and send the whole state, not steps.
 
 Optional resources for independent channels within this installation
 - GET /shell/apps/<id>/resources returns {resources:[{id,kind,name,target,method?}]} for all its pages.
@@ -237,6 +258,10 @@ Optional resources for independent channels within this installation
   Send the id as X-WebApps-Instance on that address's /https request. The header stays in {product}.
 - Up to 64 named instances per app. Names are unique per kind. DELETE /shell/apps/<id>/resources/<instance> to
   cancel and release. A restart, replacement or withdrawn grant ends the affected IDs. Never reuse an old ID.
+- On this computer, import { resources } from "/.webapps/resources.js" is one client for them, the document, folders and
+  rooms: const r = resources(token, {doc:{kind:"document"}, work:{kind:"service", tool:"books_find", instance:id}}),
+  then await r.open("doc"). And import { connect } from "/.webapps/wires.js" carries bytes between the app's pages that
+  give the same name: const w = await connect(token, ["pad"]), then w.send(1, bytes) and (await w.read(1)).bytes.
 - For a call with an instance, show its name, keep cards separate by item ID and send the instance and displayed
   digest with the person's decision. A standing approval for an instance ends when it does.
 

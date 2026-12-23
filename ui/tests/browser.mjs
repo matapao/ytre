@@ -77,9 +77,31 @@ async function connect() {
   return { rooms, ws };
 }
 
-test("invalid recipients and channels never send, including bytes that would wrap to a broadcast", async () => {
+function welcome(ws) {
+  const member = { n: 1, connected: true };
+  ws.receive({ type: "webapps.room.welcome", inreplyto: ws.sent.id, source: "/apps/demo/rooms",
+    data: { you: member, leader: 1, members: [member], room: "r", resume: "place" } });
+}
+
+async function joined() {
   const { rooms, ws } = await connect();
+  const join = rooms.join({ room: "r" });
+  welcome(ws);
+  await join;
+  return { rooms, ws };
+}
+
+test("a page in no room sends no bytes", async () => {
+  const { rooms, ws } = await connect();
+  assert.equal(rooms.sendBytes(Uint8Array.of(42)), false);
+  assert.equal(ws.sent, undefined);
+  rooms.end();
+});
+
+test("invalid recipients and channels never send, including bytes that would wrap to a broadcast", async () => {
+  const { rooms, ws } = await joined();
   const bytes = Uint8Array.of(42);
+  const last = ws.sent;
   for (const to of [0, -1, 1.5, 254, 255, 256, NaN, Infinity, null, "", "1", "unknown"]) {
     assert.throws(() => rooms.sendBytes(bytes, { to }), /member/);
     assert.throws(() => rooms.send("private", { to }), /member/);
@@ -88,13 +110,40 @@ test("invalid recipients and channels never send, including bytes that would wra
     assert.throws(() => rooms.sendBytes(bytes, { channel }), /channel/);
     assert.throws(() => rooms.send("private", { channel }), /channel/);
   }
-  assert.equal(ws.sent, undefined);
+  assert.equal(ws.sent, last);
   for (const [to, dest] of [["all", 0], [undefined, 0], ["leader", 255], [1, 1], [253, 253]]) {
     assert.ok(rooms.sendBytes(bytes, { channel: 255, to, droppable: true }));
     assert.deepEqual([...ws.sent], [255, dest, 1, 42]);
     rooms.send("message", { channel: 0, to });
     assert.equal(ws.sent.to, dest ? String(to) : undefined);
   }
+  rooms.end();
+});
+
+test("the rooms refuse a message or a state with an event, and what is too large is refused before it is sent", async () => {
+  const { rooms, ws } = await joined();
+  const refused = [];
+  rooms.on("refused", ({ code, message }) => refused.push([code, message]));
+  const last = ws.sent;
+  rooms.state("x".repeat(8191)); // with its quotes one byte over 8 KiB
+  rooms.state("\u00e6".repeat(4096));
+  rooms.send("x".repeat(128 << 10));
+  assert.equal(rooms.sendBytes(new Uint8Array((5 << 20) - 2)), false);
+  assert.equal(ws.sent, last);
+  assert.deepEqual(refused.map(([code]) => code), ["limit", "limit", "limit", "limit"]);
+  await assert.rejects(rooms.meta("x".repeat(128 << 10)), { code: "limit" });
+  assert.equal(ws.sent, last);
+
+  rooms.state("x".repeat(8190));
+  assert.equal(ws.sent.data.length, 8190);
+  rooms.send("x".repeat((128 << 10) - 200));
+  assert.equal(ws.sent.data.length, (128 << 10) - 200);
+  assert.equal(rooms.sendBytes(new Uint8Array((5 << 20) - 3)), true);
+  assert.equal(refused.length, 4);
+
+  rooms.send(1);
+  ws.receive({ type: "webapps.room.error", inreplyto: ws.sent.id, source: "/apps/demo/rooms", data: { code: "limit", message: "room traffic limit" } });
+  assert.deepEqual(refused.slice(4), [["limit", "room traffic limit"]]);
   rooms.end();
 });
 
@@ -224,6 +273,49 @@ test("end cancels a queued room reconnect", async (t) => {
   assert.equal(clear.mock.callCount(), 1);
   timeout.mock.calls[0].arguments[0]();
   assert.equal(Socket.all.length, previous);
+});
+
+test("a page connects again after a limit that passes, and not after a close that is final", async (t) => {
+  const timer = t.mock.method(globalThis, "setTimeout", () => 1);
+  for (const code of [1001, 1006, 1009, 1013]) {
+    const { rooms, ws } = await joined();
+    timer.mock.resetCalls();
+    ws.onclose({ code });
+    assert.equal(rooms.room, "r", String(code));
+    timer.mock.calls[0].arguments[0]();
+    const again = Socket.all.at(-1);
+    again.onopen();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.deepEqual(again.sent.data, { room: "r", resume: "place" }, String(code));
+    rooms.end();
+  }
+  for (const code of [1008, 4001, 4002]) {
+    const { rooms, ws } = await joined();
+    timer.mock.resetCalls();
+    ws.onclose({ code });
+    assert.equal(rooms.room, "", String(code));
+    assert.equal(timer.mock.callCount(), 0, String(code));
+    rooms.end();
+  }
+});
+
+test("a page hears that it is connected again once it has its place in the room back", async (t) => {
+  const { rooms, ws } = await joined();
+  const heard = [];
+  rooms.on("connection", ({ connected }) => heard.push([connected, rooms.sendBytes(Uint8Array.of(7))]));
+  const timer = t.mock.method(globalThis, "setTimeout", () => 1);
+  ws.onclose({ code: 1006 });
+  timer.mock.calls[0].arguments[0]();
+  const again = Socket.all.at(-1);
+  again.onopen();
+  await new Promise(setImmediate);
+  assert.deepEqual(heard, [[false, false]]);
+  assert.equal(again.sent.type, "webapps.room.join");
+  welcome(again);
+  await new Promise(setImmediate);
+  assert.deepEqual(heard, [[false, false], [true, true]]);
+  rooms.end();
 });
 
 test("a queued reconnect cannot displace a manually reopened room socket", async (t) => {

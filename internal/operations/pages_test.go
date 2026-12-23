@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -361,20 +363,7 @@ func TestNobodyRefusedAndInvalid(t *testing.T) {
 		{Op: "serve"},
 		{Op: "hello", Token: "nobody/x"},
 	} {
-		pg := &page{t: t}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		c, res, err := websocket.Dial(ctx, h.url, &websocket.DialOptions{Subprotocols: []string{Protocol}})
-		cancel()
-		if res != nil && res.Body != nil {
-			_ = res.Body.Close()
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = c.CloseNow() })
-		pg.c = c
-		pg.write(first, nil)
-		if _, _, err := c.Read(context.Background()); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		if _, _, err := h.dial(t, first).Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 			t.Fatalf("%+v: %v", first, err)
 		}
 	}
@@ -604,6 +593,61 @@ func TestStreamsEndWithTheCall(t *testing.T) {
 	}
 }
 
+// A page's output reaches a slow caller whole, though the page went away once
+// it had answered. A call that is over before then fails: its caller never
+// takes a part for all of it.
+func TestOutputWholeOrFailed(t *testing.T) {
+	h := newHost(t)
+	caller := h.open(t, "notes/b")
+	const pieces = window/chunk + 2 // more than goes to a caller that hasn't read
+	answered := func(call, by string) *session {
+		holder := h.open(t, by)
+		holder.serve("copy")
+		caller.send(head{Op: "call", ID: call, Name: "notes.copy", Version: version, Streams: []string{"out"}}, request("notes.copy", "k"))
+		o := holder.expect("offer")
+		holder.send(head{Op: "take", ID: o.h.ID}, nil)
+		holder.expect("run")
+		for range pieces {
+			holder.send(head{Op: "data", ID: o.h.ID, Stream: "out"}, make([]byte, chunk))
+		}
+		holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{"copied":true}`))
+		h.pages.mu.Lock()
+		s := h.pages.byID[holder.session]
+		h.pages.mu.Unlock()
+		for here := false; !here; runtime.Gosched() {
+			s.mu.Lock()
+			out := s.streams[o.h.ID+".out"]
+			s.mu.Unlock()
+			out.mu.Lock()
+			here = out.err != nil // the answer ends the output
+			out.mu.Unlock()
+		}
+		return s
+	}
+
+	answered("p1", "notes/a")
+	caller.send(head{Op: "cancel", ID: "p1"}, nil)
+	for m := caller.next(); m.h.Op != "failed"; m = caller.next() {
+		if m.h.Op == "result" || m.h.Op == "end" && m.h.Text == "" {
+			t.Fatalf("a part passed for the whole: %+v", m.h)
+		}
+	}
+
+	answered("p2", "notes/c").end()
+	var read int64
+	for m := caller.next(); m.h.Op != "result"; m = caller.next() {
+		if m.h.Op == "failed" {
+			t.Fatalf("%+v", m.h)
+		}
+		if read += int64(len(m.body)); m.h.Op == "data" {
+			caller.send(head{Op: "read", ID: "p2", Stream: "out", Bytes: read}, nil)
+		}
+	}
+	if read != pieces*chunk {
+		t.Fatalf("the caller got %d of %d bytes", read, pieces*chunk)
+	}
+}
+
 func TestState(t *testing.T) {
 	h := newHost(t)
 	h.mu.Lock()
@@ -656,6 +700,170 @@ func TestDeclareAndForget(t *testing.T) {
 	h.pages.Forget("notes")
 	if !holder.gone() || !caller.gone() {
 		t.Fatal("a page of a removed app is still connected")
+	}
+}
+
+// One page can serve every operation an app may declare, whatever their names.
+// An app whose operations take more than a message holds has none.
+func TestServeAll(t *testing.T) {
+	h := newHost(t)
+	ops := make([]Operation, MaxOperations)
+	names := make([]string, MaxOperations)
+	for i := range ops {
+		ops[i] = declared(t)[1]
+		names[i] = fmt.Sprintf("%s%03d", strings.Repeat("a", 60), i)
+		ops[i].Name = names[i]
+	}
+	if err := h.pages.Declare("notes", ops); err != nil {
+		t.Fatal(err)
+	}
+	pg := h.open(t, "notes/a")
+	if got := pg.serve(names...); got != strings.Join(names, ",") {
+		t.Fatalf("serving %q", got)
+	}
+	for i := range ops {
+		ops[i].Description = strings.Repeat("<", 2048) // six bytes each, as JSON
+	}
+	if err := h.pages.Declare("notes", ops); err == nil {
+		t.Fatal("declared more than a page can be told")
+	}
+	if m := pg.expect("declared"); string(m.body) != "[]" {
+		t.Fatalf("declared %d bytes", len(m.body))
+	}
+	if got := pg.serve(names...); got != "" {
+		t.Fatalf("serving %q", got)
+	}
+}
+
+// dial is a page that says first and reads nothing yet.
+func (h *host) dial(t *testing.T, first head) *websocket.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, res, err := websocket.Dial(ctx, h.url, &websocket.DialOptions{Subprotocols: []string{Protocol}})
+	if res != nil && res.Body != nil {
+		_ = res.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.CloseNow() })
+	if err := c.Write(ctx, websocket.MessageBinary, encode(first, nil)); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// quiet is a page that reads its welcome and nothing more, as one asleep.
+func (h *host) quiet(t *testing.T, token string) *websocket.Conn {
+	t.Helper()
+	c := h.dial(t, head{Op: "hello", Token: token})
+	if _, _, err := c.Read(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// Removing an app waits for none of its pages: one asleep doesn't answer its
+// close, and hears of it when it wakes.
+func TestForgetWaitsForNoPage(t *testing.T) {
+	h := newHost(t)
+	var pages []*websocket.Conn
+	for range 3 {
+		pages = append(pages, h.quiet(t, "notes/a"))
+	}
+	start := time.Now()
+	h.pages.Forget("notes")
+	if waited := time.Since(start); waited > 2*time.Second {
+		t.Fatalf("waited %v", waited)
+	}
+	for _, c := range pages {
+		var err error
+		for err == nil {
+			_, _, err = c.Read(t.Context())
+		}
+		if code := websocket.CloseStatus(err); code != websocket.StatusNormalClosure {
+			t.Fatalf("closed with %d: %v", code, err)
+		}
+	}
+}
+
+// What a page leaves unacknowledged ends its own session, and what one app's
+// pages leave together ends theirs, but no other app's.
+func TestUnacked(t *testing.T) {
+	h := newHost(t)
+	notes, slow, full, beside := h.open(t, "notes/a"), h.open(t, "other/c"), h.open(t, "other/a"), h.open(t, "other/b")
+	keep := func(pg *page, n int) *session {
+		h.pages.mu.Lock()
+		s := h.pages.byID[pg.session]
+		h.pages.mu.Unlock()
+		s.mu.Lock()
+		s.holdLocked(n)
+		s.mu.Unlock()
+		return s
+	}
+	keep(slow, maxUnackedSize)
+	slow.send(head{Op: "serve"}, nil)
+	if !slow.gone() {
+		t.Fatal("a page may keep more than its share")
+	}
+	if got := beside.serve("add"); got != "add" {
+		t.Fatalf("serving %q beside a page that keeps too much", got)
+	}
+	s := keep(full, maxAppUnacked)
+	if got := notes.serve("add"); got != "add" {
+		t.Fatalf("serving %q", got)
+	}
+	beside.send(head{Op: "serve"}, nil)
+	if !beside.gone() {
+		t.Fatal("one app's pages may keep more than its share")
+	}
+	h.pages.Forget("other")
+	if !full.gone() || s.app.unacked.Load() != 0 {
+		t.Fatalf("%d bytes still counted for an app that is gone", s.app.unacked.Load())
+	}
+}
+
+// One caller's pages leave room for another's, and one app's for another's.
+func TestSessions(t *testing.T) {
+	h := newHost(t)
+	fill := func(token string, n int) {
+		for range n {
+			h.quiet(t, token)
+		}
+	}
+	refused := func(token string) {
+		t.Helper()
+		_, _, err := h.dial(t, head{Op: "hello", Token: token}).Read(t.Context())
+		if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+			t.Fatalf("one more for %s: %v", token, err)
+		}
+	}
+	fill("notes/a", callerSessions)
+	refused("notes/a")
+	fill("notes/b", appSessions-callerSessions)
+	refused("notes/c")
+	h.open(t, "other/a")
+}
+
+// Calls that are given up as they are made don't end the session of a page
+// that is away.
+func TestGivenUpCalls(t *testing.T) {
+	h := newHost(t)
+	holder := h.open(t, "notes/a")
+	holder.serve("copy")
+	_ = holder.c.CloseNow()
+	<-holder.closed
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range maxUnacked {
+		if _, err := h.pages.Call(ctx, CallGrant("notes", "copy"), "notes", "copy", "stamp-b", request("notes.copy", "k")); err == nil {
+			t.Fatal("a call nobody took succeeded")
+		}
+	}
+	session := holder.session
+	if holder.connect(h.url, "notes/a"); holder.session != session {
+		t.Fatal("the page's session ended")
 	}
 }
 

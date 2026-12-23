@@ -246,6 +246,22 @@ test("sealed frames validate targets before encryption and preserve routing byte
   assert.ok(frame.length > 4);
 });
 
+test("a limit holds for what the seal makes of a message, and the ones after it still go", async () => {
+  const a = await member();
+  await join(a, { room: "one", invite: "i", key: "A".repeat(43) });
+  const refused = [];
+  a.rooms.on("refused", ({ code }) => refused.push(code));
+  a.rooms.state("x".repeat(6200)); // under 8 KiB until it is sealed
+  a.rooms.send("x".repeat(100_000));
+  assert.equal(a.rooms.sendBytes(new Uint8Array((5 << 20) - 30)), false);
+  a.rooms.state("x".repeat(6000));
+  const wire = await a.ws.next();
+  assert.equal(wire.type, "webapps.room.state");
+  assert.ok(JSON.stringify(wire.data).length <= 8 << 10);
+  assert.deepEqual(refused, ["limit", "limit", "limit"]);
+  a.rooms.end();
+});
+
 test("two links carry keys only to their own room and ticket, on different sockets", async () => {
   const read = (room, ticket, key) => {
     location.hash = "#webapps.room=" + room + "&webapps.ticket=" + ticket + "&webapps.key=" + key;
