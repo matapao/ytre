@@ -77,12 +77,16 @@ async function connect() {
   return { rooms, ws };
 }
 
-async function joined() {
-  const { rooms, ws } = await connect();
-  const join = rooms.join({ room: "r" });
+function welcome(ws) {
   const member = { n: 1, connected: true };
   ws.receive({ type: "webapps.room.welcome", inreplyto: ws.sent.id, source: "/apps/demo/rooms",
     data: { you: member, leader: 1, members: [member], room: "r", resume: "place" } });
+}
+
+async function joined() {
+  const { rooms, ws } = await connect();
+  const join = rooms.join({ room: "r" });
+  welcome(ws);
   await join;
   return { rooms, ws };
 }
@@ -294,6 +298,24 @@ test("a page connects again after a limit that passes, and not after a close tha
     assert.equal(timer.mock.callCount(), 0, String(code));
     rooms.end();
   }
+});
+
+test("a page hears that it is connected again once it has its place in the room back", async (t) => {
+  const { rooms, ws } = await joined();
+  const heard = [];
+  rooms.on("connection", ({ connected }) => heard.push([connected, rooms.sendBytes(Uint8Array.of(7))]));
+  const timer = t.mock.method(globalThis, "setTimeout", () => 1);
+  ws.onclose({ code: 1006 });
+  timer.mock.calls[0].arguments[0]();
+  const again = Socket.all.at(-1);
+  again.onopen();
+  await new Promise(setImmediate);
+  assert.deepEqual(heard, [[false, false]]);
+  assert.equal(again.sent.type, "webapps.room.join");
+  welcome(again);
+  await new Promise(setImmediate);
+  assert.deepEqual(heard, [[false, false], [true, true]]);
+  rooms.end();
 });
 
 test("a queued reconnect cannot displace a manually reopened room socket", async (t) => {

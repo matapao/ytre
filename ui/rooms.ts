@@ -355,7 +355,8 @@ type Events = {
   closed: { reason: string };
   /** A message, a state or bytes that weren't taken, too large or over a limit: nothing answers one that was. */
   refused: RoomsError;
-  /** The socket is up, or went: its close code and reason (4001: this member connected again elsewhere). */
+  /** The socket is up, with this page's place in the room if it had one, or went: its close code and reason
+   * (4001: this member connected again elsewhere). */
   connection: { connected: boolean; code?: number; reason?: string };
 };
 
@@ -528,7 +529,12 @@ export class Rooms {
   }
 
   /** Opens the socket: resolves once it is open. */
-  start(): Promise<void> {
+  async start(): Promise<void> {
+    await this.#start();
+    this.#emit("connection", { connected: true });
+  }
+
+  #start(): Promise<void> {
     if (this.#ended || this.#ws) return Promise.reject(new RoomsError("unavailable", "this socket can't be started"));
     return new Promise((resolve, reject) => {
       const ws = wrapped ? new PageStream(PATH, (code, message) => new RoomsError(code, message)) : new this.#WS(this.#url, PROTOCOL);
@@ -539,7 +545,6 @@ export class Rooms {
         if (this.#ended) return;
         opened = true;
         this.#tries = 0;
-        this.#emit("connection", { connected: true });
         resolve();
       };
       ws.onmessage = (ev: MessageEvent) => this.#heard(ev.data);
@@ -716,12 +721,16 @@ export class Rooms {
     const wait = Math.min(10_000, 250 * 2 ** this.#tries++);
     this.#reconnect = setTimeout(() => {
       if (this.#ended || this.#ws) return;
-      this.start()
+      this.#start()
         .then(async () => {
           const again = this.#rejoin;
-          if (again) await this.join(again).catch(() => {
+          try {
+            if (again) await this.join(again);
+          } catch {
             if (this.#ws) this.#closed("expired");
-          });
+            return;
+          }
+          this.#emit("connection", { connected: true });
         })
         .catch(() => this.#lost(1006, ""));
     }, wait);

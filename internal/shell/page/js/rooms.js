@@ -26,7 +26,7 @@ var __rest = (this && this.__rest) || function (s, e) {
         }
     return t;
 };
-var _PageStream_instances, _PageStream_abort, _PageStream_key, _PageStream_next, _PageStream_writes, _PageStream_sending, _PageStream_path, _PageStream_error, _PageStream_request, _PageStream_read, _PageStream_queue, _PageStream_send, _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_post, _Rooms_clearRoom;
+var _PageStream_instances, _PageStream_abort, _PageStream_key, _PageStream_next, _PageStream_writes, _PageStream_sending, _PageStream_path, _PageStream_error, _PageStream_request, _PageStream_read, _PageStream_queue, _PageStream_send, _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_start, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_post, _Rooms_clearRoom;
 const PROTOCOL = "webapps.rooms.v1";
 const PATH = "/.webapps/rooms";
 /** Bytes waiting to go, past which a droppable message isn't sent. */
@@ -353,33 +353,9 @@ export class Rooms {
         return () => set.delete(fn);
     }
     /** Opens the socket: resolves once it is open. */
-    start() {
-        if (__classPrivateFieldGet(this, _Rooms_ended, "f") || __classPrivateFieldGet(this, _Rooms_ws, "f"))
-            return Promise.reject(new RoomsError("unavailable", "this socket can't be started"));
-        return new Promise((resolve, reject) => {
-            const ws = wrapped ? new PageStream(PATH, (code, message) => new RoomsError(code, message)) : new (__classPrivateFieldGet(this, _Rooms_WS, "f"))(__classPrivateFieldGet(this, _Rooms_url, "f"), PROTOCOL);
-            __classPrivateFieldSet(this, _Rooms_ws, ws, "f");
-            if (!(ws instanceof PageStream))
-                ws.binaryType = "arraybuffer";
-            let opened = false;
-            ws.onopen = () => {
-                if (__classPrivateFieldGet(this, _Rooms_ended, "f"))
-                    return;
-                opened = true;
-                __classPrivateFieldSet(this, _Rooms_tries, 0, "f");
-                __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_emit).call(this, "connection", { connected: true });
-                resolve();
-            };
-            ws.onmessage = (ev) => __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_heard).call(this, ev.data);
-            ws.onclose = (ev) => {
-                __classPrivateFieldSet(this, _Rooms_ws, null, "f");
-                if (!opened) {
-                    reject(new RoomsError("unreachable", "the rooms can't be reached"));
-                    return;
-                }
-                __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_lost).call(this, ev.code, ev.reason);
-            };
-        });
+    async start() {
+        await __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_start).call(this);
+        __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_emit).call(this, "connection", { connected: true });
     }
     /** Whether this room's messages are sealed on this page. */
     get sealed() {
@@ -575,6 +551,32 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
             setTimeout(() => { throw err; }, 0);
         }
     }
+}, _Rooms_start = function _Rooms_start() {
+    if (__classPrivateFieldGet(this, _Rooms_ended, "f") || __classPrivateFieldGet(this, _Rooms_ws, "f"))
+        return Promise.reject(new RoomsError("unavailable", "this socket can't be started"));
+    return new Promise((resolve, reject) => {
+        const ws = wrapped ? new PageStream(PATH, (code, message) => new RoomsError(code, message)) : new (__classPrivateFieldGet(this, _Rooms_WS, "f"))(__classPrivateFieldGet(this, _Rooms_url, "f"), PROTOCOL);
+        __classPrivateFieldSet(this, _Rooms_ws, ws, "f");
+        if (!(ws instanceof PageStream))
+            ws.binaryType = "arraybuffer";
+        let opened = false;
+        ws.onopen = () => {
+            if (__classPrivateFieldGet(this, _Rooms_ended, "f"))
+                return;
+            opened = true;
+            __classPrivateFieldSet(this, _Rooms_tries, 0, "f");
+            resolve();
+        };
+        ws.onmessage = (ev) => __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_heard).call(this, ev.data);
+        ws.onclose = (ev) => {
+            __classPrivateFieldSet(this, _Rooms_ws, null, "f");
+            if (!opened) {
+                reject(new RoomsError("unreachable", "the rooms can't be reached"));
+                return;
+            }
+            __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_lost).call(this, ev.code, ev.reason);
+        };
+    });
 }, _Rooms_resetWrites = function _Rooms_resetWrites(seal) {
     __classPrivateFieldSet(this, _Rooms_active, seal, "f");
     __classPrivateFieldGet(this, _Rooms_out, "f").length = 0;
@@ -743,14 +745,19 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
     __classPrivateFieldSet(this, _Rooms_reconnect, setTimeout(() => {
         if (__classPrivateFieldGet(this, _Rooms_ended, "f") || __classPrivateFieldGet(this, _Rooms_ws, "f"))
             return;
-        this.start()
+        __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_start).call(this)
             .then(async () => {
             const again = __classPrivateFieldGet(this, _Rooms_rejoin, "f");
-            if (again)
-                await this.join(again).catch(() => {
-                    if (__classPrivateFieldGet(this, _Rooms_ws, "f"))
-                        __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_closed).call(this, "expired");
-                });
+            try {
+                if (again)
+                    await this.join(again);
+            }
+            catch (_a) {
+                if (__classPrivateFieldGet(this, _Rooms_ws, "f"))
+                    __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_closed).call(this, "expired");
+                return;
+            }
+            __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_emit).call(this, "connection", { connected: true });
         })
             .catch(() => __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_lost).call(this, 1006, ""));
     }, wait), "f");
