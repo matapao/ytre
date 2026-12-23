@@ -67,6 +67,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - keep a sender who can reach it from using up what it answers at a time, such as the 20 wrong passwords a minute on the setup page, from four addresses or more. Others are refused until that sender stops;
 - give a page in one of an app's `sandboxed` folders its other files through a hub with `-wrap`. Such a page has only what it holds itself there, and asks for nothing;
 - encrypt the data folder, so connector keys are in files only the account can read;
+- keep an app's turn from the files its driver may read. Codex reads any the account can, another app's among them, and what it answers goes to the app. The [drivers](../drivers/README.md) promise no sandbox;
 - hold a call a page makes to an address it was granted. The address is approved as the app is installed, and the calls are not in the record;
 - keep a lasting record of turns;
 - remove what a device keeps while the device is away, or stop a device from copying what it was shown;
