@@ -1,5 +1,6 @@
-// Command deploy builds a new hub's files offline. It never opens a socket,
-// edits a running system, replaces existing credentials or prints a key.
+// Command deploy builds a new hub's files offline, and renews the hub's
+// certificate there. It never opens a socket, edits a running system, replaces
+// existing credentials or prints a key.
 package main
 
 import (
@@ -7,6 +8,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -36,12 +38,19 @@ func main() {
 	apex := flag.Bool("apex", false, "use the base domain itself for the hub instead of its hub subdomain")
 	private := flag.String("private-ip", "", "hub's private IPv4 address for the control edge (with -wrap, defaults to the hub DNS name)")
 	lab := flag.Bool("lab", false, "use loopback and local paths for an isolated test")
+	renew := flag.String("renew", "", "directory made earlier: give its nats/hub.pem another 364 days, with the same key and names, and do nothing else")
 	flag.Parse()
-	if *out == "" || flag.NArg() != 0 {
+	var err error
+	switch {
+	case flag.NArg() != 0, (*out == "") == (*renew == ""):
 		flag.Usage()
 		os.Exit(2)
+	case *renew != "":
+		err = renewHub(*renew)
+	default:
+		err = issue(*out, strings.ToLower(*domain), strings.ToLower(*connZone), strings.ToLower(*wrap), *private, *lab, *apex)
 	}
-	if err := issue(*out, strings.ToLower(*domain), strings.ToLower(*connZone), strings.ToLower(*wrap), *private, *lab, *apex); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "deploy:", err)
 		os.Exit(1)
 	}
@@ -315,6 +324,50 @@ func userCredentials(role, accountID string, signer nkeys.KeyPair) ([]byte, erro
 	return jwt.FormatUserConfig(token, seed)
 }
 
+// hubDays is how long the hub's certificate lasts.
+const hubDays = 364
+
+// renewHub signs the certificate of the hub in out anew, as it is but for its
+// dates and number.
+func renewHub(out string) error {
+	root, err := os.OpenRoot(out)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	pair := func(base string) (tls.Certificate, error) {
+		cert, err := root.ReadFile(base + ".pem")
+		if err != nil {
+			return tls.Certificate{}, err
+		}
+		key, err := root.ReadFile(base + "-key.pem")
+		if err != nil {
+			return tls.Certificate{}, err
+		}
+		defer clear(key)
+		return tls.X509KeyPair(cert, key)
+	}
+	ca, err := pair("offline/hub-ca")
+	if err != nil {
+		return err
+	}
+	hub, err := pair("nats/hub")
+	if err != nil {
+		return err
+	}
+	next, now := *hub.Leaf, time.Now()
+	next.SerialNumber, next.NotBefore, next.NotAfter = nil, now.Add(-time.Hour), now.AddDate(0, 0, hubDays)
+	der, err := x509.CreateCertificate(rand.Reader, &next, ca.Leaf, next.PublicKey, ca.PrivateKey)
+	if err != nil {
+		return err
+	}
+	const whole = "nats/hub-new.pem" // before it takes the place of the one with the names
+	if err := root.WriteFile(whole, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		return err
+	}
+	return root.Rename(whole, "nats/hub.pem")
+}
+
 func (f files) certificates(host, private string, ec *shell.EnrollConf) error {
 	now := time.Now()
 	ca := &x509.Certificate{
@@ -325,7 +378,7 @@ func (f files) certificates(host, private string, ec *shell.EnrollConf) error {
 	server := &x509.Certificate{
 		DNSNames: []string{host}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(0, 0, 364),
+		NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(0, 0, hubDays),
 	}
 	if private != "" && private != "127.0.0.1" {
 		server.IPAddresses = append(server.IPAddresses, net.ParseIP(private))

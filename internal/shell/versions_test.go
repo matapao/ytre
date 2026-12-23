@@ -408,6 +408,31 @@ func TestSetAsideKeepsFirstAndLast(t *testing.T) {
 	}
 }
 
+// An app's folder that a tool left read-only gives what a new one doesn't have,
+// and goes.
+func TestReadOnlyFolderIsReplaced(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a folder's permissions bind no one here")
+	}
+	e := newShell(t)
+	dir := appDir(e.data, "demo")
+	backupWrite(t, filepath.Join(dir, ".env"), "secret")
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // G302: what a tool leaves read-only
+		t.Fatal(err)
+	}
+	for _, page := range []string{"one", "two"} {
+		change, _ := json.Marshal(map[string]any{"fingerprint": e.s.installedFingerprint("demo"),
+			"edits": map[string]any{"files": []deployFile{{Path: "index.html", Text: page}}}})
+		if res, b := e.do("POST", "/shell/apps/demo/source", string(change), map[string]string{deleteVersion: metaOf(e.data, "demo").Installation}); res.StatusCode != 200 {
+			t.Fatalf("saving %s: %d %s", page, res.StatusCode, b)
+		}
+		if exists(dir+".previous") || exists(journal(e.data, "demo")) {
+			t.Fatalf("saving %s left the old folder", page)
+		}
+	}
+	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", ".env"), "secret")
+}
+
 func entryNames(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)

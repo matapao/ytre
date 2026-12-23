@@ -135,7 +135,7 @@ func TestSharedCatalogueBackupNeedsReview(t *testing.T) {
 
 func TestLegacyCatalogueBackupIdentity(t *testing.T) {
 	e, _ := backupFixture(t)
-	s := &shell{data: e.data, token: e.token}
+	s := &shell{data: e.data, token: e.token, free: freeSpace}
 	st := newStorage(s)
 	if err := setMeta(e.data, "demo", func(m *appMeta) {
 		m.Source = &source{From: "https://catalogue.invalid/", ID: "demo"}

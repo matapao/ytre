@@ -12,7 +12,6 @@ import (
 	"errors"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -192,17 +191,8 @@ func startHub(t *testing.T, opts *server.Options, log server.Logger) *server.Ser
 	return ns
 }
 
-// The guide's own commands renew the hub's certificate with the key it has, and a hub that runs takes it.
+// The hub's certificate is renewed with the key it has, and a hub that runs takes it.
 func TestRenewHubCertificate(t *testing.T) {
-	if _, err := exec.LookPath("openssl"); err != nil || runtime.GOOS == "windows" {
-		t.Skip("the commands are for sh, with openssl")
-	}
-	guide, err := os.ReadFile("../guides/running-a-hub.md")
-	check(t, err)
-	commands := regexp.MustCompile("(?s)```sh\n(openssl x509 .+?)```").FindSubmatch(guide)
-	if commands == nil {
-		t.Fatal("the guide has no commands that renew the hub's certificate")
-	}
 	out := filepath.Join(t.TempDir(), "lab")
 	check(t, issue(out, "infra.example", "", "", "", true, false))
 	opts := hubOptions(t, out)
@@ -220,17 +210,13 @@ func TestRenewHubCertificate(t *testing.T) {
 	}
 	before, old := connect()
 
-	run := exec.CommandContext(t.Context(), "sh", "-euc", string(commands[1])) //nolint:gosec // the guide's own commands, in a folder made for the test
-	run.Dir = out
-	if said, err := run.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, said)
-	}
+	check(t, renewHub(out))
 	again := hubOptions(t, out)
 	again.AccountResolver.Close()
 	again.AccountResolver = opts.AccountResolver // the server compares another one while it runs, which is a race of its own
 	check(t, ns.ReloadOptions(again))
 	_, renewed := connect()
-	if renewed.Equal(old) || !bytes.Equal(renewed.RawSubjectPublicKeyInfo, old.RawSubjectPublicKeyInfo) ||
+	if renewed.SerialNumber.Cmp(old.SerialNumber) == 0 || !bytes.Equal(renewed.RawSubjectPublicKeyInfo, old.RawSubjectPublicKeyInfo) ||
 		!slices.Equal(renewed.DNSNames, old.DNSNames) || !reflect.DeepEqual(renewed.IPAddresses, old.IPAddresses) ||
 		!slices.Equal(renewed.ExtKeyUsage, old.ExtKeyUsage) || renewed.SignatureAlgorithm != x509.ECDSAWithSHA256 {
 		t.Error("the renewed certificate has another key, name or use")

@@ -351,18 +351,18 @@ func (s *shell) connectorRoutes(mux *http.ServeMux) {
 				return
 			}
 			v, err := r.renameSource(id, body.Title, body.Revision)
-			connectionReply(w, v, err)
+			s.connectionReply(w, v, err)
 			return
 		case "signin":
 			u, err := r.signIn(req.Context(), owner, id, &body.Revision)
-			connectionReply(w, map[string]string{"url": u}, err)
+			s.connectionReply(w, map[string]string{"url": u}, err)
 			return
 		default:
 			writeJSON(w, 400, map[string]any{"error": "unknown change " + action})
 			return
 		}
 		v, err := r.change(owner, id, action, values, nil, &body.Revision)
-		connectionReply(w, v, err)
+		s.connectionReply(w, v, err)
 	})))
 }
 

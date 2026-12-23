@@ -91,9 +91,7 @@ type shell struct {
 	bindingMu         sync.Mutex
 
 	storage *storage
-	// The last of the disk, in bytes and in files, which only the person and
-	// the shell use (space.go).
-	reserve, reserveFiles uint64
+	free    func(dir string) (bytes, files uint64, known bool) // what a disk has left (space.go)
 
 	// The program it runs as, kept as it started, and how it steps down for
 	// a newer one (launch.go). stepDown is nil where nothing serves it.
@@ -200,7 +198,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		return nil, err
 	}
 	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers,
-		look: func(string) string { return "" }, reserve: lastOfDisk, reserveFiles: lastFiles}
+		look: func(string) string { return "" }, free: freeSpace}
 	if err := s.initReach(); err != nil {
 		return nil, err
 	}
@@ -336,7 +334,8 @@ func (s *shell) installed(id string) (AppInfo, bool) {
 
 // sandboxed says whether rel, a file of app's under root, is in one of its
 // sandboxed folders. The folder on the disk decides, not how rel spells it:
-// a disk may open one folder by several names.
+// a disk may open one folder by several names. One whose name differs from that
+// in app.json by its capitals alone counts as it on every disk.
 func sandboxed(root *os.Root, app AppInfo, rel string) bool {
 	if len(app.Sandboxed) == 0 {
 		return false
@@ -345,7 +344,7 @@ func sandboxed(root *os.Root, app AppInfo, rel string) bool {
 	folder, err := root.Lstat(top)
 	return err != nil || slices.ContainsFunc(app.Sandboxed, func(name string) bool {
 		st, err := root.Lstat(name)
-		return err == nil && os.SameFile(folder, st)
+		return strings.EqualFold(name, top) || err == nil && os.SameFile(folder, st)
 	})
 }
 
@@ -763,7 +762,7 @@ func moveAside(data, id, dir string, names []string) error {
 			return err
 		} else if there {
 			kept = filepath.Join(to, "last", name)
-			if err := removeTree(kept); err != nil {
+			if _, err := clearAway(data, kept); err != nil {
 				return err
 			}
 		}
@@ -968,13 +967,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 		s.seenMu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	})))
-	mux.HandleFunc("GET /shell/apps/{id}/state", s.guard(forApp("id", func(w http.ResponseWriter, r *http.Request) {
-		if st := s.state(r.PathValue("id")); st != nil {
-			st.get(w)
-			return
-		}
-		http.NotFound(w, r)
-	})))
+	mux.HandleFunc("GET /shell/apps/{id}/state", s.guard(forApp("id", s.getState)))
 	mux.HandleFunc("PUT /shell/apps/{id}/state", s.guard(forApp("id", s.putState)))
 	mux.HandleFunc("GET /shell/runtimes", s.personal(func(w http.ResponseWriter, _ *http.Request) {
 		// The drivers as Settings shows them, and whether gen can run now. A turn's first record names the one that answers.
@@ -993,8 +986,8 @@ func (s *shell) Routes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"items": items})
 	}))
 	mux.HandleFunc("GET /shell/folders/{app}/{folder}", s.guard(forApp("app", s.readFolder)))
-	mux.HandleFunc("POST /shell/folders/{app}/{folder}", s.guard(forApp("app", s.writeFolder)))
-	mux.HandleFunc("DELETE /shell/folders/{app}/{folder}", s.guard(forApp("app", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /shell/folders/{app}/{folder}", s.guard(forApp("app", s.unlessReplaced(s.writeFolder))))
+	mux.HandleFunc("DELETE /shell/folders/{app}/{folder}", s.guard(forApp("app", s.unlessReplaced(func(w http.ResponseWriter, r *http.Request) {
 		app, name := r.PathValue("app"), r.PathValue("folder")
 		lockedReply(w, &s.turns.mu, func() (int, any) {
 			if s.turns.busyLocked(app, name) {
@@ -1005,13 +998,13 @@ func (s *shell) Routes(mux *http.ServeMux) {
 				return 404, map[string]any{"error": "no such folder"}
 			}
 			if err := removeTree(dir); err != nil {
-				return 500, withoutPath(err)
+				return 500, s.withoutPath(err)
 			}
 			s.storage.changed(app)
 			s.changed(app, "folders/"+name, actor(r), map[string]any{})
 			return 204, nil
 		})
-	})))
+	}))))
 	mux.HandleFunc("POST /shell/held/{id}/settle", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		it, ok := s.srv.ItemOf(r.PathValue("id"), callerOf(r))
 		if ok {
@@ -1103,44 +1096,47 @@ func (s *shell) readFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
+	// What is refused makes nothing, not even the folder.
+	op, p, room := r.URL.Query().Get("op"), folderPath(r), s.roomFor(r)
+	full := room(0)
+	switch {
+	case op != "write" && op != "mkdir":
+		writeJSON(w, 400, map[string]any{"error": "op is write or mkdir"})
+		return
+	case p == "" || dotted(filepath.ToSlash(p)):
+		writeJSON(w, 403, map[string]any{"error": "outside the folder"})
+		return
+	case strings.Count(filepath.ToSlash(p), "/") >= maxAppDepth:
+		writeJSON(w, 400, map[string]any{"error": errTooDeep.Error()})
+		return
+	case full != nil:
+		writeJSON(w, 500, map[string]any{"error": full.Error()})
+		return
+	}
 	dir, err := s.folder(r.PathValue("app"), r.PathValue("folder"), true)
 	if err != nil {
-		writeJSON(w, 400, map[string]any{"error": withoutPath(err).Error()})
+		writeJSON(w, 400, map[string]any{"error": s.withoutPath(err).Error()})
 		return
 	}
 	root, err := confinedRoot(dir)
-	if err == nil {
-		defer func() { _ = root.Close() }()
-	}
-	p := folderPath(r)
-	if err != nil || p == "" || dotted(filepath.ToSlash(p)) {
+	if err != nil {
 		writeJSON(w, 403, map[string]any{"error": "outside the folder"})
 		return
 	}
-	if strings.Count(filepath.ToSlash(p), "/") >= maxAppDepth {
-		writeJSON(w, 400, map[string]any{"error": errTooDeep.Error()})
-		return
-	}
-	room := s.roomFor(r)
-	switch r.URL.Query().Get("op") {
-	case "mkdir":
-		if err = room(0); err == nil {
-			err = root.MkdirAll(p, 0700)
-		}
-	case "write":
+	defer func() { _ = root.Close() }()
+	if op == "mkdir" {
+		err = root.MkdirAll(p, 0700)
+	} else {
 		err = uploadIf(root, p, whileRoom{http.MaxBytesReader(w, r.Body, 512<<20), room}, func() bool {
 			return s.deviceCurrent(r, r.PathValue("app"))
 		})
-		if errors.Is(err, errUploadRevoked) {
-			http.NotFound(w, r)
-			return
-		}
-	default:
-		writeJSON(w, 400, map[string]any{"error": "op is write or mkdir"})
+	}
+	if errors.Is(err, errUploadRevoked) {
+		http.NotFound(w, r)
 		return
 	}
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": withoutPath(err).Error()})
+		writeJSON(w, 500, map[string]any{"error": s.withoutPath(err).Error()})
 		return
 	}
 	s.storage.changed(r.PathValue("app"))

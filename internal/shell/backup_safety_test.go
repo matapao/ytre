@@ -319,6 +319,83 @@ func TestBackupOfAnAppThatKeepsChanging(t *testing.T) {
 	waitUntil(t, "it is never backed up", func() bool { return !st.status("demo").At.IsZero() })
 }
 
+// While another backup is made, the changes to an app wait as one.
+func TestChangesWaitAsOne(t *testing.T) {
+	e, _ := backupFixture(t)
+	st, now := e.s.storage, time.Now()
+	st.now = func() time.Time { return now }
+	st.changed("demo")
+	now = now.Add(keepAgain) // it is due from now on
+	st.mu.Lock()
+	due := func() *time.Timer {
+		st.changed("demo")
+		runtime.Gosched() // to where a timer that is due runs
+		st.tmu.Lock()
+		defer st.tmu.Unlock()
+		return st.timers["demo"].Timer
+	}
+	last, one := due(), false
+	for range 1000 {
+		next := due()
+		if one = next == last; one {
+			break
+		}
+		last = next
+	}
+	st.mu.Unlock()
+	if err := st.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if !one {
+		t.Error("each change leaves one more that waits")
+	}
+	if list, err := st.kept("demo"); err != nil || len(list) != 1 {
+		t.Errorf("backups: %v %v", list, err)
+	}
+}
+
+// An app that is saved while its backup is made isn't in it whole, and what the
+// backup looks for may be gone. That is no failure to tell: the save has set the
+// next one.
+func TestSaveWhileItIsBackedUp(t *testing.T) {
+	for what, document := range map[string]string{"read whole": `{}`, "can't be read": "{"} {
+		t.Run(what, func(t *testing.T) {
+			e, _ := backupFixture(t)
+			st, saved, asked := e.s.storage, make(chan struct{}), 0
+			st.delay = 0
+			st.now = func() time.Time {
+				if asked++; asked == 2 { // the first is the change, the second the backup of it, which reads the app next
+					st.delay = time.Hour
+					backupWrite(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "saved")
+					if _, err := commitApp(e.data, "demo", "A save"); err != nil {
+						t.Error(err)
+					}
+					st.changed("demo")
+					backupWrite(t, filepath.Join(e.data, "state", "demo.json"), document)
+					close(saved)
+				}
+				return time.Now()
+			}
+			st.changed("demo")
+			<-saved
+			st.mu.Lock() // held until all of it is done
+			last := st.status("demo")
+			st.mu.Unlock()
+			res, b := e.do("GET", "/shell/activity", "", nil)
+			if last != (keepStatus{}) || res.StatusCode != 200 || strings.Contains(b, `"what":"notKept"`) {
+				t.Errorf("told %+v: %d %s", last, res.StatusCode, b)
+			}
+			backupWrite(t, filepath.Join(e.data, "state", "demo.json"), "{}")
+			if err := st.flush(); err != nil { // makes at once what waits
+				t.Fatal(err)
+			}
+			if list, err := st.kept("demo"); err != nil || len(list) != 1 {
+				t.Errorf("backups: %v %v", list, err)
+			}
+		})
+	}
+}
+
 func TestBackupSafetyFolderDeletion(t *testing.T) {
 	e, p := backupFixture(t)
 	st := e.s.storage
