@@ -1167,7 +1167,9 @@ export async function list() {
 }
 /** Calls an operation, <app>.<operation> or the app's own by its name, and
  * is its structured result. An operation that changes something gets an
- * idempotency key when args has none, so calling again is safe. */
+ * idempotency key when args has none, a new one for each call. To call again
+ * without doing it twice, give the same one in args: the page that answered
+ * gives its first result again, not the output, for as long as it is open. */
 export async function call(name, args = {}, o = {}) {
     var _a, _b;
     const n = ++seq, id = "p" + n.toString(36), p = waiting();

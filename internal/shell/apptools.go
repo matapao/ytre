@@ -151,7 +151,7 @@ app.json
   "outputSchema", "annotations"?}]. Names use lowercase letters, digits and underscores. Schemas use only type,
   properties, required, additionalProperties, items, enum, const, minimum, maximum, minLength, maxLength and pattern,
   and describe an object. One that changes something (no "readOnlyHint": true) requires "idempotencyKey" (a string)
-  or "expectedVersion" in its input, so a retry is safe.
+  or "expectedVersion" in its input, so a call made again can be told from a new one.
 
 Its document
 - GET /shell/apps/<id>/state: the app's one JSON document (null before the first save), its revision in the ETag header.
