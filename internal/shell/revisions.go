@@ -243,7 +243,7 @@ func mendApps(data string) {
 			continue
 		}
 		app, err := readApp(appDir(data, id))
-		if m := recordOf(data, id); err == nil && app.ID == id && (m.Locked || m.Reach == "" || !app.byMaker()) {
+		if m := recordOf(data, id); err == nil && app.ID == id && (m.Locked || m.Reach == "" || mayHave(app, m)) {
 			continue
 		}
 		if err := mend(data, id); err != nil {

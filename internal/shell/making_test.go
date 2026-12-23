@@ -390,8 +390,9 @@ func keptByMaker(manifest []byte) string {
 // lock keeps it.
 func TestStartMendsAnApp(t *testing.T) {
 	for name, left := range map[string]func(manifest []byte) string{
-		"cut short": func([]byte) string { return `{"id":"demo",` },
-		"a lock":    keptByMaker,
+		"cut short":  func([]byte) string { return `{"id":"demo",` },
+		"a lock":     keptByMaker,
+		"an address": func([]byte) string { return `{"id":"demo","name":"Demo",` + reviewGrant + `}` },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newShell(t)
