@@ -214,6 +214,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/activity": return json({ items: [
       { at: "2026-01-01", kind: "app", text: "first", what: "installed", with: ["Notes 1.0", "a file"] },
       { at: "2026-01-01T12:00", kind: "decision", text: "declined", what: "requestDeclined", with: ["mail_send", "the turn (stopped)"] },
+      { at: "2026-01-01T11:00", kind: "decision", text: "approved", what: "requestApproved", with: ["mail_read", "rule r-3"] },
       { at: "2026-01-02", kind: "turn", text: "second" },
     ] });
     case "/shell/apps/b/lock": return json({ error: "a turn of the app already works in that folder" }, 409);
@@ -1644,6 +1645,7 @@ async function settings() {
   await until(() => query(".activity-text"), "no activity");
   check(query("#activity-list li:last-child .activity-text").textContent === w("act_installed", "Notes 1.0", w("fromFile")), "an installation not told in the page's language");
   check(query("#activity-list li:nth-child(2) .activity-text").textContent === w("act_requestDeclined", "mail_send", w("byStopped")), "a stopped task's request not told in the page's language");
+  check(query("#activity-list li:nth-child(3) .activity-text").textContent === w("act_requestApproved", "mail_read", w("byRule")), "what a rule decided is not told in the page's language");
   check(query(".activity-text").textContent === "second" && query(".activity-item .kind").textContent === w("kindTurn"),
     "wrong activity order or language");
   const input = query("#name-input");

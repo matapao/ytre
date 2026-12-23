@@ -16,7 +16,7 @@ function sentence(it) {
     const names = it.with ?? [];
     const at = it.what === "replied" || it.what === "couldNotFinish" ? 0 : names.length - 1;
     const own = ["replied", "couldNotFinish", "installed", "requestApproved", "requestDeclined", "replyApproved", "replyDeclined"].includes(it.what ?? "");
-    return w(key, ...names.map((name, i) => own && i === at ? NAMED[name] ?? name : name));
+    return w(key, ...names.map((name, i) => own && i === at ? NAMED[name] ?? (name.startsWith("rule ") ? w("byRule") : name) : name));
 }
 export function setupActivity(active) {
     const visible = () => active() && document.visibilityState === "visible";

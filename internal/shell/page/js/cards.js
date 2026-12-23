@@ -1,6 +1,6 @@
 // The owner sees a combined queue. App origins see only their own calls.
 // Every decision still names one server-issued ID and its reviewed digest.
-import { product, w } from "./words.js";
+import { locale, product, w } from "./words.js";
 import { api, apiResponse, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview } from "./api.js";
 import { holdInConversations } from "./chat.js";
 import { byId as $, h, icon, notePlaces, reconcile, reveal, settled, timeEl, refreshTimes, timestamp } from "./dom.js";
@@ -191,7 +191,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     function contentBlock(c) {
         // Keep the reviewed bytes visible. Parsing JSON here can round numbers or collapse repeated keys.
         const text = c.text || "";
-        return h("div", { class: "content" + (c.isError ? " is-error" : "") }, h("div", { class: "content-head small" }, h("span", { text: w(c.isError ? "cardError" : "cardAnswer") }), h("span", { class: "muted", text: w("cardCharacters", (c.chars ?? text.length).toLocaleString()) + (c.json ? " · JSON" : "") })), h("pre", { class: "content-text", tabindex: "0", text }));
+        return h("div", { class: "content" + (c.isError ? " is-error" : "") }, h("div", { class: "content-head small" }, h("span", { text: w(c.isError ? "cardError" : "cardAnswer") }), h("span", { class: "muted", text: w("cardCharacters", (c.chars ?? text.length).toLocaleString(locale)) + (c.json ? " · JSON" : "") })), h("pre", { class: "content-text", tabindex: "0", text }));
     }
     // --------------------------------------------------------- decisions ---
     function actions(it, errLine) {

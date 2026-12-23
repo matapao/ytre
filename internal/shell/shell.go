@@ -936,6 +936,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 		out := map[string]any{"apps": apps}
 		if who == "" {
 			out["parts"] = readParts(s.data)
+			out["page"] = ownBuild()
 		}
 		writeJSON(w, 200, out)
 	}))

@@ -191,7 +191,7 @@ func (rm *remote) seatApps(w http.ResponseWriter, r *http.Request, d *Device, vi
 		http.Error(w, "the device changed", http.StatusForbidden)
 		return
 	}
-	got := map[string]any{"apps": apps, "edit": d.Edit}
+	got := map[string]any{"apps": apps, "edit": d.Edit, "page": ownBuild()}
 	if home := keptHome(apps, via); home != nil {
 		got["keep"] = home.Build
 	}
