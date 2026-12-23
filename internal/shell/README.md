@@ -29,6 +29,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - A shell from the Windows package ends by itself when nobody uses it, so Windows can update it: 5 minutes after its last use, or 24 hours after a page in a browser used it, while no device or AI chat can reach it, nothing waits for the person and no turn is running.
 - Each installation is its own. An app replaced from another source starts with no data, versions, grants, rules or devices from the one before.
 - An install or an update takes effect whole. One that was cut off is put right at the next start.
+- A package is at most 128 MB, and unpacked at most 512 MB, 10,000 files and folders and 32 names to a path. One that holds more is refused before any of it is written.
 - Each install, change saved to an app by the person, a turn or an AI chat, copy and going back is a version: the app's files as a package has them, each kept once by its SHA-256, named by the SHA-256 of a manifest of their paths, sums and sizes. An app keeps every version until it is deleted or replaced from another source, and then its files go too, but those another app's versions have. An app's Git history from an earlier release is left as it was and not read.
 - A locked app is served only while every file has the SHA-256 it was locked with. A lock set by the maker is lifted by nothing but a newer version from the same source. Locks don't depend on the shell's keys.
 - A save names the version it replaces, and is refused if there is a newer one.

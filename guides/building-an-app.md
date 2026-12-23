@@ -27,6 +27,7 @@ app’s own origin. The [app API](../internal/shell/apptools.go) describes the a
 | Share live state | [Rooms](../ui/rooms.ts) via `/.webapps/rooms.js`. Sealed rooms require a link with the key in its fragment. |
 | Serve and call the app’s operations, and follow its state | `serve`, `call`, `list` and `follow` from [operations](../internal/operations/README.md) via `/.webapps/operations.js` |
 
-Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root.
+Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root. It is at most
+128 MB, and unpacked at most 512 MB, 10,000 files and folders and 32 names to a path.
 A site can publish a [catalogue](../internal/shell/catalogue.go) at `/.well-known/webapps.json`.
 Include each package’s SHA-256. Users can paste the site address into **Add a web app**.

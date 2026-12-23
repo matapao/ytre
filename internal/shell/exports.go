@@ -81,6 +81,9 @@ func scanPackage(root *os.Root, w io.Writer) (map[string]string, error) {
 		if entries > maxAppEntries {
 			return errors.New("too many package entries")
 		}
+		if strings.Count(rel, "/") >= maxAppDepth {
+			return errTooDeep
+		}
 		if d.IsDir() {
 			return nil
 		}

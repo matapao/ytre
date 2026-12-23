@@ -46,36 +46,54 @@ func appFile(root *os.Root, rel string) (*os.File, error) {
 	return treeFile(root, rel)
 }
 
+// treeFile opens rel, a plain file under root. Each folder on the way is
+// opened once, from the one above it, and is no link.
 func treeFile(root *os.Root, rel string) (*os.File, error) {
 	if !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\:") {
 		return nil, fs.ErrPermission
 	}
-	var p string
-	var st fs.FileInfo
-	for part := range strings.SplitSeq(rel, "/") {
-		p = filepath.Join(p, part)
-		var err error
-		st, err = root.Lstat(p)
+	dir := root
+	defer func() {
+		if dir != root {
+			_ = dir.Close()
+		}
+	}()
+	for {
+		part, rest, more := strings.Cut(rel, "/")
+		st, err := dir.Lstat(part)
 		if err != nil {
 			return nil, err
 		}
-		if st.Mode()&os.ModeSymlink != 0 {
+		if !more {
+			if !st.Mode().IsRegular() {
+				return nil, fs.ErrPermission
+			}
+			f, err := dir.Open(part)
+			if err != nil {
+				return nil, err
+			}
+			now, err := f.Stat()
+			if err != nil || !os.SameFile(st, now) {
+				_ = f.Close()
+				return nil, fs.ErrPermission
+			}
+			return f, nil
+		}
+		if !st.IsDir() {
+			return nil, fs.ErrPermission
+		}
+		next, err := dir.OpenRoot(part)
+		if err != nil {
+			return nil, err
+		}
+		if dir != root {
+			_ = dir.Close()
+		}
+		dir, rel = next, rest
+		if now, err := dir.Stat("."); err != nil || !os.SameFile(st, now) {
 			return nil, fs.ErrPermission
 		}
 	}
-	if st == nil || !st.Mode().IsRegular() {
-		return nil, fs.ErrPermission
-	}
-	f, err := root.Open(p)
-	if err != nil {
-		return nil, err
-	}
-	now, err := f.Stat()
-	if err != nil || !os.SameFile(st, now) {
-		_ = f.Close()
-		return nil, fs.ErrPermission
-	}
-	return f, nil
 }
 
 // The user may choose the profile directory. Its credentials and grants

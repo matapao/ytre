@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -270,6 +272,47 @@ func TestCataloguePackageFile(t *testing.T) {
 	}
 	if st, _ := e.offer(t, string(zipOf(t, map[string]string{"app.json": `{"id":"x"}`})), e.as("demo", nil)); st != 404 {
 		t.Fatalf("an app's page made an offer: %d", st)
+	}
+}
+
+// A package with more files and folders than an app may have, the folders its
+// paths name among them, or with folders deeper in each other, is refused
+// before any of it is written.
+func TestPackageFolders(t *testing.T) {
+	deep := func(folders int) map[string]string {
+		return map[string]string{"app.json": `{"id":"deep"}`, strings.Repeat("a/", folders) + "x.txt": "x"}
+	}
+	wide := map[string]string{"app.json": `{"id":"wide"}`}
+	for i := range maxAppEntries/(maxAppDepth-1) + 1 {
+		wide[fmt.Sprintf("%d/%sx.txt", i, strings.Repeat("a/", maxAppDepth-3))] = "x"
+	}
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		taken bool
+	}{
+		{"as deep as it may be", deep(maxAppDepth - 1), true},
+		{"too deep", deep(maxAppDepth), false},
+		{"far too deep", deep(1000), false},
+		{"few files in too many folders", wide, false},
+	} {
+		dir := t.TempDir()
+		_, err := unpackApp(zipOf(t, tc.files), dir)
+		if made := entryNames(t, dir); (err == nil) != tc.taken || !tc.taken && len(made) != 0 {
+			t.Errorf("%s: %v, and it left %d entries", tc.name, err, len(made))
+		}
+	}
+	// What an assistant writes and what is shared keep to the same depth.
+	for folders, taken := range map[int]bool{maxAppDepth - 1: true, maxAppDepth: false} {
+		file := strings.Repeat("a/", folders) + "x.txt"
+		if _, err := inApp(file); (err == nil) != taken {
+			t.Errorf("a file in %d folders, written by an assistant: %v", folders, err)
+		}
+		dir := t.TempDir()
+		backupWrite(t, filepath.Join(dir, filepath.FromSlash(file)), "x")
+		if err := pack(io.Discard, dir); (err == nil) != taken {
+			t.Errorf("a file in %d folders, shared: %v", folders, err)
+		}
 	}
 }
 

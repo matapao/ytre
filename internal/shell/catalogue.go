@@ -49,7 +49,8 @@ func DefaultCatalogue() string {
 }
 
 const (
-	maxAppEntries = 10000
+	maxAppEntries = 10000 // files and folders
+	maxAppDepth   = 32    // names in a file's path, its own among them
 	maxPackage    = 128 << 20
 	maxIcon       = 1 << 20 // a listed app's icon
 	maxExpanded   = 512 << 20
@@ -594,26 +595,28 @@ func openPackage(pkg []byte) (*zip.Reader, string, error) {
 	return zr, root, err
 }
 
-// unpackApp puts a package's files in dir, which is empty, and reads its app.json.
-// A file outside its folder fails it; links and files whose name begins with a
-// dot stay behind.
-func unpackApp(pkg []byte, dir string) (AppInfo, error) {
-	zr, prefix, err := openPackage(pkg)
-	if err != nil {
-		return AppInfo{}, err
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return AppInfo{}, err
-	}
-	defer func() { _ = root.Close() }()
+var errTooDeep = errors.New("the app's folders are too deep in each other")
+
+// packed is a file or folder of a package, and its path in the app's folder.
+type packed struct {
+	path string
+	file *zip.File
+}
+
+// contents are the files and folders a package puts in an app's folder. One
+// outside that folder fails the package, and so do more of them, or folders
+// deeper in each other, than an app may have. Links and files whose name
+// begins with a dot stay behind.
+func contents(zr *zip.Reader, prefix string) ([]packed, error) {
 	if len(zr.File) > maxAppEntries {
-		return AppInfo{}, errors.New("too many package files")
+		return nil, errors.New("too many package files")
 	}
+	var out []packed
+	names := map[string]bool{} // the folders that only a file's path names, too
 	remaining := uint64(maxExpanded)
 	for _, f := range zr.File {
 		if f.UncompressedSize64 > remaining {
-			return AppInfo{}, errors.New("package is too large")
+			return nil, errors.New("package is too large")
 		}
 		remaining -= f.UncompressedSize64
 		name, ok := strings.CutPrefix(f.Name, prefix)
@@ -622,26 +625,54 @@ func unpackApp(pkg []byte, dir string) (AppInfo, error) {
 		}
 		clean := strings.TrimSuffix(name, "/")
 		if strings.ContainsAny(name, "\\:") || !fs.ValidPath(clean) {
-			return AppInfo{}, fmt.Errorf("the package's %q is outside its folder", f.Name)
+			return nil, fmt.Errorf("the package's %q is outside its folder", f.Name)
 		}
-		if dotted(clean) {
+		if dotted(clean) || !f.FileInfo().IsDir() && !f.Mode().IsRegular() {
 			continue
 		}
-		if f.FileInfo().IsDir() {
-			if err := root.MkdirAll(clean, 0o755); err != nil {
+		if strings.Count(clean, "/") >= maxAppDepth {
+			return nil, errTooDeep
+		}
+		for p := clean; p != "." && !names[p]; p = path.Dir(p) {
+			names[p] = true
+		}
+		if len(names) > maxAppEntries {
+			return nil, errors.New("too many package files and folders")
+		}
+		out = append(out, packed{path: clean, file: f})
+	}
+	return out, nil
+}
+
+// unpackApp puts a package's files in dir, which is empty, and reads its
+// app.json. It writes nothing of a package it refuses for what it holds.
+func unpackApp(pkg []byte, dir string) (AppInfo, error) {
+	zr, prefix, err := openPackage(pkg)
+	if err != nil {
+		return AppInfo{}, err
+	}
+	all, err := contents(zr, prefix)
+	if err != nil {
+		return AppInfo{}, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return AppInfo{}, err
+	}
+	defer func() { _ = root.Close() }()
+	for _, p := range all {
+		if p.file.FileInfo().IsDir() {
+			if err := root.MkdirAll(p.path, 0o755); err != nil {
 				return AppInfo{}, err
 			}
 			continue
 		}
-		if !f.Mode().IsRegular() {
-			continue
-		}
-		if d := path.Dir(clean); d != "." {
+		if d := path.Dir(p.path); d != "." {
 			if err := root.MkdirAll(d, 0o755); err != nil {
 				return AppInfo{}, err
 			}
 		}
-		if err := unzipFile(root, clean, f); err != nil {
+		if err := unzipFile(root, p.path, p.file); err != nil {
 			return AppInfo{}, err
 		}
 	}
