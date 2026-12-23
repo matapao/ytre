@@ -288,7 +288,7 @@ func TestTerminal(t *testing.T) {
 	}
 }
 
-// What links of earlier versions say still opens, and what can't be opened is said.
+// What the installers write opens, and what can't be opened is said.
 func TestArguments(t *testing.T) {
 	for _, args := range [][]string{{"open", "a.webapp", "b.webapp"}, {"-unknown"}, {"open", "-app"}} {
 		if err := open(t.Context(), args); err == nil {

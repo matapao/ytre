@@ -13,7 +13,7 @@ The shell decides what to start and open ([shell.Open](../../internal/shell/serv
 - A window or opener gets the desktop's settings, and none of the shell's, connectors' or agent runtimes' credentials.
 - The shell it starts outlives it. On Windows it opens no terminal.
 - Why it didn't open is shown, also without a terminal: by the droplet on a Mac, in a message on Windows, and on a Linux desktop with the first of zenity, kdialog and notify-send that is there.
-- A link of an earlier version, with `open` before what it opens, still opens.
+- It opens the same with `open` first in its arguments, as the installers write it in every icon, file type and link.
 
 **Relies on** the shell for the token check, the handover to a newer program and the open page, and on the system's opener for the default browser.
 

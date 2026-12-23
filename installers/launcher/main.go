@@ -35,7 +35,7 @@ func main() {
 
 func open(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "open" {
-		args = args[1:] // what links and file types of earlier versions say
+		args = args[1:] // the installers write it in every icon, file type and link
 	}
 	fs := flag.NewFlagSet(identity.This.Window, flag.ContinueOnError)
 	addr := fs.String("addr", identity.This.Address, "the shell's address")
