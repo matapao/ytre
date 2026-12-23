@@ -301,7 +301,7 @@ async function reachLink(href) {
     if (!answer.ok)
         return "";
     const { app, home, welcome } = await answer.json();
-    if (typeof app !== "string" || !app.startsWith("https://"))
+    if (typeof app !== "string" || !/^https?:\/\//.test(app))
         return "";
     const there = new URL(page.pathname + page.search + page.hash, app);
     // The person lets devices in to this app as they scan: the link says so.

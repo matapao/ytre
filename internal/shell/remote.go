@@ -158,6 +158,7 @@ type Device struct {
 	Approved  bool                 `json:"approved"`
 	Direct    bool                 `json:"direct,omitempty"`     // paired directly, not through the relay, and reaches it that way alone
 	Welcomed  bool                 `json:"welcomed,omitempty"`   // let in by an app's own code (welcome.go), to that app, for a day
+	Plain     bool                 `json:"plain,omitempty"`      // reaches that app at its plain door alone, unencrypted
 	Live      bool                 `json:"connected,omitempty"`  // connected now: the person's view only, never kept
 	OnScreen  bool                 `json:"homeScreen,omitempty"` // its home is on its home screen too: the person's view only
 	// App and Hash: a device of one app, as one was before devices reached
@@ -704,9 +705,11 @@ func (rm *remote) forgetApp(id string) error {
 	}
 	delete(rm.names, id)
 	delete(rm.welcome, id)
-	if port := rm.ports[id]; port != 0 {
-		rm.retired = append(rm.retired, port)
-		delete(rm.ports, id)
+	for _, key := range []string{id, id + plainDoor} {
+		if port := rm.ports[key]; port != 0 {
+			rm.retired = append(rm.retired, port)
+			delete(rm.ports, key)
+		}
 	}
 	for _, d := range rm.devices {
 		if !d.Approved && !d.All && d.reaches(id) {
@@ -735,9 +738,11 @@ func (rm *remote) forgetApp(id string) error {
 		rm.revokedLocked()
 	}
 	rm.mu.Unlock()
-	if f := rm.listeners[id]; f != nil {
-		_ = f.hs.Close()
-		delete(rm.listeners, id)
+	for _, key := range []string{id, id + plainDoor} {
+		if f := rm.listeners[key]; f != nil {
+			_ = f.hs.Close()
+			delete(rm.listeners, key)
+		}
 	}
 	closeDeviceConns(active)
 	return err
@@ -1000,6 +1005,7 @@ type deviceRoute struct {
 	proof  string // only after authenticating the browser key
 	origin string
 	direct bool
+	plain  bool // at an app's plain door (welcome.go)
 }
 
 func (via deviceRoute) secure() bool { return strings.HasPrefix(via.origin, "https://") }
@@ -1031,7 +1037,7 @@ func (via deviceRoute) issueCookie(w http.ResponseWriter, key, id, secret string
 	if via.proof != "" {
 		return
 	}
-	//nolint:gosec // G124: only legacy direct HTTP requires an insecure cookie
+	//nolint:gosec // G124: only a plain door and legacy direct HTTP require an insecure cookie
 	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 	http.SetCookie(w, &http.Cookie{Name: via.cookie(key), Value: id + "." + secret, Path: "/", MaxAge: int(deviceLife.Seconds()),
 		Secure: via.secure(), HttpOnly: true, SameSite: http.SameSiteLaxMode})
@@ -1241,7 +1247,7 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 	delete(rm.entryTokens, p)
 	d := rm.devices[ps.device]
 	if !ok || r.Method != http.MethodGet || time.Now().After(ps.until) || ps.app != app || !rm.appHereLocked(app, via) ||
-		d == nil || gone(d) || !d.Approved || d.Direct != via.direct || !d.reaches(app) ||
+		d == nil || gone(d) || !d.Approved || d.Direct != via.direct || d.Plain != via.plain || !d.reaches(app) ||
 		via.proof != "" && !rm.bindAppLocked(via.proof, ps) {
 		rm.mu.Unlock()
 		devicePage(w, http.StatusForbidden, pageWords(r).scan, "", "")
@@ -1282,6 +1288,9 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 // homeOf is the device's home's address, the way via reached this computer,
 // as a device at host (directly) finds it: "" if it has none yet.
 func (rm *remote) homeOf(host string, via deviceRoute) string {
+	if via.plain {
+		return "" // who comes that way has none
+	}
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	if !via.direct {
@@ -1306,7 +1315,11 @@ func (rm *remote) appHereLocked(app string, via deviceRoute) bool {
 	}
 	_, addr, _ := strings.Cut(via.origin, "://")
 	_, port, err := net.SplitHostPort(addr)
-	return err == nil && rm.direct && rm.directTLS == via.secure() && rm.ports[app] != 0 && port == strconv.Itoa(rm.ports[app])
+	key := app
+	if via.plain {
+		key += plainDoor
+	}
+	return err == nil && rm.direct && rm.directTLS == (via.secure() || via.plain) && rm.ports[key] != 0 && port == strconv.Itoa(rm.ports[key])
 }
 
 // serveApp serves a device at app's own address, reached one way: the pass
@@ -1547,7 +1560,7 @@ func (rm *remote) deviceOf(r *http.Request, key string, via deviceRoute) *Device
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	d := rm.devices[id]
-	if d == nil || d.Direct != via.direct || gone(d) || (d.GuestView != "" && !via.secure()) || (key != deviceHome && !d.reaches(key)) {
+	if d == nil || d.Direct != via.direct || d.Plain != via.plain || gone(d) || (d.GuestView != "" && !via.secure()) || (key != deviceHome && !d.reaches(key)) {
 		return nil
 	}
 	from, ok := d.keyed(key, hash)

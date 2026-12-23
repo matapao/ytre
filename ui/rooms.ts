@@ -463,7 +463,7 @@ async function reachLink(href: string): Promise<string> {
   const answer = await fetch("/.webapps/reach", { credentials: "omit", redirect: "error", cache: "no-store", mode: "same-origin" });
   if (!answer.ok) return "";
   const { app, home, welcome } = await answer.json() as { app?: unknown; home?: unknown; welcome?: unknown };
-  if (typeof app !== "string" || !app.startsWith("https://")) return "";
+  if (typeof app !== "string" || !/^https?:\/\//.test(app)) return "";
   const there = new URL(page.pathname + page.search + page.hash, app);
   // The person lets devices in to this app as they scan: the link says so.
   if (typeof welcome === "string" && welcome) there.searchParams.set("webapps.welcome", welcome);
