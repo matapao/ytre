@@ -503,7 +503,7 @@ func TestWrongCodes(t *testing.T) {
 	if _, d := q.next(TypeError); d.Code != "rate" {
 		t.Fatalf("rate: %v", d)
 	}
-	if code := q.closed(); code != ClosePolicy {
+	if code := q.closed(); code != CloseBusy {
 		t.Fatalf("closed: %d", code)
 	}
 
@@ -639,16 +639,83 @@ func TestRoomTraffic(t *testing.T) {
 		t.Fatal("released bytes not available")
 	}
 	a.traffic.count = 2048 * 4
-	if c.accept(1) {
+	if c.charge(1, 0) {
 		t.Fatal("app rate")
 	}
 	sibling := &client{m: m, group: &appRooms{}}
-	if !sibling.accept(1) {
+	if !sibling.charge(1, 0) {
 		t.Fatal("one app blocked another")
 	}
 	m.traffic.count = 2048 * 16
-	if sibling.accept(1) {
+	if sibling.charge(1, 0) {
 		t.Fatal("global rate")
+	}
+}
+
+// A page over a limit that passes is closed with a code it connects again
+// after, and one that breaks the protocol with a code it doesn't.
+func TestCloseCodes(t *testing.T) {
+	m, addr := serve(t)
+	p := dial(t, addr)
+	room := opened(t, p, nil)
+	p.send(TypeJoin, map[string]string{"room": room.Room, "owner": room.Owner})
+	p.next(TypeWelcome)
+	p.next(TypeMembers)
+	resume := func() string {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.apps["games"].rooms[room.Room].members[1].resume
+	}()
+	full := func(on bool) {
+		m.flowMu.Lock()
+		defer m.flowMu.Unlock()
+		a := m.apps["games"]
+		a.traffic.since, a.traffic.count = time.Now().Add(time.Hour), 0
+		if on {
+			a.traffic.count = 2048 * 4
+		}
+	}
+	big := []byte{1, 0, 0, 9}
+	for name, tc := range map[string]struct {
+		send func(*peer)
+		full bool
+		code websocket.StatusCode
+	}{
+		"text over the app's limit":  {func(p *peer) { p.send(TypeTime, nil) }, true, CloseBusy},
+		"bytes over the app's limit": {func(p *peer) { p.frame(websocket.MessageBinary, big) }, true, CloseBusy},
+		"bytes without a header":     {func(p *peer) { p.frame(websocket.MessageBinary, big[:2]) }, false, ClosePolicy},
+		"bytes to no member":         {func(p *peer) { p.frame(websocket.MessageBinary, []byte{1, 254, 0, 9}) }, false, ClosePolicy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			full(false)
+			p := dial(t, addr)
+			p.send(TypeJoin, map[string]string{"room": room.Room, "resume": resume})
+			p.next(TypeWelcome)
+			full(tc.full)
+			tc.send(p)
+			if code := p.closed(); code != tc.code {
+				t.Fatalf("closed with %d, want %d", code, tc.code)
+			}
+		})
+	}
+}
+
+// What a page sends while its close is on its way changes nothing about it.
+func TestClosingPageIsNotHeard(t *testing.T) {
+	m := &Manager{apps: map[string]*appRooms{}}
+	c := &client{m: m, app: "test", group: m.app("test"), out: make(chan frame, queued), done: make(chan struct{}), source: "/test"}
+	c.closeAfter(CloseRoomEnded, "closed")
+	late, _ := json.Marshal(newEvent("/page", TypeTime, nil))
+	for _, msg := range []struct {
+		typ websocket.MessageType
+		b   []byte
+	}{{websocket.MessageText, late}, {websocket.MessageBinary, []byte{1, 0, 0, 9}}, {websocket.MessageBinary, nil}} {
+		if code, reason := c.receive(msg.typ, msg.b); code != 0 {
+			t.Fatalf("closed with %d %s", code, reason)
+		}
+	}
+	if f := <-c.out; f.close != CloseRoomEnded || len(c.out) != 0 {
+		t.Fatalf("the close on its way was %d, with %d after it", f.close, len(c.out))
 	}
 }
 
@@ -694,7 +761,7 @@ func TestSharedTrafficLimit(t *testing.T) {
 			} else {
 				m.traffic = traffic{since: time.Now(), count: 2048*16 - 4}
 			}
-			if !sender.accept(len(msg)) {
+			if !sender.charge(len(msg), 0) {
 				t.Fatal("inbound message should fit")
 			}
 			switch limit {

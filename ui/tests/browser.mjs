@@ -226,6 +226,41 @@ test("end cancels a queued room reconnect", async (t) => {
   assert.equal(Socket.all.length, previous);
 });
 
+async function joined() {
+  const { rooms, ws } = await connect();
+  const join = rooms.join({ room: "r" });
+  const member = { n: 1, connected: true };
+  ws.receive({ type: "webapps.room.welcome", inreplyto: ws.sent.id, source: "/apps/demo/rooms",
+    data: { you: member, leader: 1, members: [member], room: "r", resume: "place" } });
+  await join;
+  return { rooms, ws };
+}
+
+test("a page connects again after a limit that passes, and not after a close that is final", async (t) => {
+  const timer = t.mock.method(globalThis, "setTimeout", () => 1);
+  for (const code of [1001, 1006, 1009, 1013]) {
+    const { rooms, ws } = await joined();
+    timer.mock.resetCalls();
+    ws.onclose({ code });
+    assert.equal(rooms.room, "r", String(code));
+    timer.mock.calls[0].arguments[0]();
+    const again = Socket.all.at(-1);
+    again.onopen();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.deepEqual(again.sent.data, { room: "r", resume: "place" }, String(code));
+    rooms.end();
+  }
+  for (const code of [1008, 4001, 4002]) {
+    const { rooms, ws } = await joined();
+    timer.mock.resetCalls();
+    ws.onclose({ code });
+    assert.equal(rooms.room, "", String(code));
+    assert.equal(timer.mock.callCount(), 0, String(code));
+    rooms.end();
+  }
+});
+
 test("a queued reconnect cannot displace a manually reopened room socket", async (t) => {
   const { rooms, ws } = await connect();
   const timeout = t.mock.method(globalThis, "setTimeout", () => 1);

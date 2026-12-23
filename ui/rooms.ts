@@ -690,8 +690,9 @@ export class Rooms {
     this.#emit("closed", { reason });
   }
 
-  // The socket went: every request fails, and unless the room ended or the
-  // page left, it connects again and takes its place back.
+  // The socket went: every request fails. It connects again and takes its
+  // place back, unless the page left, the room ended (4002), the same member
+  // connected elsewhere (4001) or the page broke the protocol (1008).
   #lost(code: number, reason: string): void {
     this.#ws = null;
     // An old socket's pending decryptions must never deliver controls into

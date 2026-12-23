@@ -12,6 +12,7 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 - A message is read strictly, and the app's data passes on unchanged. An address that is null, empty or not what it says is refused, and never becomes everyone.
 - Joining or resuming gives the whole room: its members, their states and who leads. A change in membership is sent as the whole list, so a page that missed one is right again after the next.
 - A reader that is 32 messages behind misses droppable ones. One that is 512 behind, or takes nothing for 10 seconds, is closed, and can resume within its grace.
+- A limit that passes closes a page with 1013, and the client connects again and takes the page's place back. It doesn't after 4001 (the same member connected elsewhere), 4002 (the room ended) or 1008 (a message that breaks the protocol).
 - A member who is away keeps the place for the room's grace: 90 seconds, or up to 24 hours if the page that opens the room asks. A leader who is away for 2.5 seconds hands the lead on.
 - Rooms, members and sockets have limits for each app and for all apps together, tickets for each room, and wrong codes for each socket and each app. Message sizes and traffic have limits too ([rooms.go](rooms.go)).
 - A room ends when nobody has been connected to it for 20 minutes, or for 2 minutes once it has no members, as when nobody joined it. Nothing ends a room for its age.
@@ -21,4 +22,4 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 
 **Doesn't** know an app, what its roles and messages mean, or what is in a sealed message. It doesn't deliver later: who isn't there doesn't get it.
 
-**Proved by** `rooms_test.go` (joining, leading, limits, slow readers, order, addresses read without loss, rooms that end), `queue_test.go`, `stream_test.go` (a stream stays with the app and page that opened it), and the page's side in `ui/tests/browser.mjs` and `ui/tests/sealed.mjs`.
+**Proved by** `rooms_test.go` (joining, leading, limits and what each close says, order, addresses read without loss, rooms that end), `queue_test.go` (readers that fall behind, and one that comes back), `stream_test.go` (a stream stays with the app and page that opened it), and the page's side in `ui/tests/browser.mjs` and `ui/tests/sealed.mjs`.

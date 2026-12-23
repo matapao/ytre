@@ -29,13 +29,15 @@ import (
 	"github.com/matapao/ytre/internal/stream"
 )
 
-// Close codes: RFC 6455's, and the rooms' own.
+// Close codes: RFC 6455's, and the rooms' own. A page connects again after
+// any but ClosePolicy, CloseReplaced and CloseRoomEnded.
 const (
 	CloseNormal    = websocket.StatusNormalClosure
 	CloseData      = websocket.StatusInvalidFramePayloadData
-	ClosePolicy    = websocket.StatusPolicyViolation
+	ClosePolicy    = websocket.StatusPolicyViolation // a message that breaks the protocol
 	CloseTooBig    = websocket.StatusMessageTooBig
-	CloseReplaced  = websocket.StatusCode(4001) // the same member connected again
+	CloseBusy      = websocket.StatusTryAgainLater // a limit that passes
+	CloseReplaced  = websocket.StatusCode(4001)    // the same member connected again
 	CloseRoomEnded = websocket.StatusCode(4002)
 )
 
@@ -398,7 +400,7 @@ func (c *client) handle(e event.Event) {
 		}
 		_ = out.SetExtension(extFrom, c.me.n)
 		if !m.fanout(c.room.clients(), eventFrame(out), false) {
-			c.fail(e, "limit", "room traffic limit")
+			c.fail(e, "limit", errBusy.Error())
 			return
 		}
 		c.me.state = state
@@ -618,7 +620,7 @@ func (c *client) roomByCodeLocked(e event.Event, code string) *room {
 	now := time.Now()
 	if c.wrong >= wrongPerConn || a.wrong >= wrongPerApp && now.Sub(a.wrongAt) < time.Minute {
 		c.fail(e, "rate", "too many wrong codes: wait a minute")
-		c.closeAfter(ClosePolicy, "too many wrong codes")
+		c.closeAfter(CloseBusy, "too many wrong codes")
 		return nil
 	}
 	if r := a.codes[readCode(code)]; r != nil {
@@ -751,7 +753,7 @@ func (c *client) sendLocked(e event.Event) {
 	}
 	out := group.Message(e, c.roomSource(), TypeMessage, c.me.n)
 	if !c.m.fanout(to, eventFrame(out), false) {
-		c.fail(e, "limit", "room traffic limit")
+		c.fail(e, "limit", errBusy.Error())
 	}
 }
 
@@ -784,7 +786,7 @@ func (c *client) binary(msg []byte) error {
 	out[1] = byte(c.me.n) //nolint:gosec // G115: a member's number is 1 to 253
 	droppable := msg[2]&1 != 0
 	if !c.m.fanout(targets, frame{typ: websocket.MessageBinary, b: out}, droppable) && !droppable {
-		return errors.New("room traffic limit")
+		return errBusy
 	}
 	return nil
 }
