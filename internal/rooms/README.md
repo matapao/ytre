@@ -20,7 +20,7 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 - A room ends when nobody has been connected to it for 20 minutes, or for 2 minutes once it has no members, as when nobody joined it. It ends too when its opener closes it and when its app is removed or replaced, and its members hear why. Nothing ends a room for its age.
 - Nothing is written to disk, and nothing is kept past the room.
 
-**Relies on** the shell for which app and installation a socket belongs to, checked again as it connects, on indre's `event` to read and write CloudEvents, on its `group` for recipients, the sender's identity and the traffic limits, and on its `port` for each reader's queue.
+**Relies on** the shell for which app and installation a socket belongs to, checked again as it connects, on indre's `event` to read and write CloudEvents, and on its `group` for recipients, the sender's identity and the traffic limits.
 
 **Doesn't** know an app, what its roles and messages mean, or what is in a sealed message. It doesn't deliver later: who isn't there doesn't get it.
 

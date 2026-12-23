@@ -67,12 +67,12 @@ func (s *shell) wireSocket(w http.ResponseWriter, r *http.Request) {
 }
 
 // mayBind counts a page of app that is about to name its subjects, which it
-// has 5 seconds to. As many may at once as indre lets an installation have
-// sessions, so no app can keep another out. bound ends the count.
+// has 5 seconds to. As many may at once as an installation may have sessions,
+// so no app can keep another out. bound ends the count.
 func (s *shell) mayBind(app string) bool {
 	s.bindingMu.Lock()
 	defer s.bindingMu.Unlock()
-	if s.binding[app] == 16 {
+	if s.binding[app] == mount.OwnSessions {
 		return false
 	}
 	s.binding[app]++

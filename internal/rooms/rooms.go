@@ -24,7 +24,6 @@ import (
 
 	"github.com/matapao/indre/event"
 	"github.com/matapao/indre/group"
-	"github.com/matapao/indre/port"
 	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/matapao/ytre/internal/stream"
 )
@@ -186,7 +185,7 @@ func (m *Manager) admit(w http.ResponseWriter, app, origin string, current func(
 		http.Error(w, "room sockets unavailable", http.StatusServiceUnavailable)
 		return nil
 	}
-	c := &client{m: m, app: app, group: a, origin: origin, out: make(port.Queue[frame], queued), done: make(chan struct{}),
+	c := &client{m: m, app: app, group: a, origin: origin, out: make(chan frame, queued), done: make(chan struct{}),
 		source: "/apps/" + app + "/rooms"}
 	m.clients[c] = struct{}{}
 	a.clients++

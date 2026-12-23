@@ -11,7 +11,6 @@ import (
 
 	"github.com/matapao/indre/event"
 	"github.com/matapao/indre/group"
-	"github.com/matapao/indre/port"
 
 	"github.com/matapao/ytre/internal/stream"
 )
@@ -32,7 +31,7 @@ type client struct {
 	origin   string
 	source   string
 	sock     stream.Socket // set once it is open
-	out      port.Queue[frame]
+	out      chan frame    // what waits to be sent; flowMu is held to add to it
 	done     chan struct{}
 	gone     sync.Once
 	group    *appRooms
@@ -125,12 +124,10 @@ func (m *Manager) enqueue(targets []*client, f frame, droppable bool) (int, bool
 	if len(ready) > 0 && !ready[0].sharedFits(now, len(ready), total, total) {
 		return 0, false
 	}
-	// Each reader appears once. flowMu excludes other writers, so after
-	// preflight only a reader freeing space can change a queue.
-	for i, c := range ready {
-		if err := c.out.Offer(f, false); err != nil {
-			return i, false
-		}
+	// Each reader appears once, and flowMu excludes other writers, so there is
+	// still room in each queue: only its reader changes it, by taking from it.
+	for _, c := range ready {
+		c.out <- f
 		c.account(n, n)
 		if f.close != 0 {
 			c.stopping = true
