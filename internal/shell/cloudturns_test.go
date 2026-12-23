@@ -3,17 +3,20 @@ package shell
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/gates"
 )
 
@@ -428,7 +431,7 @@ esac
 	}
 	_, b := r.do("GET", "/boxes", "", nil)
 	var boxes []gates.BoxItem
-	if err := json.Unmarshal([]byte(b), &boxes); err != nil || len(boxes) != 1 || !strings.Contains(b, "for Demo") {
+	if err := json.Unmarshal([]byte(b), &boxes); err != nil || len(boxes) != 1 || !strings.Contains(b, "for demo in") { // its id: an app chooses its name
 		t.Fatalf("what the person sees: %s", b)
 	}
 	if res, b := r.do("POST", "/boxes/"+boxes[0].ID+"/reject", `{}`, nil); res.StatusCode != 200 {
@@ -450,5 +453,61 @@ esac
 	}
 	if _, b := r.do("GET", "/boxes", "", nil); strings.Contains(b, "cloud_conversation") {
 		t.Fatalf("the question stays: %s", b)
+	}
+}
+
+// A person who lets one app begin conversations in the cloud for good has let
+// that app, as it is installed now, with that driver, and nobody else.
+func TestCloudStartIsAllowedForOneApp(t *testing.T) {
+	e := newShell(t)
+	begin := func(app, kind string) (<-chan bool, context.CancelFunc) {
+		ctx, stop := context.WithCancel(t.Context())
+		began := make(chan bool, 1)
+		tn := &turn{ID: "turn-" + randID(), spec: turnSpec{App: app, driver: drivers.Driver{Kind: kind}}}
+		tn.cond = sync.NewCond(&tn.mu)
+		go func() { began <- e.s.turns.mayBegin(ctx, tn) }()
+		return began, stop
+	}
+	asked := func() string {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if items := e.s.srv.Waiting()["shell"]; items == 1 {
+				var boxes []gates.BoxItem
+				if _, b := e.do("GET", "/boxes", "", nil); json.Unmarshal([]byte(b), &boxes) == nil && len(boxes) == 1 {
+					return boxes[0].ID
+				}
+			}
+		}
+		t.Fatal("the person isn't asked")
+		return ""
+	}
+	began, stop := begin("demo", "one")
+	if res, b := e.do("POST", "/boxes/"+asked()+"/always", `{"scope":"tool"}`, nil); res.StatusCode != 200 || !<-began {
+		t.Fatalf("allowing it: %d %s", res.StatusCode, b)
+	}
+	stop()
+	if began, stop = begin("demo", "one"); !<-began {
+		t.Fatal("asked again for the same app")
+	}
+	stop()
+	replaced := func() {
+		if err := errors.Join(writeAtomic(installationFile(e.s.data, "demo"), []byte("another")),
+			setMeta(e.s.data, "demo", func(m *appMeta) { m.Installation = "another" })); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		app, kind string
+		before    func()
+	}{"another app": {app: "other", kind: "one"}, "another driver": {app: "demo", kind: "two"}, "an app installed in its place": {"demo", "one", replaced}} {
+		if tc.before != nil {
+			tc.before()
+		}
+		began, stop := begin(tc.app, tc.kind)
+		id := asked()
+		if res, b := e.do("POST", "/boxes/"+id+"/reject", `{}`, nil); res.StatusCode != 200 || <-began {
+			t.Errorf("%s: %d %s", name, res.StatusCode, b)
+		}
+		stop()
 	}
 }

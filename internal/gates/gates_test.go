@@ -575,9 +575,10 @@ func TestInboxEditDeliversEditedText(t *testing.T) {
 	if !it.Edited {
 		t.Fatal("not marked edited")
 	}
-	got, r := c.follow(t, id)
-	if got != `{"id":"E1","status":"shipped"}` || r.StructuredContent != nil {
-		t.Fatalf("delivered %q (structured %v)", got, r.StructuredContent)
+	_, r := c.follow(t, id)
+	data, _ := r.StructuredContent.(map[string]any)
+	if text, ok := r.Content[0].(*mcp.TextContent); !ok || text.Text != `{"id":"E1","status":"shipped"}` || len(r.Content) != 1 || len(data) != 2 || data["status"] != "shipped" {
+		t.Fatalf("delivered %q (structured %v)", textOf(r), r.StructuredContent)
 	}
 }
 

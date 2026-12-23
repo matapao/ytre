@@ -196,7 +196,7 @@ func (h *httpConn) display(address string) string {
 	if !ok || strings.Contains(base, "?") {
 		return DisplayEndpoint(address)
 	}
-	return DisplayEndpoint(base) + privateText.ReplaceAllString(path, "[redacted]")
+	return DisplayEndpoint(base) + strings.ReplaceAll(path, url.QueryEscape(hidden), hidden)
 }
 
 // paramText is an argument as a URL's path or query carries it: a string,

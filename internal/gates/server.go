@@ -118,6 +118,9 @@ func (s *Server) Close() {
 	for _, h := range b.helds {
 		h.timer.Stop()
 		h.cancel()
+		if !h.Done {
+			b.record("ended", map[string]any{"call": h.ID, "node": h.Node, "stage": "the shell stopped", "isError": true})
+		}
 	}
 	b.helds = nil
 	for _, stop := range b.temporary {

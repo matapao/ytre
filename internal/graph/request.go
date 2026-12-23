@@ -21,7 +21,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/matapao/ytre/internal/resources"
 	"github.com/matapao/ytre/internal/textutil"
 )
@@ -78,22 +77,46 @@ type Request struct {
 	timeout  time.Duration
 	spec     json.RawMessage // discovery spec, for reading what was found
 	inside   func() bool     // a call that stays on the person's devices: whether it may still go
+	args     map[string]any  // what the caller gave the node, its secrets too
 }
 
-// Inside is a call that stays on the person's devices but waits for them,
-// such as an app's turn calling an operation of the app's that deletes or
-// reaches outside, as a request the gates hold. node is the tool's name,
-// owner the app that serves it, and body the exact request, whose SHA-256
-// is the digest the person approves. current says whether it may still go.
-func Inside(node, owner, service, summary string, args map[string]any, body []byte, effect string, current func() bool) *Request {
-	sum := sha256.Sum256(body)
-	r := &Request{Node: node, Owner: owner, Kind: "operation", Line: "tools/call " + node, Service: service, Summary: summary,
-		Effect: effect, Digest: hex.EncodeToString(sum[:]), Target: digest([]any{"operation", node, owner}),
-		lifetime: context.Background(), inside: current}
-	r.Arguments, _ = Redact(args).(map[string]any)
+// Edited is what the person made of the arguments they were shown, with the
+// secrets they weren't shown where they left the mark for them.
+func (r *Request) Edited(args map[string]any) map[string]any {
+	out, _ := unhide(args, r.Arguments, r.args).(map[string]any)
+	return out
+}
+
+// InsideCall is a call that stays on the person's devices but waits for them:
+// an app's turn calling an operation of the app's that deletes or reaches
+// outside, or beginning a conversation in a provider's cloud.
+type InsideCall struct {
+	Node, Owner      string         // the tool's name, and the app that serves it
+	Service, Summary string         // whose it is and what it does, as the person is shown it
+	Effect           string         // as Request's
+	Input            map[string]any // its input's schema, for the names of its fields
+	Args             map[string]any
+	Body             []byte      // the exact request, whose SHA-256 is the digest the person approves
+	About            []string    // what a standing permission is for alone, where that is less than the tool
+	Current          func() bool // whether it may still go
+}
+
+// Inside is c as a request the gates hold.
+func Inside(c InsideCall) *Request {
+	sum := sha256.Sum256(c.Body)
+	target := []any{"operation", c.Node, c.Owner}
+	for _, x := range c.About {
+		target = append(target, x)
+	}
+	r := &Request{Node: c.Node, Owner: c.Owner, Kind: "operation", Line: "tools/call " + c.Node, Service: c.Service, Summary: c.Summary,
+		Effect: c.Effect, Action: actionOf[c.Effect], Digest: hex.EncodeToString(sum[:]), Target: digest(target),
+		lifetime: context.Background(), inside: c.Current}
+	r.Arguments, _ = Review(c.Args).(map[string]any)
 	r.Payload = map[string]any{"arguments": r.Arguments}
-	r.Secret = digest(args) != digest(r.Arguments)
-	r.Action = actionOf[effect]
+	r.Secret = digest(c.Args) != digest(r.Arguments)
+	if c.Input != nil {
+		r.Fields = fieldsOf(c.Input, r.Arguments)
+	}
 	return r
 }
 
@@ -163,74 +186,61 @@ func (g *Graph) Plan(n *Node, args map[string]any) (*Request, error) {
 	r := &Request{graph: g, node: n, client: c, account: account, Owner: g.AppOf(n), Target: digest([]any{n.Name, n.importer, n, c.Name, account}), Node: n.Name, Title: n.Title, Client: c.Name, Kind: c.Kind, conn: c.conn, timeout: timeoutOf(c),
 		Service: c.Service(), Summary: n.Summary(), lifetime: c.lifetime}
 	r.Headers = slices.Sorted(maps.Keys(c.Headers))
-	var p planned
-	var err error
-	switch {
-	case len(b.Discover) > 0:
-		p, err = c.conn.PlanDiscover(b.Discover)
-		r.Discover, r.spec = true, b.Discover
-	case b.Template != "":
-		p, err = c.conn.Plan(b.Call, map[string]any{"input": FillTemplate(b.Template, args)})
-	default:
-		p, err = c.conn.Plan(b.Call, args)
+	plan := func(args map[string]any) (planned, error) {
+		if len(b.Discover) > 0 {
+			return c.conn.PlanDiscover(b.Discover)
+		}
+		return c.conn.Plan(b.Call, args)
 	}
+	sent := args
+	if b.Template != "" {
+		sent = map[string]any{"input": FillTemplate(b.Template, args)}
+	}
+	r.Discover, r.spec = len(b.Discover) > 0, b.Discover
+	p, err := plan(sent)
 	if err != nil {
 		return nil, err
 	}
-	r.Arguments, _ = Redact(args).(map[string]any)
-	// A template replaces its source arguments with a single service field.
-	// Keep even a literal template out of the displayed URL if that field is private.
-	privateTemplate := b.Template != "" && privateField.MatchString(p.rename["input"])
+	// The person reviews the plan of the same call without its secrets, which
+	// are what a field's name says is one, here or at the service. A template
+	// puts its arguments and its own words in one field.
+	r.args = args
+	r.Arguments, _ = Review(args).(map[string]any)
+	privateTemplate := b.Template != "" && private(p.rename["input"], "")
 	if privateTemplate {
 		for _, match := range pathParam.FindAllStringSubmatch(b.Template, -1) {
 			if _, supplied := args[match[1]]; supplied {
-				r.Arguments[match[1]] = "[redacted]"
+				r.Arguments[match[1]] = hidden
 			}
 		}
 	}
 	for key, name := range p.rename {
-		if _, supplied := args[key]; supplied && privateField.MatchString(name) {
-			r.Arguments[key] = "[redacted]"
+		if v, supplied := args[key]; supplied && private(name, v) {
+			r.Arguments[key] = hidden
 		}
 	}
-	r.Fields = fieldsOf(n, r.Arguments)
+	shown := r.Arguments
+	switch {
+	case privateTemplate:
+		shown = map[string]any{"input": hidden}
+	case b.Template != "":
+		shown = map[string]any{"input": FillTemplate(b.Template, r.Arguments)}
+	}
+	view, err := plan(shown)
+	if err != nil {
+		return nil, err
+	}
+	r.Fields = fieldsOf(n.InputSchema, r.Arguments)
 	r.Secret = privateTemplate || digest(args) != digest(r.Arguments)
 	r.wire = p.Payload
 	if wireArgs, ok := r.wire["arguments"]; ok {
-		r.wire["arguments"] = copyValue(wireArgs, false)
+		r.wire["arguments"] = copyValue(wireArgs, nil)
 	}
-	r.Payload = maps.Clone(p.Payload)
-	if argv, ok := p.Payload["args"].([]string); ok {
-		r.Payload["args"] = slices.Clone(argv)
-	}
-	r.Line = p.Line
+	r.Payload, r.Line = view.Payload, view.Line
 	if h, ok := c.conn.(*httpConn); ok {
-		u, _ := p.Payload["url"].(string)
-		display := h.display(u)
-		if r.Secret {
-			display = DisplayEndpoint(u)
-		}
-		r.Payload["url"] = display
-		r.Line = fmt.Sprint(p.Payload["method"]) + " " + display
-		if body, ok := p.Payload["body"].(string); ok {
-			var v any
-			if jsonutil.Decode([]byte(body), &v) == nil && digest(v) != digest(Redact(v)) {
-				r.Secret = true
-			}
-		}
-	}
-	if _, ok := p.Payload["arguments"]; ok {
-		r.Payload["arguments"] = Redact(p.Payload["arguments"])
-	}
-	if prompt, ok := p.Payload["prompt"].(string); ok {
-		r.Payload["prompt"] = Redact(prompt)
-	}
-	if r.Secret {
-		for _, k := range []string{"body", "prompt", "arguments"} {
-			if _, ok := p.Payload[k]; ok {
-				r.Payload[k] = "[redacted]"
-			}
-		}
+		u, _ := view.Payload["url"].(string)
+		r.Payload["url"] = h.display(u)
+		r.Line = fmt.Sprint(view.Payload["method"], " ", r.Payload["url"])
 	}
 	r.Effect = effectOf(n, p.ReadOnly || r.Discover)
 	switch {
@@ -509,8 +519,8 @@ func requiredFields(schema map[string]any) map[string]bool {
 }
 
 // Both the tool signature and the approval form show required arguments first.
-func (n *Node) orderedArgs(args map[string]any) ([]string, map[string]bool) {
-	required := requiredFields(n.InputSchema)
+func orderedArgs(schema, args map[string]any) ([]string, map[string]bool) {
+	required := requiredFields(schema)
 	keys := slices.Collect(maps.Keys(args))
 	sort.Slice(keys, func(i, j int) bool {
 		if required[keys[i]] != required[keys[j]] {
@@ -524,7 +534,7 @@ func (n *Node) orderedArgs(args map[string]any) ([]string, map[string]bool) {
 // Signature lists a tool's arguments, marking optional ones with a question mark.
 func (n *Node) Signature() string {
 	props, _ := n.InputSchema["properties"].(map[string]any)
-	keys, required := n.orderedArgs(props)
+	keys, required := orderedArgs(n.InputSchema, props)
 	for i, k := range keys {
 		if !required[k] {
 			keys[i] += "?"
@@ -533,9 +543,9 @@ func (n *Node) Signature() string {
 	return n.Name + "(" + strings.Join(keys, ", ") + ")"
 }
 
-func fieldsOf(n *Node, args map[string]any) []Field {
-	props, _ := n.InputSchema["properties"].(map[string]any)
-	keys, _ := n.orderedArgs(args)
+func fieldsOf(schema, args map[string]any) []Field {
+	props, _ := schema["properties"].(map[string]any)
+	keys, _ := orderedArgs(schema, args)
 	var out []Field
 	for _, k := range keys {
 		f := Field{Name: k, Label: humanize(k)}

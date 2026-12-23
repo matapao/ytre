@@ -31,6 +31,8 @@ import (
 const (
 	cloudPatience = 40 * time.Second // how long one request waits, under what a provider's own MCP client does
 	maxCloudCalls = 32               // of one turn, waiting or kept once finished
+
+	cloudConversation = "cloud_conversation" // what beginning one is called where it waits for the person
 )
 
 // cloudTurn is a running turn as a driver in the cloud reaches it.
@@ -154,17 +156,18 @@ func (ts *turns) startServer(t *turn) *mcp.Server {
 
 // mayBegin asks the person whether the turn may begin a conversation in the
 // cloud. The question is the shell's own: an app whose turn it is learns only
-// that it waits, and never which driver answers.
+// that it waits, and never which driver answers. What the person allows for
+// good is for this app, as it is installed now, and this driver alone.
 func (ts *turns) mayBegin(ctx context.Context, t *turn) bool {
-	who := t.spec.App
-	if a, ok := ts.s.installed(who); ok && a.Name != "" {
-		who = a.Name
-	} else if who == "shell" {
+	who, kind := t.spec.App, t.spec.driver.Kind
+	args := map[string]any{"app": who, "driver": kind}
+	body, _ := json.Marshal(args)
+	if who == "shell" {
 		who = identity.This.Name
 	}
-	r := graph.Inside("cloud_conversation", "shell", drivers.Name(t.spec.driver.Kind),
-		"Begin a conversation for "+who+" in the provider's cloud, on your own account and plan there. The messages in it then go without asking.",
-		map[string]any{}, []byte("{}"), "write", func() bool { return ctx.Err() == nil })
+	r := graph.Inside(graph.InsideCall{Node: cloudConversation, Owner: "shell", Service: drivers.Name(kind), Effect: "write",
+		Summary: "Begin a conversation for " + who + " in the provider's cloud, on your own account and plan there. The messages in it then go without asking.",
+		Args:    args, Body: body, About: []string{ts.s.appHost(t.spec.App), kind}, Current: func() bool { return ctx.Err() == nil }})
 	r.Origin = &graph.Origin{App: "shell", Turn: t.ID, Device: t.spec.device}
 	if t.spec.App == "shell" {
 		r.Origin.Folder = t.spec.origin()

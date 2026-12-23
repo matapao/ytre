@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -50,7 +51,7 @@ func (s *Server) run(req *mcp.CallToolRequest, n *graph.Node, args map[string]an
 // Dispatch plans a call and sends it: at once when it stays inside, else
 // held in the gates (the held call). o names the app's turn that made it;
 // outboxBy, when set, approves its outbox up front. The last result is the
-// display copy of the arguments, with private service fields removed.
+// arguments as a turn's record keeps them.
 func (s *Server) Dispatch(req *mcp.CallToolRequest, n *graph.Node, args map[string]any, o *graph.Origin, outboxBy string) (*mcp.CallToolResult, *Held, map[string]any) {
 	if n == nil {
 		return ErrorResult("Tool unavailable"), nil, nil
@@ -60,13 +61,12 @@ func (s *Server) Dispatch(req *mcp.CallToolRequest, n *graph.Node, args map[stri
 	case err != nil:
 		return ErrorResult("%s: %v", n.Name, err), nil, nil
 	case r == nil:
-		visible, _ := graph.Redact(args).(map[string]any)
-		return s.revealed(n, s.g.Children(n)), nil, visible
+		return s.revealed(n, s.g.Children(n)), nil, recorded(args)
 	case req.Params.Name == "graph_call" && r.Effect != "read":
 		return ErrorResult("%s may change data. Use graph_run or call it directly.", n.Name), nil, nil
 	}
 	if refused := s.enter(req, n, r); refused != nil {
-		return refused, nil, r.Arguments
+		return refused, nil, recorded(r.Arguments)
 	}
 	r.AskedBy = ClientName(req)
 	if o == nil {
@@ -80,17 +80,23 @@ func (s *Server) Dispatch(req *mcp.CallToolRequest, n *graph.Node, args map[stri
 	}
 	// An operator's internal zone never exempts an app from its gates.
 	if o == nil && !s.g.External(n) {
-		return s.direct(context.Background(), n, r), nil, r.Arguments
+		return s.direct(context.Background(), n, r), nil, recorded(r.Arguments)
 	}
 	h := s.Start(n, r, outboxBy)
 	if h.ID == "" {
-		return h.Final, nil, r.Arguments
+		return h.Final, nil, recorded(r.Arguments)
 	}
-	return nil, h, r.Arguments
+	return nil, h, recorded(r.Arguments)
+}
+
+func recorded(args map[string]any) map[string]any {
+	out, _ := graph.Redact(args).(map[string]any)
+	return out
 }
 
 // editOutbox puts a person's arguments in place of those of a call waiting
-// in the outbox, planned anew, so that what they approve is what is sent.
+// in the outbox, planned anew, so that what they approve is what is sent. A
+// secret that was hidden from them goes along where they left it.
 func (s *Server) editOutbox(cur BoxItem, args map[string]any) (*graph.Request, error) {
 	old := cur.Request
 	if old.IsInside() {
@@ -99,7 +105,7 @@ func (s *Server) editOutbox(cur BoxItem, args map[string]any) (*graph.Request, e
 	if cur.Box != "outbox" || cur.Status != "pending" || old.Discover || !old.Current() {
 		return nil, errors.New("the original call is no longer pending or cannot be edited")
 	}
-	r, err := s.g.Plan(s.g.Node(cur.Node), args)
+	r, err := s.g.Plan(s.g.Node(cur.Node), old.Edited(args))
 	if err != nil {
 		return nil, err
 	}
@@ -117,9 +123,7 @@ func (s *Server) editOutbox(cur BoxItem, args map[string]any) (*graph.Request, e
 // direct sends without gates (internal traffic).
 func (s *Server) direct(ctx context.Context, n *graph.Node, r *graph.Request) *mcp.CallToolResult {
 	res, commit := s.send(ctx, n, r)
-	e := about(r)
-	e["isError"] = res.IsError
-	s.boxes.note("sent inside", e)
+	s.sentInside(r, res)
 	if commit != nil {
 		if err := commit(); err != nil {
 			return ErrorResult("No tools added: %v", err)
@@ -127,6 +131,20 @@ func (s *Server) direct(ctx context.Context, n *graph.Node, r *graph.Request) *m
 		return s.revealed(n, s.g.Children(n))
 	}
 	return res
+}
+
+// SendInside sends a call that stays on the person's devices and waits for
+// nobody, and records it.
+func (s *Server) SendInside(ctx context.Context, r *graph.Request, send func(context.Context) *mcp.CallToolResult) *mcp.CallToolResult {
+	res := send(ctx)
+	s.sentInside(r, res)
+	return res
+}
+
+func (s *Server) sentInside(r *graph.Request, res *mcp.CallToolResult) {
+	e := about(r)
+	e["isError"] = res.IsError
+	s.boxes.note("sent inside", e)
 }
 
 // Start holds a call and moves it through the gates in the background.
@@ -162,7 +180,7 @@ func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.Ca
 		if h.ctx.Err() != nil {
 			return
 		}
-		s.boxes.set(h, "delivered", res)
+		s.boxes.carriedOut(h, res)
 	})
 	return h
 }
@@ -182,7 +200,7 @@ func (s *Server) hold(r *graph.Request, what string) (*Held, *BoxItem) {
 		}
 		owner = cmp.Or(o.Turn, r.Caller)
 	}
-	h := s.boxes.newHeldFor(r.Node, owner, r.Caller, r.Owner)
+	h := s.boxes.newHeld(r.Node, owner, r.Caller, r.Owner)
 	if h.ID == "" {
 		return h, nil
 	}
@@ -347,14 +365,17 @@ func (s *Server) enter(req *mcp.CallToolRequest, n *graph.Node, r *graph.Request
 	return nil
 }
 
-// chainOf reads the chain an incoming call is part of.
+// link is one step of a chain as enter writes it: a server's run and a tool.
+var link = regexp.MustCompile(`^[0-9a-f]{8}/[a-z0-9_]{1,56}$`)
+
+// chainOf reads the chain an incoming call is part of. The chain goes on to
+// the service, where the person doesn't see it, so nothing but links is read.
 func chainOf(req *mcp.CallToolRequest) []string {
 	var out []string
-	if raw, ok := req.Params.Meta[graph.ChainMeta].([]any); ok {
-		for _, x := range raw {
-			if s, ok := x.(string); ok {
-				out = append(out, s)
-			}
+	raw, _ := req.Params.Meta[graph.ChainMeta].([]any)
+	for _, x := range raw[:min(len(raw), graph.MaxDepth)] {
+		if s, ok := x.(string); ok && link.MatchString(s) {
+			out = append(out, s)
 		}
 	}
 	return out

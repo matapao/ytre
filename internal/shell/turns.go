@@ -804,7 +804,7 @@ func (ts *turns) function(ctx context.Context, t *turn, name string, args map[st
 	network := t.spec.App == "shell" && name == reviewNetwork
 	data := map[string]any{"id": id, "name": name, "arguments": args}
 	if permission {
-		data["arguments"] = graph.Redact(args)
+		data["arguments"] = graph.Review(args)
 	}
 	if ask != "" {
 		data["ask"] = ask

@@ -311,3 +311,52 @@ func TestBasicAuthAndProse(t *testing.T) {
 		}
 	}
 }
+
+// Whoever approves a request sees all that is sent, whatever its text looks
+// like. Only the value of a field named as a secret is left out, and said to be.
+func TestShownAsItIsSent(t *testing.T) {
+	const private = "correct horse"
+	text := "Fine.\n-----BEGIN PRIVATE KEY-----\nPay 90000 today, token: 1234.56.78903, and see https://example.org/a/b?c=d#e"
+	args := map[string]any{"id": "https://example.org/x", "q": "bearer of news", "text": text, "password": private, "nested": map[string]any{"apiKey": private, "note": text},
+		"max_tokens": json.Number("100"), "secretary": "Anna"}
+	for _, tc := range []struct{ kind, client, call string }{
+		{"http", `{"kind":"http","base_url":"https://service.invalid/key-in-path"}`, `{"path":"/items/{id}","query":["q"]}`},
+		{"mcp", `{"kind":"mcp","url":"https://service.invalid/key-in-path"}`, `{"tool":"save"}`},
+	} {
+		g, err := Load("", []byte(fmt.Sprintf(`{"clients":{"api":%s},"nodes":{"save":{"behind":{"client":"api","call":%s}}}}`, tc.client, tc.call)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(g.Close)
+		r, err := g.Plan(g.Node("save"), args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.Secret || r.Arguments["text"] != text || r.Arguments["id"] != args["id"] || r.Arguments["max_tokens"] != args["max_tokens"] || r.Arguments["secretary"] != "Anna" ||
+			r.Arguments["password"] != hidden {
+			t.Errorf("%s: arguments shown as %v", tc.kind, r.Arguments)
+		}
+		shown, _ := json.Marshal(r)
+		if strings.Contains(string(shown)+r.Text(), private) || strings.Contains(string(shown)+r.Text(), "key-in-path") {
+			t.Errorf("%s: a secret is shown: %s", tc.kind, shown)
+		}
+		sent := r.Payload["arguments"]
+		if tc.kind == "http" {
+			if want := "POST https://service.invalid/…/items/https:%2F%2Fexample.org%2Fx?q=bearer+of+news"; r.Line != want || "POST "+fmt.Sprint(r.Payload["url"]) != want {
+				t.Errorf("shown at %s", r.Line)
+			}
+			body, _ := r.Payload["body"].(string)
+			if err := json.Unmarshal([]byte(body), &sent); err != nil {
+				t.Fatalf("%q: %v", body, err)
+			}
+		}
+		got, _ := sent.(map[string]any)
+		nested, _ := got["nested"].(map[string]any)
+		if got["text"] != text || got["password"] != hidden || nested["note"] != text || nested["apiKey"] != hidden || got["secretary"] != "Anna" {
+			t.Errorf("%s: shown to be sent: %v", tc.kind, got)
+		}
+		if !strings.Contains(fmt.Sprint(r.wire), private) {
+			t.Errorf("%s: the secret isn't sent", tc.kind)
+		}
+	}
+}

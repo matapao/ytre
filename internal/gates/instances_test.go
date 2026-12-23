@@ -35,7 +35,7 @@ func TestInstanceRulesEndWithTheAllocation(t *testing.T) {
 				}
 				r.Origin, r.Caller = o, "app:"+o.App
 				r.BindCaller()
-				h := s.boxes.newHeld(n.Name, "turn", r.Caller)
+				h := s.boxes.newHeld(n.Name, "turn", r.Caller, "")
 				return s.boxes.Hold(h, "waiting", box, r, TextResult("ok"), nil)
 			}
 			if _, err := s.boxes.AddRule(graph.Rule{Box: box, Node: "*", Decision: "allow", Manual: true}); err != nil {

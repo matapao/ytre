@@ -372,14 +372,14 @@ func TestBusyCallerEvictsItsOwnContinuations(t *testing.T) {
 	}
 	s, _, _ := muxBefore(t, "http://127.0.0.1:9")
 	b := s.boxes
-	quiet := b.newHeld("test", "one", "app:first")
+	quiet := b.newHeld("test", "one", "app:first", "")
 	b.set(quiet, "done", TextResult("first"))
-	busy := b.newHeld("test", "two", "app:busy")
+	busy := b.newHeld("test", "two", "app:busy", "")
 	b.set(busy, "done", TextResult("second"))
 	for i := range maxHeld - 2 {
-		b.newHeld("test", "other", strconv.Itoa(i))
+		b.newHeld("test", "other", strconv.Itoa(i), "")
 	}
-	b.newHeld("test", "three", "app:busy")
+	b.newHeld("test", "three", "app:busy", "")
 	if _, ok := b.Held(quiet.ID); !ok {
 		t.Fatal("a busy app displaced another app's only finished call")
 	}
@@ -462,7 +462,7 @@ func TestWarningMetadata(t *testing.T) {
 
 func TestRepeatedPollingKeepsTheSamePage(t *testing.T) {
 	s, _, _, _ := localMux(t)
-	h := s.boxes.newHeld("big", "stdio", "stdio")
+	h := s.boxes.newHeld("big", "stdio", "stdio", "")
 	answer := TextResult(strings.Repeat("a", s.maxChars+500))
 	s.boxes.set(h, "done", answer)
 	read := func() string {

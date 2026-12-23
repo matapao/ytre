@@ -273,10 +273,11 @@ func TestRevocationAndExpiry(t *testing.T) {
 		for range maxPerCaller - 1 {
 			_ = startAs(t, s, n, &graph.Origin{App: "provider"}, "")
 		}
-		if got := s.boxes.newHeld("extra", "p", "app:provider"); got.ID != "" || !got.Final.IsError {
+		if got := s.boxes.newHeld("extra", "p", "app:provider", ""); got.ID != "" || !got.Final.IsError {
 			t.Fatal("quota")
 		}
-		if other := s.boxes.newHeld("extra", "other", "app:other"); other.ID == "" {
+		other := s.boxes.newHeld("extra", "other", "app:other", "")
+		if !s.boxes.set(other, "done", TextResult("done")) {
 			t.Fatal("shared quota")
 		}
 		<-time.After(heldLifetime + time.Nanosecond)

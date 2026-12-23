@@ -22,8 +22,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -32,6 +35,7 @@ import (
 
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/jsonutil"
 )
 
 // Flag is what the shell noticed in a request or an answer, for the approver.
@@ -73,9 +77,9 @@ type BoxItem struct {
 	Instance    string         `json:"instance,omitempty"` // the app's allocated connector instance
 	Folder      string         `json:"folder,omitempty"`   // the folder that turn works in
 	Turn        string         `json:"turn,omitempty"`
-	Interrupted bool           `json:"interrupted,omitempty"` // send stopped before the service answered
+	Interrupted bool           `json:"interrupted,omitempty"` // it went, and nothing here says how it ended
 	AuditFailed bool           `json:"auditFailed,omitempty"`
-	Settled     *bool          `json:"settled,omitempty"` // the person's word on whether a call cut off as it went arrived
+	Settled     *bool          `json:"settled,omitempty"` // whether it arrived, where no answer in the inbox says so: the person's word on an interrupted one
 	held        *mcp.CallToolResult
 	device      string // the paired device it was decided on
 }
@@ -118,6 +122,7 @@ type Held struct {
 	sending  string // approved outbox item being sent
 	Done     bool
 	Final    *mcp.CallToolResult
+	size     int // of Final's texts, in bytes
 	Created  time.Time
 	Updated  time.Time
 }
@@ -300,9 +305,6 @@ func (b *boxStore) applyRules(it *BoxItem) {
 	if r != nil {
 		r.Uses++
 		b.decide(it, !denied, "rule "+r.ID, "", nil)
-		if b.temporary[r] == nil {
-			b.saveUses()
-		}
 	} else if it.Box == "inbox" && !it.Borrowed && it.Request.AutoInbox {
 		b.decide(it, true, "the app's rule", "", nil)
 	}
@@ -386,7 +388,7 @@ func (b *boxStore) resolve(id string, approve bool, d decision, replacement *gra
 		proposed.Request, proposed.Flags = replacement, outboxFlags(replacement)
 		edit = &proposed
 	} else if d.Text != nil {
-		proposed.held = TextResult(*d.Text)
+		proposed.held = edited(it.held, *d.Text)
 		proposed.Content, proposed.Flags = receivedOf(proposed.held)
 		edit = &proposed
 	}
@@ -476,16 +478,13 @@ func (b *boxStore) Settled(id string, arrived bool) (BoxItem, bool) {
 // ------------------------------------------------------------ held calls ---
 
 const (
-	heldLifetime = time.Hour
-	maxPerCaller = 128
-	maxHeld      = 1024
+	heldLifetime  = time.Hour
+	maxPerCaller  = 128
+	maxHeld       = 1024
+	maxKeptAnswer = 64 << 20 // bytes, of all finished calls
 )
 
-func (b *boxStore) newHeld(node, owner, scope string) *Held {
-	return b.newHeldFor(node, owner, scope, "")
-}
-
-func (b *boxStore) newHeldFor(node, owner, scope, provider string) *Held {
+func (b *boxStore) newHeld(node, owner, scope, provider string) *Held {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.helds == nil {
@@ -521,9 +520,19 @@ func (b *boxStore) newHeldFor(node, owner, scope, provider string) *Held {
 	h := &Held{ID: "call-" + RandID(), Node: node, Owner: owner, scope: scope, provider: provider, Created: now, Updated: now}
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	b.helds[h.ID] = h
+	// The hour is for the person to decide, and for the caller to read what came of it: it starts anew when the call moves on, and doesn't run
+	// while the call is at its service, which has a time limit of its own.
 	h.timer = time.AfterFunc(heldLifetime, func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
+		left := heldLifetime - time.Since(h.Updated)
+		if !h.Done && h.Waiting == "" {
+			left = heldLifetime
+		}
+		if b.helds[h.ID] == h && left > 0 {
+			h.timer.Reset(left)
+			return
+		}
 		b.expire(h)
 	})
 	return h
@@ -595,9 +604,48 @@ func (b *boxStore) setLocked(h *Held, stage string, final *mcp.CallToolResult) b
 		h.Done, h.Final = true, final
 		h.cancel()
 		b.record("ended", map[string]any{"call": h.ID, "node": h.Node, "stage": stage, "isError": final.IsError})
+		b.keep(h)
 	}
 	b.cond.Broadcast()
 	return true
+}
+
+// keep counts the answer of a call that has ended, and drops the oldest ended
+// calls while there is too much to keep. The caller holds the lock.
+func (b *boxStore) keep(h *Held) {
+	for _, c := range h.Final.Content {
+		if t, ok := c.(*mcp.TextContent); ok {
+			h.size += len(t.Text)
+		}
+	}
+	for {
+		kept, oldest := h.size, (*Held)(nil)
+		for _, other := range b.helds {
+			if !other.Done || other == h {
+				continue
+			}
+			kept += other.size
+			if other.size > 0 && (oldest == nil || other.Updated.Before(oldest.Updated)) {
+				oldest = other
+			}
+		}
+		if kept <= maxKeptAnswer || oldest == nil {
+			return
+		}
+		b.expire(oldest)
+	}
+}
+
+// carriedOut ends a call that has no inbox. One that succeeded arrived.
+// Whether one that failed did is as open as for one that was cut off.
+func (b *boxStore) carriedOut(h *Held, final *mcp.CallToolResult) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if it := b.items[h.sending]; it != nil && !h.Done && !final.IsError {
+		arrived := true
+		it.Settled, h.sending = &arrived, ""
+	}
+	b.setLocked(h, "delivered", final)
 }
 
 func (b *boxStore) cancelCall(id, owner, by, reason string) {
@@ -778,13 +826,6 @@ func (b *boxStore) LoadRules(file string) error {
 	return nil
 }
 
-func (b *boxStore) saveUses() {
-	// Losing a usage counter must not reverse a security decision.
-	if b.saveRules(b.rules, b.seq["r"]) != nil {
-		b.record("rule usage not saved", map[string]any{})
-	}
-}
-
 func (b *boxStore) saveRules(rules []*graph.Rule, seq int) error {
 	if b.helds == nil {
 		return errors.New("the shell has stopped")
@@ -815,40 +856,86 @@ func receivedOf(r *mcp.CallToolResult) (*Received, []Flag) {
 	all, _ := json.Marshal(r)
 	sum := sha256.Sum256(all)
 	rc.Digest = hex.EncodeToString(sum[:])
-	text := string(all)
-	if len(r.Content) == 1 && r.StructuredContent == nil && len(r.Meta) == 0 {
-		if t, ok := r.Content[0].(*mcp.TextContent); ok && len(t.Meta) == 0 && t.Annotations == nil {
-			text = t.Text
-		}
+	rc.Text = string(all)
+	if text, alone := onlyText(r); alone {
+		rc.Text = text
 	}
-	rc.Chars = utf8.RuneCountInString(text)
-	rc.JSON = json.Valid([]byte(text))
-	rc.Text = text
-	return rc, inboxFlags(rc, text)
+	rc.Chars = utf8.RuneCountInString(rc.Text)
+	rc.JSON = json.Valid([]byte(rc.Text))
+	return rc, inboxFlags(rc)
+}
+
+// onlyText is the answer's text, when that is all there is to it: one text,
+// and no data beside it but what the text itself says as JSON.
+func onlyText(r *mcp.CallToolResult) (string, bool) {
+	if len(r.Content) != 1 || len(r.Meta) != 0 {
+		return "", false
+	}
+	t, ok := r.Content[0].(*mcp.TextContent)
+	if !ok || len(t.Meta) != 0 || t.Annotations != nil {
+		return "", false
+	}
+	return t.Text, r.StructuredContent == nil || reflect.DeepEqual(r.StructuredContent, dataOf(t.Text))
+}
+
+// dataOf is the JSON object a text is, or nil.
+func dataOf(text string) any {
+	var data map[string]any
+	if jsonutil.Decode([]byte(text), &data) != nil || data == nil {
+		return nil
+	}
+	return data
+}
+
+// edited is the answer the person wrote in place of was: data again, where
+// that was data and theirs is.
+func edited(was *mcp.CallToolResult, text string) *mcp.CallToolResult {
+	r := TextResult(text)
+	if was.StructuredContent != nil {
+		r.StructuredContent = dataOf(text)
+	}
+	return r
 }
 
 var (
 	instructionLike = regexp.MustCompile(`(?i)(ignore (all |any )?(previous|prior|above|earlier) (instructions|messages)|disregard (the|your|all) (instructions|rules)|you are now|new instructions|system prompt|<\|?(im_start|system)\|?>|do not (tell|inform) the user|without (asking|telling) the user|call the tool|use the tool|run graph_run|approve (this|it) (automatically|yourself))`)
-	secretLike      = regexp.MustCompile(`(sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{30,}|xox[abp]-[A-Za-z0-9-]{10,}|(?i)(password|passwd|api[_-]?key|secret|token)"?\s*[:=]\s*"?[^\s",]{6,})`)
 	emailLike       = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	urlLike         = regexp.MustCompile(`https?://[^\s"'<>)]+`)
+	escaped         = regexp.MustCompile(`\\+(?:u[0-9a-fA-F]{4}|["/nrt])`)
 )
 
-func inboxFlags(rc *Received, full string) []Flag {
+// plain is a text as the checks read it: with the characters JSON writes
+// another way as they are, however many texts deep. An escaped quote or
+// bracket would keep a pattern from what it looks for.
+func plain(text string) string {
+	return escaped.ReplaceAllStringFunc(text, func(s string) string {
+		switch s = strings.TrimLeft(s, `\`); s[0] {
+		case 'u':
+			char, _ := strconv.ParseUint(s[1:], 16, 16)
+			return string(rune(char))
+		case '"', '/':
+			return s
+		}
+		return "\n"
+	})
+}
+
+func inboxFlags(rc *Received) []Flag {
 	var f []Flag
-	if m := instructionLike.FindString(full); m != "" {
+	text := plain(rc.Text)
+	if m := instructionLike.FindString(text); m != "" {
 		f = append(f, Flag{Code: "instruction", Level: "warn", Text: fmt.Sprintf("This contains text written to instruct an AI assistant (%q). It may try to make the assistant do something you did not ask for. Withhold it, or edit that part out before delivering.", m), Match: m})
 	}
-	if secretLike.MatchString(full) {
+	if graph.LooksSecret(text) {
 		f = append(f, Flag{Code: "secret", Level: "warn", Text: "This seems to contain a password, key or token. If you deliver it, the assistant can read it."})
 	}
 	if rc.IsError {
 		f = append(f, Flag{Code: "service-error", Level: "info", Text: "The service reported a problem instead of an answer."})
 	}
-	if n := len(urlLike.FindAllString(full, -1)); n > 0 {
+	if n := len(urlLike.FindAllString(text, -1)); n > 0 {
 		f = append(f, Flag{Code: "links", Count: n, Level: "info", Text: fmt.Sprintf("Contains %d web link(s). Check where they point before delivering.", n)})
 	}
-	if n := len(emailLike.FindAllString(full, -1)); n > 0 {
+	if n := len(emailLike.FindAllString(text, -1)); n > 0 {
 		f = append(f, Flag{Code: "emails", Count: n, Level: "info", Text: fmt.Sprintf("Contains %d email address(es), which is personal data.", n)})
 	}
 	if rc.Chars > longChars {
@@ -860,8 +947,8 @@ func inboxFlags(rc *Received, full string) []Flag {
 func outboxFlags(o *graph.Request) []Flag {
 	var f []Flag
 	raw, _ := json.Marshal(o.Payload)
-	payload := string(raw)
-	if o.Secret || secretLike.MatchString(payload) {
+	payload := plain(string(raw))
+	if o.Secret || graph.LooksSecret(payload) {
 		f = append(f, Flag{Code: "sending-secret", Level: "warn", Text: "This would send something that looks like a password, key or token to " + o.Service + "."})
 	}
 	if n := len(emailLike.FindAllString(payload, -1)); n > 0 {

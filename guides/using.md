@@ -68,7 +68,8 @@ their data stay there. What a turn is given is read in that cloud.
 Claude Code can do the same. At claude.ai/code/routines, save a task with ytre's connector and no other, with a text such
 as: "ytre starts this task for a conversation. The messages come next. Until the first one, answer only: ready." Turn its
 schedule off. Then give the link to it under **Claude Code in the cloud** and turn that on. ytre asks you, in
-**Activity**, before each new conversation there, and waits nearly five minutes for your answer.
+**Activity**, before each new conversation there, and waits nearly five minutes for your answer. **Always allow…**
+holds for the app that asked, and no other.
 
 In ChatGPT, the app's **Permissions** decide what Codex may use in the cloud, where nobody is there to approve. It
 refuses what it would ask about.
