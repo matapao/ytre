@@ -361,20 +361,7 @@ func TestNobodyRefusedAndInvalid(t *testing.T) {
 		{Op: "serve"},
 		{Op: "hello", Token: "nobody/x"},
 	} {
-		pg := &page{t: t}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		c, res, err := websocket.Dial(ctx, h.url, &websocket.DialOptions{Subprotocols: []string{Protocol}})
-		cancel()
-		if res != nil && res.Body != nil {
-			_ = res.Body.Close()
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = c.CloseNow() })
-		pg.c = c
-		pg.write(first, nil)
-		if _, _, err := c.Read(context.Background()); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		if _, _, err := h.dial(t, first).Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 			t.Fatalf("%+v: %v", first, err)
 		}
 	}
@@ -659,8 +646,8 @@ func TestDeclareAndForget(t *testing.T) {
 	}
 }
 
-// quiet is a page that says hello and then reads nothing more, as one asleep.
-func (h *host) quiet(t *testing.T, token string) *websocket.Conn {
+// dial is a page that says first and reads nothing yet.
+func (h *host) dial(t *testing.T, first head) *websocket.Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -672,10 +659,17 @@ func (h *host) quiet(t *testing.T, token string) *websocket.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.CloseNow() })
-	if err := c.Write(ctx, websocket.MessageBinary, encode(head{Op: "hello", Token: token}, nil)); err != nil {
+	if err := c.Write(ctx, websocket.MessageBinary, encode(first, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.Read(ctx); err != nil {
+	return c
+}
+
+// quiet is a page that reads its welcome and nothing more, as one asleep.
+func (h *host) quiet(t *testing.T, token string) *websocket.Conn {
+	t.Helper()
+	c := h.dial(t, head{Op: "hello", Token: token})
+	if _, _, err := c.Read(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return c
@@ -702,6 +696,30 @@ func TestForgetWaitsForNoPage(t *testing.T) {
 		if code := websocket.CloseStatus(err); code != websocket.StatusNormalClosure {
 			t.Fatalf("closed with %d: %v", code, err)
 		}
+	}
+}
+
+// What one app's pages leave unacknowledged ends their own sessions, and no
+// other app's.
+func TestUnackedPerApp(t *testing.T) {
+	h := newHost(t)
+	notes, full, beside := h.open(t, "notes/a"), h.open(t, "other/a"), h.open(t, "other/b")
+	h.pages.mu.Lock()
+	s := h.pages.byID[full.session]
+	h.pages.mu.Unlock()
+	s.mu.Lock()
+	s.holdLocked(maxAppUnacked)
+	s.mu.Unlock()
+	if got := notes.serve("add"); got != "add" {
+		t.Fatalf("serving %q", got)
+	}
+	beside.send(head{Op: "serve"}, nil)
+	if !beside.gone() {
+		t.Fatal("one app's pages may keep more than its share")
+	}
+	h.pages.Forget("other")
+	if !full.gone() || s.app.unacked.Load() != 0 {
+		t.Fatalf("%d bytes still counted for an app that is gone", s.app.unacked.Load())
 	}
 }
 

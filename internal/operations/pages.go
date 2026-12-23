@@ -78,7 +78,8 @@ const (
 	sealSize       = 16        // what sealing adds to a body
 	maxUnacked     = 1024      // numbered messages waiting to be acknowledged
 	maxUnackedSize = 16 << 20  // and their bytes
-	maxAllUnacked  = 256 << 20 // and those of every session together
+	maxAppUnacked  = 256 << 20 // and those of one app's sessions together
+	maxAllUnacked  = 512 << 20 // and of every session
 	chunk          = 64 << 10  // stream bytes in one message
 	window         = 256 << 10
 	maxSessions    = 256
@@ -117,11 +118,14 @@ type Pages struct {
 	takeWait time.Duration // a page that doesn't take an offer is passed over
 }
 
+// appOps is an app as it is installed now. Its sessions keep theirs, so one
+// that ends after the app was replaced counts for nothing in the new one's limits.
 type appOps struct {
 	id       string
 	ops      map[string]*Operation
 	declared []byte // the tools, as the pages get them
 	sessions int
+	unacked  atomic.Int64 // bytes its sessions keep until acknowledged
 }
 
 // New serves pages. state is the app's current state event, which a page
@@ -266,6 +270,7 @@ type unacked struct {
 // session is one page's, across its connections.
 type session struct {
 	p   *Pages
+	app *appOps
 	id  string
 	who Identity
 
@@ -374,7 +379,7 @@ func (p *Pages) session(id string, who Identity) (*session, error) {
 	if len(p.byID) >= maxSessions || a.sessions >= appSessions {
 		return nil, errors.New("too many connections")
 	}
-	s := &session{p: p, id: newSecret(), who: who, wake: make(chan struct{}, 1), calls: map[string]*pageCall{},
+	s := &session{p: p, app: a, id: newSecret(), who: who, wake: make(chan struct{}, 1), calls: map[string]*pageCall{},
 		offers: map[string]*offer{}, streams: map[string]*inbound{}, credit: map[string]*outbound{}, done: make(chan struct{})}
 	p.byID[s.id] = s
 	a.sessions++
@@ -429,12 +434,19 @@ func (s *session) ackLocked(n uint64) {
 		freed += len(s.out[drop].b)
 		drop++
 	}
-	s.outSize -= freed
+	s.holdLocked(-freed)
 	clear(s.out[:drop]) // the array behind it lives on
 	s.out = s.out[drop:]
 	s.written = max(0, s.written-drop)
-	s.p.unacked.Add(-int64(freed))
 	s.acked = max(s.acked, n)
+}
+
+// holdLocked counts n more bytes that the session keeps, or fewer, and says
+// whether it, its app's sessions or all of them together keep too many.
+func (s *session) holdLocked(n int) (over bool) {
+	s.outSize += n
+	app, all := s.app.unacked.Add(int64(n)), s.p.unacked.Add(int64(n))
+	return s.outSize > maxUnackedSize || app > maxAppUnacked || all > maxAllUnacked
 }
 
 // send queues a numbered message. A page that leaves too much unacknowledged
@@ -449,9 +461,7 @@ func (s *session) send(h head, body []byte) {
 	h.N = s.sent
 	b := encode(h, body)
 	s.out = append(s.out, unacked{n: h.N, b: b})
-	s.outSize += len(b)
-	all := s.p.unacked.Add(int64(len(b)))
-	over := len(s.out) > maxUnacked || s.outSize > maxUnackedSize || all > maxAllUnacked
+	over := s.holdLocked(len(b)) || len(s.out) > maxUnacked
 	s.ringLocked()
 	s.mu.Unlock()
 	if over {
@@ -611,14 +621,12 @@ func (s *session) end() {
 		o.fail()
 	}
 	s.serving = nil
-	s.p.unacked.Add(-int64(s.outSize))
-	s.out, s.outSize = nil, 0
+	s.holdLocked(-s.outSize)
+	s.out = nil
 	s.mu.Unlock()
 	s.p.mu.Lock()
 	delete(s.p.byID, s.id)
-	if a := s.p.apps[s.who.App]; a != nil {
-		a.sessions--
-	}
+	s.app.sessions--
 	s.p.mu.Unlock()
 }
 
