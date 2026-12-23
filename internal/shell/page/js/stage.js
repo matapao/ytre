@@ -2,7 +2,7 @@
 // side with thin lines between, which drag. Browser tabs keep their own
 // navigation. Installed windows share navigation across all panes.
 import { requireHomeWorker, soon } from "./api.js";
-import { byId as $, h, icon, reloadFrame } from "./dom.js";
+import { byId as $, h, icon, putFrames, reloadFrame } from "./dom.js";
 import { starterPreview } from "./creator.js";
 import { icons } from "./icons.js";
 import { CREATOR, MIN_SHARE, arrange, isWebView, makeOf, roomPage, viewOf } from "./layout.js";
@@ -120,7 +120,7 @@ function launchPage(status, app, origin, failed, room) {
             clearTimeout(timer);
             opening = false;
             app.src = room ? origin + "/#" + new URLSearchParams({ room: room.href, home: location.origin }) : origin + "/.webapps/launch";
-            status.replaceWith(app);
+            putFrames(app, () => status.replaceWith(app));
         }
         if (message === "webapps:renew" && !opening && app.isConnected) {
             helper.contentWindow?.location.replace(source);
@@ -147,7 +147,7 @@ async function openOnDevice(slot, frame, room) {
             // Its own copy meanwhile. If the computer answers after all, and nobody has used the copy, it opens as it does there.
             const copy = frame.cloneNode();
             copy.src = kept;
-            status.replaceWith(copy);
+            putFrames(copy, () => status.replaceWith(copy));
             early = copy;
         }, 4000);
     try {
@@ -158,7 +158,7 @@ async function openOnDevice(slot, frame, room) {
         });
         if (early) {
             if (early.isConnected && document.activeElement !== early && response.type === "opaque")
-                early.replaceWith(frame);
+                putFrames(frame, () => early?.replaceWith(frame));
             return;
         }
         if (response.type === "opaque" || response.status === 204) {
@@ -171,7 +171,7 @@ async function openOnDevice(slot, frame, room) {
             else if (room)
                 failed();
             else
-                status.replaceWith(frame);
+                putFrames(frame, () => status.replaceWith(frame));
             return;
         }
         // A gateway answers for a computer that is away.
@@ -186,7 +186,7 @@ async function openOnDevice(slot, frame, room) {
             return;
         if (kept && status.isConnected) {
             frame.src = kept;
-            status.replaceWith(frame);
+            putFrames(frame, () => status.replaceWith(frame));
             return;
         }
     }
@@ -368,7 +368,7 @@ export function setupStage(o) {
                 slot.append(frame);
         }
         slots.set(key, slot);
-        stage.append(slot);
+        putFrames(slot, (pane) => stage.append(pane));
         return slot;
     }
     function place(sizes) {

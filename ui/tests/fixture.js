@@ -1,4 +1,5 @@
 // Loaded in place of the shell module. Run through interface.mjs.
+import { checkFrames } from "/frames.js";
 const [locale, role] = location.search.slice(1).split("&");
 // Keep load pending until both cross-origin renderers have finished. The
 // parent's virtual clock can otherwise advance past their messages.
@@ -49,6 +50,7 @@ const { actionFields } = await import("/shell/js/work.js");
 const query = (selector) => document.querySelector(selector);
 function check(ok, why) {
   if (!ok) throw new Error(why);
+  checkFrames();
 }
 
 // A request is decided only once it has been there for half a second. The page's clock moves on instead of waiting.
@@ -75,7 +77,7 @@ async function browser(work) {
 
 async function until(condition, why) {
   for (let i = 0; i < 100; i++) {
-    if (condition()) return;
+    if (condition()) return check(true);
     await nextTask();
   }
   throw new Error(why);
@@ -114,6 +116,7 @@ let edit = false;
 let pageBuild; // of the page the shell serves
 let offlineApp = role === "seat-pwa";
 let awayApp = false;
+let answeredApp; // how the computer answers for an app instead, if it does
 const app = (id, installation) => ({ id, installation, build: "original", name: id.toUpperCase(), url: "/frame?" + installation });
 let apps = [app("a", "first"), app("b", "second")];
 if (role === "seat-pwa") apps[1].url = location.origin + "/.webapps/open/b";
@@ -163,7 +166,7 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
     check(!headers?.Authorization && signal && path.startsWith(location.origin + "/"), "unsafe app connection check, or one without a limit");
     if (offlineApp) throw new TypeError("connection failed");
     if (awayApp) return new Response("", { status: 503 }); // a gateway, for a computer that is away
-    return new Response(null, { status: 204 });
+    return answeredApp ?? new Response(null, { status: 204 });
   }
   if (path.startsWith("/shell/setup?")) return json({}, 404); // this computer's network is its system's
   if (lost && path.startsWith(lost)) return new Promise((_, fail) => signal?.addEventListener("abort", () => fail(new DOMException("aborted", "AbortError"))));
@@ -2486,9 +2489,32 @@ async function pairedWindow() {
   await until(() => query('.app-frame[data-app="b"]'), "a kept app did not open while a gateway said its computer was away");
   check(query(".app-frame").src === location.origin + "/apps/b/", "a kept app opened from elsewhere");
   awayApp = false;
+  const home = async () => {
+    await wentBack(() => history.back());
+    await until(() => !query("#home").hidden, "did not return from the app");
+  };
+  await home();
+  // Its copy opens after four seconds without an answer, and gives way to the app when the computer answers.
+  const { setTimeout } = window;
+  window.setTimeout = (run, ms, ...rest) => setTimeout(run, ms === 4000 ? 0 : ms, ...rest);
+  let answer;
+  answeredApp = new Promise((done) => { answer = done; });
+  query('[data-app="b"]').click();
+  await until(() => query('.app-frame[data-app="b"]')?.src === location.origin + "/apps/b/", "a kept app waited for a slow computer");
+  window.setTimeout = setTimeout;
+  answer(Object.defineProperty(new Response(null), "type", { value: "opaque" }));
+  await until(() => query('.app-frame[data-app="b"]').src === apps[1].url, "the copy stayed when the computer answered");
   localStorage.removeItem("webapps-kept");
-  await wentBack(() => history.back());
-  await until(() => !query("#home").hidden, "did not return from the kept app");
+  await home();
+  // An app at an address of its own opens once the page beside it, which the device doesn't show, says it can.
+  answeredApp = new Response(null, { status: 204, headers: { "X-WebApps-Page": location.origin } });
+  query('[data-app="b"]').click();
+  await until(() => query("iframe[data-page][hidden]"), "nothing opens an app at its own address");
+  check(query(".app-opening") && !query(".app-frame"), "the app was shown before it could open");
+  window.dispatchEvent(new MessageEvent("message", { data: "webapps:opened", origin: location.origin, source: query("iframe[data-page]").contentWindow }));
+  check(query('.app-frame[data-app="b"]').src === location.origin + "/.webapps/launch" && !query(".app-opening"), "the app did not open at its own address");
+  answeredApp = undefined;
+  await home();
   location.hash = "split=rows&p=a,b";
   await until(() => document.querySelectorAll(".app-frame").length === 2, "no device split");
   edge.click();

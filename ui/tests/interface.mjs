@@ -20,6 +20,7 @@ const served = async (file) => (await readFile(new URL(file, page), "utf8"))
   .replaceAll("@NAME@", identity.name).replaceAll("@PROGRAM@", identity.program).replaceAll("@SITE@", "example.com").replaceAll("@PRIVACY@", "example.com/privacy");
 const html = await served("index.html");
 const setup = (await served("setup.html")).replace("/shell/js/setup-page.js", "/setup-fixture.js");
+const kept = (await served("kept.html")).replace("/shell/js/kept.js", "/kept-fixture.js");
 
 test("the installed shell can draw behind the status bar", async () => {
   const manifest = JSON.parse(await readFile(new URL("manifest.json", page), "utf8"));
@@ -51,6 +52,8 @@ test("device access, approvals, connectors, offers and installation changes in t
     ["/fixture.js", ["text/javascript", await readFile(new URL("fixture.js", import.meta.url))]],
     ["/steer-fixture.js", ["text/javascript", await readFile(new URL("steer-fixture.js", import.meta.url))]],
     ["/setup-fixture.js", ["text/javascript", await readFile(new URL("setup-fixture.js", import.meta.url))]],
+    ["/kept-fixture.js", ["text/javascript", await readFile(new URL("kept-fixture.js", import.meta.url))]],
+    ["/frames.js", ["text/javascript", await readFile(new URL("frames.js", import.meta.url))]],
     ["/computer.js", ["text/javascript", await readFile(new URL("computer.js", import.meta.url))]],
     ["/shell/icon.svg", ["image/svg+xml", await readFile(new URL("icon.svg", page))]],
     ["/frame", ["text/html", "<!doctype html><title>fixture</title>"]],
@@ -86,7 +89,7 @@ test("device access, approvals, connectors, offers and installation changes in t
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
   const cases = ["en", "nb", "nn", "en&seat", "en&legacy", "en&offline", "en&pwa", "en&seat-pwa", "en&desktop", "en&work", "en&pair", "en&guest", "en&fresh", "nb&fresh",
-    "en&setup", "nb&setup", "en&host", "en&manage", "en&site"];
+    "en&setup", "nb&setup", "en&host", "en&manage", "en&site", "en&kept"];
   if (process.env.CI) cases.push("en&display", "en&steer", "en&mobile");
   // On a machine that never ran it, reading the browser from the disk can take most of a minute. No case is timed on that.
   await t.test("the browser starts", async () => {
@@ -100,7 +103,7 @@ test("device access, approvals, connectors, offers and installation changes in t
   for (const lang of cases) {
     await t.test(lang, async () => {
       const script = lang === "en&guest" ? "guest-view.js" : /&(host|manage|site)$/.test(lang) ? "setup-fixture.js" : "fixture.js";
-      files.set("/", ["text/html", lang.endsWith("&setup") ? setup : html.replace("/shell/js/shell.js", "/" + script)]);
+      files.set("/", ["text/html", lang.endsWith("&setup") ? setup : lang.endsWith("&kept") ? kept : html.replace("/shell/js/shell.js", "/" + script)]);
       // Headless Chrome has no cutout. Give the installed phone profile a 48px status area.
       const pwa = lang === "en&pwa" || lang === "en&seat-pwa";
       files.set("/shell/shell.css", ["text/css", pwa ? css.replaceAll("env(safe-area-inset-top)", "48px") : css]);
