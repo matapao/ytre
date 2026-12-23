@@ -8,12 +8,14 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -84,7 +86,7 @@ func TestDeleteSelectorsSurviveDiscovery(t *testing.T) {
 	      "type":"object","properties":{"selector":{"type":"string"},"body":{"type":"string"}},"required":["selector"]
 	    }}}}}
 	}}}`
-	ops, err := fromOpenAPI(doc)
+	ops, _, err := fromOpenAPI(doc)
 	if err != nil || len(ops) != 1 {
 		t.Fatal(ops, err)
 	}
@@ -117,14 +119,14 @@ func TestDeleteSelectorsSurviveDiscovery(t *testing.T) {
 		}
 		args[name] = v
 	}
-	if _, err := fromOpenAPI(strings.ReplaceAll(doc, "selector", "batch")); err == nil {
+	if _, _, err := fromOpenAPI(strings.ReplaceAll(doc, "selector", "batch")); err == nil {
 		t.Fatal("ambiguous query and body selector accepted")
 	}
-	if _, err := fromOpenAPI(strings.ReplaceAll(doc, "selector", "folder")); err == nil {
+	if _, _, err := fromOpenAPI(strings.ReplaceAll(doc, "selector", "folder")); err == nil {
 		t.Fatal("ambiguous path and body selector accepted")
 	}
 	bodyOnly := strings.ReplaceAll(doc, `"selector":{"type":"string"},`, "")
-	ops, err = fromOpenAPI(strings.ReplaceAll(bodyOnly, "selector", "body"))
+	ops, _, err = fromOpenAPI(strings.ReplaceAll(bodyOnly, "selector", "body"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,13 +136,89 @@ func TestDeleteSelectorsSurviveDiscovery(t *testing.T) {
 	}
 }
 
+// A description's operations are all found, through its references to its own
+// components, or named with why they aren't.
+func TestDescriptionIsTakenWholeOrNamed(t *testing.T) {
+	const doc = `{
+	  "components":{
+	    "schemas":{"order":{"type":"object","properties":{"item":{"type":"string"}},"required":["item"]}},
+	    "parameters":{"shop":{"in":"path","name":"shop","required":true,"schema":{"type":"string"}},
+	      "limit":{"in":"query","name":"limit","schema":{"type":"integer"}},
+	      "alias":{"$ref":"#/components/parameters/limit"},"loop":{"$ref":"#/components/parameters/loop"}},
+	    "requestBodies":{"order":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/order"}}}}},
+	    "responses":{"order":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/order"}}}}}},
+	  "paths":{
+	    "/{shop}/orders":{
+	      "parameters":[{"$ref":"#/components/parameters/shop"}],
+	      "get":{"operationId":"list","parameters":[{"$ref":"#/components/parameters/alias"},{"in":"header","name":"Authorization","required":true}]},
+	      "post":{"operationId":"order","requestBody":{"$ref":"#/components/requestBodies/order"},"responses":{"200":{"$ref":"#/components/responses/order"}}},
+	      "options":{"operationId":"ask"}},
+	    "/files":{
+	      "post":{"operationId":"upload","requestBody":{"content":{"multipart/form-data":{"schema":{"type":"object"}}}}},
+	      "get":{"operationId":"files","parameters":[{"in":"header","name":"X-Tenant","required":true}]},
+	      "put":{"operationId":"swap","parameters":[{"in":"formData","name":"file"}]},
+	      "delete":{"operationId":"clear","parameters":"none"}},
+	    "/far":{
+	      "get":{"operationId":"far","parameters":[{"$ref":"other.json#/limit"}]},
+	      "post":{"operationId":"loop","parameters":[{"$ref":"#/components/parameters/loop"}]}},
+	    "/moved":{"$ref":"moved.json"}
+	  }}`
+	found, left, err := fromOpenAPI(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := httpConn{base: "https://example.invalid"}
+	for name, want := range map[string]struct{ args, sent string }{
+		"list":  {`{"shop":"a","limit":3}`, "GET https://example.invalid/a/orders?limit=3 <nil>"},
+		"order": {`{"shop":"a","item":"tea"}`, `POST https://example.invalid/a/orders {"item":"tea"}`},
+	} {
+		i := slices.IndexFunc(found, func(d Discovered) bool { return d.Name == name })
+		if i < 0 {
+			t.Errorf("%s isn't found", name)
+			continue
+		}
+		var args map[string]any
+		if err := jsonutil.Decode([]byte(want.args), &args); err != nil {
+			t.Fatal(err)
+		}
+		p, err := h.Plan(found[i].Node.Behind.Call, args)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if sent := fmt.Sprint(p.Payload["method"], " ", p.Payload["url"], " ", p.Payload["body"]); sent != want.sent {
+			t.Errorf("%s is sent as %s, not %s", name, sent, want.sent)
+		}
+		if (found[i].Node.OutputSchema != nil) != (name == "order") {
+			t.Errorf("%s: output schema %v", name, found[i].Node.OutputSchema)
+		}
+	}
+	if len(found) != 2 {
+		t.Errorf("%d operations found", len(found))
+	}
+	said := strings.Join(left, "\n")
+	for _, want := range []string{"ask (OPTIONS /{shop}/orders): ", "upload (POST /files): its body is multipart/form-data", "files (GET /files): it needs the header X-Tenant",
+		"swap (PUT /files): ", "clear (DELETE /files): ", "far (GET /far): ", "loop (POST /far): ", "/moved: "} {
+		if !strings.Contains(said, want) {
+			t.Errorf("%q isn't said to be left out:\n%s", want, said)
+		}
+	}
+	if len(left) != 8 {
+		t.Errorf("%d left out", len(left))
+	}
+	out := &Outcome{Data: map[string]any{"tools": []*mcp.Tool{nil, {Name: "a"}, {Title: "b"}}}}
+	if found, err := (&mcpConn{}).Tools(nil, out); err != nil || len(found) != 1 || len(out.LeftOut) != 2 {
+		t.Error("an MCP server's tools", found, out.LeftOut, err)
+	}
+}
+
 func TestSchemaExpansionIsBounded(t *testing.T) {
 	var params []string
 	for i := range 160 {
 		params = append(params, fmt.Sprintf(`{"in":"query","name":"x%d","schema":{"$ref":"#/components/schemas/field"}}`, i))
 	}
 	doc := fmt.Sprintf(`{"components":{"schemas":{"field":{"type":"string","description":%q}}},"paths":{"/":{"get":{"parameters":[%s]}}}}`, strings.Repeat("a", 128<<10), strings.Join(params, ","))
-	if _, err := fromOpenAPI(doc); err == nil || !strings.Contains(err.Error(), "schema expansion") {
+	if _, _, err := fromOpenAPI(doc); err == nil || !strings.Contains(err.Error(), "schema expansion") {
 		t.Fatal("repeated schema expansion was not bounded", err)
 	}
 }
@@ -499,7 +577,7 @@ func TestOptionalOpenAPIBody(t *testing.T) {
 	    "type":"object","properties":{"key":{"type":"string"},"value":{"type":"string"}},"required":["key"]
 	  }}}}}
 	}}}`
-	ops, err := fromOpenAPI(doc)
+	ops, _, err := fromOpenAPI(doc)
 	if err != nil || len(ops) != 1 {
 		t.Fatal(ops, err)
 	}

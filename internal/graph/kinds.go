@@ -455,7 +455,9 @@ func refusal(raw []byte, moved string) string {
 }
 
 func (h *httpConn) Tools(_ json.RawMessage, out *Outcome) ([]Discovered, error) {
-	return fromOpenAPI(out.Text)
+	found, left, err := fromOpenAPI(out.Text)
+	out.LeftOut = left
+	return found, err
 }
 
 // ------------------------------------------------------------------- mcp ---
@@ -694,6 +696,7 @@ func (m *mcpConn) Tools(_ json.RawMessage, out *Outcome) ([]Discovered, error) {
 	found := make([]Discovered, 0, len(list))
 	for _, t := range list {
 		if t == nil || t.Name == "" {
+			out.LeftOut = append(out.LeftOut, "a tool without a name")
 			continue
 		}
 		ann := map[string]any{}

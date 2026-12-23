@@ -28,9 +28,10 @@ import (
 
 // Outcome is what came back from a request.
 type Outcome struct {
-	Text       string // what the caller reads
-	Data       any    // structured result, when there is one
-	TextIsData bool   // the complete JSON is already present in Text
+	Text       string   // what the caller reads
+	Data       any      // structured result, when there is one
+	TextIsData bool     // the complete JSON is already present in Text
+	LeftOut    []string // a discovery's: what it found and can't offer, each with why, once Found has read it
 }
 
 // Request binds a display copy to an immutable wire payload. Settings and
