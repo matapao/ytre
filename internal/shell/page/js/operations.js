@@ -40,7 +40,7 @@ var __asyncValues = (this && this.__asyncValues) || function (o) {
 };
 var _a;
 var _b, _c;
-var _Link_instances, _Link_token, _Link_WS, _Link_ws, _Link_session, _Link_sent, _Link_got, _Link_acked, _Link_out, _Link_outSize, _Link_open, _Link_ackTimer, _Link_retry, _Link_tries, _Link_write, _Link_fault, _Link_connect, _Link_heard, _Link_ack, _Link_drop, _Link_lost, _Credit_wake, _Incoming_chunks, _Incoming_ended, _Incoming_wake, _Incoming_read, _Incoming_told, _Seal_instances, _Seal_key, _Seal_n, _Seal_algorithm;
+var _Link_instances, _Link_token, _Link_WS, _Link_ws, _Link_session, _Link_sent, _Link_got, _Link_acked, _Link_out, _Link_outSize, _Link_open, _Link_ackTimer, _Link_retry, _Link_tries, _Link_put, _Link_write, _Link_fault, _Link_connect, _Link_heard, _Link_ack, _Link_drop, _Link_lost, _Credit_wake, _Incoming_chunks, _Incoming_ended, _Incoming_wake, _Incoming_read, _Incoming_told, _Seal_instances, _Seal_key, _Seal_n, _Seal_algorithm;
 import { encapsulate, PUBLIC, pair } from "./mlkem.js";
 import { PageStream, wrappedPage } from "./rooms.js";
 const wrapped = wrappedPage();
@@ -518,11 +518,12 @@ class Link {
             throw fail("unavailable", "The connection to the app's operations ended.");
         if (__classPrivateFieldGet(this, _Link_out, "f").length >= MAX_UNACKED || __classPrivateFieldGet(this, _Link_outSize, "f") > MAX_UNACKED_SIZE)
             throw fail("busy", "Too many messages are waiting.");
-        const b = frame(Object.assign(Object.assign({}, h), { n: __classPrivateFieldSet(this, _Link_sent, (_a = __classPrivateFieldGet(this, _Link_sent, "f"), ++_a), "f") }), body);
-        __classPrivateFieldGet(this, _Link_out, "f").push({ n: __classPrivateFieldGet(this, _Link_sent, "f"), b });
-        __classPrivateFieldSet(this, _Link_outSize, __classPrivateFieldGet(this, _Link_outSize, "f") + b.length, "f");
+        const k = { n: __classPrivateFieldSet(this, _Link_sent, (_a = __classPrivateFieldGet(this, _Link_sent, "f"), ++_a), "f"), b: frame(Object.assign(Object.assign({}, h), { n: __classPrivateFieldGet(this, _Link_sent, "f") }), body) };
+        __classPrivateFieldGet(this, _Link_out, "f").push(k);
+        __classPrivateFieldSet(this, _Link_outSize, __classPrivateFieldGet(this, _Link_outSize, "f") + k.b.length, "f");
         if (__classPrivateFieldGet(this, _Link_open, "f"))
-            __classPrivateFieldGet(this, _Link_instances, "m", _Link_write).call(this, b);
+            __classPrivateFieldGet(this, _Link_instances, "m", _Link_put).call(this, k);
+        return k;
     }
     end(e) {
         if (this.ended)
@@ -538,7 +539,10 @@ class Link {
         this.stopped(e);
     }
 }
-_Link_token = new WeakMap(), _Link_WS = new WeakMap(), _Link_ws = new WeakMap(), _Link_session = new WeakMap(), _Link_sent = new WeakMap(), _Link_got = new WeakMap(), _Link_acked = new WeakMap(), _Link_out = new WeakMap(), _Link_outSize = new WeakMap(), _Link_open = new WeakMap(), _Link_ackTimer = new WeakMap(), _Link_retry = new WeakMap(), _Link_tries = new WeakMap(), _Link_instances = new WeakSet(), _Link_write = function _Link_write(b) {
+_Link_token = new WeakMap(), _Link_WS = new WeakMap(), _Link_ws = new WeakMap(), _Link_session = new WeakMap(), _Link_sent = new WeakMap(), _Link_got = new WeakMap(), _Link_acked = new WeakMap(), _Link_out = new WeakMap(), _Link_outSize = new WeakMap(), _Link_open = new WeakMap(), _Link_ackTimer = new WeakMap(), _Link_retry = new WeakMap(), _Link_tries = new WeakMap(), _Link_instances = new WeakSet(), _Link_put = function _Link_put(k) {
+    k.went = true;
+    __classPrivateFieldGet(this, _Link_instances, "m", _Link_write).call(this, k.b);
+}, _Link_write = function _Link_write(b) {
     var _a, _b;
     try {
         (_a = __classPrivateFieldGet(this, _Link_ws, "f")) === null || _a === void 0 ? void 0 : _a.send(b);
@@ -599,7 +603,7 @@ _Link_token = new WeakMap(), _Link_WS = new WeakMap(), _Link_ws = new WeakMap(),
             __classPrivateFieldSet(this, _Link_tries, 0, "f");
             __classPrivateFieldGet(this, _Link_instances, "m", _Link_drop).call(this, h.got);
             for (const k of __classPrivateFieldGet(this, _Link_out, "f"))
-                __classPrivateFieldGet(this, _Link_instances, "m", _Link_write).call(this, k.b);
+                __classPrivateFieldGet(this, _Link_instances, "m", _Link_put).call(this, k);
         }
         this.started(fresh);
         return;
@@ -990,14 +994,14 @@ function stopped(e) {
     declared = waiting();
 }
 // started: a connection is open. A new session knows nothing of the old
-// one's calls, so they are lost, and the page says again what it serves
-// and follows.
+// one's calls: those whose request no page can have are made again, the others
+// are lost. The page says again what it serves and follows.
 function started(fresh) {
     if (!fresh)
         return;
     const lost = fail("lost", "The connection was lost: whether the call was carried out is unknown.");
     for (const [id, p] of calls)
-        if (p.known)
+        if (p.again && !p.again())
             giveUp(id, lost);
     for (const id of [...runs.keys()])
         drop(id, lost);
@@ -1226,13 +1230,13 @@ export async function call(name, args = {}, o = {}) {
             }
         };
         if (mine && kem) {
-            const { own, key: sent } = mine, { open } = kem;
+            const { own, key: ours } = mine, { open } = kem;
             p.taken = async (key) => {
                 delete p.taken; // one page takes a call, once
                 try {
                     if (key) {
                         const theirs = fromBase64url(key);
-                        p.seals = await seals(own, theirs, await open(theirs.slice(POINT)), k.tool.name, sent, key);
+                        p.seals = await seals(own, theirs, await open(theirs.slice(POINT)), k.tool.name, ours, key);
                     }
                     const request = p.seals ? await p.seals.request.seal(body) : body;
                     if (!calls.has(id))
@@ -1245,7 +1249,14 @@ export async function call(name, args = {}, o = {}) {
                 }
             };
         }
-        link().send(Object.assign(Object.assign(Object.assign({ op: "call", id, name: k.tool.name, version: VERSION }, (deadline ? { deadline } : {})), (streams.length ? { streams } : {})), (mine ? { key: mine.key } : {})), mine ? undefined : body);
+        const send = () => link().send(Object.assign(Object.assign(Object.assign({ op: "call", id, name: k.tool.name, version: VERSION }, (deadline ? { deadline } : {})), (streams.length ? { streams } : {})), (mine ? { key: mine.key } : {})), mine ? undefined : body);
+        let sent = send();
+        p.again = () => {
+            if (mine ? !p.taken : sent.went || o.input)
+                return false; // its request goes once a page took it, or with it
+            sent = send();
+            return true;
+        };
         if (!mine)
             begin();
     };

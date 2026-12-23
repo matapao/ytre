@@ -10,7 +10,7 @@ package operations
 // session and how many it got. Every other message but ack is numbered with
 // n, from 1 in each direction. Each side keeps what it sent until the other
 // acknowledges it, so a connection that comes back within the grace resumes
-// where it was; a session that is away longer ends, and its calls are lost.
+// where it was; a session that is away longer ends, and its calls with it.
 //
 // A page says which of its app's operations it holds (serve, the whole
 // list). A call to one is offered to the page that said so last; a page

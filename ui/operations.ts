@@ -457,6 +457,13 @@ function rawMember(text: string, key: string): string | undefined {
 /** A WebSocket class: the page's own, or one in its place. */
 export type WebSocketClass = new (url: string, protocols?: string | string[]) => WebSocket;
 
+/** A numbered message, kept until the host acknowledges it. */
+interface Kept {
+  n: number;
+  b: Uint8Array<ArrayBuffer>;
+  went?: boolean; // out on a connection, whether or not it arrived
+}
+
 // Link is the page's connection to its app's operations. It numbers what
 // it sends, keeps it until the host acknowledges it and sends it again on
 // the next connection; one that comes back within a minute resumes the
@@ -469,7 +476,7 @@ class Link {
   #sent = 0;
   #got = 0;
   #acked = 0;
-  #out: { n: number; b: Uint8Array<ArrayBuffer> }[] = [];
+  #out: Kept[] = [];
   #outSize = 0;
   #open = false;
   #ackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -490,13 +497,19 @@ class Link {
     this.#connect();
   }
 
-  send(h: Head, body?: Uint8Array): void {
+  send(h: Head, body?: Uint8Array): Kept {
     if (this.ended) throw fail("unavailable", "The connection to the app's operations ended.");
     if (this.#out.length >= MAX_UNACKED || this.#outSize > MAX_UNACKED_SIZE) throw fail("busy", "Too many messages are waiting.");
-    const b = frame({ ...h, n: ++this.#sent }, body);
-    this.#out.push({ n: this.#sent, b });
-    this.#outSize += b.length;
-    if (this.#open) this.#write(b);
+    const k: Kept = { n: ++this.#sent, b: frame({ ...h, n: this.#sent }, body) };
+    this.#out.push(k);
+    this.#outSize += k.b.length;
+    if (this.#open) this.#put(k);
+    return k;
+  }
+
+  #put(k: Kept): void {
+    k.went = true;
+    this.#write(k.b);
   }
 
   end(e: OperationError): void {
@@ -567,7 +580,7 @@ class Link {
       } else {
         this.#tries = 0;
         this.#drop(h.got);
-        for (const k of this.#out) this.#write(k.b);
+        for (const k of this.#out) this.#put(k);
       }
       this.started(fresh);
       return;
@@ -860,6 +873,7 @@ export interface StateEvent {
 
 interface Pending extends Waiting<unknown> {
   known?: Known; // once the call is made
+  again?: () => boolean; // makes it again, unless a page can have its request
   credit?: Credit; // the input stream's
   output?: Incoming;
   done?: Promise<void>; // the output's consumer
@@ -979,12 +993,12 @@ function stopped(e: OperationError): void {
 }
 
 // started: a connection is open. A new session knows nothing of the old
-// one's calls, so they are lost, and the page says again what it serves
-// and follows.
+// one's calls: those whose request no page can have are made again, the others
+// are lost. The page says again what it serves and follows.
 function started(fresh: boolean): void {
   if (!fresh) return;
   const lost = fail("lost", "The connection was lost: whether the call was carried out is unknown.");
-  for (const [id, p] of calls) if (p.known) giveUp(id, lost);
+  for (const [id, p] of calls) if (p.again && !p.again()) giveUp(id, lost);
   for (const id of [...runs.keys()]) drop(id, lost);
   if (handlers.size) sendServe();
   if (following) current?.send({ op: "follow" });
@@ -1160,13 +1174,13 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
       }
     };
     if (mine && kem) {
-      const { own, key: sent } = mine, { open } = kem;
+      const { own, key: ours } = mine, { open } = kem;
       p.taken = async key => {
         delete p.taken; // one page takes a call, once
         try {
           if (key) {
             const theirs = fromBase64url(key);
-            p.seals = await seals(own, theirs, await open(theirs.slice(POINT)), k.tool.name, sent, key);
+            p.seals = await seals(own, theirs, await open(theirs.slice(POINT)), k.tool.name, ours, key);
           }
           const request = p.seals ? await p.seals.request.seal(body) : body;
           if (!calls.has(id)) return;
@@ -1177,8 +1191,14 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
         }
       };
     }
-    link().send({ op: "call", id, name: k.tool.name, version: VERSION, ...(deadline ? { deadline } : {}), ...(streams.length ? { streams } : {}),
-      ...(mine ? { key: mine.key } : {}) }, mine ? undefined : body);
+    const send = () => link().send({ op: "call", id, name: k.tool.name, version: VERSION, ...(deadline ? { deadline } : {}),
+      ...(streams.length ? { streams } : {}), ...(mine ? { key: mine.key } : {}) }, mine ? undefined : body);
+    let sent = send();
+    p.again = () => {
+      if (mine ? !p.taken : sent.went || o.input) return false; // its request goes once a page took it, or with it
+      sent = send();
+      return true;
+    };
     if (!mine) begin();
   };
 

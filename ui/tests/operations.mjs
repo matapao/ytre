@@ -413,7 +413,7 @@ test("a page serves an operation: input and output are checked, and a key's resu
   assert.equal(seen.length, 1);
 });
 
-test("a lost connection resumes its session, and a new session loses its calls", async t => {
+test("a lost connection resumes its session, and a new session loses the calls a page took", async t => {
   t.after(end);
   const host = await connect();
   const first = call("demo.copy", {});
@@ -430,24 +430,66 @@ test("a lost connection resumes its session, and a new session loses its calls",
   second.deliver({ n: 3, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({})));
   assert.deepEqual(await first, {});
 
+  // A new session knows neither call. The one no page took is made again.
   const lost = call("demo.copy", {});
-  await second.next("call");
+  await took(second, 4);
+  const kept = call("add", { title: "milk" });
+  const untaken = await second.next("call");
   const third = nextSocket();
   second.gone();
   const s3 = await third;
   await s3.next("hello");
   s3.deliver({ op: "welcome", session: "s2", got: 0 });
   await assert.rejects(lost, e => e.code === "lost");
+  const made = await took(s3, 1);
+  assert.deepEqual({ ...made.h, n: 0 }, { ...untaken.h, n: 0 });
+  s3.deliver({ n: 2, op: "result", id: made.h.id }, await made.peer.seal("answer", answered({ count: 1 })));
+  assert.deepEqual(await kept, { count: 1 });
+});
+
+test("a page that seals nothing makes a call again only if it never left", async t => {
+  const plain = await (async () => {
+    const real = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    Object.defineProperty(globalThis, "crypto", { configurable: true, value: { getRandomValues: a => a } });
+    try {
+      return await import("../../internal/shell/page/js/operations.js?plain");
+    } finally {
+      Object.defineProperty(globalThis, "crypto", real);
+    }
+  })();
+  t.after(plain.end);
+  const opened = nextSocket();
+  plain.use("t0k3n", { WebSocket: Host });
+  const went = plain.call("demo.copy", {});
+  const host = await opened;
+  await host.next("hello");
+  host.deliver({ op: "welcome", session: "s1", got: 0 });
+  host.deliver({ n: 1, op: "declared" }, JSON.stringify(tools));
+  assert.equal(JSON.parse(dec.decode((await host.next("call")).body)).params.name, "demo.copy");
+  const again = nextSocket();
+  host.gone();
+  await settled();
+  const waited = plain.call("add", { title: "milk" });
+  const streams = plain.call("demo.copy", {}, { input: new Uint8Array(3) }); // part of its input is on its way already
+  const second = await again;
+  await second.next("hello");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  await assert.rejects(went, e => e.code === "lost");
+  await assert.rejects(streams, e => e.code === "lost");
+  const made = await second.next("call");
+  assert.equal(JSON.parse(dec.decode(made.body)).params.arguments.title, "milk");
+  second.deliver({ n: 1, op: "result", id: made.h.id }, answered({ count: 1 }));
+  assert.deepEqual(await waited, { count: 1 });
 });
 
 test("what a page can't read ends its session, and it waits longer each time", async t => {
   t.after(end);
   const host = await connect();
   const pending = call("demo.copy", {});
-  await host.next("call");
+  await took(host, 2);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const tooLarge = new Uint8Array((1 << 20) + 17);
-  host.deliver({ n: 2, op: "declared" }, tooLarge);
+  host.deliver({ n: 3, op: "declared" }, tooLarge);
   assert.equal(host.closed?.code, 4000);
   await settled();
   const again = nextSocket();
