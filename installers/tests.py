@@ -60,7 +60,7 @@ WEBAPPS_NAMES = {
 def linux_installer(**values):
     """The Linux installer as build.sh fills it in for webapps.sh, without its payload."""
     template = (ROOT / "installers/linux/installer.sh").read_text(encoding="utf-8")
-    return identity.fill(template, identity.read(WEBAPPS), OPEN="open", CARRIES="", VERSION="1", **values)
+    return identity.fill(template, identity.read(WEBAPPS), CARRIES="", VERSION="1", **values)
 
 
 def names(distribution):

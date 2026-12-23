@@ -14,7 +14,6 @@ NAME="@NAME@"
 PROGRAM="@PROGRAM@"
 WINDOW="@WINDOW@" # the launcher, which opens it
 SCHEME="@SCHEME@"
-OPEN="@OPEN@"
 CARRIES="@CARRIES@" # the app an app's own installer carries, or nothing
 # Whichever installer it is, $NAME is installed in one place, so an installer updates the one already there.
 DIR="$HOME/.local/opt/$PROGRAM"
@@ -78,7 +77,7 @@ desktop_quote() {
 # the launcher's, or the program's of a version before the launcher.
 own_desktop() {
 	[ -f "$DESKTOP" ] && [ ! -L "$DESKTOP" ] || return 1
-	EXPECTED="Exec=$(desktop_quote "$DIR/$WINDOW") $OPEN %u" EARLIER="Exec=$(desktop_quote "$DIR/$PROGRAM") $OPEN %u" awk '
+	EXPECTED="Exec=$(desktop_quote "$DIR/$WINDOW") open %u" EARLIER="Exec=$(desktop_quote "$DIR/$PROGRAM") open %u" awk '
 		{ sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
 		/^\[/ { main = ($0 == "[Desktop Entry]"); sections += main }
 		main && /^Exec[[:space:]]*=/ { commands++; if ($0 == ENVIRON["EXPECTED"] || $0 == ENVIRON["EARLIER"]) matches++ }
@@ -368,7 +367,7 @@ Type=Application
 Version=1.0
 Name=${menu_name:-$NAME}
 Comment=Open your web apps on this computer
-Exec=$(desktop_quote "$DIR/$WINDOW") $OPEN %u
+Exec=$(desktop_quote "$DIR/$WINDOW") open %u
 Icon=$DIR/icon.png
 Terminal=false
 Categories=Utility;

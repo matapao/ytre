@@ -1,16 +1,16 @@
 -- The droplet sends launches, .webapp files and its links to the launcher in it.
 on run
-	helper("@OPEN@")
+	helper("open")
 end run
 
 on open things
 	repeat with f in things
-		helper("@OPEN@ " & quoted form of POSIX path of f)
+		helper("open " & quoted form of POSIX path of f)
 	end repeat
 end open
 
 on open location address
-	helper("@OPEN@ " & quoted form of address)
+	helper("open " & quoted form of address)
 end open location
 
 on helper(args)

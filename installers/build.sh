@@ -45,13 +45,13 @@ TARGETS=("$@")
 [ ${#TARGETS[@]} -gt 0 ] || TARGETS=(macos windows linux)
 
 # What is installed is the distribution, whichever installer it is: its name, its bundle, its folder and its menu entries
-# are the same, so an installer updates the one already there. Its icon opens it (OPEN); an app's installer
-# opens the app in it once installed (FIRST). CARRIES says in the installers' words what it carries.
+# are the same, so an installer updates the one already there. Its icon opens it; an app's installer opens the app in
+# it once installed (FIRST). CARRIES says in the installers' words what it carries.
 DISTRIBUTION="${DISTRIBUTION:-}"
 if [ -n "$DISTRIBUTION" ]; then DISTRIBUTION="$(cd "$DISTRIBUTION" && pwd)"; fi
 identity() { python3 -I "$HERE/identity.py" "$@" "$DISTRIBUTION"; }
 NAME="$(identity get name)" PROGRAM="$(identity get program)" WINDOW="$(identity get window)" BUNDLE="$(identity get bundle)"
-OPEN=open VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.0}"
 FILE="$(identity get stem)" FILE_VERSION="$VERSION" FIRST=open CARRIES="" APP_NAME="$NAME"
 ICONS="${ICONS:-${DISTRIBUTION:-$HERE}/icon}"
 SVG="$ICONS/icon.svg"
@@ -205,7 +205,7 @@ build_macos() {
 	local root="$WORK/mac-root" app="$WORK/mac-root/$NAME.app"
 	mkdir -p "$root"
 	# The droplet hands .webapp files and its links to the launcher.
-	fill "$HERE/macos/launcher.applescript" "$WORK/launcher.applescript" "OPEN=$OPEN"
+	fill "$HERE/macos/launcher.applescript" "$WORK/launcher.applescript"
 	osacompile -o "$app" "$WORK/launcher.applescript"
 	rm -rf "$app/Contents/_CodeSignature" "$app/Contents/Resources/droplet.icns" "$app/Contents/Resources/Assets.car"
 	mkdir -p "$app/Contents/Helpers"
@@ -327,7 +327,7 @@ build_linux() {
 		cp "$WORK/icon-256.png" "$payload/icon.png"
 		ship "$payload"
 		fill "$HERE/linux/installer.sh" "$run" "VERSION=$VERSION" "ARCH=$arch" "FILE=$FILE" \
-			"FILE_VERSION=$FILE_VERSION" "OPEN=$OPEN" "CARRIES=$CARRIES"
+			"FILE_VERSION=$FILE_VERSION" "CARRIES=$CARRIES"
 		(cd "$payload" && COPYFILE_DISABLE=1 tar -czf - --no-xattrs "${ROOT_OWNED[@]}" ./*) >>"$run"
 		chmod 755 "$run"
 		echo "$run"
