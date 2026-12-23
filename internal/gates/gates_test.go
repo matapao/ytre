@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1296,6 +1297,13 @@ func TestCallChains(t *testing.T) {
 		text, _ := c.call(t, "relay_loop", map[string]any{"target": target})
 		must(t, text, "relayed: relay_loop: refused; this call came back through its own chain")
 	}
+	// So is one that eight others led to.
+	after := mcp.Meta{graph.ChainMeta: slices.Repeat([]string{"0123abcd/another"}, graph.MaxDepth)}
+	res, err := c.s.CallTool(t.Context(), &mcp.CallToolParams{Name: "orders_get", Arguments: map[string]any{"id": "H0"}, Meta: after})
+	if err != nil {
+		t.Fatal(err)
+	}
+	must(t, textOf(res), "orders_get: refused; the chain of calls is 9 deep (at most 8)")
 
 	c.call(t, "orders_get", map[string]any{"id": "H1"})
 	ob := e.waitItem("outbox", "orders_get")
