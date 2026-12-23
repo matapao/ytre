@@ -126,7 +126,7 @@ turn on.
 
 An app’s rules apply only to its own tools. The owner controls access to shared connectors.
 **Always allow** keeps your answer as a rule, in `rules.json` in the data folder. The interface doesn't list rules or
-take one back. An app's own go when you delete it.
+take one back. An app's own rules go when you delete the app.
 A call on a shared connector waits under **Waiting for you** on the computer. The app’s page can stop it, never approve it.
 Stopping a task cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
 and how the call ended. It leaves out what a call carried.
