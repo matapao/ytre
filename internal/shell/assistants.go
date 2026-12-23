@@ -707,6 +707,9 @@ func (s *shell) deployReviewed(editor appEditor, id string, made bool, files []d
 func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFile, remove []string, message string) (AppInfo, string, error) {
 	if editor.chat != "" {
 		var n uint64
+		if !made { // the app is copied to change it
+			n = versionSize(s.data, head(s.data, id))
+		}
 		for _, f := range files {
 			n += uint64(len(f.Text))
 		}
@@ -969,6 +972,9 @@ func (s *shell) restoreTool(chatID, who string, args map[string]any) *mcp.CallTo
 	}
 	if metaOf(s.data, app.ID).Locked {
 		return errorResult("%s", errLocked.Error())
+	}
+	if err := s.room(s.data, versionSize(s.data, str(args, "revision"))); err != nil {
+		return errorResult("%s", err.Error())
 	}
 	s.turns.mu.Lock()
 	if s.turns.makingLocked(app.ID) {

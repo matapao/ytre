@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -71,6 +72,25 @@ func TestLastOfTheDisk(t *testing.T) {
 	del, headers := e.deleteRequest("demo")
 	if res, b := e.do("DELETE", "/shell/apps/demo", del, headers); res.StatusCode != 204 {
 		t.Errorf("deleting the app: %d %s", res.StatusCode, b)
+	}
+}
+
+// A change by an AI chat copies the whole app, and going back a whole version,
+// so there has to be room for those.
+func TestRoomForTheWholeApp(t *testing.T) {
+	e := newShell(t)
+	b, version := manifestOf([]entry{{Path: "index.html", SHA256: sum("x"), Size: 1 << 50}}) // more than a disk has
+	if _, _, err := putBlob(e.data, bytes.NewReader(b)); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendLog(e.data, "demo", logLine{Version: version}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.s.deploy(appEditor{chat: "chat"}, "demo", false, []deployFile{{Path: "index.html", Text: "new"}}, nil, "change"); !errors.Is(err, errNoRoom) {
+		t.Errorf("a change: %v", err)
+	}
+	if res := e.s.restoreTool("chat", "chat", map[string]any{"app": "demo", "revision": version}); textOf(res) != errNoRoom.Error() {
+		t.Errorf("going back: %s", textOf(res))
 	}
 }
 
