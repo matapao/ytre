@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -337,6 +338,55 @@ func TestMakerSetsAsideSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	next(t, ch, "done")
+}
+
+// What one of the shell's own turns leaves in its folder that the next would
+// take as settings is set aside before that one starts. The other files stay.
+func TestOwnTurnSetsAsideSettings(t *testing.T) {
+	e := newShell(t)
+	out := fakeDriver(t, e)
+	turn := func(check func()) {
+		t.Helper()
+		ch := e.startTurn(`{"app":"shell","prompt":"Go on","folder":"chat"}`)
+		waitFile(t, filepath.Join(out, "ready"))
+		check()
+		if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if done := next(t, ch, "done"); done.data["ok"] != true {
+			t.Fatalf("done: %v", done.data)
+		}
+		if err := os.Remove(filepath.Join(out, "ready")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chat := filepath.Join(e.data, "folders", "shell", "chat")
+	aside := filepath.Join(revDir(e.data, "shell"), "aside")
+	settings := []string{".claude/settings.json", ".codex/config.toml", ".agents/skills/a/SKILL.md", ".mcp.json", ".git/config", "HEAD"}
+	turn(func() {
+		for _, name := range append(slices.Clone(settings), ".env", "notes.txt") {
+			backupWrite(t, filepath.Join(chat, filepath.FromSlash(name)), "first "+name)
+		}
+	})
+	turn(func() {
+		if err := driverMayStart(chat); err != nil {
+			t.Fatal("the driver started among settings")
+		}
+		for _, name := range settings {
+			backupCheck(t, filepath.Join(aside, filepath.FromSlash(name)), "first "+name)
+		}
+		for _, name := range []string{".env", "notes.txt"} {
+			backupCheck(t, filepath.Join(chat, name), "first "+name)
+		}
+		backupWrite(t, filepath.Join(chat, ".mcp.json"), "second")
+	})
+	turn(func() {
+		backupCheck(t, filepath.Join(aside, ".mcp.json"), "first .mcp.json")
+		backupCheck(t, filepath.Join(aside, "last", ".mcp.json"), "second")
+		if e.exists("folders", "shell", "chat", ".mcp.json") {
+			t.Fatal("the driver started among settings")
+		}
+	})
 }
 
 // startTurn starts a turn as the person's page does, and reads its events.

@@ -651,13 +651,27 @@ func (s *shell) folder(app, name string, make bool) (string, error) {
 	return dir, nil
 }
 
-// Check pre-existing work folders too. Older pages could write runtime
-// settings or Git metadata either in a task or alongside an app's tasks.
-// Leave the original files available for recovery without running in them.
+// workFolder is app's folder called name, for a driver to start in. Older pages
+// could write runtime settings or Git metadata either in a task or alongside
+// an app's tasks: they stay for recovery, and no turn starts there. In the
+// shell's own folders one driver may write, without asking, what another runs
+// as settings, so these are set aside before each turn.
 func (s *shell) workFolder(app, name string) (string, error) {
 	dir, err := s.folder(app, name, true)
-	if err != nil || app == "shell" {
-		return dir, err
+	if err != nil {
+		return "", err
+	}
+	if app == "shell" {
+		names := settingNames
+		if bareRepository(dir) {
+			names = append(slices.Clone(names), "HEAD")
+		}
+		revMu.Lock()
+		err = moveAside(s.data, app, dir, names)
+		revMu.Unlock()
+		if err != nil {
+			return "", err
+		}
 	}
 	return dir, driverMayStart(dir)
 }
@@ -699,11 +713,8 @@ func bareRepository(dir string) bool {
 // the app's (it is never served, kept in a version or copied), to aside in the
 // app's history folder, which goes with the app: a repository or a driver's
 // settings among them would be taken as more than files. An app installed from
-// a folder before kept them, and a driver may write them. The first of each
-// name stays, and of those after it the last, in aside/last: two at most.
-// revMu is held.
+// a folder before kept them, and a driver may write them. revMu is held.
 func setAside(data, id, dir string) error {
-	to := filepath.Join(revDir(data, id), "aside")
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -711,12 +722,29 @@ func setAside(data, id, dir string) error {
 	if err != nil {
 		return err
 	}
+	var names []string
 	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasPrefix(name, ".") {
+		if strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	return moveAside(data, id, dir, names)
+}
+
+// moveAside moves those of names that are in dir to aside in id's history
+// folder. The first of each name stays there, and of those after it the last,
+// in aside/last: two at most. revMu is held.
+func moveAside(data, id, dir string, names []string) error {
+	to := filepath.Join(revDir(data, id), "aside")
+	for _, name := range names {
+		from, kept := filepath.Join(dir, name), filepath.Join(to, name)
+		info, err := os.Lstat(from)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		from, kept := filepath.Join(dir, name), filepath.Join(to, name)
+		if err != nil {
+			return err
+		}
 		if there, err := existsForSwap(kept); err != nil {
 			return err
 		} else if there {
@@ -728,13 +756,13 @@ func setAside(data, id, dir string) error {
 		if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
 			return err
 		}
-		if e.IsDir() {
+		if info.IsDir() {
 			writable(dir, name) // a folder moves to another only if it can be written: its ".." changes
 		}
 		if err := os.Rename(from, kept); err != nil {
 			return err
 		}
-		slog.Info("set aside from an app's folder what a name that starts with a dot holds", "app", id, "name", name)
+		slog.Info("set aside from a folder a driver works in", "app", id, "name", name)
 	}
 	return nil
 }
