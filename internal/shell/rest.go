@@ -38,6 +38,9 @@ func (u *usage) counted(next http.Handler) http.Handler {
 		u.mu.Lock()
 		u.open++
 		u.asked = time.Now()
+		if r.URL.Path == "/shell/browser" && r.Header.Get("Authorization") == "" {
+			u.tab = true // the open page signs the window in, any other browser asks here
+		}
 		u.mu.Unlock()
 		defer func() {
 			u.mu.Lock()
