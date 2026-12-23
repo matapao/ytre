@@ -1787,6 +1787,15 @@ func (s *shell) readScope(w http.ResponseWriter, r *http.Request) (scope, bool) 
 			return sc, false
 		}
 	}
+	for _, app := range sc.Keep {
+		revMu.RLock()
+		_, err := s.keptFiles(app)
+		revMu.RUnlock()
+		if errors.Is(err, errKeepLarge) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": err.Error() + ": " + app})
+			return sc, false
+		}
+	}
 	return sc, true
 }
 

@@ -405,7 +405,7 @@ function showStep(next, changed = false) {
             }
             catch (err) {
                 if (step === next)
-                    fail(errorMessage(err));
+                    fail(refused(err));
             }
             finally {
                 again.disabled = false;
@@ -481,7 +481,7 @@ function showStep(next, changed = false) {
             }
             catch (err) {
                 if (step === next)
-                    fail(errorMessage(err));
+                    fail(refused(err));
             }
             finally {
                 save.disabled = false;
@@ -503,6 +503,7 @@ function showStep(next, changed = false) {
         dialog.showModal();
     (dialog.querySelector("input.remote-confirm") ?? $("device-dialog-title")).focus();
 }
+const refused = (err) => errorStatus(err) === 413 ? w("scopeKeepLarge") : errorMessage(err);
 /** What the person chose, with the installations they chose it among. */
 function among(apps, scope) {
     return { ...scope, installations: installationsOf(apps, [...scope.apps, ...scope.serve, ...scope.keep]) };

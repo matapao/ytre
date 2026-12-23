@@ -587,7 +587,7 @@ function showStep(next: Step | null, changed = false): void {
         const c = await next.again();
         if (c && step === next) showCode(c, next.again);
       } catch (err) {
-        if (step === next) fail(errorMessage(err));
+        if (step === next) fail(refused(err));
       } finally {
         again.disabled = false;
       }
@@ -650,7 +650,7 @@ function showStep(next: Step | null, changed = false): void {
           if (c && step === next) showCode(c, again);
         }
       } catch (err) {
-        if (step === next) fail(errorMessage(err));
+        if (step === next) fail(refused(err));
       } finally {
         save.disabled = false;
       }
@@ -671,6 +671,8 @@ function showStep(next: Step | null, changed = false): void {
   if (!dialog.open) dialog.showModal();
   (dialog.querySelector<HTMLElement>("input.remote-confirm") ?? $("device-dialog-title")).focus();
 }
+
+const refused = (err: unknown): string => errorStatus(err) === 413 ? w("scopeKeepLarge") : errorMessage(err);
 
 /** What the person chose, with the installations they chose it among. */
 function among(apps: readonly AppIdentity[], scope: Exclude<Scope, { guestView: string }>): object {

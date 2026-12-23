@@ -53,7 +53,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 		}
 	}
 	if !guest && keeping(w, r, func() *keepList {
-		apps, ok := rm.seatList(d, r.Host, via, true)
+		apps, _, ok := rm.seatList(d, r.Host, via, true)
 		if !ok {
 			return nil
 		}
@@ -183,24 +183,31 @@ type seatKeep struct {
 
 // seatApps answers the apps d reaches; with what the shell keeps of each
 // (locks, copies) when it may change them. A home that only follows them asks
-// with ?status, and gets nothing of what the device keeps.
+// with ?status, and gets nothing of what the device keeps. The others get, in
+// keep, the build of the home that opens the kept apps, "" for none, and after
+// it each app that is kept and can't be read now, which stays as it is there.
 func (rm *remote) seatApps(w http.ResponseWriter, r *http.Request, d *Device, via deviceRoute) {
-	apps, ok := rm.seatList(d, r.Host, via, r.URL.RawQuery != "status")
+	apps, unread, ok := rm.seatList(d, r.Host, via, r.URL.RawQuery != "status")
 	if !ok {
 		http.Error(w, "the device changed", http.StatusForbidden)
 		return
 	}
 	got := map[string]any{"apps": apps, "edit": d.Edit}
+	build := ""
 	if home := keptHome(apps, via); home != nil {
-		got["keep"] = home.Build
+		build = home.Build
+	}
+	if keep := strings.Join(append([]string{build}, unread...), " "); keep != "" {
+		got["keep"] = keep
 	}
 	writeJSON(w, 200, got)
 }
 
 // seatList is the apps d reaches, for one that reached this computer at host.
-// With keep, also what it keeps of them, for which each one's files are read.
+// With keep, also what it keeps of them, for which each one's files are read,
+// and unread, those it keeps that can't be read or have no address now.
 // ok is false when the person changed the device meanwhile.
-func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (apps []seatApp, ok bool) {
+func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (apps []seatApp, unread []string, ok bool) {
 	revMu.RLock()
 	rm.mu.Lock()
 	current := rm.devices[d.ID]
@@ -210,7 +217,13 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (
 	rm.mu.Unlock()
 	if !ok {
 		revMu.RUnlock()
-		return nil, false
+		return nil, nil, false
+	}
+	if keep = keep && via.canKeep(); keep {
+		unread = slices.DeleteFunc(slices.Clone(d.Keep), func(app string) bool { return !d.keeps(app) })
+	}
+	read := func(app string) {
+		unread = slices.DeleteFunc(unread, func(one string) bool { return one == app })
 	}
 	meta := rm.s.metaSnapshot()
 	apps = []seatApp{}
@@ -233,9 +246,12 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (
 		if a.Icon != "" {
 			sa.Icon = via.origin + web.Icon + a.ID
 		}
-		if keep && via.canKeep() && d.keeps(a.ID) {
-			if l, err := rm.s.keptFiles(a.ID); err == nil {
+		if keep && d.keeps(a.ID) {
+			l, err := rm.s.keptFiles(a.ID)
+			if err == nil {
 				sa.Keep = &seatKeep{Build: l.Build, icon: iconTypes[lowerExt(a.Icon)] && l.Files[(&url.URL{Path: a.Icon}).EscapedPath()] != ""}
+			} else if errors.Is(err, errKeepLarge) {
+				read(a.ID)
 			}
 		}
 		apps = append(apps, sa)
@@ -248,9 +264,11 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (
 		}
 		if a.Keep.Origin = rm.appOrigin(a.ID, host, via); a.Keep.Origin == "" {
 			apps[i].Keep = nil
+			continue
 		}
+		read(a.ID)
 	}
-	return apps, true
+	return apps, unread, true
 }
 
 // seatEdit serves a device that may change apps: the versions of the apps it

@@ -69,14 +69,16 @@ const seen = new Set<string>();
 let homeSeen: string | undefined;
 let last = Promise.resolve();
 
-/** Converges on what the shell says is kept: of apps, and the build of the home that opens them, "" for none.
- *  changed is called as an app is there, or no longer is. */
-export function keepUp(apps: readonly App[], home: string, changed: () => void): Promise<void> {
+/** Converges on what the shell says is kept: of apps, and in now, the build of the home that opens them, "" for none.
+ *  After the build comes each app that is kept and can't be read now: what is here of it stays, and so does the home,
+ *  which opens it. changed is called as an app is there, or no longer is. */
+export function keepUp(apps: readonly App[], now: string, changed: () => void): Promise<void> {
   if (typeof caches === "undefined" || !navigator.serviceWorker || !navigator.locks) return Promise.resolve();
+  const [home = "", ...unread] = now.split(" ");
   last = last.then(async () => {
     const wanted = new Map(apps.flatMap((app) => app.keep ? [[app.id, app.keep] as const] : []));
     for (const [id, { origin }] of Object.entries(record())) {
-      if (wanted.get(id)?.origin === origin) continue;
+      if (wanted.get(id)?.origin === origin || unread.includes(id)) continue;
       // One without a worker says nothing: nothing is kept there.
       await ask(origin, "/.webapps/drop", "webapps:dropped");
       note(id);
@@ -84,7 +86,7 @@ export function keepUp(apps: readonly App[], home: string, changed: () => void):
       changed();
     }
     // The home first: an app nothing opens is of no use.
-    if (home !== homeSeen) {
+    if (home !== homeSeen && !unread.length) {
       homeSeen = home;
       if (home) await store().catch(() => { homeSeen = undefined; }); // the next time the apps load, it tries again
       else if (await kept()) await drop();

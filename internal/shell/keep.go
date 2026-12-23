@@ -30,7 +30,7 @@ import (
 )
 
 // maxKept is the most of one app a device keeps, and maxKeptFiles the most
-// files. A larger app isn't kept.
+// files. A larger app can't be chosen, and one that grows past them is dropped.
 const (
 	maxKept      = 100 << 20
 	maxKeptFiles = 2000
@@ -103,7 +103,7 @@ func (s *shell) keptFiles(app string) (*keepList, error) {
 	}
 	defer func() { _ = root.Close() }()
 	l := &keepList{Files: map[string]string{}}
-	var left int64 = maxKept
+	files, left := 0, int64(maxKept)
 	stamp := sha256.New()
 	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		switch {
@@ -120,7 +120,8 @@ func (s *shell) keptFiles(app string) (*keepList, error) {
 		if err != nil || !info.Mode().IsRegular() {
 			return err // the address serves no link
 		}
-		if left -= info.Size(); left < 0 || len(l.Files) >= maxKeptFiles {
+		files, left = files+1, left-info.Size()
+		if files > maxKeptFiles || left < 0 {
 			return errKeepLarge
 		}
 		_, _ = fmt.Fprintf(stamp, "%s\x00%d\x00%d\x00", rel, info.Size(), info.ModTime().UnixNano())

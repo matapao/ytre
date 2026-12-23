@@ -2,6 +2,7 @@ package shell
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -196,6 +197,20 @@ func TestKeepOnDevice(t *testing.T) {
 		t.Fatal("the same build of other files")
 	}
 
+	// While it can't be read, the home is told that it is kept still.
+	manifest, err := os.ReadFile(filepath.Join(dir, "app.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.touch("demo", "app.json", string(manifest[:len(manifest)/2]))
+	if got := d.seatApps(home); got.Keep != " demo" || len(got.Apps) != 1 {
+		t.Fatalf("demo, half written: %+v", got)
+	}
+	d.touch("demo", "app.json", string(manifest))
+	if got := d.seatApps(home); got.Keep != list(home).Build || len(got.Apps) != 2 {
+		t.Fatalf("demo, whole again: %+v", got)
+	}
+
 	// No longer kept: nothing is listed. No longer known: the page says to drop it.
 	if res, _ := d.do("PUT", device, `{"revision":3,"apps":["demo"]}`, nil); res.StatusCode != 204 {
 		t.Fatalf("no longer kept: %d", res.StatusCode)
@@ -234,20 +249,59 @@ func TestKeepNeedsOwnHTTPS(t *testing.T) {
 	}
 }
 
-// An app over the limit isn't kept.
+// An app over a limit can't be chosen, and one that has grown past it is no
+// longer listed. A folder's page is one file at two addresses.
 func TestKeepLimit(t *testing.T) {
-	e := newShell(t)
-	f, err := os.Create(filepath.Join(e.data, "apps", "demo", "large.bin"))
+	d := newDirect(t)
+	dir := filepath.Join(d.data, "apps", "demo")
+	fill := func(kind string, n int) {
+		t.Helper()
+		for i := range n {
+			d.touch("demo", kind+strconv.Itoa(i), "")
+		}
+	}
+	for i := range maxKeptFiles/4 + 1 {
+		page := "page" + strconv.Itoa(i)
+		if err := os.Mkdir(filepath.Join(dir, page), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		d.touch("demo", filepath.Join(page, "index.html"), "")
+	}
+	fill("file", maxKeptFiles/2)
+	home, id := d.pairDirect(`{"apps":["demo"],"keep":["demo"]}`)
+	_, _, h := d.read(home, web.Open+"demo?keep", "")
+	base := "https://127.0.0.1:" + strconv.Itoa(d.port("demo"))
+	d.read(base, strings.TrimPrefix(h.Get("Location"), base), "")
+	check := func(what string, kept bool) {
+		t.Helper()
+		st, _, _ := d.read(base, web.Keep, "")
+		if got := d.seatApps(home); len(got.Apps) != 1 || (got.Apps[0].Keep != nil) != kept || (st == 200) != kept || !kept && st != 404 {
+			t.Fatalf("%s: %+v, %d", what, got, st)
+		}
+		if kept {
+			return
+		}
+		for method, path := range map[string]string{"PUT": "/shell/remote/devices/" + id, "POST": "/shell/remote/code"} {
+			body := `{"apps":["demo"],"keep":["demo"]` + map[string]string{"PUT": `,"revision":2`}[method] + `}`
+			if res, b := d.do(method, path, body, nil); res.StatusCode != http.StatusRequestEntityTooLarge {
+				t.Fatalf("%s, chosen by %s: %d %s", what, method, res.StatusCode, b)
+			}
+		}
+	}
+	check("an app within the limits", true)
+	large, err := os.Create(filepath.Join(dir, "large.bin"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Truncate(maxKept + 1); err != nil {
+	if err := errors.Join(large.Truncate(maxKept+1), large.Close()); err != nil {
 		t.Fatal(err)
 	}
-	_ = f.Close()
-	if _, err := e.s.keptFiles("demo"); err == nil {
-		t.Fatal("an app over the limit is kept")
+	check("an app of too many bytes", false)
+	if err := os.Remove(large.Name()); err != nil {
+		t.Fatal(err)
 	}
+	fill("more", maxKeptFiles/4)
+	check("an app of too many files", false)
 }
 
 // The kept home imports nothing it doesn't keep.
