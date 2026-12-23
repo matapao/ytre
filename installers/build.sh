@@ -77,6 +77,7 @@ if [ -n "${ENROLL_FILE:-}" ]; then
 	REPLACED=("internal/shell/enroll.empty=$WORK/enroll.json")
 fi
 python3 -I "$HERE/identity.py" overlay "$WORK/overlay.json" "$DISTRIBUTION" ${REPLACED[@]+"${REPLACED[@]}"}
+if [ -n "$DISTRIBUTION" ]; then (cd "$SRC" && GOOS= GOARCH= go run ./installers/identity.go "$DISTRIBUTION/identity.json"); fi
 if [ -n "$APP" ]; then
 	# Only the checked id and version enter filenames or executable templates. The display name stays in app.json.
 	python3 "$HERE/stage.py" "$APP" "$WORK" >"$WORK/metadata"

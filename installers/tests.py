@@ -176,6 +176,32 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(json.loads(identity.overlay()), {"Replace": {}})
 
 
+    @unittest.skipUnless(shutil.which("go"), "needs Go")
+    def test_a_name_the_program_would_refuse_stops_the_build(self):
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            folder, tools = home / "distribution", home / "bin"
+            shutil.copytree(WEBAPPS, folder)
+            tools.mkdir()
+            (tools / "sips").symlink_to(shutil.which("true"))
+            compiler = tools / "go"
+            compiler.write_text(f"""#!/bin/sh
+if [ "$1" = run ]; then exec "{shutil.which("go")}" "$@"; fi
+echo "$*" >>"{home}/built"
+""")
+            compiler.chmod(0o700)
+            names = json.loads((folder / "identity.json").read_text())
+            env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", TMPDIR=tmp, SRC=f"{ROOT}/.", DIST=f"{tmp}/out", DISTRIBUTION=str(folder))
+            for change in ({}, {"rank": "First"}, {"address": "0.0.0.0:8099"}, {"data": "../x"}, {"name": "Web/Apps"}):
+                with self.subTest(change=change):
+                    (folder / "identity.json").write_text(json.dumps({**names, **change}))
+                    (home / "built").unlink(missing_ok=True)
+                    built = subprocess.run(["bash", ROOT / "installers/build.sh", "program"], env=env, capture_output=True, text=True, timeout=120)
+                    self.assertEqual((built.returncode, (home / "built").exists()), (1, False) if change else (0, True), built.stderr)
+                    for field in change:
+                        self.assertIn(f"{field.capitalize()} can't be", built.stderr)
+
+
 class PackageTests(unittest.TestCase):
     """The Windows package (msix/pack.py). Windows installs it in the Windows package workflow."""
 
