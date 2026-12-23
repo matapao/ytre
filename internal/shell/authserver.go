@@ -277,12 +277,12 @@ func (rm *remote) documentClient(ctx context.Context, id string) (clientMeta, er
 	rm.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", id, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", id, nil) //nolint:gosec // G704: the chat names its own document, by https alone (documentID)
 	if err != nil {
 		return clientMeta{}, err
 	}
 	req.Header.Set("Accept", "application/json")
-	res, err := fetch.Do(req)
+	res, err := fetch.Do(req) //nolint:gosec // G704: only a public address answers, and no redirect is followed (documentFetcher)
 	if err != nil {
 		return clientMeta{}, fmt.Errorf("its metadata document: %w", err)
 	}
@@ -443,20 +443,6 @@ func formOf(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
 
 // The sign-in page is in signinpage.go.
 
-// returnTo sends the browser back to the chat with params (RFC 6749 4.1.2,
-// with iss of RFC 9207).
-func returnTo(w http.ResponseWriter, r *http.Request, redirect, state, iss string, params url.Values) {
-	params.Set("iss", iss)
-	if state != "" {
-		params.Set("state", state)
-	}
-	sep := "?"
-	if strings.Contains(redirect, "?") {
-		sep = "&"
-	}
-	http.Redirect(w, r, redirect+sep+params.Encode(), http.StatusSeeOther)
-}
-
 func (rm *remote) serveAuthorize(w http.ResponseWriter, r *http.Request, name string) {
 	switch r.Method {
 	case http.MethodGet:
@@ -468,9 +454,9 @@ func (rm *remote) serveAuthorize(w http.ResponseWriter, r *http.Request, name st
 	}
 }
 
-// authorizeRequest is a chat's request (OAuth 2.1 4.1.1): an unknown client or
-// a return address it didn't give is shown here, never followed (4.1.2.1);
-// any other fault goes back to the chat.
+// authorizeRequest is a chat's request (OAuth 2.1 4.1.1). Every fault is shown
+// here: anyone may name a client with an address of their own, so the browser
+// goes to one only with the person's code (RFC 9700 4.11.2).
 func (rm *remote) authorizeRequest(w http.ResponseWriter, r *http.Request, name string) {
 	words := signInWords(r)
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -494,22 +480,9 @@ func (rm *remote) authorizeRequest(w http.ResponseWriter, r *http.Request, name 
 		showSignIn(w, r, 400, "", chatSignIn{Problem: words.UnknownReturn})
 		return
 	}
-	iss, state := issuerOf(name), q.Get("state")
-	back := func(code, desc string) {
-		returnTo(w, r, redirect, state, iss, url.Values{"error": {code}, "error_description": {desc}})
-	}
-	switch {
-	case q.Get("response_type") != "code":
-		back("unsupported_response_type", "only the authorization code")
-		return
-	case q.Get("code_challenge_method") != "S256" || !challengeOK(q.Get("code_challenge")):
-		back("invalid_request", "PKCE with S256 is required")
-		return
-	case q.Has("resource") && !sameResource(q.Get("resource"), name):
-		back("invalid_target", "the resource is "+resourceOf(name))
-		return
-	case !scopeOK(q.Get("scope")):
-		back("invalid_scope", "the scope is "+oauthScope)
+	if q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || !challengeOK(q.Get("code_challenge")) ||
+		q.Has("resource") && !sameResource(q.Get("resource"), name) || !scopeOK(q.Get("scope")) {
+		showSignIn(w, r, 400, "", chatSignIn{Problem: words.BadRequest})
 		return
 	}
 	id := randID()
@@ -523,11 +496,11 @@ func (rm *remote) authorizeRequest(w http.ResponseWriter, r *http.Request, name 
 	full := len(rm.oauth.requests) >= maxRequests
 	if !full {
 		rm.oauth.requests[id] = &authRequest{client: client, redirect: redirect, challenge: q.Get("code_challenge"),
-			state: state, until: now.Add(authRequestAge)}
+			state: q.Get("state"), until: now.Add(authRequestAge)}
 	}
 	rm.mu.Unlock()
 	if full {
-		back("temporarily_unavailable", "too many sign-ins at once")
+		showSignIn(w, r, 503, "", chatSignIn{Problem: words.Busy})
 		return
 	}
 	showSignIn(w, r, 200, redirect, signInFor(id, client, redirect, ""))
@@ -556,7 +529,7 @@ func (rm *remote) authorizeAnswer(w http.ResponseWriter, r *http.Request, name s
 	if form.Get("action") != "allow" {
 		delete(rm.oauth.requests, form.Get("request"))
 		rm.mu.Unlock()
-		returnTo(w, r, req.redirect, req.state, iss, url.Values{"error": {"access_denied"}, "error_description": {"the person didn't sign it in"}})
+		showSignIn(w, r, 200, "", chatSignIn{Problem: words.Declined})
 		return
 	}
 	c := rm.connectOpenLocked()
@@ -591,7 +564,16 @@ func (rm *remote) authorizeAnswer(w http.ResponseWriter, r *http.Request, name s
 	delete(rm.oauth.requests, form.Get("request"))
 	rm.changedLocked()
 	rm.mu.Unlock()
-	returnTo(w, r, req.redirect, req.state, iss, url.Values{"code": {code}})
+	// Back to the chat (RFC 6749 4.1.2, with iss of RFC 9207).
+	back := url.Values{"code": {code}, "iss": {iss}}
+	if req.state != "" {
+		back.Set("state", req.state)
+	}
+	sep := "?"
+	if strings.Contains(req.redirect, "?") {
+		sep = "&"
+	}
+	http.Redirect(w, r, req.redirect+sep+back.Encode(), http.StatusSeeOther)
 }
 
 // ---------------------------------------------------------------- tokens ---
