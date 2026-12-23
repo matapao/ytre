@@ -89,6 +89,7 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
   const close = h("button", { type: "button", class: "button", text: w("close"), onclick: () => d.close() });
   d.append(h("div", { class: "storage-frame" }, title, error, body, h("div", { class: "dialog-actions" }, close)));
   let shown: Offer | null = null;
+  let given = ""; // the address last looked at, to correct where it led to nothing
   let sequence = 0;
   let installing = false;
   const discard = (): void => {
@@ -154,8 +155,10 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
     if (start !== "PK\x03\x04") throw new Error(w("addNotApp"));
     return api("/shell/offers", { method: "POST", body: file });
   });
-  const fromAddress = (from: string, id = ""): Promise<void> =>
-    offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 400: w("addBadAddress") } }));
+  const fromAddress = (from: string, id = ""): Promise<void> => {
+    if (!id) given = from;
+    return offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 400: w("addBadAddress") } }));
+  };
 
   /** A catalogue's apps, each to add, or update where it came from here. */
   function listOf(c: Catalogue): HTMLElement {
@@ -182,7 +185,7 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
     body.replaceChildren();
     const updates = h("section", { class: "add-section", hidden: true });
     const listed = h("section", { class: "add-section" }, h("p", { class: "note", text: w("looking") }));
-    const address = h("input", { type: "text", id: "add-address", autocomplete: "off", spellcheck: "false", placeholder: w("addAddressHint") });
+    const address = h("input", { type: "text", id: "add-address", value: given, autocomplete: "off", spellcheck: "false", placeholder: w("addAddressHint") });
     const look = h("form", { class: "add-address" },
       h("label", { for: "add-address", class: "add-label", text: w("addAddress") }),
       h("span", { class: "add-address-row" }, address, h("button", { type: "submit", class: "button", text: w("addLook") })));

@@ -29,6 +29,7 @@ export function openAdd(o, start = {}) {
     const close = h("button", { type: "button", class: "button", text: w("close"), onclick: () => d.close() });
     d.append(h("div", { class: "storage-frame" }, title, error, body, h("div", { class: "dialog-actions" }, close)));
     let shown = null;
+    let given = ""; // the address last looked at, to correct where it led to nothing
     let sequence = 0;
     let installing = false;
     const discard = () => {
@@ -103,7 +104,11 @@ export function openAdd(o, start = {}) {
             throw new Error(w("addNotApp"));
         return api("/shell/offers", { method: "POST", body: file });
     });
-    const fromAddress = (from, id = "") => offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 400: w("addBadAddress") } }));
+    const fromAddress = (from, id = "") => {
+        if (!id)
+            given = from;
+        return offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 400: w("addBadAddress") } }));
+    };
     /** A catalogue's apps, each to add, or update where it came from here. */
     function listOf(c) {
         if (!c.apps.length)
@@ -123,7 +128,7 @@ export function openAdd(o, start = {}) {
         body.replaceChildren();
         const updates = h("section", { class: "add-section", hidden: true });
         const listed = h("section", { class: "add-section" }, h("p", { class: "note", text: w("looking") }));
-        const address = h("input", { type: "text", id: "add-address", autocomplete: "off", spellcheck: "false", placeholder: w("addAddressHint") });
+        const address = h("input", { type: "text", id: "add-address", value: given, autocomplete: "off", spellcheck: "false", placeholder: w("addAddressHint") });
         const look = h("form", { class: "add-address" }, h("label", { for: "add-address", class: "add-label", text: w("addAddress") }), h("span", { class: "add-address-row" }, address, h("button", { type: "submit", class: "button", text: w("addLook") })));
         look.addEventListener("submit", (e) => {
             e.preventDefault();

@@ -712,6 +712,7 @@ async function catalogue() {
   await until(says, "a refused address went unseen");
   check(says() === w("addError") + w("addBadAddress"), "wrong words for an address without an app: " + says());
   check(query(".add-dialog .error-line").title === "only https addresses (and http on this computer)", "the shell's own reason is gone");
+  check(query("#add-address").value === "http://example.invalid", "a refused address has to be written again");
   await until(() => query(".add-dialog").textContent.includes(w("addCatalogueOff") + w("addCatalogueAway")), "wrong words for a site that doesn't answer");
   siteAway = false;
   const chosen = async (text, error) => {
