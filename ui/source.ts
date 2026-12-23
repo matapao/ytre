@@ -13,7 +13,7 @@ function lineEnd(file: string): string {
 
 export function sourceEditor(panel: HTMLElement, id: string, installation: string, blocked: () => string, changed: () => Promise<void>) {
   const url = "/shell/apps/" + encodeURIComponent(id) + "/source";
-  const told = { 409: w("fileConflict") };
+  const told = { 409: w("fileConflict"), 423: w("fileBusy") };
   const path = h("input", { "aria-label": w("projectPath"), placeholder: w("projectPath"), spellcheck: "false", autocomplete: "off" });
   const picker = h("select", { "aria-label": w("projectFiles") });
   const input = h("textarea", { "aria-label": w("projectText"), spellcheck: "false", autocapitalize: "off", autocomplete: "off", dir: "ltr" });

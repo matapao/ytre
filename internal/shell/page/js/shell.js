@@ -309,6 +309,7 @@ async function loadName() {
 /** Names it, and says in errorEl why its icon on the computer didn't take the name, if it didn't. */
 async function putName(name, errorEl) {
     errorEl.hidden = true;
+    errorEl.title = "";
     try {
         const got = (await api("/shell/name", { method: "PUT", body: { name }, told: { 422: w("nameBad") } }));
         if (typeof got?.name === "string")
@@ -316,6 +317,7 @@ async function putName(name, errorEl) {
         named = true;
         if (typeof got?.error === "string" && got.error) {
             errorEl.textContent = w("renameIcon");
+            errorEl.title = got.error; // for those who look
             errorEl.hidden = false;
         }
         showName();

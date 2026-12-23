@@ -125,6 +125,7 @@ let parts = fresh ? { creator: false, agents: [] } : { creator: true, agents: ["
 let refusing;
 let replaced = false;
 const working = { error: "a turn of the app already works in that folder" };
+const refusedSaves = [423, 409];
 let missing = false;
 let siteAway = false;
 let kept; // what the shell says of the folder an app is kept in
@@ -233,7 +234,7 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
     case storagePath + "/review": return json({ name: "Old app", reaches, digest: "reviewed" });
     case storagePath + "/back": return kept ? json({ error: "not all of it is in the folder yet" }, 409) : json({ revision: "new", id: "copy" });
     case "/shell/apps/b/source?path=index.html": return json({ fingerprint: "starter", paths: ["index.html", "app.json"], text: "<body>\r\n</body>\r\n" });
-    case "/shell/apps/b/source": return json({ error: "stale" }, 409);
+    case "/shell/apps/b/source": return json({ error: "refused" }, refusedSaves.shift());
     case "/shell/apps/a/revisions": return json({ revisions: [
       { hash: "new", message: "latest" }, { hash: "hand", message: "Creator" }, { hash: "asked", message: "Assistant: a chart" },
       { hash: "outside", message: "Before deployment" }, { hash: "old", message: "older" },
@@ -1532,7 +1533,8 @@ async function dialogue(runtime) {
 async function welcome() {
   query("#welcome-keep").click();
   await until(() => query("#welcome").hidden, "name not saved");
-  check(!query("#welcome-error").closest("[hidden]") && query("#welcome-error").textContent === w("renameIcon"), "wrong words for an icon that kept its name");
+  check(!query("#welcome-error").closest("[hidden]") && query("#welcome-error").textContent === w("renameIcon") &&
+    query("#welcome-error").title === "icon failed", "wrong words for an icon that kept its name");
   check(query("#apps-how").textContent === w("makeFirst"), "the empty home doesn't say how to begin");
   query("#to-edit").click();
   query("#to-make").click();
@@ -2025,8 +2027,11 @@ async function blankStarter() {
   query('.editor-tab[id$="-chat"]').click();
   query('.editor-tab[id$="-files"]').click();
   check(editor.value === bodyText, "draft lost when switching tabs");
-  query(".panel-files .primary").click();
-  await until(() => query(".panel-files [role=status]").textContent === w("fileConflict"), "stale save not reported");
+  for (const why of ["fileBusy", "fileConflict"]) {
+    query(".panel-files .primary").click();
+    await until(() => query(".panel-files [role=status]").textContent === w(why), "refused save not reported: " + why);
+    check(!query(".panel-files .primary").disabled, "a refused save can't be tried again: " + why);
+  }
   const sent = requests.find((r) => r.path === "/shell/apps/b/source");
   check(sent.headers["X-WebApps-Installation"] === "second" && sent.body.fingerprint === "starter" &&
     editor.value === bodyText, "stale save lost text or identity");

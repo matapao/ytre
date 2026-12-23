@@ -58,6 +58,16 @@ func TestCreatorFiles(t *testing.T) {
 		save(400, headers, write("Index.html", "unintended replacement"), "")
 	}
 	save(400, headers, map[string]any{"remove": []string{"index.html"}}, "")
+	working := func(on bool) {
+		e.s.turns.mu.Lock()
+		defer e.s.turns.mu.Unlock()
+		if delete(e.s.turns.byID, "busy"); on {
+			e.s.turns.byID["busy"] = &turn{spec: turnSpec{App: "shell", Folder: "make:demo"}}
+		}
+	}
+	working(true)
+	save(423, headers, edit, "")
+	working(false)
 	save(200, headers, edit, "")
 	save(409, headers, write("src/main.js", "stale"), "")
 	snapshot = get()
