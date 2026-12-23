@@ -18,7 +18,6 @@ if (role === "legacy") {
   open.replaceSync("[popover].open { display: block }");
   document.adoptedStyleSheets = [open];
   for (const name of ["toSorted", "toReversed", "toSpliced", "with"]) delete Array.prototype[name];
-  delete AbortSignal.timeout;
   delete URLSearchParams.prototype.size;
 }
 Object.defineProperty(navigator, "languages", { value: [locale] });
@@ -161,7 +160,7 @@ const storagePath = "/shell/apps/a/storage";
 window.fetch = async (path, { method, body, headers, signal } = {}) => {
   requests.push({ path, method, headers, signal, body: typeof body === "string" ? JSON.parse(body) : body });
   if (seat && method === "HEAD") {
-    check(!headers?.Authorization && path.startsWith(location.origin + "/"), "unsafe app connection check");
+    check(!headers?.Authorization && signal && path.startsWith(location.origin + "/"), "unsafe app connection check, or one without a limit");
     if (offlineApp) throw new TypeError("connection failed");
     if (awayApp) return new Response("", { status: 503 }); // a gateway, for a computer that is away
     return new Response(null, { status: 204 });

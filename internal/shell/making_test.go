@@ -495,6 +495,29 @@ func TestMakerSetsAsideSettings(t *testing.T) {
 	next(t, ch, "done")
 }
 
+// What can't be set aside stays, as a file the person locked does: here its
+// place is taken. Creator works beside it, but not among a driver's settings.
+func TestMakerBesideWhatStays(t *testing.T) {
+	e := newShell(t)
+	out := fakeDriver(t, e)
+	backupWrite(t, filepath.Join(revDir(e.data, "demo"), "aside"), "a file")
+	turn := func(left string) map[string]any {
+		t.Helper()
+		backupWrite(t, filepath.Join(appDir(e.data, "demo"), left), "x")
+		ch := e.startTurn(`{"app":"shell","prompt":"Change it","make":"demo","keep":true}`)
+		if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return next(t, ch, "done").data
+	}
+	if done := turn(".DS_Store"); done["ok"] != true || !e.exists("apps", "demo", ".DS_Store") {
+		t.Errorf("beside a file: %v", done)
+	}
+	if done := turn(".mcp.json"); done["ok"] != false || !strings.Contains(fmt.Sprint(done["error"]), "settings") {
+		t.Errorf("among settings: %v", done)
+	}
+}
+
 // What one of the shell's own turns leaves in its folder that the next would
 // take as settings is set aside before that one starts. The other files stay.
 func TestOwnTurnSetsAsideSettings(t *testing.T) {

@@ -680,11 +680,8 @@ func (s *shell) workFolder(app, name string) (string, error) {
 			names = append(slices.Clone(names), "HEAD")
 		}
 		revMu.Lock()
-		err = moveAside(s.data, app, dir, names)
+		_ = moveAside(s.data, app, dir, names) // with one that stays, no driver starts
 		revMu.Unlock()
-		if err != nil {
-			return "", err
-		}
 	}
 	return dir, driverMayStart(dir)
 }
@@ -746,37 +743,47 @@ func setAside(data, id, dir string) error {
 
 // moveAside moves those of names that are in dir to aside in id's history
 // folder. The first of each name stays there, and of those after it the last,
-// in aside/last: two at most. revMu is held.
+// in aside/last: two at most. One that can't be moved, as a locked file, holds
+// back none of the others. revMu is held.
 func moveAside(data, id, dir string, names []string) error {
-	to := filepath.Join(revDir(data, id), "aside")
+	var stay error
 	for _, name := range names {
-		from, kept := filepath.Join(dir, name), filepath.Join(to, name)
-		info, err := os.Lstat(from)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
+		if err := moveOneAside(data, id, dir, name); err != nil {
+			slog.Warn("can't set aside from a folder a driver works in", "app", id, "name", name, "err", err)
+			stay = errors.Join(stay, err)
 		}
-		if err != nil {
-			return err
-		}
-		if there, err := existsForSwap(kept); err != nil {
-			return err
-		} else if there {
-			kept = filepath.Join(to, "last", name)
-			if _, err := clearAway(data, kept); err != nil {
-				return err
-			}
-		}
-		if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
-			return err
-		}
-		if info.IsDir() {
-			writable(dir, name) // a folder moves to another only if it can be written: its ".." changes
-		}
-		if err := os.Rename(from, kept); err != nil {
-			return err
-		}
-		slog.Info("set aside from a folder a driver works in", "app", id, "name", name)
 	}
+	return stay
+}
+
+func moveOneAside(data, id, dir, name string) error {
+	to := filepath.Join(revDir(data, id), "aside")
+	from, kept := filepath.Join(dir, name), filepath.Join(to, name)
+	info, err := os.Lstat(from)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if there, err := existsForSwap(kept); err != nil {
+		return err
+	} else if there {
+		kept = filepath.Join(to, "last", name)
+		if _, err := clearAway(data, kept); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
+		return err
+	}
+	if info.IsDir() {
+		writable(dir, name) // a folder moves to another only if it can be written: its ".." changes
+	}
+	if err := os.Rename(from, kept); err != nil {
+		return err
+	}
+	slog.Info("set aside from a folder a driver works in", "app", id, "name", name)
 	return nil
 }
 

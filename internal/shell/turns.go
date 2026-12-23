@@ -595,10 +595,8 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	case spec.Make != "":
 		dir = appDir(ts.s.data, spec.Make)
 		revMu.Lock()
-		if err = setAside(ts.s.data, spec.Make, dir); err == nil {
-			err = driverMayStart(dir)
-		}
-		if err == nil { // what the person goes back to from the turn
+		_ = setAside(ts.s.data, spec.Make, dir)    // one that stays is no setting, or no driver starts
+		if err = driverMayStart(dir); err == nil { // what the person goes back to from the turn
 			_, err = commitLocked(ts.s.data, spec.Make, "As it was")
 		}
 		revMu.Unlock()
@@ -996,11 +994,8 @@ var errTurnReplaced = errors.New("the app was replaced, reload it")
 
 func (ts *turns) startStream(w http.ResponseWriter, r *http.Request, spec turnSpec) {
 	// Discovery can outlast the caller. Only a turn already started may be kept.
-	if r.Context().Err() != nil {
-		return
-	}
-	if !ts.s.deviceCurrent(r, spec.App) {
-		http.NotFound(w, r)
+	// It makes folders, which a page needs room for.
+	if r.Context().Err() != nil || !ts.s.mayWrite(w, r, 1) {
 		return
 	}
 	if d, _ := r.Context().Value(deviceKey{}).(*Device); d != nil {

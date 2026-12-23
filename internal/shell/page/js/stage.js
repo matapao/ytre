@@ -1,7 +1,7 @@
 // The stage: one app (or an app's editor) filling the page, or apps side by
 // side with thin lines between, which drag. Browser tabs keep their own
 // navigation. Installed windows share navigation across all panes.
-import { requireHomeWorker } from "./api.js";
+import { requireHomeWorker, soon } from "./api.js";
 import { byId as $, h, icon, reloadFrame } from "./dom.js";
 import { starterPreview } from "./creator.js";
 import { icons } from "./icons.js";
@@ -154,7 +154,7 @@ async function openOnDevice(slot, frame, room) {
         requireHomeWorker();
         const response = await fetch(frame.src, {
             method: "HEAD", mode: "no-cors", credentials: "same-origin", cache: "no-store",
-            referrerPolicy: "no-referrer", signal: AbortSignal.timeout?.(15000),
+            referrerPolicy: "no-referrer", signal: soon(undefined, 15_000),
         });
         if (early) {
             if (early.isConnected && document.activeElement !== early && response.type === "opaque")
