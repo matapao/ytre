@@ -96,7 +96,9 @@ Everything on it is replaced.
    it the one that manages the computer. On your own network, the device installs the computer's certificate first.
 
 That device adds web apps, answers requests, pairs other devices and has the settings. Creator, Assistant and connectors
-are on the Raspberry Pi's own screen alone. After 30 days, the device gives the password again.
+are on the Raspberry Pi's own screen alone. It manages the computer until it is forgotten or hasn't been used for 30
+days. When no device manages the computer, the next one that gives the password does. Everyone who joins the hotspot has
+that password.
 
 **Settings → Network** changes the network and the password. If the network is gone for a minute, the hotspot opens with the
 computer's password, and the same page takes another network. The old one is tried again every five minutes while no

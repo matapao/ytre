@@ -2,14 +2,16 @@ package shell
 
 // A device that manages the computer. One that runs the shell and nothing
 // else may have no screen, so the first device that shows it has the
-// computer's password (setup.go) stands in for it: it adds and removes apps,
-// answers what waits for the person, pairs devices and AI chats, and changes
-// the settings. It still starts no turn and no program, and it adds no
-// connector.
+// computer's password (setup.go) stands in for it, for as long as it is used:
+// it adds and removes apps, answers what waits for the person, pairs devices
+// and AI chats, and changes the settings. It still starts no turn and no
+// program, and it adds no connector.
 
 import (
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 )
 
 // managing matches the person's routes that a device which manages the
@@ -50,6 +52,25 @@ func (rm *remote) managed() bool {
 		}
 	}
 	return false
+}
+
+// renew gives a device that manages this computer its home's cookie again,
+// once a day, as it is a device for as long as it is used (ends).
+func (rm *remote) renew(w http.ResponseWriter, r *http.Request, d *Device, via deviceRoute) {
+	c, err := r.Cookie(via.cookie(deviceHome))
+	if err != nil || !d.Manage {
+		return
+	}
+	rm.mu.Lock()
+	kept := rm.devices[d.ID]
+	due := kept != nil && time.Since(kept.renewed) >= 24*time.Hour
+	if due {
+		kept.renewed = time.Now()
+	}
+	rm.mu.Unlock()
+	if id, secret, ok := strings.Cut(c.Value, "."); ok && due {
+		via.issueCookie(w, deviceHome, id, secret)
+	}
 }
 
 // forgetManagers forgets every device that manages this computer.

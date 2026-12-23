@@ -151,6 +151,7 @@ type Device struct {
 	Added     time.Time         `json:"added"`
 	Seen      time.Time         `json:"seen,omitzero"`
 	savedSeen time.Time         // last value successfully written to state.json
+	renewed   time.Time         // when a managing device was last given its cookie again
 	Approved  bool              `json:"approved"`
 	Direct    bool              `json:"direct,omitempty"`    // paired directly, not through the relay, and reaches it that way alone
 	Live      bool              `json:"connected,omitempty"` // connected now: the person's view only, never kept
@@ -326,10 +327,14 @@ func (rm *remote) deviceConnsLocked(which func(*Device) bool) []net.Conn {
 	return cs
 }
 
-// ends is when d is no longer a device (gone).
+// ends is when d is no longer a device (gone). One that manages this computer
+// is one while it is used.
 func ends(d *Device) time.Time {
-	if !d.Approved {
+	switch {
+	case !d.Approved:
 		return d.Added.Add(pendingLife)
+	case d.Manage && d.Seen.After(d.Added):
+		return d.Seen.Add(deviceLife)
 	}
 	return d.Added.Add(deviceLife)
 }
@@ -961,6 +966,7 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 		return
 	}
 	rm.saw(d)
+	rm.renew(w, r, d, via)
 	if d.GuestView != "" {
 		rm.seat(w, r, d, via)
 		return

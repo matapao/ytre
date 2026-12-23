@@ -610,6 +610,60 @@ func TestManagingDevice(t *testing.T) {
 	}
 }
 
+// A device manages the computer while it is used, and for 30 days after: its
+// cookie lasts as long. Any other is one for 30 days from when it paired.
+func TestManagingWhileUsed(t *testing.T) {
+	e := newSetupEnv(t)
+	rm := e.s.remote
+	via := deviceRoute{origin: "https://x.local", direct: true}
+	const day = 24 * time.Hour
+	add := func(id string, manage bool, seen time.Duration) {
+		rm.devices[id] = &Device{ID: id, Revision: 1, All: true, Manage: manage, Approved: true, Direct: true,
+			Keys: map[string]string{deviceHome: hashOf(id)}, Added: time.Now().Add(-40 * day), Seen: time.Now().Add(-seen)}
+	}
+	rm.mu.Lock()
+	rm.direct = true
+	add("used", true, day)
+	add("left", true, 31*day)
+	add("other", false, day)
+	rm.mu.Unlock()
+	open := func(id string) *http.Response {
+		req := httptest.NewRequestWithContext(t.Context(), "GET", via.origin+"/shell/seat", nil)
+		req.AddCookie(&http.Cookie{Name: via.cookie(deviceHome), Value: id + "." + id})
+		w := httptest.NewRecorder()
+		rm.serveHome(w, req, via)
+		res := w.Result()
+		_ = res.Body.Close()
+		return res
+	}
+	for _, id := range []string{"left", "other"} {
+		if res := open(id); res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s is still a device: %d", id, res.StatusCode)
+		}
+	}
+	renewed := func() bool {
+		t.Helper()
+		res := open("used")
+		if res.StatusCode != 200 || !rm.managed() {
+			t.Fatalf("a device that is used no longer manages the computer: %d", res.StatusCode)
+		}
+		cookies := res.Cookies()
+		if len(cookies) != 0 && (len(cookies) != 1 || cookies[0].Value != "used.used" || cookies[0].MaxAge != int(deviceLife.Seconds())) {
+			t.Fatalf("its cookie: %+v", cookies)
+		}
+		return len(cookies) == 1
+	}
+	if !renewed() || renewed() {
+		t.Fatal("its cookie isn't renewed once")
+	}
+	rm.mu.Lock()
+	rm.devices["used"].renewed = time.Now().Add(-day)
+	rm.mu.Unlock()
+	if !renewed() {
+		t.Fatal("its cookie isn't renewed the next day")
+	}
+}
+
 func TestZones(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "zone.tab")
 	if err := os.WriteFile(file, []byte("# comment\nNO\t+5955+01045\tEurope/Oslo\nAQ\t-7750+16636\tAntarctica/McMurdo\tNew Zealand time\nNO\t+1+1\tAtlantic/X\nbad line\n"), 0o600); err != nil {
