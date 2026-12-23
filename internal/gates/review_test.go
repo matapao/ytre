@@ -273,7 +273,17 @@ func TestEachDecisionHasItsHour(t *testing.T) {
 // stays while there is another to drop.
 func TestFinishedAnswersAreBounded(t *testing.T) {
 	s, mux, n := muxBefore(t, "http://127.0.0.1:9")
+	// The clock may stand still between two calls, as on Windows: those before
+	// are put back a second.
+	later := func() {
+		s.boxes.mu.Lock()
+		defer s.boxes.mu.Unlock()
+		for _, h := range s.boxes.helds {
+			h.Updated = h.Updated.Add(-time.Second)
+		}
+	}
 	inside := func(answer *mcp.CallToolResult) *Held {
+		later()
 		r := insideCall("wipe", "destructive write")
 		r.Origin = &graph.Origin{App: "app", Turn: "turn"}
 		h := s.HoldInside(r, func(context.Context) *mcp.CallToolResult { return answer })
@@ -284,6 +294,7 @@ func TestFinishedAnswersAreBounded(t *testing.T) {
 		return h
 	}
 	answered := func(answer *mcp.CallToolResult, deliver bool) *Held {
+		later()
 		r, err := s.g.Plan(n, nil)
 		if err != nil {
 			t.Fatal(err)
