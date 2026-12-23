@@ -1090,6 +1090,7 @@ function settle(h: Head, body: Uint8Array): void {
   p.credit?.fail();
   p.output?.end();
   const outcome = async (): Promise<unknown> => {
+    await p.done?.catch(() => {}); // the output comes first
     const text = decoder.decode(p.seals ? await p.seals.answer.open(body) : body);
     let answer: unknown;
     try {
@@ -1107,9 +1108,10 @@ function settle(h: Head, body: Uint8Array): void {
     }
     const why = check(output, result.structuredContent);
     if (why) throw fail("invalid", `The result doesn't match its schema: ${why}`);
+    await p.done; // last: why a call failed says more than the output it cut short
     return result.structuredContent;
   };
-  (p.done ?? Promise.resolve()).then(outcome).then(p.resolve, p.reject);
+  outcome().then(p.resolve, p.reject);
 }
 
 async function known(name: string): Promise<Known> {
@@ -1321,11 +1323,12 @@ async function run(h: Head, body: Uint8Array): Promise<void> {
     request = null;
   }
   const params = isObject(request) ? request.params : undefined;
-  const k = tools?.get(h.name ?? "");
-  const handler = handlers.get(r.name);
-  if (!isObject(request) || request.method !== "tools/call" || !isObject(params) || params.name !== h.name || !k || !handler) {
+  if (!isObject(request) || request.method !== "tools/call" || !isObject(params) || params.name !== h.name) {
     return answer(failed("The request names another operation, or none."));
   }
+  const k = tools?.get(h.name ?? "");
+  const handler = handlers.get(r.name);
+  if (!k || !handler) return answer(failed("The page no longer serves this operation."));
   const args = params.arguments ?? {};
   const why = isObject(args) ? check(k.input, args) : "The arguments are an object.";
   if (why) return answer(failed(`Invalid arguments: ${why}`));

@@ -435,6 +435,30 @@ test("a write that fails fails the call, also when its handler doesn't wait for 
   assert.equal(JSON.parse(dec.decode((await host.next("result")).body)).result.isError, true);
 });
 
+test("a page that no longer serves a call it took says so, and its caller hears that", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", () => ({}));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  const stop = await serving;
+  host.deliver({ n: 3, op: "offer", id: "h1", name: "copy" });
+  await host.next("take");
+  stop();
+  await host.next("serve");
+  host.deliver({ n: 4, op: "run", id: "h1", name: "demo.copy", streams: ["out"] },
+    JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "demo.copy", arguments: {} } }));
+  const { result } = JSON.parse(dec.decode((await host.next("result")).body));
+  assert.match(result.content[0].text, /no longer serves/);
+
+  // The output of such a call ends before any of it came.
+  const given = call("demo.copy", {}, { output() {} });
+  const m = await took(host, 5);
+  host.deliver({ n: 6, op: "end", id: m.h.id, stream: "out" });
+  host.deliver({ n: 7, op: "result", id: m.h.id }, await m.peer.seal("answer", JSON.stringify({ jsonrpc: "2.0", id: 1, result })));
+  await assert.rejects(given, e => e.message === result.content[0].text);
+});
+
 test("a lost connection resumes its session, and a new session loses the calls a page took", async t => {
   t.after(end);
   const host = await connect();

@@ -1103,7 +1103,7 @@ function stream(h, body) {
 }
 function settle(h, body) {
     var _a, _b;
-    var _c, _d, _e, _f;
+    var _c, _d, _e;
     const id = (_c = h.id) !== null && _c !== void 0 ? _c : "";
     if (h.op === "failed")
         return giveUp(id, fail((_d = h.code) !== null && _d !== void 0 ? _d : "failed", (_e = h.text) !== null && _e !== void 0 ? _e : "The call failed."));
@@ -1116,18 +1116,20 @@ function settle(h, body) {
     (_b = p.output) === null || _b === void 0 ? void 0 : _b.end();
     const outcome = async () => {
         var _a;
+        var _b;
+        await ((_a = p.done) === null || _a === void 0 ? void 0 : _a.catch(() => { })); // the output comes first
         const text = decoder.decode(p.seals ? await p.seals.answer.open(body) : body);
         let answer;
         try {
             answer = JSON.parse(text);
         }
-        catch (_b) {
+        catch (_c) {
             throw fail("failed", "The answer isn't JSON.");
         }
         if (!isObject(answer))
             throw fail("failed", "The answer isn't a JSON-RPC response.");
         if (isObject(answer.error))
-            throw fail("failed", String((_a = answer.error.message) !== null && _a !== void 0 ? _a : "The call failed."));
+            throw fail("failed", String((_b = answer.error.message) !== null && _b !== void 0 ? _b : "The call failed."));
         const result = answer.result;
         if (!isObject(result))
             throw fail("failed", "The answer has no result.");
@@ -1138,9 +1140,10 @@ function settle(h, body) {
         const why = check(output, result.structuredContent);
         if (why)
             throw fail("invalid", `The result doesn't match its schema: ${why}`);
+        await p.done; // last: why a call failed says more than the output it cut short
         return result.structuredContent;
     };
-    ((_f = p.done) !== null && _f !== void 0 ? _f : Promise.resolve()).then(outcome).then(p.resolve, p.reject);
+    outcome().then(p.resolve, p.reject);
 }
 async function known(name) {
     link();
@@ -1396,11 +1399,13 @@ async function run(h, body) {
         request = null;
     }
     const params = isObject(request) ? request.params : undefined;
-    const k = tools === null || tools === void 0 ? void 0 : tools.get((_e = h.name) !== null && _e !== void 0 ? _e : "");
-    const handler = handlers.get(r.name);
-    if (!isObject(request) || request.method !== "tools/call" || !isObject(params) || params.name !== h.name || !k || !handler) {
+    if (!isObject(request) || request.method !== "tools/call" || !isObject(params) || params.name !== h.name) {
         return answer(failed("The request names another operation, or none."));
     }
+    const k = tools === null || tools === void 0 ? void 0 : tools.get((_e = h.name) !== null && _e !== void 0 ? _e : "");
+    const handler = handlers.get(r.name);
+    if (!k || !handler)
+        return answer(failed("The page no longer serves this operation."));
     const args = (_f = params.arguments) !== null && _f !== void 0 ? _f : {};
     const why = isObject(args) ? check(k.input, args) : "The arguments are an object.";
     if (why)
