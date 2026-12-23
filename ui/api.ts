@@ -345,7 +345,7 @@ async function readEvents(reader: ReadableStreamDefaultReader<string>, onEvent: 
     event = { event: "message", id: "", data: [] };
   };
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await answered(reader.read());
     if (!done) buffer += value;
     let nl: number;
     while ((nl = buffer.search(/\r\n|\r|\n/)) !== -1) {

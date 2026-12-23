@@ -315,7 +315,7 @@ async function readEvents(reader, onEvent) {
         event = { event: "message", id: "", data: [] };
     };
     for (;;) {
-        const { value, done } = await reader.read();
+        const { value, done } = await answered(reader.read());
         if (!done)
             buffer += value;
         let nl;

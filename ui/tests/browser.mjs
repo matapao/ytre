@@ -62,6 +62,13 @@ test("no contact is told in the page's words, whatever the browser or a gateway 
   const refused = (err) => err.message === w("noContact") && !err.message.includes("fetch");
   await assert.rejects(api("/local"), (err) => refused(err) && errorStatus(err) === 0);
   await assert.rejects(stream("/local", { onEvent() {} }), refused);
+  fetch.mock.mockImplementation(async () => new Response(new ReadableStream({
+    start(c) { c.enqueue(new TextEncoder().encode("data: 1\n\n")); },
+    pull() { throw new TypeError("network error"); },
+  })));
+  const heard = [];
+  await assert.rejects(stream("/local", { onEvent: ({ data }) => heard.push(data) }), refused, "a stream that broke while it was read");
+  assert.deepEqual(heard, [1]);
   const page = (status, statusText, body, type) => () => new Response(body, { status, statusText, headers: { "Content-Type": type } });
   for (const answer of [page(503, "Service Unavailable", "Service Unavailable\n", "text/plain; charset=utf-8"),
     page(502, "Bad Gateway", "<html><h1>Bad gateway</h1></html>", "text/html"), page(504, "Gateway Timeout", "", "text/plain")]) {
