@@ -47,6 +47,7 @@ func hubKey(t *testing.T, create func() (nkeys.KeyPair, error)) (nkeys.KeyPair, 
 
 type operatorHub struct {
 	url, caFile string
+	server      *server.Server
 	account     nkeys.KeyPair
 	users       map[string]nats.Option
 	channel     *EnrollmentSigner
@@ -114,7 +115,7 @@ func testOperatorHub(t *testing.T, withChannel bool) *operatorHub {
 	if !ns.ReadyForConnections(5 * time.Second) {
 		t.Fatal("operator hub did not start")
 	}
-	h.url = strings.Replace(ns.ClientURL(), "nats://", "tls://", 1)
+	h.server, h.url = ns, strings.Replace(ns.ClientURL(), "nats://", "tls://", 1)
 	for _, role := range roles {
 		key, id := hubKey(t, nkeys.CreateUser)
 		user := jwt.NewUserClaims(id)

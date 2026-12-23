@@ -19,6 +19,7 @@ package shell
 // or the person. Nothing of a connection is logged.
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -385,7 +386,8 @@ func (rm *remote) roads(conf RemoteConf) ([]road, error) {
 // connect goes to the hub and serves the streams it takes there, until
 // disconnect or ctx (the shell's) ends. The client finds a hub that is away
 // again by itself. One that refuses the shell is asked again, and a client
-// that was closed for good is replaced. switching is held.
+// that was closed for good, as one refused twice is, is replaced. The log says
+// why once, not at each try. switching is held.
 func (rm *remote) connect(ctx context.Context) error {
 	if rm.next == nil || rm.stop != nil {
 		return nil // not serving yet, or on already
@@ -449,8 +451,12 @@ func (rm *remote) connect(ctx context.Context) error {
 	for i, r := range roads {
 		l, nc, err := take(i) // here, so what connect was called for can be asked of the shell at once
 		serving.Go(func() {
+			said := ""
 			for ; ; l, nc, err = take(i) {
 				if err == nil {
+					if nc.IsConnected() {
+						said = ""
+					}
 					err = r.serve(relayCtx, l)
 					at(i, nil)
 					if relayCtx.Err() != nil {
@@ -459,12 +465,18 @@ func (rm *remote) connect(ctx context.Context) error {
 							_ = nc.FlushTimeout(2 * time.Second)
 						}
 					}
+					if errors.Is(err, nats.ErrConnectionClosed) {
+						err = cmp.Or(nc.LastError(), err)
+					}
 					nc.Close()
 				}
 				if relayCtx.Err() != nil {
 					return
 				}
-				slog.Warn("relay: the hub", "err", err)
+				if why := err.Error(); why != said {
+					said = why
+					slog.Warn("relay: the hub", "err", why)
+				}
 				select {
 				case <-relayCtx.Done():
 					return

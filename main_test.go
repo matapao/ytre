@@ -44,9 +44,10 @@ func TestGatewayRejectsIncompleteZone(t *testing.T) {
 	}
 }
 
-// The gateway and the enrollment service end when their connection to the hub is closed for good.
+// The gateway and the enrollment service end, with the reason, when their connection to the hub is closed for good, as
+// it is once the hub has refused their sign-in twice.
 func TestClosedHubEndsTheProgram(t *testing.T) {
-	hub, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true})
+	hub, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true, Username: "gateway", Password: "gateway"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,16 +56,25 @@ func TestClosedHubEndsTheProgram(t *testing.T) {
 	if !hub.ReadyForConnections(5 * time.Second) {
 		t.Fatal("the hub did not start")
 	}
-	err = atHub(hub.ClientURL(), "", nil, func(ctx context.Context, nc *nats.Conn) error {
-		nc.Close()
-		select {
-		case <-ctx.Done():
-		case <-time.After(5 * time.Second):
-			t.Error("it goes on without a hub")
+	for password, c := range map[string]struct {
+		serve func(*nats.Conn)
+		why   error
+	}{
+		"gateway": {(*nats.Conn).Close, nats.ErrConnectionClosed},
+		"another": {func(*nats.Conn) {}, nats.ErrAuthorization},
+	} {
+		opts := []nats.Option{nats.UserInfo("gateway", password), nats.ReconnectWait(time.Millisecond), nats.ReconnectJitter(0, 0)}
+		err = atHub(hub.ClientURL(), "", opts, func(ctx context.Context, nc *nats.Conn) error {
+			c.serve(nc)
+			select {
+			case <-ctx.Done():
+			case <-time.After(5 * time.Second):
+				t.Errorf("signed in with %s, it goes on without a hub", password)
+			}
+			return nil
+		})
+		if !errors.Is(err, c.why) {
+			t.Errorf("signed in with %s, it ended with %v", password, err)
 		}
-		return nil
-	})
-	if !errors.Is(err, nats.ErrConnectionClosed) {
-		t.Errorf("it ended with %v", err)
 	}
 }
