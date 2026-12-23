@@ -448,8 +448,9 @@ func TestSetup(t *testing.T) {
 	}
 }
 
-// A device that came by the hub manages the computer only while the hub is a
-// way in. Otherwise the password gives the next one its own.
+// The hub's link is given only while the computer is there, and a device that
+// came by the hub manages the computer only while the hub is a way in. Then
+// the password gives another its way in on the computer's own network.
 func TestManagingThroughTheHub(t *testing.T) {
 	r := newRemote(t)
 	rm := r.s.remote
@@ -509,6 +510,9 @@ func TestManagingThroughTheHub(t *testing.T) {
 	// Its own hotspot alone, with nothing but the switch to say it is at the hub.
 	e.u.apply(t.Context(), setupForm{Alone: true})
 	step("claim")
+	if link, root = claim(); !strings.HasSuffix(link.Hostname(), ".local") || root == nil {
+		t.Fatalf("on its own hotspot: %s", link)
+	}
 	e.net.on.Cable = true
 	e.u.look(t.Context())
 	step("done")

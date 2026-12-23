@@ -895,11 +895,16 @@ func (u *setup) claim(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]any{"error": err.Error()})
 		return
 	}
+	// The hub's link is first, and is for a computer that is at the hub.
+	link := links.Links[0]
+	if i := slices.IndexFunc(links.Links, func(l pairLink) bool { return l.Way == "direct" }); i > 0 && (!u.out() || !u.s.remote.atHub()) {
+		link = links.Links[i]
+	}
 	out := struct {
 		Link string `json:"link"`
 		Root []byte `json:"root,omitempty"` // a certificate to install first, for a link on this network
-	}{Link: links.Links[0].Link}
-	if links.Links[0].Way == "direct" {
+	}{Link: link.Link}
+	if link.Way == "direct" {
 		out.Root = links.DirectCert
 	}
 	b, err := json.Marshal(out)
