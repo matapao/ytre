@@ -116,6 +116,33 @@ test("invalid recipients and channels never send, including bytes that would wra
   rooms.end();
 });
 
+test("the rooms refuse a message or a state with an event, and what is too large is refused before it is sent", async () => {
+  const { rooms, ws } = await joined();
+  const refused = [];
+  rooms.on("refused", ({ code, message }) => refused.push([code, message]));
+  const last = ws.sent;
+  rooms.state("x".repeat(8191)); // with its quotes one byte over 8 KiB
+  rooms.state("\u00e6".repeat(4096));
+  rooms.send("x".repeat(128 << 10));
+  assert.equal(rooms.sendBytes(new Uint8Array((5 << 20) - 2)), false);
+  assert.equal(ws.sent, last);
+  assert.deepEqual(refused.map(([code]) => code), ["limit", "limit", "limit", "limit"]);
+  await assert.rejects(rooms.meta("x".repeat(128 << 10)), { code: "limit" });
+  assert.equal(ws.sent, last);
+
+  rooms.state("x".repeat(8190));
+  assert.equal(ws.sent.data.length, 8190);
+  rooms.send("x".repeat((128 << 10) - 200));
+  assert.equal(ws.sent.data.length, (128 << 10) - 200);
+  assert.equal(rooms.sendBytes(new Uint8Array((5 << 20) - 3)), true);
+  assert.equal(refused.length, 4);
+
+  rooms.send(1);
+  ws.receive({ type: "webapps.room.error", inreplyto: ws.sent.id, source: "/apps/demo/rooms", data: { code: "limit", message: "room traffic limit" } });
+  assert.deepEqual(refused.slice(4), [["limit", "room traffic limit"]]);
+  rooms.end();
+});
+
 test("room callbacks and page navigation do not interrupt the socket or pending replies", async (t) => {
   const rooms = new Rooms("ws://127.0.0.1", Socket);
   const seen = [];

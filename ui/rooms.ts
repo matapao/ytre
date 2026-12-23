@@ -36,7 +36,11 @@ export function wrappedPage(): boolean {
     /^a[a-z2-7]{26}\./.test(location.hostname));
 }
 
+// What the rooms take at most (internal/rooms): a frame of bytes with its
+// header, a message with its envelope, and a member's state.
 const FRAME_LIMIT = 5 << 20;
+const TEXT_LIMIT = 128 << 10;
+const STATE_LIMIT = 8 << 10;
 
 // The streaming GET starts with a random capability. Every POST carries it
 // and the next batch number. Both directions frame messages with a kind
@@ -349,6 +353,8 @@ type Events = {
   leader: { leader: number };
   state: { from: number; data: unknown };
   closed: { reason: string };
+  /** A message, a state or bytes that weren't taken, too large or over a limit: nothing answers one that was. */
+  refused: RoomsError;
   /** The socket is up, or went: its close code and reason (4001: this member connected again elsewhere). */
   connection: { connected: boolean; code?: number; reason?: string };
 };
@@ -375,6 +381,8 @@ const linkID = (room: string, ticket: string): string => JSON.stringify([room, t
 const subtle = (): SubtleCrypto | undefined => (typeof crypto !== "undefined" ? crypto.subtle : undefined);
 const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+// Whether text is over max bytes in UTF-8, where a character of it takes three at most.
+const over = (text: string, max: number): boolean => text.length * 3 > max && encode(text).length > max;
 const sealable = (): boolean =>
   typeof crypto !== "undefined" &&
   typeof crypto.getRandomValues === "function" &&
@@ -617,16 +625,17 @@ export class Rooms {
     } catch {
       return;
     }
-    const waiting = e.inreplyto === undefined ? undefined : this.#pending.get(e.inreplyto);
-    if (waiting && e.inreplyto !== undefined && e.source === this.#source
-        && (e.type === waiting.expected || e.type === "webapps.room.error")) {
+    const waiting = e.inreplyto === undefined || e.source !== this.#source ? undefined : this.#pending.get(e.inreplyto);
+    const d = (e.data ?? {}) as { code?: string; message?: string };
+    const refused = e.type === "webapps.room.error" ? new RoomsError(d.code ?? "error", d.message ?? "refused") : null;
+    if (waiting && e.inreplyto !== undefined && (refused || e.type === waiting.expected)) {
       this.#pending.delete(e.inreplyto);
-      if (e.type === "webapps.room.error") {
-        const d = (e.data ?? {}) as { code?: string; message?: string };
-        waiting.reject(new RoomsError(d.code ?? "error", d.message ?? "refused"));
-      } else {
-        waiting.resolve(e.data);
-      }
+      if (refused) waiting.reject(refused);
+      else waiting.resolve(e.data);
+      return;
+    }
+    if (refused) {
+      this.#emit("refused", refused);
       return;
     }
     if (this.#joining && !this.room) return;
@@ -723,7 +732,11 @@ export class Rooms {
     if (!ws || ws.readyState !== WebSocket.OPEN) throw new RoomsError("disconnected", "not connected");
     const e: Envelope = { specversion: "1.0", type, source: location.pathname, id: nextID(), ...ext };
     if (data !== undefined) e.data = data;
-    ws.send(JSON.stringify(e));
+    const text = JSON.stringify(e);
+    if (over(text, TEXT_LIMIT)) throw new RoomsError("limit", "a message is at most 128 KiB");
+    if (type === "webapps.room.state" && over(text, STATE_LIMIT) && over(JSON.stringify(data), STATE_LIMIT))
+      throw new RoomsError("limit", "a state is at most 8 KiB");
+    ws.send(text);
     return e.id;
   }
 
@@ -803,14 +816,25 @@ export class Rooms {
   #publish(type: string, data: unknown, ext: Partial<Envelope> = {}): void {
     if (this.#joining) throw new RoomsError("unavailable", "a join is in progress");
     if (!this.#active) {
-      this.#send(type, data, ext);
+      this.#post(type, data, ext);
       return;
     }
-    if (!this.#encrypt(this.#active, encode(JSON.stringify(data)), bytes => this.#send(type, { sealed: toB64(bytes) }, ext)))
+    if (!this.#encrypt(this.#active, encode(JSON.stringify(data)), bytes => this.#post(type, { sealed: toB64(bytes) }, ext)))
       throw new RoomsError("unavailable", "too many messages waiting for encryption");
   }
 
-  /** A message to everyone else, the leader or one member, as JSON. */
+  // Sending what is too large would cost the page its connection. It is
+  // refused here, with the event the rooms' own refusals give.
+  #post(type: string, data: unknown, ext: Partial<Envelope>): void {
+    try {
+      this.#send(type, data, ext);
+    } catch (err) {
+      if (!(err instanceof RoomsError) || err.code !== "limit") throw err;
+      this.#emit("refused", err);
+    }
+  }
+
+  /** A message to everyone else, the leader or one member, as JSON: at most 128 KiB with its envelope and seal. */
   send(data: unknown, o: Address = {}): void {
     const { to, channel } = address(o);
     const ext: Partial<Envelope> = {};
@@ -829,6 +853,10 @@ export class Rooms {
     const { to, channel } = address(o);
     const ws = this.#ws;
     if (!this.room || this.#joining || !ws || ws.readyState !== WebSocket.OPEN) return false;
+    if (bytes.length + 3 + (this.#active ? 28 : 0) > FRAME_LIMIT) { // a header, and a seal's IV and tag
+      this.#emit("refused", new RoomsError("limit", "a frame of bytes is at most 5 MiB"));
+      return false;
+    }
     if (o.droppable && this.buffered > BEHIND) return false;
     const head = [channel, to === "leader" ? 255 : to === "all" ? 0 : to, o.droppable ? 1 : 0];
     const frameOf = (body: Uint8Array): Uint8Array<ArrayBuffer> => {
@@ -847,7 +875,7 @@ export class Rooms {
     return (this.#ws?.bufferedAmount ?? 0) + this.#queued;
   }
 
-  /** This member's state: everyone hears it, and members() shows it. */
+  /** This member's state, at most 8 KiB: everyone hears it, and members shows it. */
   state(data: unknown): void {
     this.#publish("webapps.room.state", data);
   }

@@ -35,7 +35,7 @@ func TestAppAPI(t *testing.T) {
 			t.Errorf("app_api names rooms.%s, which ui/rooms.ts doesn't have", c[1])
 		}
 	}
-	for _, event := range []string{"message", "members", "leader", "state", "closed", "connection"} {
+	for _, event := range []string{"message", "members", "leader", "state", "closed", "refused", "connection"} {
 		if !strings.Contains(section, `"`+event+`"`) || !regexp.MustCompile(`(?m)^  `+event+`: `).MatchString(client) {
 			t.Errorf("the event %q isn't in both", event)
 		}

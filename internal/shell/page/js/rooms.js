@@ -26,7 +26,7 @@ var __rest = (this && this.__rest) || function (s, e) {
         }
     return t;
 };
-var _PageStream_instances, _PageStream_abort, _PageStream_key, _PageStream_next, _PageStream_writes, _PageStream_sending, _PageStream_path, _PageStream_error, _PageStream_request, _PageStream_read, _PageStream_queue, _PageStream_send, _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_clearRoom;
+var _PageStream_instances, _PageStream_abort, _PageStream_key, _PageStream_next, _PageStream_writes, _PageStream_sending, _PageStream_path, _PageStream_error, _PageStream_request, _PageStream_read, _PageStream_queue, _PageStream_send, _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_post, _Rooms_clearRoom;
 const PROTOCOL = "webapps.rooms.v1";
 const PATH = "/.webapps/rooms";
 /** Bytes waiting to go, past which a droppable message isn't sent. */
@@ -49,7 +49,11 @@ export function wrappedPage() {
     return controlled() || (typeof location !== "undefined" && location.protocol === "https:" &&
         /^a[a-z2-7]{26}\./.test(location.hostname));
 }
+// What the rooms take at most (internal/rooms): a frame of bytes with its
+// header, a message with its envelope, and a member's state.
 const FRAME_LIMIT = 5 << 20;
+const TEXT_LIMIT = 128 << 10;
+const STATE_LIMIT = 8 << 10;
 // The streaming GET starts with a random capability. Every POST carries it
 // and the next batch number. Both directions frame messages with a kind
 // byte and a four-byte big-endian size, independent of network chunking.
@@ -217,6 +221,8 @@ const linkID = (room, ticket) => JSON.stringify([room, ticket]);
 const subtle = () => (typeof crypto !== "undefined" ? crypto.subtle : undefined);
 const encode = (text) => new TextEncoder().encode(text);
 const decode = (bytes) => new TextDecoder().decode(bytes);
+// Whether text is over max bytes in UTF-8, where a character of it takes three at most.
+const over = (text, max) => text.length * 3 > max && encode(text).length > max;
 const sealable = () => typeof crypto !== "undefined" &&
     typeof crypto.getRandomValues === "function" &&
     !!subtle() &&
@@ -447,7 +453,7 @@ export class Rooms {
             __classPrivateFieldSet(this, _Rooms_joining, false, "f");
         }
     }
-    /** A message to everyone else, the leader or one member, as JSON. */
+    /** A message to everyone else, the leader or one member, as JSON: at most 128 KiB with its envelope and seal. */
     send(data, o = {}) {
         const { to, channel } = address(o);
         const ext = {};
@@ -468,6 +474,10 @@ export class Rooms {
         const ws = __classPrivateFieldGet(this, _Rooms_ws, "f");
         if (!this.room || __classPrivateFieldGet(this, _Rooms_joining, "f") || !ws || ws.readyState !== WebSocket.OPEN)
             return false;
+        if (bytes.length + 3 + (__classPrivateFieldGet(this, _Rooms_active, "f") ? 28 : 0) > FRAME_LIMIT) { // a header, and a seal's IV and tag
+            __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_emit).call(this, "refused", new RoomsError("limit", "a frame of bytes is at most 5 MiB"));
+            return false;
+        }
         if (o.droppable && this.buffered > BEHIND)
             return false;
         const head = [channel, to === "leader" ? 255 : to === "all" ? 0 : to, o.droppable ? 1 : 0];
@@ -488,7 +498,7 @@ export class Rooms {
         var _b;
         return ((_b = (_a = __classPrivateFieldGet(this, _Rooms_ws, "f")) === null || _a === void 0 ? void 0 : _a.bufferedAmount) !== null && _b !== void 0 ? _b : 0) + __classPrivateFieldGet(this, _Rooms_queued, "f");
     }
-    /** This member's state: everyone hears it, and members() shows it. */
+    /** This member's state, at most 8 KiB: everyone hears it, and members shows it. */
     state(data) {
         __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_publish).call(this, "webapps.room.state", data);
     }
@@ -634,17 +644,19 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
     catch (_g) {
         return;
     }
-    const waiting = e.inreplyto === undefined ? undefined : __classPrivateFieldGet(this, _Rooms_pending, "f").get(e.inreplyto);
-    if (waiting && e.inreplyto !== undefined && e.source === __classPrivateFieldGet(this, _Rooms_source, "f")
-        && (e.type === waiting.expected || e.type === "webapps.room.error")) {
+    const waiting = e.inreplyto === undefined || e.source !== __classPrivateFieldGet(this, _Rooms_source, "f") ? undefined : __classPrivateFieldGet(this, _Rooms_pending, "f").get(e.inreplyto);
+    const d = ((_d = e.data) !== null && _d !== void 0 ? _d : {});
+    const refused = e.type === "webapps.room.error" ? new RoomsError((_e = d.code) !== null && _e !== void 0 ? _e : "error", (_f = d.message) !== null && _f !== void 0 ? _f : "refused") : null;
+    if (waiting && e.inreplyto !== undefined && (refused || e.type === waiting.expected)) {
         __classPrivateFieldGet(this, _Rooms_pending, "f").delete(e.inreplyto);
-        if (e.type === "webapps.room.error") {
-            const d = ((_d = e.data) !== null && _d !== void 0 ? _d : {});
-            waiting.reject(new RoomsError((_e = d.code) !== null && _e !== void 0 ? _e : "error", (_f = d.message) !== null && _f !== void 0 ? _f : "refused"));
-        }
-        else {
+        if (refused)
+            waiting.reject(refused);
+        else
             waiting.resolve(e.data);
-        }
+        return;
+    }
+    if (refused) {
+        __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_emit).call(this, "refused", refused);
         return;
     }
     if (__classPrivateFieldGet(this, _Rooms_joining, "f") && !this.room)
@@ -749,7 +761,12 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
     const e = Object.assign({ specversion: "1.0", type, source: location.pathname, id: nextID() }, ext);
     if (data !== undefined)
         e.data = data;
-    ws.send(JSON.stringify(e));
+    const text = JSON.stringify(e);
+    if (over(text, TEXT_LIMIT))
+        throw new RoomsError("limit", "a message is at most 128 KiB");
+    if (type === "webapps.room.state" && over(text, STATE_LIMIT) && over(JSON.stringify(data), STATE_LIMIT))
+        throw new RoomsError("limit", "a state is at most 8 KiB");
+    ws.send(text);
     return e.id;
 }, _Rooms_ask = function _Rooms_ask(type, data) {
     return new Promise((resolve, reject) => {
@@ -770,11 +787,20 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
     if (__classPrivateFieldGet(this, _Rooms_joining, "f"))
         throw new RoomsError("unavailable", "a join is in progress");
     if (!__classPrivateFieldGet(this, _Rooms_active, "f")) {
-        __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_send).call(this, type, data, ext);
+        __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_post).call(this, type, data, ext);
         return;
     }
-    if (!__classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_encrypt).call(this, __classPrivateFieldGet(this, _Rooms_active, "f"), encode(JSON.stringify(data)), bytes => __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_send).call(this, type, { sealed: toB64(bytes) }, ext)))
+    if (!__classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_encrypt).call(this, __classPrivateFieldGet(this, _Rooms_active, "f"), encode(JSON.stringify(data)), bytes => __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_post).call(this, type, { sealed: toB64(bytes) }, ext)))
         throw new RoomsError("unavailable", "too many messages waiting for encryption");
+}, _Rooms_post = function _Rooms_post(type, data, ext) {
+    try {
+        __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_send).call(this, type, data, ext);
+    }
+    catch (err) {
+        if (!(err instanceof RoomsError) || err.code !== "limit")
+            throw err;
+        __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_emit).call(this, "refused", err);
+    }
 }, _Rooms_clearRoom = function _Rooms_clearRoom() {
     __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_resetWrites).call(this, null);
     __classPrivateFieldSet(this, _Rooms_rejoin, null, "f");

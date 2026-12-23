@@ -217,7 +217,8 @@ Live between its pages (a game on two phones, a quiz on a screen), without a ser
 - rooms.send(data, {to:"all" | "leader" | a member's number}). rooms.state(data) sets this member's state, whole: who
   joins or comes back gets everyone's. rooms.you, rooms.members and rooms.leading say who is here and who leads.
 - rooms.on("message", ({from, data}) => …), and "members" {members, leader}, "leader" {leader}, "state" {from, data},
-  "closed" {reason}, "connection" {connected}. It connects again by itself. Nothing is kept after the room ends, so
+  "closed" {reason}, "connection" {connected}, "refused" {code, message}: something sent wasn't taken, such as a message
+  over 128 KiB or a state over 8 KiB. It connects again by itself. Nothing is kept after the room ends, so
   save what should last in the document. Let the leader decide what counts, and send the whole state, not steps.
 
 Optional resources for independent channels within this installation
