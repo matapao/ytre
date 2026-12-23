@@ -178,7 +178,7 @@ Actions and optional work
 
 Its folders
 - /shell/folders/<id>/<folder>?op=list|read&path=<path in it> (GET), ?op=write|mkdir&path=… (POST; write's body is
-  the file), DELETE: the folder gone.
+  the file, at most 512 MiB), DELETE: the folder gone. A path written to has at most 32 names.
 
 Its connections: services a turn uses as tools, whose keys and sign-in {product} keeps
 - GET /shell/connections?app=<id>: {connections: its own, shared: the person's own and other apps' they let it use on

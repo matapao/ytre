@@ -1107,6 +1107,10 @@ func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 403, map[string]any{"error": "outside the folder"})
 		return
 	}
+	if strings.Count(filepath.ToSlash(p), "/") >= maxAppDepth {
+		writeJSON(w, 400, map[string]any{"error": errTooDeep.Error()})
+		return
+	}
 	room := s.roomFor(r)
 	switch r.URL.Query().Get("op") {
 	case "mkdir":

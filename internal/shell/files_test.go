@@ -31,3 +31,17 @@ func TestSandboxedHoweverSpelled(t *testing.T) {
 		t.Errorf("the app's own page: %d %v", res.StatusCode, res.Header)
 	}
 }
+
+// Folders a page makes stop at a depth the shell can still list, back up and
+// delete at once.
+func TestFolderDepth(t *testing.T) {
+	e := newShell(t)
+	for names, want := range map[int]int{maxAppDepth: 204, maxAppDepth + 1: 400, 1000: 400} {
+		at := strings.TrimSuffix(strings.Repeat("a/", names), "/")
+		for _, op := range []string{"mkdir&path=" + at, "write&path=" + at + ".txt"} {
+			if res, b := e.do("POST", "/shell/folders/demo/notes?op="+op, "x", e.as("demo", nil)); res.StatusCode != want {
+				t.Errorf("%d names, %.5s: %d %s", names, op, res.StatusCode, b)
+			}
+		}
+	}
+}
