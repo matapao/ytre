@@ -77,6 +77,9 @@ func (f *fake) run(_ context.Context, stdin, program string, args ...string) (st
 	case strings.HasPrefix(joined, "connection edit"):
 		c := f.find("id", args[2])
 		for line := range strings.Lines(stdin) {
+			if strings.HasPrefix(line, "save") && line != "save temporary\n" {
+				c["saved"] = "yes"
+			}
 			for _, setting := range []string{"psk", "pmf"} {
 				if _, value, ok := strings.Cut(strings.TrimRight(line, "\n"), "."+setting+" "); ok {
 					c[setting] = value
@@ -99,6 +102,9 @@ func (f *fake) run(_ context.Context, stdin, program string, args ...string) (st
 		if c["mode"] != "ap" {
 			if f.firewalled {
 				f.t.Error("joined a network behind the hotspot's firewall")
+			}
+			if c["id"] != homeName && c["saved"] != "no" {
+				f.t.Error("saved a network before it worked")
 			}
 			want, near := f.near[c["ssid"]]
 			if f.unseen > 0 {
