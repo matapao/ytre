@@ -341,6 +341,30 @@ func TestConnectorGrantGeneration(t *testing.T) {
 	}
 }
 
+// An MCP server is sent its headers alone. A connection to one that says how
+// to sign in is refused, and one that is kept from before is still read.
+func TestMCPConnectionTakesNoSignIn(t *testing.T) {
+	e := newShell(t)
+	r := e.s.registry
+	auth := &authSpec{AuthorizationURL: "https://id.example/authorize", ClientID: "app"}
+	if _, err := r.Put(&connection{App: "demo", ID: "srv", Kind: "mcp", URL: "https://mcp.example/mcp", Auth: auth}); err == nil {
+		t.Error("took a sign-in that no call would use")
+	}
+	if _, err := r.Put(&connection{App: "demo", ID: "srv", Kind: "mcp", URL: "https://mcp.example/mcp"}); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.conns["demo.srv"].Auth = auth
+	err := r.save()
+	r.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept, _, err := readRegistry(r.file); err != nil || kept.conns["demo.srv"] == nil {
+		t.Error("a connection kept from before is lost", err)
+	}
+}
+
 func TestOfflineConnectionCollision(t *testing.T) {
 	e := newShell(t)
 	r := e.s.registry

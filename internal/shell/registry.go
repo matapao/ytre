@@ -736,6 +736,9 @@ func (r *registry) putLocked(c *connection) (connView, error) {
 	if c.Kind != "http" && c.Kind != "mcp" {
 		return connView{}, errors.New("unknown connection kind")
 	}
+	if c.Kind == "mcp" && c.Auth != nil {
+		return connView{}, errors.New("only an http connection can sign in: an MCP server is sent its headers")
+	}
 	for _, n := range c.Nodes {
 		if n == nil {
 			return connView{}, errors.New("missing connection tool")
