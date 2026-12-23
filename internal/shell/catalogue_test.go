@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -355,9 +354,14 @@ func TestPackageFolders(t *testing.T) {
 		}
 		dir := t.TempDir()
 		backupWrite(t, filepath.Join(dir, filepath.FromSlash(file)), "x")
-		if err := pack(io.Discard, dir); (err == nil) != taken {
+		root, err := confinedRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scanPackage(root, nil); (err == nil) != taken {
 			t.Errorf("a file in %d folders, shared: %v", folders, err)
 		}
+		_ = root.Close()
 	}
 }
 

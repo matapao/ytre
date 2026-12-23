@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -97,8 +98,8 @@ type offer struct {
 	Site    string   `json:"site,omitempty"` // the site it came from; none for a file
 	Reaches []string `json:"reaches"`        // the addresses and services it may reach
 	// Installed: the app this shell has with its id, which installing it replaces.
-	Installed   *installedApp `json:"installed,omitempty"`
-	fingerprint string
+	Installed   *installedApp     `json:"installed,omitempty"`
+	files       map[string]string // the SHA-256 of each, as they were unpacked
 	installedAt string
 	dir         string
 	src         *source
@@ -555,27 +556,6 @@ func find(ctx context.Context, from, id string) (found, error) {
 // same package and its SHA-256 in a catalogue holds.
 var packDate = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// pack writes an app's folder as a package: its files in name order, without
-// those whose name begins with a dot.
-func pack(w io.Writer, dir string) error {
-	root, err := confinedRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	_, err = scanPackage(root, w)
-	return err
-}
-
-// packageSum is the SHA-256 of an app's package, in hex.
-func packageSum(dir string) (string, error) {
-	h := sha256.New()
-	if err := pack(h, dir); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
 // zipRoot is where a package's app.json is: at its root, or in the one folder
 // at its root (a folder zipped as it is).
 func zipRoot(zr *zip.Reader) (string, error) {
@@ -774,12 +754,12 @@ func (s *shell) stage(f found) (*offer, error) {
 	if f.src != nil && f.src.ID != "" && f.src.ID != app.ID {
 		return nil, errors.New("the package is for a different app")
 	}
-	fingerprint, err := packageSum(dir)
+	files, err := sumsOf(dir)
 	if err != nil {
 		return nil, err
 	}
 	staged = true
-	of := &offer{fingerprint: fingerprint, ID: rand.Text(), App: app, Site: f.site, Reaches: reaches(app), dir: dir, src: f.src}
+	of := &offer{files: files, ID: rand.Text(), App: app, Site: f.site, Reaches: reaches(app), dir: dir, src: f.src}
 	of.Icon = iconData(dir, app)
 	of.App.Graph, of.App.HTTPS = nil, nil
 	// The replacement decision must describe the exact installation reviewed.
@@ -1121,8 +1101,8 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 		putAhead(s.data, of.dir)
 		s.storage.idle()
 		s.edit(w, r, of.App.ID, func() (int, any) {
-			fingerprint, err := packageSum(of.dir)
-			if err != nil || fingerprint != of.fingerprint || of.installedAt == "unavailable" || of.installedAt != s.installedFingerprint(of.App.ID) {
+			files, err := sumsOf(of.dir)
+			if err != nil || !maps.Equal(files, of.files) || of.installedAt == "unavailable" || of.installedAt != s.installedFingerprint(of.App.ID) {
 				return 409, "the app changed, review it again"
 			}
 			if of.Installed != nil && !*body.Keep && !of.Installed.Same && !body.ConfirmReplace {
