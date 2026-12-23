@@ -1096,6 +1096,19 @@ func TestReplacementNeedsEntryPage(t *testing.T) {
 	}
 }
 
+// Windows moves no folder with an open file in it, such as one a page reads.
+func TestReplacementWaitsForAnOpenFile(t *testing.T) {
+	e := newShell(t)
+	file := filepath.Join(appDir(e.data, "demo"), "index.html")
+	f, err := os.Open(file) //nolint:gosec // G304: a file of the test's own app
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(200*time.Millisecond, func() { _ = f.Close() })
+	replaceFromFile(t, e, "demo")
+	backupCheck(t, file, "updated")
+}
+
 func TestManifestHasOneMeaning(t *testing.T) {
 	for _, raw := range []string{
 		`{"id":"other","editable":false,"editable":true}`,

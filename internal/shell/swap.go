@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 )
 
 // An update can replace the app alone or the app, document and folders.
@@ -149,6 +151,17 @@ func clearAside(data string) {
 	}
 }
 
+// moveWhole renames what an app has at from. Windows moves no folder with an
+// open file in it, and a page or a virus scanner may be reading one: there it
+// is tried again for a little while.
+func moveWhole(from, to string) error {
+	err := os.Rename(from, to)
+	for start := time.Now(); err != nil && runtime.GOOS == "windows" && time.Since(start) < 3*time.Second; err = os.Rename(from, to) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	return err
+}
+
 func existsForSwap(p string) (bool, error) {
 	_, err := os.Lstat(p)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -195,12 +208,12 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 	for i, source := range src {
 		p := dest[i]
 		if had[i] {
-			if err := os.Rename(p, p+".previous"); err != nil {
+			if err := moveWhole(p, p+".previous"); err != nil {
 				return fail(err)
 			}
 		}
 		if source != "" {
-			if err := os.Rename(source, p); err != nil {
+			if err := moveWhole(source, p); err != nil {
 				return fail(err)
 			}
 		}
@@ -325,7 +338,7 @@ func recoverUpdate(data, id string) error {
 			return err
 		}
 		if ok {
-			if err := os.Rename(previous, p); err != nil {
+			if err := moveWhole(previous, p); err != nil {
 				return err
 			}
 		}
