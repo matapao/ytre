@@ -37,7 +37,13 @@ func (s *shell) checkEditor(r *http.Request, id string) (int, string) {
 // The body may have arrived slowly. Check after reading it. What waiting cures
 // has a status of its own.
 func (s *shell) edit(w http.ResponseWriter, r *http.Request, id string, change func() (int, any)) {
-	lockedReply(w, &s.turns.mu, func() (int, any) {
+	lockedReply(w, &s.turns.mu, s.admitted(r, id, change))
+}
+
+// admitted is change, made only if the request may change the app and nothing
+// else does. The turn lock is held as it is made.
+func (s *shell) admitted(r *http.Request, id string, change func() (int, any)) func() (int, any) {
+	return func() (int, any) {
 		if code, reason := s.checkEditor(r, id); code != 0 {
 			return code, reason
 		}
@@ -45,7 +51,7 @@ func (s *shell) edit(w http.ResponseWriter, r *http.Request, id string, change f
 			return http.StatusLocked, errBusy
 		}
 		return change()
-	})
+	}
 }
 
 func (s *shell) appHistory(w http.ResponseWriter, r *http.Request) {
@@ -78,8 +84,13 @@ func (s *shell) appHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *shell) editUnlockedApp(w http.ResponseWriter, r *http.Request, change func(AppInfo) (int, any)) {
+	lockedReply(w, &s.turns.mu, s.admittedUnlocked(r, change))
+}
+
+// admittedUnlocked is admitted for an app that isn't locked.
+func (s *shell) admittedUnlocked(r *http.Request, change func(AppInfo) (int, any)) func() (int, any) {
 	id := r.PathValue("id")
-	s.edit(w, r, id, func() (int, any) {
+	return s.admitted(r, id, func() (int, any) {
 		app, ok := s.installed(id)
 		if !ok {
 			return 404, errors.New("no such app")

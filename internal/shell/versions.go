@@ -143,6 +143,17 @@ func readManifest(profile, version string) ([]entry, error) {
 	return entries, nil
 }
 
+// versionSize is how many bytes the version's files have together, 0 when it
+// can't be read.
+func versionSize(profile, version string) uint64 {
+	entries, _ := readManifest(profile, version)
+	var n uint64
+	for _, e := range entries {
+		n += uint64(max(e.Size, 0))
+	}
+	return n
+}
+
 // putAhead keeps the files of the app in dir as blobs before a version of them
 // is made, and lets go of revMu between them: each is flushed to the disk, and
 // every app's page would wait for them all. The version keeps what is missing.

@@ -33,6 +33,8 @@ func (e *turnEdits) install(s *shell, folder string) (AppInfo, error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	s.storage.mu.Lock()
+	defer s.storage.mu.Unlock()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	app, err := s.applyInstall(folder, folder, installation{kind: "folder", newOnly: true, fromChat: true})
@@ -131,7 +133,7 @@ func (e *turnEdits) finish(s *shell, before, words string, succeeded bool) (revi
 	revMu.Lock()
 	written, readErr := readAppFile(appDir(s.data, id), "app.json")
 	mended := false
-	if app, ok := s.installed(id); !ok || !approvedReach(app, metaOf(s.data, id)) {
+	if app, ok := s.installed(id); !ok || !mayHave(app, recordOf(s.data, id)) {
 		err = mend(s.data, id)
 		mended = err == nil
 		check("The app.json from before could not be put back", err)

@@ -36,14 +36,17 @@ func (s *shell) mayWrite(w http.ResponseWriter, r *http.Request, n int64) bool {
 	return true
 }
 
+// locked is what change answers, made with mu held.
+func locked(mu sync.Locker, change func() (int, any)) (int, any) {
+	mu.Lock()
+	defer mu.Unlock()
+	return change()
+}
+
 // Finish the change before writing to a potentially slow reader. Return errors
 // as JSON, existing plain HTTP errors as strings, and no content as nil.
 func lockedReply(w http.ResponseWriter, mu sync.Locker, change func() (int, any)) {
-	code, result := func() (int, any) {
-		mu.Lock()
-		defer mu.Unlock()
-		return change()
-	}()
+	code, result := locked(mu, change)
 	switch v := result.(type) {
 	case nil:
 		w.WriteHeader(code)

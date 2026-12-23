@@ -908,7 +908,8 @@ func latest(ctx context.Context, src source, seen map[string]looked) (string, er
 // installed), and adds what its graph declares, as the shell does for its apps
 // as it starts.
 func (s *shell) addApp(folder, where string, fromChat bool) (AppInfo, error) {
-	s.storage.idle()
+	s.storage.mu.Lock()
+	defer s.storage.mu.Unlock()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	have, err := readApp(folder)
@@ -920,12 +921,15 @@ func (s *shell) addApp(folder, where string, fromChat bool) (AppInfo, error) {
 	}
 	return s.applyInstall(folder, where, installation{kind: "folder", id: have.ID, fromChat: fromChat})
 }
+
+// installWithSource installs the app a package was unpacked to in folder, which
+// it moves.
 func (s *shell) installWithSource(folder, where string, src *source) (AppInfo, error) {
 	kind := "file"
 	if src != nil {
 		kind = "catalogue"
 	}
-	return s.applyInstall(folder, where, installation{kind: kind, origin: src})
+	return s.applyInstall(folder, where, installation{kind: kind, origin: src, staged: true})
 }
 func (s *shell) applyInstall(folder, where string, plan installation) (AppInfo, error) {
 	plan.live = s
@@ -994,7 +998,7 @@ func (o Options) InstallFrom(ctx context.Context, what, id string) (AppInfo, err
 	if f.src != nil {
 		kind = "catalogue"
 	}
-	return (installation{kind: kind, id: app.ID, origin: f.origin(metaOf(data, app.ID).Source), check: check}).install(data, dir)
+	return (installation{kind: kind, id: app.ID, origin: f.origin(metaOf(data, app.ID).Source), staged: true, check: check}).install(data, dir)
 }
 
 // ------------------------------------------------------------- routes ---
@@ -1106,8 +1110,8 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 		}
 		defer func() { _ = os.RemoveAll(of.dir) }()
 		putAhead(s.data, of.dir)
-		s.storage.idle()
-		s.edit(w, r, of.App.ID, func() (int, any) {
+		_ = flushTree(of.dir) // what fails now fails again as it is installed
+		install := s.admitted(r, of.App.ID, func() (int, any) {
 			files, err := sumsOf(of.dir)
 			if err != nil || !maps.Equal(files, of.files) || of.installedAt == "unavailable" || of.installedAt != s.installedFingerprint(of.App.ID) {
 				return 409, "the app changed, review it again"
@@ -1143,6 +1147,7 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 			app.Graph, app.HTTPS = nil, nil
 			return 200, app
 		})
+		lockedReply(w, &s.storage.mu, func() (int, any) { return locked(&s.turns.mu, install) })
 	})))
 	mux.HandleFunc("DELETE /shell/offers/{id}", s.guard(personOnly(func(w http.ResponseWriter, r *http.Request) {
 		if of := s.offers.take(r.PathValue("id")); of != nil {

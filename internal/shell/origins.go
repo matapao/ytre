@@ -268,6 +268,17 @@ func (s *shell) appAccess(id string) *appAccess {
 	return entry.(*appAccess) //nolint:forcetypeassert // appAccess is the only writer and stores only *appAccess values
 }
 
+// replacing says whether something takes the app's place now. A backup that is
+// brought back does so for minutes, and without the turn lock.
+func (s *shell) replacing(id string) bool {
+	access := s.appAccess(id)
+	if !access.TryRLock() {
+		return true
+	}
+	access.RUnlock()
+	return false
+}
+
 // Under revMu, mark only a published change to the app's files. The two
 // homes can compare builds without reading history or exposing commit IDs.
 func (s *shell) published(id, revision string, err error) {

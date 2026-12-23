@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -156,6 +157,10 @@ func TestDeleteAppRollback(t *testing.T) {
 func TestDeleteAppCleanupPending(t *testing.T) {
 	e := newShell(t)
 	e.save("demo", `{"secret":"old"}`)
+	e.touch("demo", "only.txt", "only demo had this")
+	if _, err := commitApp(e.data, "demo", "Only"); err != nil {
+		t.Fatal(err)
+	}
 	st := e.s.state("demo")
 	file := journal(e.data, "demo")
 	// Block the final rename. The deletion is committed, so the original
@@ -167,6 +172,9 @@ func TestDeleteAppCleanupPending(t *testing.T) {
 	res, b := e.do("DELETE", "/shell/apps/demo", body, headers)
 	if res.StatusCode != 202 || !strings.Contains(b, `"cleanupPending":true`) || !st.retired || e.s.activeApp("demo") {
 		t.Fatalf("pending cleanup: %d %s", res.StatusCode, b)
+	}
+	if slices.Contains(blobs(t, e.data), sum("only demo had this")) {
+		t.Error("its versions' files stayed")
 	}
 	if err := recoverUpdates(e.data); err != nil {
 		t.Fatal("it stops the start", err)

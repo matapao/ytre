@@ -285,6 +285,40 @@ func TestFailedBackupIsToldAndTriedAgain(t *testing.T) {
 	}
 }
 
+// What ytre didn't come to back up, as when the power went, is backed up after
+// it starts again.
+func TestBackupAfterAStart(t *testing.T) {
+	e, _ := backupFixture(t)
+	e.save("demo", `{"v":1}`)
+	s, err := openShell(t.Context(), e.s.srv, e.data, e.s.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.storage.flush(); err != nil { // makes at once what waits
+		t.Fatal(err)
+	}
+	if list, err := s.storage.kept("demo"); err != nil || len(list) != 1 {
+		t.Fatalf("nothing waited to be backed up: %v %v", list, err)
+	}
+}
+
+// An app that changes again and again is backed up as well, 10 minutes after
+// the first change.
+func TestBackupOfAnAppThatKeepsChanging(t *testing.T) {
+	e, _ := backupFixture(t)
+	st, now := e.s.storage, time.Now()
+	st.now = func() time.Time { return now }
+	for range 3 {
+		st.changed("demo")
+		if !st.status("demo").At.IsZero() {
+			t.Fatal("backed up too early")
+		}
+		now = now.Add(4 * time.Minute)
+	}
+	st.changed("demo")
+	waitUntil(t, "it is never backed up", func() bool { return !st.status("demo").At.IsZero() })
+}
+
 func TestBackupSafetyFolderDeletion(t *testing.T) {
 	e, p := backupFixture(t)
 	st := e.s.storage
@@ -336,8 +370,8 @@ func TestBackupSafetyCorruptRestore(t *testing.T) {
 	backupWrite(t, page, "live")
 	check := func() {
 		t.Helper()
-		if _, err := st.restore("demo", restoreRequest{Name: list[0].Name}, false); err == nil {
-			t.Fatal("accepted invalid snapshot")
+		if res, _ := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+list[0].Name+`"}`, nil); res.StatusCode != 400 {
+			t.Fatal("accepted invalid snapshot", res.StatusCode)
 		}
 		backupCheck(t, doc, `{"v":2}`)
 		backupCheck(t, note, "new")

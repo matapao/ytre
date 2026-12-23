@@ -91,7 +91,9 @@ type shell struct {
 	bindingMu         sync.Mutex
 
 	storage *storage
-	reserve uint64 // the last of the disk, which only the person and the shell use (space.go)
+	// The last of the disk, in bytes and in files, which only the person and
+	// the shell use (space.go).
+	reserve, reserveFiles uint64
 
 	// The program it runs as, kept as it started, and how it steps down for
 	// a newer one (launch.go). stepDown is nil where nothing serves it.
@@ -198,7 +200,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		return nil, err
 	}
 	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers,
-		look: func(string) string { return "" }, reserve: lastOfDisk}
+		look: func(string) string { return "" }, reserve: lastOfDisk, reserveFiles: lastFiles}
 	if err := s.initReach(); err != nil {
 		return nil, err
 	}
@@ -238,6 +240,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		if !s.validApp(app, metaOf(data, app.ID)) {
 			continue
 		}
+		s.storage.changed(app.ID) // it may have, with no time left to back it up
 		if err := s.addGraph(app); err != nil {
 			s.note(graphFailed(app.ID, err))
 		}
@@ -1001,8 +1004,8 @@ func (s *shell) Routes(mux *http.ServeMux) {
 			if err != nil {
 				return 404, map[string]any{"error": "no such folder"}
 			}
-			if err := os.RemoveAll(dir); err != nil {
-				return 500, err
+			if err := removeTree(dir); err != nil {
+				return 500, withoutPath(err)
 			}
 			s.storage.changed(app)
 			s.changed(app, "folders/"+name, actor(r), map[string]any{})
@@ -1102,7 +1105,7 @@ func (s *shell) readFolder(w http.ResponseWriter, r *http.Request) {
 func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 	dir, err := s.folder(r.PathValue("app"), r.PathValue("folder"), true)
 	if err != nil {
-		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		writeJSON(w, 400, map[string]any{"error": withoutPath(err).Error()})
 		return
 	}
 	root, err := confinedRoot(dir)
@@ -1137,7 +1140,7 @@ func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeJSON(w, 500, map[string]any{"error": withoutPath(err).Error()})
 		return
 	}
 	s.storage.changed(r.PathValue("app"))

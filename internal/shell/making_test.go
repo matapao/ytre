@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -333,6 +334,7 @@ func TestMakerTurn(t *testing.T) {
 func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 	for name, test := range map[string]struct {
 		left string // app.json as the turn leaves it, "" for none
+		keep bool   // the turn has the app's maker keep it as it is, in the app.json from before
 		stop bool   // the person stops the turn then
 		gone bool   // the turn removes the app's folder, and all in it
 	}{
@@ -343,6 +345,8 @@ func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 		"a bad service": {left: `{"id":"demo","name":"Demo","graph":{"clients":{"api":{"kind":"http","base_url":"http://example.invalid"}}}}`},
 		"an address":    {left: `{"id":"demo","name":"Demo",` + reviewGrant + `}`},
 		"stopped":       {left: `{"id":"demo",`, stop: true},
+		"a lock":        {keep: true},
+		"only a lock":   {left: `{"id":"demo","name":"Demo","editable":false}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newShell(t)
@@ -351,6 +355,9 @@ func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 			manifest, err := readAppFile(dir, "app.json")
 			if err != nil {
 				t.Fatal(err)
+			}
+			if test.keep {
+				test.left = keptByMaker(manifest)
 			}
 			before := head(e.data, "demo")
 			ch := e.startTurn(demoMaker)
@@ -378,7 +385,8 @@ func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := next(t, ch, "done").data
-			if why, _ := done["error"].(string); done["ok"] != false || !strings.Contains(why, "app.json") {
+			why, _ := done["error"].(string)
+			if done["ok"] != false || !strings.Contains(why, "app.json") || strings.Contains(why, errMakerLocked.Error()) {
 				t.Errorf("the person wasn't told: %v", done)
 			}
 			if app, ok := e.s.verifiedApp("demo"); !ok || len(app.HTTPS) != 0 || e.s.g.Node("demo_send") == nil {
@@ -400,25 +408,49 @@ func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 	}
 }
 
+// keptByMaker is manifest with its maker's word that the app stays as it is.
+func keptByMaker(manifest []byte) string {
+	return strings.Replace(string(manifest), "{", `{"editable":false,`, 1)
+}
+
 // An app that a turn cut off left without an app.json it may have gets the one
-// of its newest version as ytre starts.
+// of its newest version as ytre starts. One that was installed with its maker's
+// lock keeps it.
 func TestStartMendsAnApp(t *testing.T) {
+	for name, left := range map[string]func(manifest []byte) string{
+		"cut short":  func([]byte) string { return `{"id":"demo",` },
+		"a lock":     keptByMaker,
+		"an address": func([]byte) string { return `{"id":"demo","name":"Demo",` + reviewGrant + `}` },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newShell(t)
+			dir := appDir(e.data, "demo")
+			manifest, err := readAppFile(dir, "app.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			backupWrite(t, filepath.Join(dir, "app.json"), left(manifest))
+			if _, ok := e.s.verifiedApp("demo"); ok {
+				t.Fatal("the app.json is one it may have")
+			}
+			mendApps(e.data)
+			if _, ok := e.s.verifiedApp("demo"); !ok {
+				t.Fatal("the app is gone")
+			}
+			backupCheck(t, filepath.Join(dir, "app.json"), string(manifest))
+			backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", "app.json"), left(manifest))
+		})
+	}
 	e := newShell(t)
-	dir := appDir(e.data, "demo")
-	manifest, err := readAppFile(dir, "app.json")
-	if err != nil {
+	kept := `{"id":"fixed","name":"Fixed","version":"1.0.0","editable":false}`
+	if _, err := e.s.installApp(appFolder(t, map[string]string{"app.json": kept, "index.html": "x"})); err != nil {
 		t.Fatal(err)
 	}
-	backupWrite(t, filepath.Join(dir, "app.json"), `{"id":"demo",`)
-	if _, ok := e.s.installed("demo"); ok {
-		t.Fatal("the app.json is one it may have")
-	}
 	mendApps(e.data)
-	if _, ok := e.s.verifiedApp("demo"); !ok {
-		t.Fatal("the app is gone")
+	backupCheck(t, filepath.Join(appDir(e.data, "fixed"), "app.json"), kept)
+	if _, ok := e.s.verifiedApp("fixed"); !ok || !metaOf(e.data, "fixed").Maker {
+		t.Fatal("the start changed an app that its maker keeps as it is")
 	}
-	backupCheck(t, filepath.Join(dir, "app.json"), string(manifest))
-	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", "app.json"), `{"id":"demo",`)
 }
 
 // What a name that starts with a dot holds in an app's folder, as one
@@ -577,11 +609,13 @@ func TestRequestsReadBeforeTurnLock(t *testing.T) {
 		read := false
 		body := checkedReader{strings.NewReader("{"), func() {
 			read = true
-			if !e.s.turns.mu.TryLock() {
-				t.Errorf("%s is blocking other apps while reading the body", action)
-				return
+			for _, mu := range []*sync.Mutex{&e.s.turns.mu, &e.s.storage.mu} {
+				if !mu.TryLock() {
+					t.Errorf("%s is blocking other apps while reading the body", action)
+					return
+				}
+				mu.Unlock()
 			}
-			e.s.turns.mu.Unlock()
 		}}
 		r := httptest.NewRequestWithContext(t.Context(), "POST", e.base+"/shell/apps/demo/"+action, body)
 		r.RemoteAddr = "127.0.0.1:12345"
@@ -615,18 +649,23 @@ func (w checkedWriter) WriteHeader(code int) {
 
 func TestEditsUnlockBeforeReply(t *testing.T) {
 	e := newShell(t)
+	o, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"notes"}`, "index.html": "notes"})})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		method, path, body string
 		status             int
 	}{
-		{"POST", "restore", `{"hash":"absent"}`, 400},
-		{"POST", "copy", `{}`, 200},
-		{"PUT", "storage", `{"folder":""}`, 200},
-		{"POST", "storage/back", `{"name":"absent"}`, 400},
-		{"POST", "storage/review", `{"name":"absent"}`, 400},
-		{"PUT", "lock", `{"locked":true}`, 200},
+		{"POST", "offers/" + o.ID, `{"keep":false}`, 200},
+		{"POST", "apps/demo/restore", `{"hash":"absent"}`, 400},
+		{"POST", "apps/demo/copy", `{}`, 200},
+		{"PUT", "apps/demo/storage", `{"folder":""}`, 200},
+		{"POST", "apps/demo/storage/back", `{"name":"absent"}`, 400},
+		{"POST", "apps/demo/storage/review", `{"name":"absent"}`, 400},
+		{"PUT", "apps/demo/lock", `{"locked":true}`, 200},
 	} {
-		r := httptest.NewRequestWithContext(t.Context(), tc.method, e.base+"/shell/apps/demo/"+tc.path, strings.NewReader(tc.body))
+		r := httptest.NewRequestWithContext(t.Context(), tc.method, e.base+"/shell/"+tc.path, strings.NewReader(tc.body))
 		r.RemoteAddr = "127.0.0.1:12345"
 		r.Header.Set("Authorization", "Bearer "+e.token)
 		w := checkedWriter{httptest.NewRecorder(), func() {
@@ -634,6 +673,11 @@ func TestEditsUnlockBeforeReply(t *testing.T) {
 				e.s.turns.mu.Unlock()
 			} else {
 				t.Errorf("%s blocks all turns during reply", tc.path)
+			}
+			if e.s.storage.mu.TryLock() {
+				e.s.storage.mu.Unlock()
+			} else {
+				t.Errorf("%s blocks backups during reply", tc.path)
 			}
 			if revMu.TryRLock() {
 				revMu.RUnlock()

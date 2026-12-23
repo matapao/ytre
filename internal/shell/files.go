@@ -2,16 +2,20 @@ package shell
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"github.com/matapao/ytre/internal/web"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -264,11 +268,59 @@ func atomicUpload(root *os.Root, p string, r io.Reader) error {
 
 var errUploadRevoked = errors.New("upload permission changed")
 
+// writing begins the name of each file this run of the program hasn't written
+// whole yet (uploadIf, writeAtomic). begun is such a name, of any run or of a
+// released version's upload. begunOwn is what released versions' other writers,
+// and internal/gates, name theirs: it goes for the shell's own folders alone, as
+// a file in an app's can have such a name.
+var (
+	writing  = ".writing-" + randID()[:8] + "-"
+	begun    = regexp.MustCompile(`^\.writing-([0-9a-f]{32}|[0-9a-f]{8}-.+)$`)
+	begunOwn = regexp.MustCompile(`^\.(log|reach-v1|rules|token|webapps-installation|[a-z0-9.-]+\.(creds|json|pem|revoked))-[0-9]+$`)
+)
+
+// withoutPath is err as an app's page is told it: what went wrong with a file, not
+// where the data folder is, which the log has.
+func withoutPath(err error) error {
+	var file *fs.PathError
+	if !errors.As(err, &file) {
+		return err
+	}
+	slog.Warn("an app's page was refused", "err", err)
+	return file.Err
+}
+
+// clearUploads removes what earlier runs hadn't written whole in the folders of
+// the apps. They can hold any number of files, so it runs while the shell
+// serves. What can't be read is left.
+func clearUploads(ctx context.Context, data string) {
+	for _, dir := range []string{"apps", "folders"} {
+		root, err := confinedRoot(filepath.Join(data, dir))
+		if err != nil {
+			continue
+		}
+		_ = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+			name := path.Base(rel)
+			switch {
+			case err != nil || rel == ".":
+			case d.IsDir() && dotted(name):
+				return fs.SkipDir
+			case d.Type().IsRegular() && begun.MatchString(name) && !strings.HasPrefix(name, writing):
+				if err := root.Remove(filepath.FromSlash(rel)); err != nil {
+					slog.Warn("could not remove what was half written", "err", err)
+				}
+			}
+			return ctx.Err()
+		})
+		_ = root.Close()
+	}
+}
+
 func uploadIf(root *os.Root, p string, r io.Reader, allowed func() bool) error {
 	if err := root.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return err
 	}
-	tmp := filepath.Join(filepath.Dir(p), ".writing-"+randID())
+	tmp := filepath.Join(filepath.Dir(p), writing+randID())
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err

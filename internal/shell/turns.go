@@ -310,8 +310,11 @@ func (ts *turns) worksLocked(runtime string) bool {
 // makeFolder is the folder a turn that makes the app works in: the app's own.
 func makeFolder(id string) string { return "make:" + id }
 
-// makingLocked says whether a turn makes the app now.
-func (ts *turns) makingLocked(id string) bool { return ts.busyLocked("shell", makeFolder(id)) }
+// makingLocked says whether a turn makes the app now, or something takes its
+// place.
+func (ts *turns) makingLocked(id string) bool {
+	return ts.busyLocked("shell", makeFolder(id)) || ts.s.replacing(id)
+}
 
 // appStatus is what the home shows on an app's tile: calls that wait for the
 // person, turns that work now, and how the last turn ended since the person
@@ -436,7 +439,7 @@ func (ts *turns) Start(spec turnSpec) (*turn, error) {
 		// The person answers the driver's permission questions in the chat. Its name is reserved (validateTurnTools).
 		spec.Functions = append(slices.Clone(spec.Functions), permissionFunc)
 	}
-	if spec.Folder != "none" && ts.busyLocked(spec.App, spec.Folder) {
+	if spec.Folder != "none" && ts.busyLocked(spec.App, spec.Folder) || ts.s.replacing(cmp.Or(spec.Make, spec.App)) {
 		return nil, errBusy
 	}
 	if !ts.admitLocked(spec.App) {

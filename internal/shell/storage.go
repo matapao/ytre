@@ -40,8 +40,8 @@ import (
 const (
 	maxBackupBytes int64 = 4 << 30
 	maxBackupIndex       = 16 << 20
-	keepAfter            = 20 * time.Second   // a change is kept this long after the last one
-	keepAgain            = 10 * time.Minute   // and one that couldn't be is tried again after this
+	keepAfter            = 20 * time.Second   // a change is kept this long after the last one,
+	keepAgain            = 10 * time.Minute   // or this long after the first, and one that couldn't be is tried again after this
 	keepNewest           = 100                // this many times kept, per computer, stay
 	removeAfter          = 7 * 24 * time.Hour // a file nothing lists any more goes when this old
 )
@@ -256,11 +256,20 @@ type storage struct {
 	now      func() time.Time
 	delay    time.Duration
 
-	mu sync.Mutex // one keeping at a time
+	// mu is held as a backup is made or brought back, and as an app is
+	// installed or deleted: one at a time. That can take minutes, so it is
+	// taken before the turn lock and revMu, never by one that holds either.
+	mu sync.Mutex
 
 	tmu    sync.Mutex
-	timers map[string]*time.Timer
+	timers map[string]keepTimer
 	last   map[string]keepStatus
+}
+
+// keepTimer is a backup to come, of what changed since.
+type keepTimer struct {
+	*time.Timer
+	since time.Time
 }
 
 func newStorage(s *shell) *storage {
@@ -272,7 +281,7 @@ func newStorage(s *shell) *storage {
 	}
 	key := sha256.Sum256([]byte("snapshot owner\x00" + identity))
 	return &storage{s: s, computer: computerName(), owner: hex.EncodeToString(key[:16]), now: time.Now, delay: keepAfter,
-		timers: map[string]*time.Timer{}, last: map[string]keepStatus{}}
+		timers: map[string]keepTimer{}, last: map[string]keepStatus{}}
 }
 
 // isSum says whether s is a SHA-256 in lower-case hex, as a blob is named.
@@ -313,28 +322,33 @@ func labelOf(host string) string {
 	return name
 }
 
-// changed says an app changed: it is kept a while after its last change.
+// changed says an app changed: it is kept a while after its last change, and
+// one that keeps changing a while after the first.
 func (st *storage) changed(id string) {
 	if id == "" || metaOf(st.s.data, id).Storage == "" {
 		return
 	}
 	st.tmu.Lock()
 	defer st.tmu.Unlock()
-	if t := st.timers[id]; t != nil {
+	now := st.now()
+	t, waits := st.timers[id]
+	if waits {
 		t.Stop()
+	} else {
+		t.since = now
 	}
-	st.keepAfterLocked(id, st.delay)
+	st.keepAfterLocked(id, t.since, min(st.delay, t.since.Add(keepAgain).Sub(now)))
 }
 
 // keepAfterLocked keeps the app after wait, unless it changes before that. If
 // it can't be kept, the person is told, once, and it is tried again. tmu is held.
-func (st *storage) keepAfterLocked(id string, wait time.Duration) {
-	var timer *time.Timer
-	timer = time.AfterFunc(wait, func() {
+func (st *storage) keepAfterLocked(id string, since time.Time, wait time.Duration) {
+	t := keepTimer{since: since}
+	t.Timer = time.AfterFunc(wait, func() {
 		st.mu.Lock()
 		defer st.mu.Unlock()
 		st.tmu.Lock()
-		if st.timers[id] != timer {
+		if st.timers[id].Timer != t.Timer {
 			st.tmu.Unlock()
 			return
 		}
@@ -352,19 +366,11 @@ func (st *storage) keepAfterLocked(id string, wait time.Duration) {
 		}
 		st.tmu.Lock()
 		defer st.tmu.Unlock()
-		if st.timers[id] == nil { // it didn't change meanwhile
-			st.keepAfterLocked(id, keepAgain)
+		if _, waits := st.timers[id]; !waits { // it didn't change meanwhile
+			st.keepAfterLocked(id, st.now(), keepAgain)
 		}
 	})
-	st.timers[id] = timer
-}
-
-// idle waits until no backup is under way. One can take minutes, and what
-// waited for mu with the turn lock held would keep every app waiting, so it
-// waits here first.
-func (st *storage) idle() {
-	st.mu.Lock()
-	st.mu.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: having had the lock is all it is for
+	st.timers[id] = t
 }
 
 func (st *storage) status(id string) keepStatus {

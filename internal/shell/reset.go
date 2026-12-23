@@ -65,15 +65,10 @@ func (s *shell) deleteApp(id, installation, build string) error {
 	if id == "shell" || !appID.MatchString(id) {
 		return errTurnReplaced
 	}
-	if s.storage != nil {
-		s.storage.idle()
-	}
+	s.storage.mu.Lock()
+	defer s.storage.mu.Unlock()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
-	if s.storage != nil {
-		s.storage.mu.Lock()
-		defer s.storage.mu.Unlock()
-	}
 	revMu.Lock()
 	defer revMu.Unlock()
 	if err := checkDeletePaths(s.data, id); err != nil {
@@ -283,7 +278,7 @@ func (s *shell) appNodes(app string) map[string]bool {
 func (st *storage) forget(id string) {
 	st.tmu.Lock()
 	defer st.tmu.Unlock()
-	if t := st.timers[id]; t != nil {
+	if t, waits := st.timers[id]; waits {
 		t.Stop()
 	}
 	delete(st.timers, id)

@@ -568,18 +568,19 @@ func (s *shell) readAppTool(args map[string]any) *mcp.CallToolResult {
 	}
 	defer func() { _ = root.Close() }()
 	var out strings.Builder
-	_ = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err == nil && rel != "." && strings.HasPrefix(d.Name(), ".") && d.IsDir() {
-			return filepath.SkipDir
+	err = walkFiles(root, notServed, func(rel string, d fs.DirEntry) error {
+		if d.IsDir() {
+			return nil
 		}
-		if err != nil || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".") {
-			return nil //nolint:nilerr // what can't be read isn't listed
-		}
-		if info, err := d.Info(); err == nil {
+		info, err := d.Info()
+		if err == nil {
 			fmt.Fprintf(&out, "%s (%d bytes)\n", rel, info.Size())
 		}
-		return nil
+		return err
 	})
+	if err != nil {
+		return errorResult("App files unavailable.")
+	}
 	return textResult(out.String())
 }
 
@@ -707,6 +708,9 @@ func (s *shell) deployReviewed(editor appEditor, id string, made bool, files []d
 func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFile, remove []string, message string) (AppInfo, string, error) {
 	if editor.chat != "" {
 		var n uint64
+		if !made { // the app is copied to change it
+			n = versionSize(s.data, head(s.data, id))
+		}
 		for _, f := range files {
 			n += uint64(len(f.Text))
 		}
@@ -794,8 +798,8 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 		return fail(fmt.Errorf("its app.json: %w", err))
 	case after.ID != id:
 		return fail(fmt.Errorf("app.json's id stays %q", id))
-	case after.Editable != nil && !*after.Editable:
-		return fail(errMakerLocked)
+	case after.byMaker():
+		return fail(errNoMakerLock)
 	case editor.approved != nil && (editor.approved.app != id || editor.approved.manifest != after.manifestSum):
 		return fail(errNewReach)
 	case !sameReach(before, after):
@@ -969,6 +973,9 @@ func (s *shell) restoreTool(chatID, who string, args map[string]any) *mcp.CallTo
 	}
 	if metaOf(s.data, app.ID).Locked {
 		return errorResult("%s", errLocked.Error())
+	}
+	if err := s.room(s.data, versionSize(s.data, str(args, "revision"))); err != nil {
+		return errorResult("%s", err.Error())
 	}
 	s.turns.mu.Lock()
 	if s.turns.makingLocked(app.ID) {
