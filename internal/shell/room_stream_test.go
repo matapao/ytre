@@ -22,7 +22,7 @@ func TestDeviceRoomStream(t *testing.T) {
 	via := grantDemoDevice(rm)
 	rm.conf.Wrap = zone
 	via.proof = "key:verified"
-	rm.bindAppLocked(via.proof, entryToken{device: "phone", app: "demo", revision: 1})
+	rm.bindAppLocked(via.proof, entryToken{device: "phone", app: "demo"})
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != web.Rooms {

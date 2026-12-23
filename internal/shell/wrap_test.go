@@ -228,11 +228,21 @@ func TestWrappedKeysByApproval(t *testing.T) {
 		t.Fatal("expiry affected the wrong approval")
 	}
 	enter(first, home, app, 303)
+	// An app that goes takes nothing of another's with it. What the person
+	// changes counts at once, for the device they changed.
+	checkHubOperation(t, rm.forgetApp("other"))
+	if rm.wrappedDevice("demo", app) == nil || rm.wrappedDevice("demo", otherApp) == nil {
+		t.Fatal("cut off as another app went")
+	}
 	rm.mu.Lock()
-	second.Revision++
+	second.All, second.Apps = false, []string{"other"}
 	rm.mu.Unlock()
 	if rm.wrappedDevice("demo", otherApp) != nil || rm.wrappedDevice("demo", app) == nil {
-		t.Fatal("revision affected the wrong approval")
+		t.Fatal("a change counted for the wrong device")
+	}
+	checkHubOperation(t, rm.forgetApp("demo"))
+	if rm.wrappedDevice("demo", app) != nil {
+		t.Fatal("an app that went is still open")
 	}
 
 	// The person approved this one as they made its code, so its page gives no name.

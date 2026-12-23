@@ -125,8 +125,8 @@ func (c RemoteConf) connectorZone() string {
 // Device is a device that used a one-time code.
 type Device struct {
 	ID       string `json:"id"`
-	Revision uint64 `json:"revision"`
-	Label    string `json:"label"` // what the person called it as it paired: how both ends know it
+	Revision uint64 `json:"revision"` // changes with what the person lets it do, and ends what it had open
+	Label    string `json:"label"`    // what the person called it as it paired: how both ends know it
 	// All: it reaches every app, those added later too; else Apps alone.
 	All  bool     `json:"all,omitempty"`
 	Apps []string `json:"apps,omitempty"`
@@ -207,7 +207,6 @@ type pairCode struct {
 type entryToken struct {
 	device, app string
 	keep        bool // to the page that keeps the app's files, not to the app
-	revision    uint64
 	until       time.Time
 }
 
@@ -647,7 +646,8 @@ func (rm *remote) writeStateLocked(file string) error {
 
 // An unrelated install ends outstanding entry tokens, selected grants and pending
 // pairings. Devices granted every future app keep that choice but must return
-// through their home, at a new origin, with a new cookie.
+// through their home, at a new origin, with a new cookie. What a device has
+// open of other apps stays open.
 func (rm *remote) forgetApp(id string) error {
 	rm.switching.Lock()
 	defer rm.switching.Unlock()
@@ -675,16 +675,8 @@ func (rm *remote) forgetApp(id string) error {
 		rm.retired = append(rm.retired, port)
 		delete(rm.ports, id)
 	}
-	affected := map[string]bool{}
 	for _, d := range rm.devices {
-		// Even a picker that didn't previously select this app names the
-		// former installation. Require a fresh choice after replacement.
-		d.Revision++
-		if !d.reaches(id) && d.Keys[id] == "" {
-			continue
-		}
-		affected[d.ID] = true
-		if !d.Approved && !d.All {
+		if !d.Approved && !d.All && d.reaches(id) {
 			delete(rm.devices, d.ID)
 			continue
 		}
@@ -697,7 +689,12 @@ func (rm *remote) forgetApp(id string) error {
 		a.Manage = slices.DeleteFunc(a.Manage, func(app string) bool { return app == id })
 		a.Version++
 	}
-	active := rm.deviceConnsLocked(func(d *Device) bool { return affected[d.ID] })
+	var active []net.Conn
+	for c, uses := range rm.conns {
+		if slices.ContainsFunc(uses, func(u use) bool { return u.key == id }) {
+			active = append(active, c)
+		}
+	}
 	// Always persist restrictions, even on a retry with nothing left in
 	// memory to remove. The fallback also protects a restart before retry.
 	err := rm.saveLocked()
@@ -1039,7 +1036,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		return
 	}
 	rm.mu.Lock()
-	if current := rm.devices[d.ID]; current == nil || current.Revision != d.Revision {
+	if !rm.reachesLocked(d, app) {
 		rm.mu.Unlock()
 		http.Error(w, "the device changed", http.StatusForbidden)
 		return
@@ -1062,7 +1059,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		}
 		p := randID() + randID()
 		rm.entryTokens[p] = entryToken{device: d.ID, app: app, keep: r.URL.RawQuery == "keep" && via.canKeep() && d.keeps(app),
-			revision: d.Revision, until: now.Add(entryTokenLife)}
+			until: now.Add(entryTokenLife)}
 		if via.proof != "" {
 			target = rm.wrapped.fragment(rm.conn, url.Values{"p": {p}, "o": {via.origin}, "b": {hashOf(d.ID + "\x00" + origin)}})
 		} else {
@@ -1128,7 +1125,7 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 	delete(rm.entryTokens, p)
 	d := rm.devices[ps.device]
 	if !ok || r.Method != http.MethodGet || time.Now().After(ps.until) || ps.app != app || !rm.appHereLocked(app, via) ||
-		d == nil || gone(d) || !d.Approved || d.Revision != ps.revision || d.Direct != via.direct || !d.reaches(app) ||
+		d == nil || gone(d) || !d.Approved || d.Direct != via.direct || !d.reaches(app) ||
 		via.proof != "" && !rm.bindAppLocked(via.proof, ps) {
 		rm.mu.Unlock()
 		devicePage(w, http.StatusForbidden, pageWords(r).scan, "", "")
@@ -1510,10 +1507,8 @@ func (rm *remote) newCode(sc scope) pairCode {
 	// a code only for the installation it chose, on one side of any swap.
 	revMu.RLock()
 	defer revMu.RUnlock()
-	for _, app := range sc.Apps {
-		if metaOf(rm.s.data, app).Installation != sc.Installations[app] {
-			return pairCode{}
-		}
+	if !rm.s.asChosen(sc) {
+		return pairCode{}
 	}
 	sc.Installations = nil
 	pc := pairCode{code: freshCode(), until: time.Now().Add(codeLife), scope: sc}
@@ -1780,6 +1775,14 @@ func (s *shell) readScope(w http.ResponseWriter, r *http.Request) (scope, bool) 
 	return sc, true
 }
 
+// asChosen says whether each app sc names is the installation the person saw as
+// they chose it, and not one that took its place since. revMu is held.
+func (s *shell) asChosen(sc scope) bool {
+	return !slices.ContainsFunc(slices.Concat(sc.Apps, sc.Serve, sc.Keep), func(app string) bool {
+		return metaOf(s.data, app).Installation != sc.Installations[app]
+	})
+}
+
 func readSwitch(w http.ResponseWriter, r *http.Request) (on bool, reconnect string, ok bool) {
 	var body struct {
 		On        *bool  `json:"on"`
@@ -1913,7 +1916,7 @@ func (rm *remote) pairing(sc scope) (*pairLinks, int, error) {
 	sc.Revision = 0
 	pc := rm.newCode(sc)
 	if pc.code == "" {
-		return nil, http.StatusConflict, errors.New("the apps have changed")
+		return nil, http.StatusConflict, errAppsChanged
 	}
 	rm.mu.Lock()
 	var wrappedLink string
@@ -2038,7 +2041,7 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		s.remote.change(w, r.PathValue("d"), sc.Revision, func(rm *remote, d *Device) error {
+		change := func(rm *remote, d *Device) error {
 			if d.GuestView != "" {
 				return errors.New("pair a new device to change guest access")
 			}
@@ -2053,6 +2056,15 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 			}
 			rm.closeLocked(func(o *Device) bool { return o.ID == d.ID })
 			return nil
+		}
+		// On one side of any replacement of an app the person chose.
+		lockedReply(w, revMu.RLocker(), func() (int, any) {
+			if !s.asChosen(sc) {
+				return http.StatusConflict, errAppsChanged
+			}
+			s.remote.mu.Lock()
+			defer s.remote.mu.Unlock()
+			return s.remote.changeLocked(r.PathValue("d"), sc.Revision, change)
 		})
 	}))
 	// Approved with the code the device shows: the person has it in front of them.
@@ -2097,40 +2109,46 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 	s.connectRoutes(mux, joined)
 }
 
+var errAppsChanged = errors.New("the apps have changed")
+
+// change makes one change of the person's to a device, if it is as the person
+// saw it.
 func (rm *remote) change(w http.ResponseWriter, id string, revision uint64, f func(*remote, *Device) error) {
-	lockedReply(w, &rm.mu, func() (int, any) {
-		d := rm.devices[id]
-		if d == nil || gone(d) {
-			return 404, errors.New("no such device")
-		}
-		if revision == 0 || d.Revision != revision {
-			return http.StatusConflict, errors.New("the device's permissions have changed")
-		}
-		before := *d
-		if err := f(rm, d); err != nil {
-			return http.StatusConflict, err
-		}
-		d.Revision++
-		if err := rm.saveLocked(); err != nil {
-			if rm.devices[id] != nil {
-				d.Approved = d.Approved && before.Approved
-				d.Edit = d.Edit && before.Edit
-				d.Serve = slices.DeleteFunc(slices.Clone(d.Serve), func(app string) bool { return !before.serves(app) })
-				d.Keep = slices.DeleteFunc(slices.Clone(d.Keep), func(app string) bool { return !before.keeps(app) })
-				if !before.All {
-					if d.All {
-						d.Apps = before.Apps
-					} else {
-						d.Apps = slices.DeleteFunc(slices.Clone(d.Apps), func(app string) bool { return !before.reaches(app) })
-					}
-					d.All = false
+	lockedReply(w, &rm.mu, func() (int, any) { return rm.changeLocked(id, revision, f) })
+}
+
+func (rm *remote) changeLocked(id string, revision uint64, f func(*remote, *Device) error) (int, any) {
+	d := rm.devices[id]
+	if d == nil || gone(d) {
+		return 404, errors.New("no such device")
+	}
+	if revision == 0 || d.Revision != revision {
+		return http.StatusConflict, errors.New("the device's permissions have changed")
+	}
+	before := *d
+	if err := f(rm, d); err != nil {
+		return http.StatusConflict, err
+	}
+	d.Revision++
+	if err := rm.saveLocked(); err != nil {
+		if rm.devices[id] != nil {
+			d.Approved = d.Approved && before.Approved
+			d.Edit = d.Edit && before.Edit
+			d.Serve = slices.DeleteFunc(slices.Clone(d.Serve), func(app string) bool { return !before.serves(app) })
+			d.Keep = slices.DeleteFunc(slices.Clone(d.Keep), func(app string) bool { return !before.keeps(app) })
+			if !before.All {
+				if d.All {
+					d.Apps = before.Apps
+				} else {
+					d.Apps = slices.DeleteFunc(slices.Clone(d.Apps), func(app string) bool { return !before.reaches(app) })
 				}
+				d.All = false
 			}
-			rm.revokedLocked()
-			return 500, err
 		}
-		return 204, nil
-	})
+		rm.revokedLocked()
+		return 500, err
+	}
+	return 204, nil
 }
 
 // ------------------------------------------------- the device's pages ---

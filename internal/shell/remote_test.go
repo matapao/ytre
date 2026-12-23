@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"math/big"
@@ -27,9 +28,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/pairpage"
+	"github.com/matapao/ytre/internal/rooms"
 	"github.com/matapao/ytre/internal/web"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
@@ -1490,14 +1493,11 @@ func TestRemoteForgetInstallation(t *testing.T) {
 		actual.mu.Lock()
 		chat, all, selected := actual.assistants["chat"], actual.devices["all"], actual.devices["selected"]
 		if chat.Version <= 1 || !chat.Create || !slices.Equal(chat.Manage, []string{"other"}) ||
-			!all.All || all.Keys["demo"] != "" || selected.Revision <= 1 || !slices.Equal(selected.Apps, []string{"other"}) ||
+			!all.All || all.Keys["demo"] != "" || selected.Revision != 1 || !slices.Equal(selected.Apps, []string{"other"}) ||
 			actual.devices["pending"] != nil || actual.ports["demo"] != 0 || actual.names["demo"] != "" || !slices.Contains(actual.retired, 47888) {
 			t.Error("old access survived or unrelated access was lost")
 		}
 		actual.mu.Unlock()
-	}
-	if res, _ := e.do("PUT", "/shell/remote/devices/selected", `{"apps":["demo"],"revision":1}`, nil); res.StatusCode != 409 {
-		t.Fatalf("stale form after replacement: %d", res.StatusCode)
 	}
 }
 
@@ -1608,6 +1608,53 @@ func replaceFromFile(t *testing.T, e *shellEnv, id string) {
 	}
 	if res, b := e.do("POST", "/shell/offers/"+o.ID, `{"keep":false,"confirmReplace":true}`, asJSON); res.StatusCode != 200 {
 		t.Fatalf("replace: %d %s", res.StatusCode, b)
+	}
+}
+
+// Replacing one app ends what a device has open of it, and leaves the others.
+func TestReplacingAnAppLeavesTheOthers(t *testing.T) {
+	r := newRemote(t)
+	res, b := r.do("POST", "/shell/remote/code", `{"all":true}`, nil)
+	var made struct{ Code string }
+	if res.StatusCode != 200 || json.Unmarshal([]byte(b), &made) != nil || r.pair(made.Code) != 303 {
+		t.Fatalf("pairing: %d %s", res.StatusCode, b)
+	}
+	r.approve()
+	device := *r.device
+	device.Timeout = 0 // the socket's context ends it
+	open := func(app string) *websocket.Conn {
+		t.Helper()
+		name := r.open(app)
+		ws, st := roomsAt(t, &device, "wss://"+name+web.Rooms, "https://"+name)
+		if st != 101 {
+			t.Fatalf("%s: %d", app, st)
+		}
+		return ws
+	}
+	stays, goes := open("demo"), open("other")
+	replaceFromFile(t, r.shellEnv, "other")
+	requireRoomClosed(t, goes)
+	say(t, stays, rooms.TypeOpen, map[string]any{"listed": true}, rooms.TypeOpened)
+	// The person chose among the apps as they were: a choice of the one before is none of this one.
+	rm := r.s.remote
+	rm.mu.Lock()
+	var id string
+	for id = range rm.devices {
+	}
+	rev := rm.devices[id].Revision
+	rm.mu.Unlock()
+	choose := func(more string) int {
+		t.Helper()
+		res, _ := r.do("PUT", "/shell/remote/devices/"+id, fmt.Sprintf(`{"revision":%d%s}`, rev, more), nil)
+		return res.StatusCode
+	}
+	for _, more := range []string{`,"apps":["other"]`, `,"all":true,"serve":["other"]`, `,"all":true,"keep":["other"]`} {
+		if st := choose(more); st != 409 {
+			t.Fatalf("a choice of the app before, %s: %d", more, st)
+		}
+	}
+	if st := choose(`,"apps":["other"],"installations":{"other":"` + metaOf(r.data, "other").Installation + `"}`); st != 204 {
+		t.Fatalf("a choice of this one: %d", st)
 	}
 }
 

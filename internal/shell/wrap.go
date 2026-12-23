@@ -97,7 +97,7 @@ func (wr *wrappedRelay) fragment(host string, values url.Values) string {
 }
 
 // A Home key belongs to exactly one pairing. An entry token authorizes a fresh
-// worker key for one installation and revision, for at most five minutes.
+// worker key for one installation, for at most five minutes.
 // Only Home can renew it. Neither side saves app signing authority to disk.
 func (rm *remote) bindAppLocked(proof string, grant entryToken) bool {
 	now := time.Now()
@@ -143,7 +143,7 @@ func (rm *remote) wrappedDevice(key string, via deviceRoute) *Device {
 		p, ok := rm.wrapped.apps[via.proof]
 		d = rm.devices[p.device]
 		if !ok || p.app != key || !time.Now().Before(p.until) || d == nil || d.Direct ||
-			gone(d) || !d.Approved || p.revision != d.Revision || !d.reaches(key) {
+			gone(d) || !d.Approved || !d.reaches(key) {
 			return nil
 		}
 	}
