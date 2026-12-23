@@ -906,7 +906,8 @@ const memo = new Map();
 const followers = new Set();
 let following = false;
 let state; // the document as last heard, which a later follower gets first
-let serving = [];
+let asking = []; // who waits for the answer to the next serve message
+let serving = []; // and to each one sent, in their order
 let servePending = false;
 let seq = 0;
 function waiting() {
@@ -986,9 +987,8 @@ function stopped(e) {
         giveUp(id, e);
     for (const id of [...runs.keys()])
         drop(id, e);
-    for (const f of serving)
+    for (const f of unserved())
         f([]);
-    serving = [];
     tools = null;
     declared.reject(e);
     declared = waiting();
@@ -1005,6 +1005,7 @@ function started(fresh) {
             giveUp(id, lost);
     for (const id of [...runs.keys()])
         drop(id, lost);
+    asking = unserved();
     if (handlers.size)
         sendServe();
     if (following)
@@ -1012,7 +1013,7 @@ function started(fresh) {
 }
 function heard(h, body) {
     var _a, _b;
-    var _c, _d;
+    var _c, _d, _e;
     switch (h.op) {
         case "declared": {
             const next = new Map();
@@ -1022,21 +1023,17 @@ function heard(h, body) {
                     for (const t of list)
                         next.set(t.name, know(t));
             }
-            catch (_e) {
+            catch (_f) {
                 // A list the page can't read is no list.
             }
             tools = next;
             declared.resolve();
             break;
         }
-        case "serving": {
-            const names = (_c = h.names) !== null && _c !== void 0 ? _c : [];
-            const waiters = serving;
-            serving = [];
-            for (const f of waiters)
-                f(names);
+        case "serving":
+            for (const f of (_c = serving.shift()) !== null && _c !== void 0 ? _c : [])
+                f((_d = h.names) !== null && _d !== void 0 ? _d : []);
             break;
-        }
         case "state":
             try {
                 const e = JSON.parse(decoder.decode(body));
@@ -1051,7 +1048,7 @@ function heard(h, body) {
                     }
                 }
             }
-            catch (_f) {
+            catch (_g) {
                 // Not an event.
             }
             break;
@@ -1071,7 +1068,7 @@ function heard(h, body) {
             }
             break;
         case "taken":
-            void ((_b = (_a = calls.get((_d = h.id) !== null && _d !== void 0 ? _d : "")) === null || _a === void 0 ? void 0 : _a.taken) === null || _b === void 0 ? void 0 : _b.call(_a, h.key));
+            void ((_b = (_a = calls.get((_e = h.id) !== null && _e !== void 0 ? _e : "")) === null || _a === void 0 ? void 0 : _a.taken) === null || _b === void 0 ? void 0 : _b.call(_a, h.key));
             break;
         case "run":
             void run(h, body);
@@ -1274,18 +1271,33 @@ export async function call(name, args = {}, o = {}) {
         over.abort();
     });
 }
+// unserved is everyone who waits for a serve message's answer, taken out.
+function unserved() {
+    const all = [...serving.flat(), ...asking];
+    serving = [];
+    asking = [];
+    return all;
+}
 function sendServe() {
     if (servePending)
         return;
     servePending = true;
     void Promise.resolve().then(() => {
         servePending = false;
+        const asked = asking;
+        asking = [];
+        let sent;
         try {
-            current === null || current === void 0 ? void 0 : current.send({ op: "serve", names: [...handlers.keys()] });
+            sent = current === null || current === void 0 ? void 0 : current.send({ op: "serve", names: [...handlers.keys()] });
         }
         catch (_a) {
-            // Sent again with the next session.
+            // Said again with the next session.
         }
+        if (sent)
+            serving.push(asked);
+        else
+            for (const f of asked)
+                f([]);
     });
 }
 /** Serves an operation of this app, by its name, with handler: resolves
@@ -1297,7 +1309,7 @@ export async function serve(name, handler) {
         throw fail("invalid", "A handler is a function.");
     handlers.set(op, handler);
     const names = await new Promise(resolve => {
-        serving.push(resolve);
+        asking.push(resolve);
         sendServe();
     });
     const stop = () => {

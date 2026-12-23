@@ -903,7 +903,9 @@ const memo = new Map<string, Promise<unknown>>();
 const followers = new Set<(e: StateEvent) => void>();
 let following = false;
 let state: StateEvent | undefined; // the document as last heard, which a later follower gets first
-let serving: ((names: string[]) => void)[] = [];
+type Served = (names: string[]) => void;
+let asking: Served[] = []; // who waits for the answer to the next serve message
+let serving: Served[][] = []; // and to each one sent, in their order
 let servePending = false;
 let seq = 0;
 
@@ -985,8 +987,7 @@ function drop(id: string, why: OperationError): void {
 function stopped(e: OperationError): void {
   for (const id of calls.keys()) giveUp(id, e);
   for (const id of [...runs.keys()]) drop(id, e);
-  for (const f of serving) f([]);
-  serving = [];
+  for (const f of unserved()) f([]);
   tools = null;
   declared.reject(e);
   declared = waiting<void>();
@@ -1000,6 +1001,7 @@ function started(fresh: boolean): void {
   const lost = fail("lost", "The connection was lost: whether the call was carried out is unknown.");
   for (const [id, p] of calls) if (p.again && !p.again()) giveUp(id, lost);
   for (const id of [...runs.keys()]) drop(id, lost);
+  asking = unserved();
   if (handlers.size) sendServe();
   if (following) current?.send({ op: "follow" });
 }
@@ -1018,13 +1020,9 @@ function heard(h: Head, body: Uint8Array): void {
       declared.resolve();
       break;
     }
-    case "serving": {
-      const names = h.names ?? [];
-      const waiters = serving;
-      serving = [];
-      for (const f of waiters) f(names);
+    case "serving":
+      for (const f of serving.shift() ?? []) f(h.names ?? []);
       break;
-    }
     case "state":
       try {
         const e = JSON.parse(decoder.decode(body)) as StateEvent;
@@ -1216,16 +1214,29 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
   });
 }
 
+// unserved is everyone who waits for a serve message's answer, taken out.
+function unserved(): Served[] {
+  const all = [...serving.flat(), ...asking];
+  serving = [];
+  asking = [];
+  return all;
+}
+
 function sendServe(): void {
   if (servePending) return;
   servePending = true;
   void Promise.resolve().then(() => {
     servePending = false;
+    const asked = asking;
+    asking = [];
+    let sent: Kept | undefined;
     try {
-      current?.send({ op: "serve", names: [...handlers.keys()] });
+      sent = current?.send({ op: "serve", names: [...handlers.keys()] });
     } catch {
-      // Sent again with the next session.
+      // Said again with the next session.
     }
+    if (sent) serving.push(asked);
+    else for (const f of asked) f([]);
   });
 }
 
@@ -1237,7 +1248,7 @@ export async function serve(name: string, handler: Handler): Promise<() => void>
   if (typeof handler !== "function") throw fail("invalid", "A handler is a function.");
   handlers.set(op, handler);
   const names = await new Promise<string[]>(resolve => {
-    serving.push(resolve);
+    asking.push(resolve);
     sendServe();
   });
   const stop = () => {

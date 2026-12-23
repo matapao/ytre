@@ -507,6 +507,32 @@ test("what a page can't read ends its session, and it waits longer each time", a
   assert.equal(sockets.length, opened + 1);
 });
 
+test("each serve waits for its own answer, on a new session too", async t => {
+  t.after(end);
+  const host = await connect();
+  const first = serve("copy", () => ({}));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  (await first)();
+  const again = serve("copy", () => ({}));
+  assert.deepEqual((await host.next("serve")).h.names, []);
+  assert.deepEqual((await host.next("serve")).h.names, ["copy"]);
+  host.deliver({ n: 3, op: "serving", names: [] });
+  host.deliver({ n: 4, op: "serving", names: ["copy"] });
+  await again;
+
+  const asked = serve("add", () => ({ count: 1 }));
+  assert.deepEqual((await host.next("serve")).h.names, ["copy", "add"]);
+  const opened = nextSocket();
+  host.gone();
+  const second = await opened;
+  await second.next("hello");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  assert.deepEqual((await second.next("serve")).h.names, ["copy", "add"]);
+  second.deliver({ n: 1, op: "serving", names: ["copy", "add"] });
+  await asked;
+});
+
 test("a page takes the calls of several callers at once, up to its limit", async t => {
   t.after(end);
   const host = await connect();
