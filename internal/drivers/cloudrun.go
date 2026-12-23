@@ -51,10 +51,7 @@ func (h Headless) runCloud(ctx context.Context, once func(Headless) Result) Resu
 		}
 		select {
 		case <-ctx.Done():
-			res.Err = "Stopped"
-			if ctx.Err() != context.Canceled {
-				res.Err = "The driver didn't end in time"
-			}
+			res.Err = cutOff(ctx)
 			return res
 		case <-time.After(pause):
 		}

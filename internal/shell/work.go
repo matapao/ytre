@@ -100,7 +100,7 @@ func (ts *turns) work(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// gen: the first driver in the person's order that can run, or the one that issued the thread (internal/drivers).
-	if _, err := ts.pick(spec); err != nil {
+	if _, _, err := ts.pick(spec); err != nil {
 		if spec.Session != "" {
 			writeJSON(w, 400, map[string]string{"error": "this thread is unavailable in this folder"})
 		} else {

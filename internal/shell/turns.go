@@ -427,15 +427,11 @@ func (ts *turns) Start(spec turnSpec) (*turn, error) {
 		spec.Folder = "none"
 		spec.Session = ""
 	}
-	d, err := ts.pick(spec)
-	if err != nil {
+	var err error
+	if spec.driver, spec.resumes, err = ts.pick(spec); err != nil {
 		return nil, err
 	}
-	spec.driver = d
-	if spec.Session != "" {
-		_, spec.resumes = ts.issuer(spec)
-	}
-	if spec.App == "shell" && d.Prompts() {
+	if spec.App == "shell" && spec.driver.Prompts() {
 		// The person answers the driver's permission questions in the chat. Its name is reserved (validateTurnTools).
 		spec.Functions = append(slices.Clone(spec.Functions), permissionFunc)
 	}

@@ -96,13 +96,18 @@ func (h Headless) runSaved(ctx context.Context, files string) Result {
 // failed is a run that was stopped, or whose program did otherwise than asked,
 // having said that of itself. Why tells where the driver works.
 func failed(ctx context.Context, why string, said *lastBytes) Result {
-	switch ctx.Err() {
-	case nil:
-		return Result{Err: why, Private: true}.after(said)
-	case context.Canceled:
-		return Result{Err: "Stopped"}
+	if ctx.Err() != nil {
+		return Result{Err: cutOff(ctx)}
 	}
-	return Result{Err: "The driver didn't end in time"}
+	return Result{Err: why, Private: true}.after(said)
+}
+
+// cutOff says how a run whose ctx has ended did.
+func cutOff(ctx context.Context) string {
+	if ctx.Err() == context.Canceled {
+		return "Stopped"
+	}
+	return "The driver didn't end in time"
 }
 
 // begin runs the saved task, once the person says yes, and gives the session

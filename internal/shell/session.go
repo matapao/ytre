@@ -60,22 +60,20 @@ func (ts *turns) issuer(spec turnSpec) (kind, id string) {
 
 // pick is the driver a turn of spec goes to: the first in the person's order
 // that can run, the one the person chose for it, or the one that issued its
-// session.
-func (ts *turns) pick(spec turnSpec) (drivers.Driver, error) {
+// session, with its own ID for that.
+func (ts *turns) pick(spec turnSpec) (d drivers.Driver, resumes string, err error) {
 	issuer := ""
 	if spec.Session != "" {
-		if issuer, _ = ts.issuer(spec); issuer == "" {
-			return drivers.Driver{}, errors.New("this session is not available in this folder")
+		if issuer, resumes = ts.issuer(spec); issuer == "" {
+			return d, "", errors.New("this session is not available in this folder")
 		}
 	}
 	if issuer != "" || spec.Runtime == "" || !ts.s.available() {
-		return drivers.Pick(ts.s.order(), issuer)
+		d, err = drivers.Pick(ts.s.order(), issuer)
+	} else if d, err = drivers.Pick(ts.s.order(), spec.Runtime); err != nil {
+		err = errors.New("the one you chose is off or has no program at its path in Settings")
 	}
-	d, err := drivers.Pick(ts.s.order(), spec.Runtime)
-	if err != nil {
-		return d, errors.New("the one you chose is off or has no program at its path in Settings")
-	}
-	return d, err
+	return d, resumes, err
 }
 
 // rememberSession keeps the session id as the driver of spec told it, and

@@ -328,10 +328,8 @@ func (h Headless) events(ctx context.Context, cmd *exec.Cmd, maxEvent int, cance
 	}
 	werr := Ended(cmd, <-wait)
 	switch {
-	case ctx.Err() == context.Canceled:
-		return Result{Text: last, Err: "Stopped"}
 	case ctx.Err() != nil:
-		return Result{Text: last, Err: "The driver didn't end in time"}
+		return Result{Text: last, Err: cutOff(ctx)}
 	case scanErr != nil:
 		return Result{Text: last, Err: "The driver's output was incomplete"}
 	case malformed:

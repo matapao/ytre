@@ -183,21 +183,21 @@ func TestWorkTurn(t *testing.T) {
 	spec.Session = thread
 	claude := e.s.order()[0]
 	e.drive(drivers.Driver{Kind: "codex", Program: claude.Program}, claude)
-	if d, err := ts.pick(spec); err != nil || d != claude {
+	if d, _, err := ts.pick(spec); err != nil || d != claude {
 		t.Fatalf("resumption changed drivers: %+v %v", d, err)
 	}
 	spec.Session = ""
-	if d, _ := ts.pick(spec); d.Kind != "codex" {
+	if d, _, _ := ts.pick(spec); d.Kind != "codex" {
 		t.Fatal("new work skipped the first driver")
 	}
 	spec.Session = thread
 	spec.Folder = "other"
-	if _, err := ts.pick(spec); err == nil {
+	if _, _, err := ts.pick(spec); err == nil {
 		t.Fatal("a thread crossed folders")
 	}
 	replaceFromFile(t, e, "demo")
 	spec.Folder = "notes"
-	if _, err := ts.pick(spec); err == nil {
+	if _, _, err := ts.pick(spec); err == nil {
 		t.Fatal("a thread crossed installations")
 	}
 	// Even a retained stale history record must remain inaccessible.
