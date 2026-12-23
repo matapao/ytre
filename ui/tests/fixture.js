@@ -443,6 +443,34 @@ async function pairing() {
   check(badge() === "1", "the earlier request was lost");
 }
 
+async function welcoming() {
+  const card = query("#remote-welcome");
+  const chips = () => [...card.querySelectorAll(".conn-chip")];
+  const apps = [{ id: "a", name: "A", installation: "one" }, { id: "b", name: "B", installation: "two" }];
+  const state = (more) => ({ apps, devices: [], welcome: ["a"], direct: true, directTLS: true, ...more });
+  push(state());
+  await until(() => chips().length === 2, "no choice of the apps that let devices in");
+  check(chips().map((c) => c.getAttribute("aria-pressed")).join() === "true,false" && card.textContent.includes(w("welcomeHelp")), "wrong apps let devices in");
+  chips()[1].click();
+  let sent = body("/shell/remote/welcome/b", "PUT");
+  check(sent.on === true && sent.installation === "two", "the app wasn't switched on");
+  chips()[0].click();
+  sent = body("/shell/remote/welcome/a", "PUT");
+  check(sent.on === false && sent.installation === "one", "the app wasn't switched off");
+  await showDeviceCode({ all: false, apps: ["a"] });
+  const visitor = { id: "v", label: "Scanned device 1", revision: 1, apps: ["a"], approved: true, direct: true, welcomed: true };
+  push(state({ devices: [visitor], code: "demo" }));
+  await until(() => query('#remote-devices [data-row="v:1"]'), "a device let in isn't listed");
+  push(state({ devices: [visitor, { ...visitor, id: "v2" }] }));
+  await until(() => query('#remote-devices [data-row="v2:1"]'), "a second device let in isn't listed");
+  check(!query("#device-dialog").textContent.includes("Scanned device"), "a device let in took the pairing code's place");
+  const row = query('#remote-devices [data-row="v:1"]');
+  check(row.textContent.includes(w("welcomed")) && row.querySelectorAll("button").length === 1, "a device let in offers more than Forget");
+  query("#device-dialog").close();
+  push(state({ direct: false }));
+  await until(() => card.hidden, "offered with direct access off");
+}
+
 async function directPairing() {
   const status = () => query("#remote-direct-status").textContent;
   const dialog = query("#device-dialog");
@@ -507,6 +535,7 @@ async function directPairing() {
     dialog.querySelector(".remote-qr img").alt === w("pairQR") && !dialog.textContent.includes("fixture"),
     "wrapped pairing exposed the link, showed a local code or omitted the copy action");
   closeCode();
+  await welcoming();
   push({ direct: true, directTLS: true, joined: true, sealedRelay: true, on: true, connected: true, ai: true });
   await until(() => about("hub").includes(w("hubFingerprint")), "sealed mode did not return");
   await guestPairing();

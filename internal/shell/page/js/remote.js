@@ -590,7 +590,8 @@ function scopeSummary(d, ways, code) {
         ...(keeps ? [w("deviceKeeps", keeps)] : []), ...(serves ? [w("deviceServes", serves)] : [])].join(" · ");
 }
 function deviceSummary(d) {
-    return scopeSummary(d, [d.direct ? "direct" : "relay"]);
+    const summary = scopeSummary(d, [d.direct ? "direct" : "relay"]);
+    return d.welcomed ? summary + " · " + w("welcomed") : summary;
 }
 function deviceLabel(d) {
     return d.guestView ? nameOf(d) + " · " + deviceSummary(d) : nameOf(d);
@@ -607,7 +608,7 @@ function deviceRow(d) {
     else
         status = [w("remoteNotSeen")];
     return h("li", { class: "remote-device" + (d.approved ? "" : " waiting") + (d.connected ? " live" : ""), dataset: { row: d.id + ":" + d.revision } }, h("span", { class: "remote-device-text" }, h("strong", { text: nameOf(d) }), h("span", { class: "muted small", text: deviceSummary(d) }), h("span", { class: "muted small remote-device-status" }, status)), d.approved
-        ? h("span", { class: "remote-device-actions" }, !d.guestView && !d.manage && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }), h("button", { type: "button", class: "button", text: w("remoteForget"), "aria-label": w("remoteForget") + " · " + deviceLabel(d),
+        ? h("span", { class: "remote-device-actions" }, !d.guestView && !d.manage && !d.welcomed && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }), h("button", { type: "button", class: "button", text: w("remoteForget"), "aria-label": w("remoteForget") + " · " + deviceLabel(d),
             onclick: () => void act(path, "DELETE", { revision: d.revision }) }))
         : decide(d));
 }
@@ -743,6 +744,17 @@ function renderStatus(r) {
     pill.setAttribute("aria-label", asking ? label + " · " + w("remoteAsking") + " " + asking : label);
     pill.replaceChildren(icon(state === "off" ? icons.remoteOff : icons.remote), h("span", { class: "badge", "aria-hidden": "true", text: String(asking), hidden: asking === 0 }));
 }
+/** The apps that let a device in as it scans their code: the person's choice, for each. */
+function renderWelcome(r) {
+    const card = $("remote-welcome");
+    const apps = r.apps ?? [], on = r.welcome ?? [];
+    card.hidden = away || !r.direct || !r.directTLS || !apps.length;
+    card.replaceChildren(h("strong", { text: w("welcomeTitle") }), h("span", { class: "muted", text: w("welcomeHelp") }), grantButtons(apps, on, (next) => {
+        const app = apps.find((a) => on.includes(a.id) !== next.includes(a.id));
+        if (app)
+            void act("/shell/remote/welcome/" + encodeURIComponent(app.id), "PUT", { on: next.includes(app.id), installation: app.installation });
+    }));
+}
 function render(r) {
     const appsChanged = JSON.stringify(last.apps) !== JSON.stringify(r.apps);
     const guestChanged = guestWay(last) !== guestWay(r);
@@ -760,7 +772,7 @@ function render(r) {
             typed.set(keyOf(el), el.value);
     }
     const active = document.activeElement;
-    const region = active?.closest("#remote-menu, #remote-devices, #remote-ai");
+    const region = active?.closest("#remote-menu, #remote-welcome, #remote-devices, #remote-ai");
     const focused = region && active instanceof HTMLElement ? keyOf(active) : "";
     for (const el of document.querySelectorAll("#remote-ai input")) {
         if (el.value)
@@ -774,6 +786,7 @@ function render(r) {
     renderAssistants(r);
     $("remote-direct", HTMLInputElement).checked = r.direct === true;
     $("remote-direct-status").textContent = directLine(r);
+    renderWelcome(r);
     // The hub's switch, there to see either way: greyed until it is set up.
     const usable = r.joined || r.canJoin === true;
     $("remote-master").hidden = r.direct === undefined && !usable;
@@ -796,7 +809,7 @@ function render(r) {
     // gone. A device being changed goes once forgotten.
     if (step?.kind === "code") {
         const { code, known } = step;
-        const device = devices.find((d) => !known.has(d.id));
+        const device = devices.find((d) => !known.has(d.id) && !d.welcomed);
         if (r.code === code.code)
             step.live = true;
         else if (device)

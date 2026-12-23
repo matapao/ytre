@@ -39,6 +39,8 @@ interface Device {
   connected?: boolean;
   /** Paired directly, not through the hub. */
   direct?: boolean;
+  /** Let in by an app's own code, to that app, for a day. */
+  welcomed?: boolean;
 }
 
 /** An AI chat in a browser (Claude, ChatGPT) the person added: it works with the apps here as a connector. */
@@ -79,6 +81,8 @@ interface Remote {
   connected?: boolean;
   apps?: AppIdentity[];
   devices?: Device[];
+  /** The apps that let a device in as it scans their code, directly alone. */
+  welcome?: string[];
   /** The live one-time code, while there is one. */
   code?: string;
   /** AI chats can be added: the computer has a zone for their connector's random name. */
@@ -756,7 +760,8 @@ function scopeSummary(d: Access, ways: Way[], code?: Code): string {
 }
 
 function deviceSummary(d: Device): string {
-  return scopeSummary(d, [d.direct ? "direct" : "relay"]);
+  const summary = scopeSummary(d, [d.direct ? "direct" : "relay"]);
+  return d.welcomed ? summary + " · " + w("welcomed") : summary;
 }
 
 function deviceLabel(d: Device): string {
@@ -782,7 +787,7 @@ function deviceRow(d: Device): HTMLElement {
     ),
     d.approved
       ? h("span", { class: "remote-device-actions" },
-          !d.guestView && !d.manage && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }),
+          !d.guestView && !d.manage && !d.welcomed && h("button", { type: "button", class: "button", text: w("changeApps"), "aria-label": w("changeApps") + " · " + nameOf(d), onclick: () => showStep({ kind: "edit", device: d }) }),
           h("button", { type: "button", class: "button", text: w("remoteForget"), "aria-label": w("remoteForget") + " · " + deviceLabel(d),
             onclick: () => void act(path, "DELETE", { revision: d.revision }) }))
       : decide(d),
@@ -942,6 +947,18 @@ function renderStatus(r: Remote): void {
   );
 }
 
+/** The apps that let a device in as it scans their code: the person's choice, for each. */
+function renderWelcome(r: Remote): void {
+  const card = $("remote-welcome");
+  const apps = r.apps ?? [], on = r.welcome ?? [];
+  card.hidden = away || !r.direct || !r.directTLS || !apps.length;
+  card.replaceChildren(h("strong", { text: w("welcomeTitle") }), h("span", { class: "muted", text: w("welcomeHelp") }),
+    grantButtons(apps, on, (next) => {
+      const app = apps.find((a) => on.includes(a.id) !== next.includes(a.id));
+      if (app) void act("/shell/remote/welcome/" + encodeURIComponent(app.id), "PUT", { on: next.includes(app.id), installation: app.installation });
+    }));
+}
+
 function render(r: Remote): void {
   const appsChanged = JSON.stringify(last.apps) !== JSON.stringify(r.apps);
   const guestChanged = guestWay(last) !== guestWay(r);
@@ -956,7 +973,7 @@ function render(r: Remote): void {
     if (el.value) typed.set(keyOf(el), el.value);
   }
   const active = document.activeElement;
-  const region = active?.closest("#remote-menu, #remote-devices, #remote-ai");
+  const region = active?.closest("#remote-menu, #remote-welcome, #remote-devices, #remote-ai");
   const focused = region && active instanceof HTMLElement ? keyOf(active) : "";
   for (const el of document.querySelectorAll<HTMLInputElement>("#remote-ai input")) {
     if (el.value) typed.set(keyOf(el), el.value);
@@ -968,6 +985,7 @@ function render(r: Remote): void {
   renderAssistants(r);
   $("remote-direct", HTMLInputElement).checked = r.direct === true;
   $("remote-direct-status").textContent = directLine(r);
+  renderWelcome(r);
   // The hub's switch, there to see either way: greyed until it is set up.
   const usable = r.joined || r.canJoin === true;
   $("remote-master").hidden = r.direct === undefined && !usable;
@@ -990,7 +1008,7 @@ function render(r: Remote): void {
   // gone. A device being changed goes once forgotten.
   if (step?.kind === "code") {
     const { code, known } = step;
-    const device = devices.find((d) => !known.has(d.id));
+    const device = devices.find((d) => !known.has(d.id) && !d.welcomed);
     if (r.code === code.code) step.live = true;
     else if (device) showStep({ kind: "asking", device });
     else if (step.live) endCode(step);

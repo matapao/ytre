@@ -303,10 +303,13 @@ async function reachLink(href) {
     const answer = await fetch("/.webapps/reach", { credentials: "omit", redirect: "error", cache: "no-store", mode: "same-origin" });
     if (!answer.ok)
         return "";
-    const { app, home } = await answer.json();
+    const { app, home, welcome } = await answer.json();
     if (typeof app !== "string" || !app.startsWith("https://"))
         return "";
     const there = new URL(page.pathname + page.search + page.hash, app);
+    // The person lets devices in to this app as they scan: the link says so.
+    if (typeof welcome === "string" && welcome)
+        there.searchParams.set("webapps.welcome", welcome);
     if (typeof home !== "string" || !home)
         return there.href;
     const fragment = there.hash.slice(1);

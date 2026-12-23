@@ -152,6 +152,12 @@ policy applies.
 Choose **Add device**, select the apps and scan the QR code. The same window then asks for the number
 the device shows. Change its access or choose **Forget** there at any time.
 
+Some apps show a code of their own, such as a game that phones steer. A device must be paired to use it. With
+**Direct** on, you can choose apps under **Let devices in when they scan**. A device on your network that scans such an
+app’s code then opens it without a name or approval: that app only, for a day. Anyone who can see the code can do so, and
+can do whatever the app can, so choose apps you would hand to a visitor. The device still needs this computer’s
+certificate. Each one is listed under **Devices**, where **Forget** removes it. Through the hub, every device is paired.
+
 **Keep on this device** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
 off until you choose an app, and suits apps that don't need the computer. Once a mark shows on the app's icon, its files
 are there. **Forget** removes them when the device next reaches your computer, and can't remove them from one that is
