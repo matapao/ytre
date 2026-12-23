@@ -394,6 +394,16 @@ func siteOf(addr string) string {
 	return ""
 }
 
+// sites is the site of an address, and that of the one it led to when it is
+// another.
+func sites(addr, final string) string {
+	site := siteOf(addr)
+	if end := siteOf(final); end != site {
+		site += " → " + end
+	}
+	return site
+}
+
 // look reads what an address offers: a package, or a catalogue. With site,
 // any other page offers its site's catalogue, at /.well-known/webapps.json.
 func look(ctx context.Context, addr string, site bool) ([]byte, *catalogue, string, error) {
@@ -475,13 +485,25 @@ func readCatalogue(b []byte, addr string) (*catalogue, bool) {
 type found struct {
 	pkg  []byte
 	src  *source
+	file string // where an address that isn't a catalogue's led
 	site string
 	list *catalogue
 }
 
+// origin is where the package counts as from, when the app here came from
+// have: one installed from the very file the address leads to is still from
+// there.
+func (f found) origin(have *source) *source {
+	if have != nil && f.src != nil && *have == (source{From: f.file, ID: f.src.ID}) {
+		return have
+	}
+	return f.src
+}
+
 // find follows what the person gave (an address, a webapps: link) to a
 // package; or, when it is a catalogue of several apps and names none, to the
-// catalogue.
+// catalogue. A package is from the address given, which may lead to another
+// file for each version.
 func find(ctx context.Context, from, id string) (found, error) {
 	addr, id, err := address(from, id)
 	if err != nil {
@@ -492,7 +514,7 @@ func find(ctx context.Context, from, id string) (found, error) {
 		return found{}, err
 	}
 	if pkg != nil {
-		return found{pkg: pkg, src: &source{From: final, ID: id}, site: siteOf(final)}, nil
+		return found{pkg: pkg, src: &source{From: addr, ID: id}, file: final, site: sites(addr, final)}, nil
 	}
 	var pick *listing
 	for i := range c.Apps {
@@ -524,11 +546,7 @@ func find(ctx context.Context, from, id string) (found, error) {
 			return found{}, fmt.Errorf("the package at %s isn't the one its catalogue lists (its SHA-256 differs)", pick.Package)
 		}
 	}
-	site := siteOf(c.From)
-	if end := siteOf(final); end != site {
-		site += " → " + end
-	}
-	return found{pkg: pkg, src: &source{From: c.From, ID: pick.ID}, site: site}, nil
+	return found{pkg: pkg, src: &source{From: c.From, ID: pick.ID}, site: sites(c.From, final)}, nil
 }
 
 // ------------------------------------------------------------ packages ---
@@ -773,8 +791,9 @@ func (s *shell) stage(f found) (*offer, error) {
 	of.installedAt = s.installedFingerprint(app.ID)
 	if have, ok := s.installed(app.ID); ok {
 		m := metaOf(s.data, app.ID)
-		same := sameSource(m.Source, f.src)
-		locked := m.replaceable(f.src) != nil || m.Maker && !makerUpdate(s.data, app, m)
+		of.src = f.origin(m.Source)
+		same := sameSource(m.Source, of.src)
+		locked := m.replaceable(of.src) != nil || m.Maker && !makerUpdate(s.data, app, m)
 		of.Installed = &installedApp{Name: have.Name, Version: have.Version, Locked: locked, Same: same, Update: same && !locked && (newer(app.Version, have.Version) || m.Maker)}
 	}
 	revMu.Unlock()
@@ -996,7 +1015,7 @@ func (o Options) InstallFrom(ctx context.Context, what, id string) (AppInfo, err
 	if f.src != nil {
 		kind = "catalogue"
 	}
-	return (installation{kind: kind, id: app.ID, origin: f.src, check: check}).install(data, dir)
+	return (installation{kind: kind, id: app.ID, origin: f.origin(metaOf(data, app.ID).Source), check: check}).install(data, dir)
 }
 
 // ------------------------------------------------------------- routes ---

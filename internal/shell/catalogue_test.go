@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/matapao/ytre/internal/identity"
@@ -179,6 +180,50 @@ func TestCatalogueInstall(t *testing.T) {
 	}
 	if res, b := e.do("GET", "/shell/updates", "", nil); res.StatusCode != 200 || strings.Contains(b, `"notes"`) {
 		t.Fatalf("updates after it: %s", b)
+	}
+}
+
+// An address that leads to each version's own file is where an app came from,
+// so the version it leads to next is the app's update. One installed from such
+// a file itself is still from there.
+func TestPackageBehindARedirect(t *testing.T) {
+	e := newShell(t)
+	var version atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest" {
+			http.Redirect(w, r, "/"+version.Load().(string), http.StatusFound) //nolint:forcetypeassert // only strings are stored
+			return
+		}
+		_, _ = w.Write(zipOf(t, map[string]string{"app.json": `{"id":"notes","version":"` + r.URL.Path[1:] + `"}`, "index.html": r.URL.Path}))
+	}))
+	t.Cleanup(srv.Close)
+	install := func(address, at string, update bool) {
+		t.Helper()
+		version.Store(at)
+		_, got := e.offer(t, `{"from":"`+address+`"}`, asJSON)
+		if got.Offer == nil || got.Offer.App.Version != at || update != (got.Offer.Installed != nil && got.Offer.Installed.Update) {
+			t.Fatalf("%s offers %+v", address, got.Offer)
+		}
+		if res, b := e.do("POST", "/shell/offers/"+got.Offer.ID, `{"keep":false}`, asJSON); res.StatusCode != 200 {
+			t.Fatalf("installing %s: %d %s", at, res.StatusCode, b)
+		}
+	}
+	install(srv.URL+"/latest", "1.0.0", false)
+	e.save("notes", `{"mine":true}`)
+	version.Store("2.0.0")
+	if _, b := e.do("GET", "/shell/updates", "", nil); !strings.Contains(b, `"version":"2.0.0"`) {
+		t.Fatalf("updates: %s", b)
+	}
+	install(srv.URL+"/latest", "2.0.0", true)
+	if !e.exists("state", "notes.json") {
+		t.Fatal("the update took the app's data")
+	}
+	if err := setMeta(e.data, "notes", func(m *appMeta) { m.Source = &source{From: srv.URL + "/3.0.0"} }); err != nil {
+		t.Fatal(err)
+	}
+	install(srv.URL+"/latest", "3.0.0", true)
+	if from := metaOf(e.data, "notes").Source.From; from != srv.URL+"/3.0.0" {
+		t.Fatalf("it is from %s now", from)
 	}
 }
 
