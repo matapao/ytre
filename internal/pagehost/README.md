@@ -12,4 +12,4 @@ A page's name is a letter for its role, `h` for a device's home and `a` for an a
 
 The page carries the distribution's name, and the digest covers the page. A page host and its shells are therefore built with one [identity](../identity/README.md).
 
-**Proved by** `host_test.go` (paths, headers, archived workers) and `upgrade_test.go`, which runs `upgrade.test.mjs` (the page: a device on an earlier worker, and one whose computer doesn't answer) and `worker.test.mjs` (the worker: what a page sends arrives whole, also where a browser gives a request's body as no stream).
+**Proved by** `host_test.go` (paths, headers, archived workers) and `upgrade_test.go`, which runs `upgrade.test.mjs` (the page, in a browser as old as those the interface is for: a new device, one on an earlier worker, and one whose computer doesn't answer) and `worker.test.mjs` (the worker: what a page sends arrives whole, also where a browser gives a request's body as no stream).

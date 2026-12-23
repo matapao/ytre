@@ -11,8 +11,13 @@ const origin = "https://habcdefghijklmnopqrstuvwxyz.p.example.test"
 const digest = bytes => createHash("sha256").update(bytes).digest("base64url")
 const url = hash => origin + "/sw-" + hash + ".js"
 
+// The oldest browsers don't count parameters.
+class Parameters extends URLSearchParams {
+  get size() { return undefined }
+}
+
 async function open(from, to, { bytes = to, link, active = false, asleep = false, language = "en" } = {}) {
-  const events = []
+  const events = [], names = []
   const sw = new EventTarget()
   function control(worker) {
     sw.controller = worker
@@ -25,11 +30,12 @@ async function open(from, to, { bytes = to, link, active = false, asleep = false
       postMessage(data, [port]) {
         events.push([data.version ? "version" : data.claim ? "claim" : "start", scriptURL])
         if (data.claim) control(this)
+        if (data.link?.c) names.push(data.label)
         port.postMessage(data.version ? !asleep && digest(to) : true)
       },
     }
   }
-  sw.controller = worker(url(digest(from)))
+  if (from) sw.controller = worker(url(digest(from)))
   sw.register = async (path, options) => {
     events.push(["register", path, options.updateViaCache])
     // Another tab may already have activated the requested worker.
@@ -40,22 +46,30 @@ async function open(from, to, { bytes = to, link, active = false, asleep = false
   const self = { indexedDB: {} }
   const location = new URL(origin)
   location.hash = link ? "n=gateway&k=pin&c=ABCDEFGH&h=" + link : "app=demo"
-  location.replace = path => events.push(["navigate", path])
+  const left = Promise.withResolvers()
+  location.replace = path => {
+    events.push(["navigate", path])
+    left.resolve()
+  }
   const form = { querySelector: () => ({}) }
-  const status = {}
+  const status = {}, name = {}
   await loader.runInNewContext({
-    self, top: self, location, crypto, btoa, URL, URLSearchParams, MessageChannel, setTimeout, clearTimeout,
+    self, top: self, location, crypto, btoa, URL, URLSearchParams: Parameters, MessageChannel, setTimeout, clearTimeout,
     navigator: { serviceWorker: sw, language },
     history: { replaceState() { location.hash = "" } },
-    document: { documentElement: {}, querySelector: selector => selector === "form" ? form : selector === "#status" ? status : {} },
+    document: { documentElement: {}, querySelector: selector => selector === "form" ? form : selector === "#status" ? status : name },
     fetch(path, options) {
       events.push(["fetch", path, options.credentials, options.cache, options.redirect, options.referrerPolicy])
       return new Response(bytes)
     },
   })
-  if (asleep) return { events, form, status: status.textContent }
-  return events
+  return { events, names, form, status: status.textContent, submit(value) {
+    name.value = value
+    form.onsubmit({ preventDefault() {} })
+    return left.promise
+  } }
 }
+const steps = async (...given) => (await open(...given)).events
 
 const previous = "// previous"
 const current = "// current"
@@ -64,18 +78,18 @@ const b = url(digest(current))
 const preflight = target => ["fetch", target, "omit", "no-store", "error", "no-referrer"]
 const resume = ["navigate", "/.webapps/home#app=demo"]
 
-assert.deepEqual(await open(previous, current), [
+assert.deepEqual(await steps(previous, current), [
   ["version", a], preflight(b), ["register", b, "none"],
   ["controllerchange", b], ["start", b], resume,
 ])
-assert.deepEqual(await open(current, previous, { active: true }), [
+assert.deepEqual(await steps(current, previous, { active: true }), [
   ["version", b], preflight(a), ["register", a, "none"],
   ["claim", a], ["controllerchange", a], ["start", a], resume,
 ])
-assert.deepEqual(await open(current, current), [["version", b], ["start", b], resume])
-assert.deepEqual(await open(previous, current, { bytes: "altered" }), [["version", a], preflight(b)])
-assert.deepEqual(await open(current, current, { link: digest(previous) }), [["version", b]])
-assert.deepEqual(await open(previous, current, { link: digest(previous) }), [["version", a]])
+assert.deepEqual(await steps(current, current), [["version", b], ["start", b], resume])
+assert.deepEqual(await steps(previous, current, { bytes: "altered" }), [["version", a], preflight(b)])
+assert.deepEqual(await steps(current, current, { link: digest(previous) }), [["version", b]])
+assert.deepEqual(await steps(previous, current, { link: digest(previous) }), [["version", a]])
 
 // A paired device whose computer doesn't answer is told so, and not to pair again.
 for (const [language, words] of [["en", /doesn't answer/], ["nb", /svarer ikke/], ["nn", /svarer ikke/]]) {
@@ -83,4 +97,13 @@ for (const [language, words] of [["en", /doesn't answer/], ["nb", /svarer ikke/]
   assert.deepEqual(events, [["version", b]])
   assert.equal(form.hidden, true)
   assert.match(status, words)
+}
+
+// A new device is given a name.
+{
+  const { events, names, form, submit } = await open(null, current, { link: digest(current) })
+  const before = [preflight(b), ["register", b, "none"], ["controllerchange", b]]
+  assert.deepEqual([events, form.hidden], [before, false])
+  await submit(" My phone ")
+  assert.deepEqual([events, names], [[...before, ["start", b], ["navigate", "/.webapps/home"]], ["My phone"]])
 }

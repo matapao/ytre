@@ -122,7 +122,7 @@
     // The ticket and encryption key stay in URL fragments on this device.
     const f = new URLSearchParams(fragment)
     if (app && f.has("room")) {
-      check(sw.controller && f.size === 2)
+      check(sw.controller && [...f].length === 2)
       const page = new URL(f.get("room"))
       const addr = await ask(sw.controller, {room:true, home:f.get("home")})
       const launch = new URL(addr, location.origin)
@@ -139,7 +139,7 @@
     const resume = !app && /^(?:app|split|view|webapps\.open)=/.test(fragment)
     const link = resume ? {} : Object.fromEntries(f)
     if (fragment && !resume) {
-      check(f.size === (app ? 6 : 4) && link.n && /^[\w-]{43}$/.test(link.h) && link.k)
+      check([...f].length === (app ? 6 : 4) && link.n && /^[\w-]{43}$/.test(link.h) && link.k)
       if (app) {
         const home = new URL(link.o)
         check(link.p && home.origin === link.o && home.protocol === "https:" &&
