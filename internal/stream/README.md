@@ -13,4 +13,4 @@ The response starts with a random capability. Every POST carries it and the next
 
 **Doesn't** know what the messages mean, or who may open a stream: its caller checks that first.
 
-**Proved by** `stream_test.go`, with a fuzz test of its batches, and the page's side in `ui/tests/room-stream.mjs`.
+**Proved by** `stream_test.go`, with a fuzz test of its batches, and the page's side in `ui/tests/room-stream.mjs`. No test sends a batch over 8 MiB.
