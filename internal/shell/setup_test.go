@@ -7,6 +7,7 @@ import (
 	"crypto/cipher"
 	"crypto/ecdh"
 	"crypto/hkdf"
+	"crypto/mlkem"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -149,12 +150,12 @@ func (e *setupEnv) seen(at string) (v setupView) {
 // A password opens as it was set, and as the page sends it, without the
 // spaces at its ends; one of spaces alone never without them.
 func TestPasswordWithoutItsSpaces(t *testing.T) {
-	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	key, err := newSetupKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	opens := func(stored, sent string) bool {
-		body, _ := sealFor(t, key.PublicKey().Bytes(), struct{}{}, sent)
+		body, _ := sealFor(t, key.public(), struct{}{}, sent)
 		var in sealed
 		if err := json.Unmarshal([]byte(body), &in); err != nil {
 			t.Fatal(err)
@@ -185,7 +186,7 @@ func sealFor(t *testing.T, to []byte, message any, secret string) (string, func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := ecdh.P256().NewPublicKey(to)
+	key, err := ecdh.P256().NewPublicKey(to[:65])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,13 +194,20 @@ func sealFor(t *testing.T, to []byte, message any, secret string) (string, func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	salt := sha256.Sum256(slices.Concat(own.PublicKey().Bytes(), to))
+	kem, err := mlkem.NewEncapsulationKey768(to[65:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, ciphertext := kem.Encapsulate()
+	shared = append(shared, other...)
+	from := slices.Concat(own.PublicKey().Bytes(), ciphertext)
+	salt := sha256.Sum256(slices.Concat(from, to))
 	if secret != "" {
 		stretched, _ := pbkdf2.Key(sha256.New, secret, salt[:], 100_000, 32)
 		shared = append(shared, stretched...)
 	}
 	aead := func(way string) cipher.AEAD {
-		k, err := hkdf.Key(sha256.New, shared, salt[:], "ytre setup v1 "+way, 32)
+		k, err := hkdf.Key(sha256.New, shared, salt[:], "ytre setup v2 "+way, 32)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +218,7 @@ func sealFor(t *testing.T, to []byte, message any, secret string) (string, func(
 	plain, _ := json.Marshal(message)
 	nonce := make([]byte, 12)
 	_, _ = rand.Read(nonce)
-	b, _ := json.Marshal(sealed{From: own.PublicKey().Bytes(), Box: aead("to the computer").Seal(nonce, nonce, plain, nil)})
+	b, _ := json.Marshal(sealed{From: from, Box: aead("to the computer").Seal(nonce, nonce, plain, nil)})
 	return string(b), func(answer []byte) []byte {
 		var in sealed
 		if json.Unmarshal(answer, &in) != nil || len(in.Box) < 12 {
@@ -226,7 +234,7 @@ func sealFor(t *testing.T, to []byte, message any, secret string) (string, func(
 
 func (e *setupEnv) choose(f setupForm) int {
 	e.t.Helper()
-	body, _ := sealFor(e.t, e.u.key.PublicKey().Bytes(), f, "")
+	body, _ := sealFor(e.t, e.u.key.public(), f, "")
 	w := e.ask("POST", "127.0.0.1", "/setup", body, "")
 	if w.Code == http.StatusAccepted {
 		e.u.apply(e.t.Context(), <-e.u.asked)
@@ -243,15 +251,21 @@ func TestSealedByThePage(t *testing.T) {
 	}
 	var v struct {
 		Priv   []byte
+		Seed   []byte
 		Sealed sealed
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		t.Fatal(err)
 	}
-	key, err := ecdh.P256().NewPrivateKey(v.Priv)
+	point, err := ecdh.P256().NewPrivateKey(v.Priv)
 	if err != nil {
 		t.Fatal(err)
 	}
+	kem, err := mlkem.NewDecapsulationKey768(v.Seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := &setupKey{point, kem}
 	plain, _, err := openSealed(key, v.Sealed, "4k7m-q2xd-9fht")
 	if err != nil || string(plain) != `{"wifi":"Hjemme æøå","key":"åpen 123"}` {
 		t.Fatalf("%v %s", err, plain)
@@ -335,7 +349,7 @@ func TestSetup(t *testing.T) {
 
 	// The first device that has the password manages it.
 	claim := func(password string) *httptest.ResponseRecorder {
-		body, _ := sealFor(t, e.u.key.PublicKey().Bytes(), struct{}{}, password)
+		body, _ := sealFor(t, e.u.key.public(), struct{}{}, password)
 		return e.ask("POST", "127.0.0.1", "/setup/claim", body, "192.168.1.20")
 	}
 	for range setupGuesses {
@@ -347,7 +361,7 @@ func TestSetup(t *testing.T) {
 		t.Fatalf("after many wrong ones: %d", w.Code)
 	}
 	e.u.wrong = nil
-	body, open := sealFor(t, e.u.key.PublicKey().Bytes(), struct{}{}, atHome.Password)
+	body, open := sealFor(t, e.u.key.public(), struct{}{}, atHome.Password)
 	w := e.ask("POST", "127.0.0.1", "/setup/claim", body, "192.168.1.20")
 	if w.Code != 200 || bytes.Contains(w.Body.Bytes(), []byte("code")) {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -503,7 +517,7 @@ func TestSetupAlone(t *testing.T) {
 	}
 	// It has no one but the person's devices to ask for the time, and takes it from no one else.
 	for _, password := range []string{"feil passord", f.Password} {
-		body, _ := sealFor(t, e.u.key.PublicKey().Bytes(), map[string]int64{"now": 4000000001}, password)
+		body, _ := sealFor(t, e.u.key.public(), map[string]int64{"now": 4000000001}, password)
 		e.ask("POST", "127.0.0.1", "/setup/claim", body, "")
 	}
 	if !slices.Equal(e.told, []int64{4000000000, 4000000001}) {

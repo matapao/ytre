@@ -3,19 +3,22 @@ const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 const base64 = (b) => btoa(String.fromCharCode(...b));
 const join = (...parts) => Uint8Array.from(parts.flatMap((p) => [...p]));
 const utf8 = (text) => new TextEncoder().encode(text);
+const KEM = "ML-KEM-768";
 const P256 = { name: "ECDH", namedCurve: "P-256" };
 
 export async function computer() {
   const pair = await crypto.subtle.generateKey(P256, false, ["deriveBits"]);
-  const own = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const kem = await crypto.subtle.generateKey(KEM, false, ["encapsulateBits", "decapsulateBits"]);
+  const own = join(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)), new Uint8Array(await crypto.subtle.exportKey("raw-public", kem.publicKey)));
   const keyFor = async (from, secret, way, use) => {
-    const peer = await crypto.subtle.importKey("raw", from, P256, false, []);
+    const peer = await crypto.subtle.importKey("raw", from.slice(0, 65), P256, false, []);
     const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: peer }, pair.privateKey, 256));
+    const other = new Uint8Array(await crypto.subtle.decapsulateBits(KEM, kem.privateKey, from.slice(65)));
     const salt = await crypto.subtle.digest("SHA-256", join(from, own));
     const stretched = !secret ? [] : new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100_000 },
       await crypto.subtle.importKey("raw", utf8(secret), "PBKDF2", false, ["deriveBits"]), 256));
-    const material = await crypto.subtle.importKey("raw", join(shared, stretched), "HKDF", false, ["deriveKey"]);
-    return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: utf8("ytre setup v1 " + way) }, material,
+    const material = await crypto.subtle.importKey("raw", join(shared, other, stretched), "HKDF", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: utf8("ytre setup v2 " + way) }, material,
       { name: "AES-GCM", length: 256 }, false, [use]);
   };
   return {

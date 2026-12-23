@@ -30,6 +30,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -53,9 +54,20 @@ const Protocol = "webapps.operations.v1"
 
 var (
 	callID          = regexp.MustCompile(`^p[A-Za-z0-9_-]{1,63}$`) // the page's own calls; the host's start with h
-	sealKey         = regexp.MustCompile(`^[A-Za-z0-9_-]{87}$`)    // a P-256 point, as base64url
 	protocolVersion = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
+
+// The halves of what seals a call, in bytes: a P-256 point, and the caller's
+// ML-KEM-768 key or what the other page answers it with.
+const (
+	callerHalf = 65 + 1184
+	holderHalf = 65 + 1088
+)
+
+func isHalf(key string, size int) bool {
+	b, err := base64.RawURLEncoding.Strict().DecodeString(key)
+	return err == nil && len(b) == size
+}
 
 // MaxMessage is the largest message either way: a line and a body.
 const MaxMessage = maxHead + 1 + maxBody + sealSize
@@ -643,7 +655,7 @@ func (s *session) handle(h head, body []byte) bool {
 		}
 		s.mu.Unlock()
 	case "take", "result":
-		if h.Key != "" && !sealKey.MatchString(h.Key) {
+		if h.Key != "" && !isHalf(h.Key, holderHalf) {
 			return false
 		}
 		s.mu.Lock()
@@ -973,7 +985,7 @@ func (s *session) pageCalls(h head, body []byte) bool {
 	app, op, ok := strings.Cut(h.Name, ".")
 	if !ok || !AppID.MatchString(app) || !operationName.MatchString(op) || !callID.MatchString(h.ID) ||
 		!protocolVersion.MatchString(h.Version) || h.Deadline < 0 || len(h.Streams) > 2 ||
-		h.Key != "" && (!sealKey.MatchString(h.Key) || len(body) > 0) {
+		h.Key != "" && (!isHalf(h.Key, callerHalf) || len(body) > 0) {
 		return false
 	}
 	wantIn, wantOut := false, false

@@ -3,6 +3,7 @@ package channel
 import (
 	"crypto/cipher"
 	"crypto/ecdsa"
+	"crypto/mlkem"
 	"crypto/sha256"
 	"encoding/binary"
 	"io"
@@ -17,6 +18,7 @@ const (
 	maxBytes   = 128 << 20
 	lifetime   = 45 * time.Second
 	overhead   = 1 + sha256.Size + pointSize + sigSize + tagSize
+	overhead2  = overhead + mlkem.CiphertextSize768
 )
 
 type pending struct {
@@ -86,7 +88,7 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, key *ecdsa.Privat
 	if r.Method != http.MethodPost || r.Host == "" || origin == "" || origin == "null" || len(r.Header.Values("Origin")) != 1 ||
 		r.Header.Get("Content-Type") != "application/octet-stream" || len(r.Header.Values("Content-Type")) != 1 ||
 		len(r.Header.Values("Authorization"))+len(r.Header.Values("Cookie"))+len(r.Header.Values("Content-Encoding")) != 0 ||
-		r.URL.RawQuery != "" || r.URL.ForceQuery || n != 1+pointSize && (n < overhead || n > overhead+maxRequest) {
+		r.URL.RawQuery != "" || r.URL.ForceQuery || n != 1+pointSize && (n < overhead || n > overhead2+maxRequest) {
 		reject()
 		return
 	}
@@ -105,34 +107,39 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, key *ecdsa.Privat
 		s.buffered -= n
 		s.mu.Unlock()
 	}()
-	bound, err := binding(key, r.Host, r.URL.EscapedPath(), origin)
-	if err != nil {
-		reject()
-		return
-	}
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(lifetime))
 	body := make([]byte, n)
-	_, err = io.ReadFull(r.Body, body)
+	_, err := io.ReadFull(r.Body, body)
 	_ = rc.SetReadDeadline(time.Time{})
 	if err != nil || r.Context().Err() != nil {
 		reject()
 		return
 	}
-	if n == 1+pointSize && body[0] == 1 {
-		id, x, answer, err := newExchange(key, bound, body[1:])
+	hybrid, spoken := body[0] > 2, version
+	if hybrid {
+		spoken = version2
+	}
+	bound, err := binding(spoken, key, r.Host, r.URL.EscapedPath(), origin)
+	if err != nil {
+		reject()
+		return
+	}
+	if n == 1+pointSize && (body[0] == 1 || body[0] == 3) {
+		id, x, answer, err := newExchange(key, bound, body[1:], hybrid)
 		if err != nil || !s.remember(id, x) {
 			reject()
 			return
 		}
-		// The only clear response is a fresh public point and signature.
+		// The only clear response is fresh public keys and a signature.
 		// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 		if _, err := w.Write(answer); err != nil { //nolint:gosec // G705: fixed binary handshake, nosniff, no reflected input
 			s.take(id, bound)
 		}
 		return
 	}
-	if n < overhead || body[0] != 2 {
+	message := body[0] == 2 && n >= overhead && n <= overhead+maxRequest || body[0] == 4 && n >= overhead2
+	if !message {
 		reject()
 		return
 	}
@@ -142,7 +149,15 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, key *ecdsa.Privat
 		reject()
 		return
 	}
-	device, data, ok := x.open(id, body[1+sha256.Size:])
+	body = body[1+sha256.Size:]
+	if hybrid {
+		if id, err = x.settle2(id, body[:mlkem.CiphertextSize768]); err != nil {
+			reject()
+			return
+		}
+		body = body[mlkem.CiphertextSize768:]
+	}
+	device, data, ok := x.open(id, body)
 	if !ok {
 		reject()
 		return

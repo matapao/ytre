@@ -76,23 +76,35 @@ class Host {
   }
 }
 // The other page, sealing as operations.ts describes it, written apart from it.
+const KEM = "ML-KEM-768";
 const b64 = b => Buffer.from(b).toString("base64url");
 class Peer {
   static async make() {
     const p = new Peer();
     p.pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
-    p.key = b64(await crypto.subtle.exportKey("raw", p.pair.publicKey));
+    p.kem = await crypto.subtle.generateKey(KEM, false, ["encapsulateBits", "decapsulateBits"]);
+    p.point = await crypto.subtle.exportKey("raw", p.pair.publicKey);
+    p.key = b64(Buffer.concat([p.point, await crypto.subtle.exportKey("raw-public", p.kem.publicKey)].map((b) => Buffer.from(b)))); // as a caller
     return p;
   }
   // meet derives the four keys with the page's half. caller says whether this end calls.
   async meet(theirs, name, caller) {
-    const point = await crypto.subtle.importKey("raw", Buffer.from(theirs, "base64url"), { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const got = Buffer.from(theirs, "base64url");
+    let other;
+    if (caller) other = await crypto.subtle.decapsulateBits(KEM, this.kem.privateKey, got.subarray(65));
+    else {
+      const to = await crypto.subtle.importKey("raw-public", got.subarray(65), KEM, false, ["encapsulateBits"]);
+      const { sharedKey, ciphertext } = await crypto.subtle.encapsulateBits(KEM, to);
+      other = sharedKey;
+      this.key = b64(Buffer.concat([Buffer.from(this.point), Buffer.from(ciphertext)]));
+    }
+    const point = await crypto.subtle.importKey("raw", got.subarray(0, 65), { name: "ECDH", namedCurve: "P-256" }, false, []);
     const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: point }, this.pair.privateKey, 256);
-    const root = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+    const root = await crypto.subtle.importKey("raw", Buffer.concat([Buffer.from(shared), Buffer.from(other)]), "HKDF", false, ["deriveKey"]);
+    const salt = await crypto.subtle.digest("SHA-256", enc.encode(["webapps.operations.v1", name, ...(caller ? [this.key, theirs] : [theirs, this.key])].join("\n")));
     this.ways = {};
     for (const way of ["request", "answer", "in", "out"]) {
-      const info = enc.encode(["webapps.operations.v1", way, name, ...(caller ? [this.key, theirs] : [theirs, this.key])].join("\n"));
-      this.ways[way] = { n: 0, key: await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info }, root, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]) };
+      this.ways[way] = { n: 0, key: await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: enc.encode(way) }, root, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]) };
     }
     return this;
   }
@@ -212,7 +224,7 @@ test("a call to a page that can't seal goes as it is, and one that was sealed ta
   await assert.rejects(forged, e => e.code === "failed" && /opened/.test(e.message));
 
   const wrong = call("add", { title: "milk" });
-  host.deliver({ n: 6, op: "taken", id: (await host.next("call")).h.id, key: "A".repeat(87) });
+  host.deliver({ n: 6, op: "taken", id: (await host.next("call")).h.id, key: "A".repeat(1538) });
   await assert.rejects(wrong, e => e instanceof Error);
   assert.equal((await host.next()).h.op, "cancel", "a request was sent under a key that is none");
 });

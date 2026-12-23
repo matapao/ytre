@@ -1,4 +1,5 @@
-// One authenticated exchange per request. Only ephemeral public material
+import { encapsulate } from "./mlkem.js"
+// One authenticated exchange per request (channel.go, v2). Only ephemeral public material
 // goes over the first POST. Device identity and payload wait for the pin.
 export async function exchange(url, serverKey, deviceKeys, data, signal) {
     const { subtle } = crypto
@@ -64,35 +65,38 @@ export async function exchange(url, serverKey, deviceKeys, data, signal) {
 
     const ephemeral = await subtle.generateKey(ecdh, false, ["deriveBits"])
     const client = await raw(ephemeral.publicKey)
-    const hello = await post(join(Uint8Array.of(1), client))
+    const hello = await post(join(Uint8Array.of(3), client))
     let server, signature
     try {
-        server = await hello.take(65)
+        server = await hello.take(65 + 1184)
         signature = await hello.take(64)
         await hello.end()
     } finally {
         await hello.cancel()
     }
-    const version = "WebApps channel v1 P256 HKDF-SHA256 AES256GCM\0"
+    const version = "WebApps channel v2 P256 MLKEM768 HKDF-SHA256 AES256GCM\0"
     const binding = await digest(utf8(version + target.host + "\0" + target.pathname + "\0" + origin + "\0"), serverKey)
     const transcript = join(binding, client, server)
     check(await subtle.verify(ecdsa, pin, signature, transcript))
     const id = await digest(transcript)
-    const peer = await subtle.importKey("raw", server, ecdh, false, [])
-    const secret = await subtle.deriveBits({ name: "ECDH", public: peer }, ephemeral.privateKey, 256)
+    const { secret: other, ciphertext } = await encapsulate(server.slice(65))
+    const session = await digest(id, ciphertext)
+    const peer = await subtle.importKey("raw", server.slice(0, 65), ecdh, false, [])
+    const first = await subtle.deriveBits({ name: "ECDH", public: peer }, ephemeral.privateKey, 256)
+    const secret = join(new Uint8Array(first), other)
     const base = await subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"])
-    new Uint8Array(secret).fill(0)
+    for (const used of [new Uint8Array(first), other, secret]) used.fill(0)
     const key = (label, use) => subtle.deriveKey(
-        { name: "HKDF", hash: "SHA-256", salt: id, info: utf8(label) },
+        { name: "HKDF", hash: "SHA-256", salt: session, info: utf8(label) },
         base, { name: "AES-GCM", length: 256 }, false, [use])
     const device = await raw(deviceKeys.publicKey)
-    const proof = join(utf8("WebApps device proof v1\0"), id, device, await digest(data))
+    const proof = join(utf8("WebApps device proof v1\0"), session, device, await digest(data))
     const signed = new Uint8Array(await subtle.sign(ecdsa, signing, proof))
     const iv = new Uint8Array(12)
-    const sealed = await subtle.encrypt({ name: "AES-GCM", iv, additionalData: id },
+    const sealed = await subtle.encrypt({ name: "AES-GCM", iv, additionalData: session },
         await key("request", "encrypt"), join(device, signed, data))
     const reply = await key("reply", "decrypt")
-    const stream = await post(join(Uint8Array.of(2), id, new Uint8Array(sealed)))
+    const stream = await post(join(Uint8Array.of(4), id, ciphertext, new Uint8Array(sealed)))
     let count = 0, total = 0
     return new ReadableStream({
         async pull(controller) {

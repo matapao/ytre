@@ -41,6 +41,7 @@ var __asyncValues = (this && this.__asyncValues) || function (o) {
 var _a;
 var _b, _c;
 var _Link_instances, _Link_token, _Link_WS, _Link_ws, _Link_session, _Link_sent, _Link_got, _Link_acked, _Link_out, _Link_outSize, _Link_open, _Link_ackTimer, _Link_retry, _Link_tries, _Link_write, _Link_connect, _Link_heard, _Link_ack, _Link_drop, _Link_lost, _Credit_wake, _Incoming_chunks, _Incoming_ended, _Incoming_wake, _Incoming_read, _Incoming_told, _Seal_instances, _Seal_key, _Seal_n, _Seal_algorithm;
+import { encapsulate, PUBLIC, pair } from "./mlkem.js";
 import { PageStream, wrappedPage } from "./rooms.js";
 const wrapped = wrappedPage();
 const PATH = "/.webapps/operations";
@@ -755,9 +756,10 @@ async function pump(id, stream, credit, source) {
     }
 }
 // ------------------------------------------------------------- sealing ---
-// Each call has keys of its own. Both pages make a P-256 key for it, and HKDF
-// makes four AES-256-GCM keys of what they share, one for each thing sent,
-// bound to the operation and both halves. A page with a plain address has no
+// Each call has keys of its own. Both pages make a P-256 key for it, the caller
+// makes an ML-KEM-768 one too, and the page that takes the call answers that.
+// HKDF makes four AES-256-GCM keys of the two secrets they then share, one for
+// each thing sent, bound to the operation and both halves. A page with a plain address has no
 // browser cryptography: a call to or from it isn't sealed.
 const subtle = typeof crypto === "undefined" ? undefined : crypto.subtle;
 const CURVE = { name: "ECDH", namedCurve: "P-256" };
@@ -862,15 +864,19 @@ _Seal_key = new WeakMap(), _Seal_n = new WeakMap(), _Seal_instances = new WeakSe
     iv[11] = last ? 1 : 0;
     return { name: "AES-GCM", iv };
 };
-async function half() {
-    const pair = await subtle.generateKey(CURVE, false, ["deriveBits"]);
-    return { own: pair.privateKey, key: base64url(new Uint8Array(await subtle.exportKey("raw", pair.publicKey))) };
+const POINT = 65; // the length of a P-256 key
+/** A half of a call: a P-256 key, and beside it the caller's ML-KEM key or what answers it. */
+async function half(kem) {
+    const { privateKey, publicKey } = await subtle.generateKey(CURVE, false, ["deriveBits"]);
+    return { own: privateKey, key: base64url(join(new Uint8Array(await subtle.exportKey("raw", publicKey)), kem)) };
 }
-async function seals(own, theirs, name, caller, holder) {
-    const point = await subtle.importKey("raw", fromBase64url(theirs), CURVE, false, []);
-    const shared = await subtle.deriveBits({ name: "ECDH", public: point }, own, 256);
-    const root = await subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
-    const way = async (what) => new Seal(await subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: encoder.encode([PROTOCOL, what, name, caller, holder].join("\n")) }, root, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+/** What seals a call: kem is the secret of ML-KEM. */
+async function seals(own, theirs, kem, name, caller, holder) {
+    const point = await subtle.importKey("raw", theirs.slice(0, POINT), CURVE, false, []);
+    const shared = new Uint8Array(await subtle.deriveBits({ name: "ECDH", public: point }, own, 256));
+    const root = await subtle.importKey("raw", join(shared, kem), "HKDF", false, ["deriveKey"]);
+    const salt = await subtle.digest("SHA-256", encoder.encode([PROTOCOL, name, caller, holder].join("\n")));
+    const way = async (what) => new Seal(await subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: encoder.encode(what) }, root, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
     const [request, answer, input, output] = await Promise.all([way("request"), way("answer"), way("in"), way("out")]);
     return { request, answer, in: input, out: output };
 }
@@ -1156,7 +1162,11 @@ export async function call(name, args = {}, o = {}) {
     if (o.output)
         streams.push("out");
     const deadline = o.timeout === undefined ? undefined : Math.max(1, Math.min(3600000, Math.round(o.timeout)));
-    const mine = subtle ? await half() : undefined;
+    let kem, mine;
+    if (subtle) {
+        kem = await pair();
+        mine = await half(kem.key);
+    }
     if ((_b = o.signal) === null || _b === void 0 ? void 0 : _b.aborted)
         throw fail("cancelled", "The call was cancelled.");
     const l = link();
@@ -1211,12 +1221,15 @@ export async function call(name, args = {}, o = {}) {
             reject(fail("cancelled", "The call was cancelled."));
         };
         (_a = o.signal) === null || _a === void 0 ? void 0 : _a.addEventListener("abort", cancel, { once: true });
-        if (mine) {
+        if (mine && kem) {
+            const { own, key: sent } = mine, { open } = kem;
             p.taken = async (key) => {
                 delete p.taken; // one page takes a call, once
                 try {
-                    if (key)
-                        p.seals = await seals(mine.own, key, k.tool.name, mine.key, key);
+                    if (key) {
+                        const theirs = fromBase64url(key);
+                        p.seals = await seals(own, theirs, await open(theirs.slice(POINT)), k.tool.name, sent, key);
+                    }
                     const request = p.seals ? await p.seals.request.seal(body) : body;
                     if (calls.get(id) !== p)
                         return;
@@ -1296,8 +1309,12 @@ export function follow(f) {
 }
 // take takes a call its page seals, with this page's half of what seals it.
 async function take(id, r, theirs) {
-    const mine = await half();
-    r.seals = await seals(mine.own, theirs, `${APP}.${r.name}`, theirs, mine.key);
+    const caller = fromBase64url(theirs);
+    if (caller.length !== POINT + PUBLIC)
+        return;
+    const { secret, ciphertext } = await encapsulate(caller.slice(POINT));
+    const mine = await half(ciphertext);
+    r.seals = await seals(mine.own, caller, secret, `${APP}.${r.name}`, theirs, mine.key);
     if (runs.get(id) === r)
         link().send({ op: "take", id, key: mine.key });
 }

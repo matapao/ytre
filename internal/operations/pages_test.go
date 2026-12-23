@@ -268,7 +268,7 @@ func TestSealedCall(t *testing.T) {
 	caller := h.open(t, "notes/b")
 	older.serve("add")
 	newer.serve("add")
-	mine, theirs := strings.Repeat("A", 87), strings.Repeat("B", 87)
+	mine, theirs := strings.Repeat("A", 1666), strings.Repeat("B", 1537)+"A"
 	call := func(id string) {
 		caller.send(head{Op: "call", ID: id, Name: "notes.add", Version: version, Key: mine}, nil)
 	}
