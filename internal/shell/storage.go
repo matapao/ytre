@@ -47,7 +47,8 @@ const (
 var (
 	keptName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-(?:[0-9]{9}-[0-9a-f]{32}-)?[a-z0-9-]{1,40}\.json$`)
 
-	errNotHere = errors.New("not all of it is in the folder yet: if it's in a cloud, let it finish syncing and try again")
+	errNotHere  = errors.New("not all of it is in the folder yet: if it's in a cloud, let it finish syncing and try again")
+	errFileName = errors.New("this computer can't bring back a file by this name")
 )
 
 // localFolder is a folder on this computer, which nothing outside it is reached through.
@@ -468,13 +469,19 @@ func (st *snapshotLimit) add(p *localFolder, dir string, leftOut func(name strin
 		if d.IsDir() {
 			return nil
 		}
-		return st.addFile(p, root, rel, into)
+		if err := st.addFile(p, root, rel, into); err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+		return nil
 	})
 }
 
 // addFile reads the file once to know it, and again only to store it when
 // the place doesn't hold it already.
 func (st *snapshotLimit) addFile(p *localFolder, root *os.Root, rel string, into map[string]string) error {
+	if !validSnapshotPath(rel) {
+		return errFileName
+	}
 	f, err := treeFile(root, rel)
 	if err != nil {
 		return err
@@ -484,7 +491,7 @@ func (st *snapshotLimit) addFile(p *localFolder, root *os.Root, rel string, into
 	if err != nil {
 		return err
 	}
-	if st.entries <= 0 || info.Size() > st.bytes || !validSnapshotPath(rel) {
+	if st.entries <= 0 || info.Size() > st.bytes {
 		return errors.New("the file cannot be restored within the backup limits")
 	}
 	st.bytes -= info.Size()
@@ -787,14 +794,14 @@ func validateKeptFolders(folders map[string]string) error {
 	for rel := range folders {
 		name, _, _ := strings.Cut(rel, "/")
 		if !validSnapshotPath(rel) || !folderName.MatchString(name) {
-			return fmt.Errorf("a file outside the app: %s", rel)
+			return fmt.Errorf("%s: %w", rel, errFileName)
 		}
 	}
 	return nil
 }
 
 func validSnapshotPath(rel string) bool {
-	return fs.ValidPath(rel) && rel != "." && filepath.IsLocal(filepath.FromSlash(rel)) && !strings.ContainsAny(rel, "\\:") && !slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool { return strings.EqualFold(part, ".git") })
+	return treePath(rel) && rel != "." && !slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool { return strings.EqualFold(part, ".git") })
 }
 
 // Compare real directories including aliases through symbolic links.

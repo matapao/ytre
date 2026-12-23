@@ -530,7 +530,7 @@ func (s *shell) appArg(args map[string]any) (AppInfo, *mcp.CallToolResult) {
 // inApp is p as a path in an app's folder, or why it isn't one.
 func inApp(p string) (string, error) {
 	clean := filepath.ToSlash(p)
-	if !fs.ValidPath(clean) || dotted(clean) || strings.ContainsAny(clean, "\\:\x00") || !filepath.IsLocal(p) || strings.Count(clean, "/") >= maxAppDepth {
+	if notServed(clean) || strings.Contains(clean, "\x00") || strings.Count(clean, "/") >= maxAppDepth {
 		return "", fmt.Errorf("%q is no file's path in the app", p)
 	}
 	return filepath.FromSlash(clean), nil

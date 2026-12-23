@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -166,6 +167,53 @@ func TestBackupBesideAnUnreadableList(t *testing.T) {
 		t.Fatalf("back: %d %s", res.StatusCode, b)
 	}
 	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
+}
+
+// A page's file is backed up by whatever name the system let it have, and one
+// that can't be is named.
+func TestBackupOfAnyName(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no file has a colon in its name on Windows")
+	}
+	e, _ := backupFixture(t)
+	st := e.s.storage
+	const path = "/shell/folders/demo/notes?path=plan%2010:30.txt&op="
+	if res, b := e.do("POST", path+"write", "early", e.as("demo", nil)); res.StatusCode != 204 {
+		t.Fatalf("write: %d %s", res.StatusCode, b)
+	}
+	if err := st.keep("demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.kept("demo")
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	if res, _ := e.do("POST", path+"write", "late", e.as("demo", nil)); res.StatusCode != 204 {
+		t.Fatalf("write again: %d", res.StatusCode)
+	}
+	if res, b := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+list[0].Name+`"}`, nil); res.StatusCode != 200 {
+		t.Fatalf("back: %d %s", res.StatusCode, b)
+	}
+	if res, b := e.do("GET", path+"read", "", e.as("demo", nil)); res.StatusCode != 200 || b != "early" {
+		t.Fatalf("brought back: %d %q", res.StatusCode, b)
+	}
+	// No page writes such a name, but a turn's driver may.
+	odd := filepath.Join(e.data, "folders", "demo", "notes") + `/a\b`
+	backupWrite(t, odd, "odd")
+	if err := st.keep("demo", ""); err == nil || !strings.Contains(err.Error(), `notes/a\b`) {
+		t.Fatalf("the file isn't named: %v", err)
+	}
+	if err := os.Remove(odd); err != nil {
+		t.Fatal(err)
+	}
+	unread := filepath.Join(e.data, "folders", "demo", "notes", "mine.txt")
+	backupWrite(t, unread, "mine")
+	if err := os.Chmod(unread, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.keep("demo", ""); err == nil || !strings.Contains(err.Error(), "notes/mine.txt") {
+		t.Fatalf("the file isn't named: %v", err)
+	}
 }
 
 func TestBackupSafetyFolderDeletion(t *testing.T) {

@@ -40,17 +40,21 @@ func confinedRoot(dir string) (*os.Root, error) {
 }
 
 func appFile(root *os.Root, rel string) (*os.File, error) {
-	if dotted(rel) {
+	if notServed(rel) {
 		return nil, fs.ErrPermission
 	}
 	return treeFile(root, rel)
 }
 
-// treePath says whether treeFile opens anything by rel.
-func treePath(rel string) bool { return fs.ValidPath(rel) && !strings.ContainsAny(rel, "\\:") }
+// treePath says whether treeFile opens anything by rel: a path this system may
+// have, and no other reads as a longer one.
+func treePath(rel string) bool {
+	return fs.ValidPath(rel) && filepath.IsLocal(filepath.FromSlash(rel)) && !strings.Contains(rel, "\\")
+}
 
-// notServed says whether no address serves name, or what it holds.
-func notServed(name string) bool { return dotted(name) || !treePath(name) }
+// notServed says whether no address serves rel, or what it holds: an app has
+// the same files on each system, and Windows has no name with a colon.
+func notServed(rel string) bool { return dotted(rel) || !treePath(rel) || strings.Contains(rel, ":") }
 
 // walkFiles calls do with each folder and plain file under root, by its slash
 // path, a folder before what it holds. Links are left out, wherever they
@@ -132,7 +136,7 @@ func readProfileFile(file string) ([]byte, error) {
 }
 
 func readAppFile(dir, rel string) ([]byte, error) {
-	if dotted(rel) {
+	if notServed(rel) {
 		return nil, fs.ErrPermission
 	}
 	return readConfined(dir, rel, -1)

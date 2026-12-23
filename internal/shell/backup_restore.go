@@ -73,7 +73,7 @@ func (k keptApp) validate(p *localFolder, id string) error {
 	for _, files := range []map[string]string{k.Files, k.Folders} {
 		for rel, sum := range files {
 			if !validSnapshotPath(rel) {
-				return fmt.Errorf("a file outside the app: %s", rel)
+				return fmt.Errorf("%s: %w", rel, errFileName)
 			}
 			if !has(sum) {
 				return errNotHere
