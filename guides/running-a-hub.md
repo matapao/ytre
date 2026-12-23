@@ -35,10 +35,10 @@ The hub’s needs systemd 253 or later, as Debian 13 has, so that addresses stay
 | `*.d.infra.example`, without `-wrap` | the hub’s server | each computer’s own |
 | `*.p.example`, with `-wrap` | the page host | whatever ends TLS before the page host |
 
-[dns.zone](../deploy/dns.zone) and [caa.zone](../deploy/caa.zone) have the records. Publish the CAA records before
-any computer joins, those for `d` first: a public certificate for a name under `d` would let its holder pose as
-someone’s computer. [certspotter.watchlist](../deploy/certspotter.watchlist) has the domains to look for in the public
-logs of certificates.
+[dns.zone](../deploy/dns.zone) and [caa.zone](../deploy/caa.zone) have the records, except the page host’s, which
+depend on where it runs. Publish the CAA records before any computer joins, those for `d` first: a public certificate
+for a name under `d` would let its holder pose as someone’s computer.
+[certspotter.watchlist](../deploy/certspotter.watchlist) has the domains to look for in the public logs of certificates.
 
 ## Make the keys
 
