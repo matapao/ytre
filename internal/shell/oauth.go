@@ -185,10 +185,7 @@ func (r *registry) renewed(c *connection, got *token, err error) (*token, error)
 	}
 	cur := r.conns[c.client()]
 	if cur == nil || cur.Generation != c.Generation {
-		if !refused && (cur == nil || cur.Token == nil) {
-			c.Token = got
-			r.revoke(c)
-		}
+		r.revoke(c, got)
 		return nil, errChanged
 	}
 	if refused {
@@ -674,9 +671,8 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 		why := "the sign-in was refused"
 		var tok *token
 		if code := q.Get("code"); code != "" {
-			ctx, cancel := context.WithTimeout(req.Context(), 30*time.Second)
-			defer cancel()
-			if got, err := r.exchange(ctx, snap, s, code); err == nil {
+			// The code is good once: a tab closed too soon doesn't lose it.
+			if got, err := r.exchange(context.WithoutCancel(req.Context()), snap, s, code); err == nil {
 				tok = got
 				why = ""
 			}
@@ -696,8 +692,11 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 				}
 			}
 			if why != "" {
-				cur.SignInError = why
+				r.conns[key].SignInError = why // not cur's, which a failed save may have replaced
 			}
+		}
+		if held := r.conns[key]; held == nil || held.Token != tok {
+			r.revoke(snap, tok)
 		}
 		r.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
@@ -737,24 +736,25 @@ func (c *connection) signsInAs() string {
 	return at + " " + id
 }
 
-// revoke asks the service to end c's sign-in, where the recipe says where, as
-// the client that signed in. Nobody waits for the answer, which changes
-// nothing here. It isn't asked while another connection is signed in with the
-// same client: a service may count both as one and end that one too. The
-// caller holds the lock.
-func (r *registry) revoke(c *connection) {
-	if c == nil || c.Token == nil || c.Auth == nil || c.Auth.RevocationURL == "" || r.ctx.Err() != nil {
+// revoke asks the service to end the sign-in tok, which c no longer holds or
+// never came to, where the recipe says where, as the client that signed in.
+// Nobody waits for the answer, which changes nothing here. It isn't asked
+// while a connection, c's own anew among them, is signed in with the same
+// client: a service may count both as one and end that one too. The caller
+// holds the lock.
+func (r *registry) revoke(c *connection, tok *token) {
+	if tok == nil || c.Auth == nil || c.Auth.RevocationURL == "" || r.ctx.Err() != nil {
 		return
 	}
-	which := c.Token.Refresh
+	which := tok.Refresh
 	if which == "" || which == c.Inputs[c.Auth.RefreshToken] { // the person's own, which the service never gave here
-		which = c.Token.Access
+		which = tok.Access
 	}
 	if which == "" {
 		return
 	}
-	for key, other := range r.conns {
-		if key != c.client() && other.Auth != nil && other.signedIn() && other.signsInAs() == c.signsInAs() {
+	for _, other := range r.conns {
+		if other.Auth != nil && other.signedIn() && other.signsInAs() == c.signsInAs() {
 			return
 		}
 	}

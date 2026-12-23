@@ -600,8 +600,8 @@ func (c *connection) validID() bool {
 func (r *registry) commit(key string, next *connection, place bool) error {
 	old := r.conns[key]
 	defer func() {
-		if cur := r.conns[key]; cur == nil || cur.Token == nil {
-			r.revoke(old)
+		if cur := r.conns[key]; old != nil && (cur == nil || cur.Token != old.Token) {
+			r.revoke(old, old.Token)
 		}
 	}()
 	set := func(c *connection) {

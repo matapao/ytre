@@ -37,6 +37,7 @@ type provider struct {
 	auths     []string
 	refused   bool
 	revoked   []string // each revocation: its Basic credentials, header and form
+	meanwhile func()   // happens as a token request is answered
 }
 
 func newProvider(t *testing.T) *provider {
@@ -51,6 +52,12 @@ func newProvider(t *testing.T) *provider {
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
+		p.mu.Lock()
+		meanwhile := p.meanwhile
+		p.mu.Unlock()
+		if meanwhile != nil {
+			meanwhile()
+		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		p.forms = append(p.forms, r.PostForm)
@@ -885,6 +892,64 @@ func TestLostSignInIsRevoked(t *testing.T) {
 	}
 }
 
+// The code that a service sends the person back with is good once. A tab closed
+// as it is exchanged loses nothing, and a sign-in that comes of it is ended
+// when the connector has changed since or can't be saved.
+func TestCodeExchangeOutlivesItsTab(t *testing.T) {
+	e, p := newShell(t), newProvider(t)
+	r := e.s.registry
+	e.connect(t, map[string]any{"authorizationUrl": p.URL + "/authorize", "tokenUrl": p.URL + "/token", "revocationUrl": p.URL + "/revoke", "clientId": "app"}, p.URL)
+	back := func(tab context.Context) {
+		t.Helper()
+		page, err := r.SignIn(context.WithoutCancel(tab), "demo", "acct")
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := url.Parse(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.mu.Lock()
+		p.challenge = u.Query().Get("code_challenge")
+		p.mu.Unlock()
+		r.mu.Lock()
+		s := r.signIns["demo.acct"]
+		r.mu.Unlock()
+		s.srv.Handler.ServeHTTP(httptest.NewRecorder(),
+			httptest.NewRequestWithContext(tab, http.MethodGet, s.redirect+"?code=the-code&state="+s.state, nil))
+	}
+	tab, closeTab := context.WithCancel(t.Context())
+	closeTab()
+	back(tab)
+	if !e.view(t).SignedIn {
+		t.Fatal("a closed tab lost the sign-in")
+	}
+	p.mu.Lock()
+	p.meanwhile = func() {
+		if _, err := r.Change("demo", "acct", "signout", nil, nil); err != nil {
+			t.Error(err)
+		}
+	}
+	p.mu.Unlock()
+	back(t.Context())
+	if got := e.revocations(p); e.view(t).SignedIn || len(got) != 2 {
+		t.Errorf("signed in after signing out, or the late sign-in not ended: %q", got)
+	}
+	missing := filepath.Join(t.TempDir(), "missing", "registry.json")
+	p.mu.Lock()
+	p.meanwhile = func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.file = missing
+	}
+	p.mu.Unlock()
+	back(t.Context())
+	v, got := e.view(t), e.revocations(p)
+	if v.SignedIn || v.SignInError != "the sign-in could not be saved" || len(got) != 1 {
+		t.Errorf("a sign-in that couldn't be saved: signed in %v, says %q, ended %q", v.SignedIn, v.SignInError, got)
+	}
+}
+
 // Only what the service gave is ended: not a refresh token the person gave,
 // nor a sign-in while another connector is signed in with the same client.
 func TestRevokesNothingElse(t *testing.T) {
@@ -988,9 +1053,8 @@ func TestTokenRequestsUseSeparateConnections(t *testing.T) {
 	if _, err := r.fetchToken(t.Context(), refresh, &token{Refresh: "other"}); err != nil {
 		t.Fatal(err)
 	}
-	client.Token = tok
 	client.Auth.RevocationURL = provider.URL + "/revoke"
-	r.revoke(client)
+	r.revoke(client, tok)
 	select {
 	case <-revoked:
 	case <-time.After(5 * time.Second):
