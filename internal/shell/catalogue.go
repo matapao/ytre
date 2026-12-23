@@ -919,12 +919,15 @@ func (s *shell) addApp(folder, where string, fromChat bool) (AppInfo, error) {
 	}
 	return s.applyInstall(folder, where, installation{kind: "folder", id: have.ID, fromChat: fromChat})
 }
+
+// installWithSource installs the app a package was unpacked to in folder, which
+// it moves.
 func (s *shell) installWithSource(folder, where string, src *source) (AppInfo, error) {
 	kind := "file"
 	if src != nil {
 		kind = "catalogue"
 	}
-	return s.applyInstall(folder, where, installation{kind: kind, origin: src})
+	return s.applyInstall(folder, where, installation{kind: kind, origin: src, staged: true})
 }
 func (s *shell) applyInstall(folder, where string, plan installation) (AppInfo, error) {
 	plan.live = s
@@ -993,7 +996,7 @@ func (o Options) InstallFrom(ctx context.Context, what, id string) (AppInfo, err
 	if f.src != nil {
 		kind = "catalogue"
 	}
-	return (installation{kind: kind, id: app.ID, origin: f.origin(metaOf(data, app.ID).Source), check: check}).install(data, dir)
+	return (installation{kind: kind, id: app.ID, origin: f.origin(metaOf(data, app.ID).Source), staged: true, check: check}).install(data, dir)
 }
 
 // ------------------------------------------------------------- routes ---
@@ -1100,6 +1103,7 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 		}
 		defer func() { _ = os.RemoveAll(of.dir) }()
 		putAhead(s.data, of.dir)
+		_ = flushTree(of.dir) // what fails now fails again as it is installed
 		install := s.admitted(r, of.App.ID, func() (int, any) {
 			files, err := sumsOf(of.dir)
 			if err != nil || !maps.Equal(files, of.files) || of.installedAt == "unavailable" || of.installedAt != s.installedFingerprint(of.App.ID) {

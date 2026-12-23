@@ -18,6 +18,7 @@ type installation struct {
 	id           string
 	newOnly      bool // Assistant folder imports cannot replace an installed app
 	fromChat     bool // preserve the installation and its approved network access
+	staged       bool // the shell put the folder together itself: it is moved into place, not copied
 	check        func(AppInfo) error
 	retireLegacy func() error
 }
@@ -174,20 +175,22 @@ func (p installation) install(data, src string) (AppInfo, error) {
 		}
 		return app, err
 	}
-	tmp, err := aside(data)
-	if err != nil {
-		return app, err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	if nested, err := inside(src, tmp); err != nil || nested {
-		return app, errors.New("cannot install a folder containing the profile")
-	}
-	if err := copyTree(src, tmp); err != nil {
-		return app, err
-	}
-	stage, err := readApp(tmp)
-	if err != nil || stage.manifestSum != app.manifestSum {
-		return app, errors.New("the app changed while it was being installed")
+	tmp := src
+	if !p.staged {
+		if tmp, err = aside(data); err != nil {
+			return app, err
+		}
+		defer func() { _ = os.RemoveAll(tmp) }()
+		if nested, err := inside(src, tmp); err != nil || nested {
+			return app, errors.New("cannot install a folder containing the profile")
+		}
+		if err := copyTree(src, tmp); err != nil {
+			return app, err
+		}
+		copied, err := readApp(tmp)
+		if err != nil || copied.manifestSum != app.manifestSum {
+			return app, errors.New("the app changed while it was being installed")
+		}
 	}
 	if p.newOnly || mode != installNew {
 		if err := entryPage(tmp); err != nil {

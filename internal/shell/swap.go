@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -201,9 +202,48 @@ func existsForSwap(p string) (bool, error) {
 	return err == nil, err
 }
 
+// flushTree puts the file p, or each file in the folder p, on the disk, a few at
+// once. A journal that says they took effect outlasts a power cut, so they have
+// to as well. Files that were flushed before take next to no time.
+func flushTree(p string) error {
+	files, done := make(chan string), make(chan error, 8)
+	for range cap(done) {
+		go func() {
+			var first error
+			for file := range files {
+				f, err := os.OpenFile(file, os.O_RDWR, 0) //nolint:gosec // a file the shell put in a folder of its own
+				if err == nil {
+					err = errors.Join(f.Sync(), f.Close())
+				}
+				first = cmp.Or(first, err)
+			}
+			done <- first
+		}()
+	}
+	err := filepath.WalkDir(p, func(file string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			files <- file
+		}
+		return err
+	})
+	close(files)
+	for range cap(done) {
+		err = errors.Join(err, <-done)
+	}
+	return err
+}
+
 func replaceAll(data, id string, src []string, finish func() error) error {
 	if !appID.MatchString(id) || len(src) != 1 && len(src) != 3 && len(src) != 4 {
 		return fs.ErrInvalid
+	}
+	for _, source := range src {
+		if source == "" {
+			continue
+		}
+		if err := flushTree(source); err != nil {
+			return err
+		}
 	}
 	if err := recoverUpdate(data, id); err != nil {
 		return err

@@ -210,7 +210,7 @@ func (st *storage) unpackBackup(work, id string, req restoreRequest, review bool
 		}
 	}
 	b.files = []string{files, folders, document}
-	return b, nil
+	return b, flushTree(work)
 }
 
 // publishBackup puts an unpacked backup in its app's place, or beside it: a copy

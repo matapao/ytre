@@ -378,5 +378,5 @@ func (s *shell) convertWebView(c viewContent) (AppInfo, error) {
 	defer s.storage.mu.Unlock()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
-	return s.applyInstall(dir, "a View", installation{id: id, kind: "folder", newOnly: true, fromChat: true})
+	return s.applyInstall(dir, "a View", installation{id: id, kind: "folder", newOnly: true, fromChat: true, staged: true})
 }

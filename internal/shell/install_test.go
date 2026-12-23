@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -206,10 +208,15 @@ func TestStartClearsWhatWasHalfWritten(t *testing.T) {
 }
 
 // Each file of a version is flushed to the disk, which takes seconds for some
-// thousands. An install does it before it holds up what others do.
+// thousands, and so is each of the app's own. An install does it before it holds
+// up what others do, and then moves the files it flushed into place.
 func TestInstallKeepsFilesFirst(t *testing.T) {
 	e := newShell(t)
 	o, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"notes"}`, "index.html": "notes"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flushed, err := os.Stat(filepath.Join(o.dir, "index.html"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +233,31 @@ func TestInstallKeepsFilesFirst(t *testing.T) {
 	if st := <-done; st != 200 {
 		t.Fatalf("installing: %d", st)
 	}
+	if runs, err := os.Stat(filepath.Join(appDir(e.data, "notes"), "index.html")); err != nil || !os.SameFile(flushed, runs) {
+		t.Errorf("the app runs from another file than the one flushed: %v", err)
+	}
+}
+
+// What takes effect is on the disk first, as the journal that says so is. A file
+// that can't be put there stops an update while the app is as it was.
+func TestUpdateIsOnTheDiskFirst(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a file's permissions bind no one here")
+	}
+	e := newShell(t)
+	folder := appFolder(t, map[string]string{"app.json": `{"id":"demo"}`, "index.html": "new"})
+	shut := filepath.Join(folder, "js", "deep", "shut.js")
+	backupWrite(t, shut, "x")
+	if err := os.Chmod(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	revMu.Lock()
+	err := replaceAll(e.data, "demo", []string{folder}, func() error { return errors.New("it took effect") })
+	revMu.Unlock()
+	if !errors.Is(err, fs.ErrPermission) || exists(journal(e.data, "demo")) {
+		t.Errorf("the update: %v", err)
+	}
+	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
 }
 
 // A backup can take minutes, on a disk far away. What waits for one, however
