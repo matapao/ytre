@@ -166,7 +166,8 @@ async function landing() {
 }
 
 async function readBody(r) {
-  if (!r.body) return new Uint8Array()
+  // Not every browser gives a request's body as a stream.
+  if (!r.body) return new Uint8Array(await r.arrayBuffer())
   const reader = r.body.getReader()
   let size = 0
   const chunks = []
