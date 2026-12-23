@@ -11,6 +11,7 @@ package gates
 // by approvers are kept in the rules file unless tied to a temporary instance.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -29,6 +30,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -865,7 +867,8 @@ func receivedOf(r *mcp.CallToolResult) (*Received, []Flag) {
 	all, _ := json.Marshal(r)
 	sum := sha256.Sum256(all)
 	rc.Digest = hex.EncodeToString(sum[:])
-	bare, unread := withoutBytes(r)
+	texts, odd := readable(r)
+	bare, unread := withoutBytes(texts)
 	seen, _ := json.Marshal(bare)
 	rc.Text = string(seen)
 	if text, alone := onlyText(r); alone {
@@ -875,9 +878,54 @@ func receivedOf(r *mcp.CallToolResult) (*Received, []Flag) {
 	rc.JSON = json.Valid([]byte(rc.Text))
 	flags := inboxFlags(rc)
 	if unread > 0 {
-		flags = append(flags, Flag{Code: "unread", Count: unread, Level: "info", Text: fmt.Sprintf("Holds %d image(s), sound(s) or file(s). Their contents aren't shown here, and nothing checks them.", unread)})
+		level := "info"
+		if odd {
+			level = "warn"
+		}
+		flags = append(flags, Flag{Code: "unread", Count: unread, Level: level, Text: fmt.Sprintf("Holds %d image(s), sound(s) or file(s). Their contents aren't shown here, and nothing checks them.", unread)})
 	}
 	return rc, flags
+}
+
+// readable is r with the bytes that are a text as one, whatever part they came
+// in, since whoever gets them can read them. odd says that something is called
+// an image or a sound, but is of no such type, and no text either.
+func readable(r *mcp.CallToolResult) (_ *mcp.CallToolResult, odd bool) {
+	out := *r
+	out.Content = slices.Clone(r.Content)
+	for i, c := range r.Content {
+		part, file, begins := mcp.EmbeddedResource{}, mcp.ResourceContents{}, "" // begins: how its type has to
+		switch c := c.(type) {
+		case *mcp.ImageContent:
+			begins, file.MIMEType, file.Blob, part.Meta, part.Annotations = "image/", c.MIMEType, c.Data, c.Meta, c.Annotations
+		case *mcp.AudioContent:
+			begins, file.MIMEType, file.Blob, part.Meta, part.Annotations = "audio/", c.MIMEType, c.Data, c.Meta, c.Annotations
+		case *mcp.EmbeddedResource:
+			if c.Resource != nil {
+				part, file = *c, *c.Resource
+			}
+		}
+		if text := textIn(file.MIMEType, file.Blob); text != "" {
+			file.Text, file.Blob = text, nil
+			part.Resource = &file
+			out.Content[i] = &part
+		} else if !strings.HasPrefix(strings.ToLower(file.MIMEType), begins) {
+			odd = true
+		}
+	}
+	return &out, odd
+}
+
+var textType = regexp.MustCompile(`(?i)^\s*(?:text/|[^;]*\b(?:json|xml)\b)`)
+
+// textIn is what data says, where it is a text: of a type that is one, or with
+// no control characters but those of lines. Otherwise it is "".
+func textIn(kind string, data []byte) string {
+	control := func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }
+	if !textType.MatchString(kind) && (!utf8.Valid(data) || bytes.ContainsFunc(data, control)) {
+		return ""
+	}
+	return strings.ToValidUTF8(string(data), "\uFFFD")
 }
 
 // onlyText is the answer's text, when that is all there is to it: one text,
@@ -919,11 +967,12 @@ var (
 	escaped         = regexp.MustCompile(`\\+(?:u[0-9a-fA-F]{4}|["/nrt])`)
 )
 
-// plain is a text as the checks read it: with the characters JSON writes
-// another way as they are, however many texts deep. An escaped quote or
-// bracket would keep a pattern from what it looks for.
+// plain is a text as the checks read it: what JSON writes with a backslash is
+// the character it stands for, however many texts deep, a run of blanks and line
+// ends is one blank, and characters nobody sees are left out. Each of those
+// would keep a pattern from what it looks for.
 func plain(text string) string {
-	return escaped.ReplaceAllStringFunc(text, func(s string) string {
+	text = escaped.ReplaceAllStringFunc(text, func(s string) string {
 		switch s = strings.TrimLeft(s, `\`); s[0] {
 		case 'u':
 			char, _ := strconv.ParseUint(s[1:], 16, 16)
@@ -933,6 +982,24 @@ func plain(text string) string {
 		}
 		return "\n"
 	})
+	blank := false
+	return strings.Map(func(r rune) rune {
+		if r >= 0xe0020 && r <= 0xe007e { // a tag, which stands for the character of ASCII it is named after
+			r -= 0xe0000
+		}
+		if unicode.IsSpace(r) {
+			if blank {
+				return -1
+			}
+			blank = true
+			return ' '
+		}
+		if r > '~' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) || r < ' ' {
+			return -1
+		}
+		blank = false
+		return r
+	}, text)
 }
 
 func inboxFlags(rc *Received) []Flag {
