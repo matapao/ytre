@@ -101,7 +101,7 @@ async function first() {
     // Another origin's page, in a frame: neither reaches the other's document or storage.
     localStorage.setItem("secret", "a");
     const frame = document.createElement("iframe");
-    frame.src = "http://b.localhost:" + location.port + "/check.html?run=1&role=other";
+    frame.src = location.protocol + "//b.localhost:" + location.port + "/check.html?run=1&role=other";
     await new Promise((resolve) => { frame.onload = resolve; document.body.append(frame); });
     let reached = true;
     try { void frame.contentWindow.document.body; } catch { reached = false; }
