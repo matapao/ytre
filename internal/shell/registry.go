@@ -504,9 +504,12 @@ func (r *registry) view(c *connection, tools map[string][]*graph.Node) connView 
 	sort.Strings(v.Filled)
 	if c.Auth != nil {
 		v.Grant = c.Auth.grant()
-		v.SignedIn = c.Token != nil && c.Token.Access != ""
+		v.SignedIn = c.signedIn()
 		v.SigningIn = r.signIns[c.client()] != nil
 		v.SignInError = c.SignInError
+		if v.SignInError == "" && c.Token != nil && !v.SignedIn && !v.SigningIn {
+			v.SignInError = c.signInEnded()
+		}
 	}
 	for h := range c.Headers {
 		v.Headers = append(v.Headers, h)

@@ -392,6 +392,9 @@ func (s *shell) connectorTools(ownTurn bool) []appTool {
 					if c.Enabled {
 						state = "on"
 					}
+					if !c.SignedIn && (c.Grant == "code" || c.SignInError != "") {
+						state += ", not signed in"
+					}
 					kind, at := c.Kind, c.URL+c.BaseURL
 					if c.Source != "" {
 						kind, at = "source", c.Source

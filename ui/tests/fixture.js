@@ -622,6 +622,13 @@ async function connector() {
   await showConnectors(root);
   const retry = () => [...root.querySelectorAll(".conn-actions button")].find((button) => button.textContent === w("retry"));
   check(!retry(), "retry offered without a discovery failure");
+  const ended = () => root.textContent.includes(w("connSignInEnded"));
+  check(!ended(), "a sign-in that never was has ended");
+  for (const [state, want] of [[{ signInError: "ended" }, true], [{ signInError: "ended", signingIn: true }, false], [{ signInError: "ended", signedIn: true }, false]]) {
+    discovery = state;
+    await showConnectors(root);
+    check(ended() === want, "an ended sign-in shown wrongly: " + JSON.stringify(state));
+  }
   discovery = { discoveryFailed: true };
   await showConnectors(root);
   check(retry(), "missing discovery retry");

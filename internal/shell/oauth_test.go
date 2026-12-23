@@ -322,7 +322,7 @@ type rotating struct {
 	mu     sync.Mutex
 	issued int
 	asked  int                       // token requests
-	say    func(http.ResponseWriter) // its answer instead of a token
+	say    func(http.ResponseWriter) // its answer in place of a token
 }
 
 func newRotating(t *testing.T) *rotating {
@@ -374,6 +374,13 @@ func (s *rotating) wait(t *testing.T) {
 	}
 }
 
+// answers has it answer token requests with say, or with a token when say is nil.
+func (s *rotating) answers(say func(http.ResponseWriter)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.say = say
+}
+
 func (s *rotating) requests() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -396,8 +403,11 @@ func (e *shellEnv) signedInAt(t *testing.T, s *rotating) (string, func()) {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	c.Token.Expiry = time.Unix(1, 0)
-	r.mu.Unlock()
+	if err := r.save(); err != nil {
+		t.Fatal(err)
+	}
 	return gen, refuse
 }
 
@@ -467,7 +477,7 @@ func TestCallersShareATokenRequest(t *testing.T) {
 			e, s := newShell(t), newRotating(t)
 			gen, _ := e.signedInAt(t, s)
 			if status != 200 {
-				s.say = func(w http.ResponseWriter) { w.WriteHeader(status) }
+				s.answers(func(w http.ResponseWriter) { w.WriteHeader(status) })
 			}
 			done := make(chan error, 2)
 			ask := func(ctx context.Context) {
@@ -524,6 +534,117 @@ func TestShutdownFinishesRefresh(t *testing.T) {
 	r.mu.Unlock()
 	if _, _, err := r.authHeaders(t.Context(), "demo.acct", gen); err == nil || s.requests() != 1 {
 		t.Errorf("after closing: %v, %d token requests", err, s.requests())
+	}
+}
+
+// A service that won't renew a sign-in has ended it, and the connector says
+// so wherever it is shown, until the service takes it after all or the person
+// signs in anew. One that is busy, failing or gone ends none.
+func TestSignInTheServiceEnded(t *testing.T) {
+	says := func(status int, code string) func(http.ResponseWriter) {
+		return func(w http.ResponseWriter) { writeJSON(w, status, map[string]any{"error": code}) }
+	}
+	for name, c := range map[string]struct {
+		say   func(http.ResponseWriter)
+		ended bool
+	}{
+		"refused":            {says(400, "invalid_grant"), true},
+		"refused with a 200": {says(200, "bad_refresh_token"), true},
+		"refused, no code":   {func(w http.ResponseWriter) { w.WriteHeader(401) }, true},
+		"busy":               {says(429, "rate_limited"), false},
+		"busy, by its code":  {says(400, "temporarily_unavailable"), false},
+		"failing":            {says(503, "server_error"), false},
+		"no token":           {func(w http.ResponseWriter) { _, _ = w.Write([]byte("<p>Sign in to this network")) }, false},
+		"gone":               {func(http.ResponseWriter) { panic(http.ErrAbortHandler) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, s := newShell(t), newRotating(t)
+			s.resume()
+			s.answers(c.say)
+			gen, _ := e.signedInAt(t, s)
+			r := e.s.registry
+			shown := func(ended bool) {
+				t.Helper()
+				if v := e.view(t); v.SignedIn == ended || (v.SignInError != "") != ended {
+					t.Errorf("to its app: signed in %v, %q", v.SignedIn, v.SignInError)
+				}
+				if said := textOf(e.s.connectorTools(false)[0].run(nil)); strings.Contains(said, "not signed in") != ended {
+					t.Errorf("in the list: %s", said)
+				}
+				kept, _, err := readRegistry(r.file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c := kept.conns["demo.acct"]; c.signedIn() == ended {
+					t.Errorf("after a restart: signed in %v", c.signedIn())
+				}
+			}
+			for range 2 {
+				_, _, err := r.authHeaders(t.Context(), "demo.acct", gen)
+				if err == nil || strings.Contains(err.Error(), "sign in to it again") != c.ended {
+					t.Errorf("the call: %v", err)
+				}
+				shown(c.ended)
+			}
+			s.answers(nil)
+			if h, _, err := r.authHeaders(t.Context(), "demo.acct", gen); err != nil || h["Authorization"] != "Bearer a1" {
+				t.Errorf("once the service answers: %v %v", h, err)
+			}
+			shown(false)
+		})
+	}
+}
+
+// Without a refresh token a sign-in ends as its token runs out or is refused,
+// and the connector says so before a call finds out.
+func TestSignInThatRanOut(t *testing.T) {
+	e, s := newShell(t), newRotating(t)
+	gen, _ := e.signedInAt(t, s)
+	r := e.s.registry
+	holds := func(tok *token) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.conns["demo.acct"].Token = tok
+	}
+	ended := func(how string) {
+		t.Helper()
+		if v := e.view(t); v.SignedIn || v.SignInError == "" {
+			t.Errorf("%s: signed in %v, %q", how, v.SignedIn, v.SignInError)
+		}
+		if _, _, err := r.authHeaders(t.Context(), "demo.acct", gen); err == nil || !strings.Contains(err.Error(), "sign in to it again") {
+			t.Errorf("%s: the call: %v", how, err)
+		}
+	}
+	holds(&token{Access: "a0"})
+	if v := e.view(t); !v.SignedIn || v.SignInError != "" {
+		t.Fatalf("a token that lasts: signed in %v, %q", v.SignedIn, v.SignInError)
+	}
+	_, refuse, err := r.authHeaders(t.Context(), "demo.acct", gen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+	ended("refused")
+	holds(&token{Access: "a0", Expiry: time.Unix(1, 0)})
+	ended("ran out")
+	if n := s.requests(); n != 0 {
+		t.Errorf("%d token requests with nothing to renew", n)
+	}
+}
+
+// What signs in with its own values says when the service refuses them.
+func TestValuesTheServiceRefused(t *testing.T) {
+	e, s := newShell(t), newRotating(t)
+	s.resume()
+	e.connect(t, map[string]any{"grant": "client", "tokenUrl": s.URL + "/token", "clientId": "app"}, s.URL)
+	if v := e.view(t); v.SignedIn || v.SignInError != "" {
+		t.Fatalf("before any call: %+v", v)
+	}
+	if _, err := e.callMe(t); err == nil || strings.Contains(err.Error(), "sign in") {
+		t.Errorf("a refused call: %v", err)
+	}
+	if v := e.view(t); v.SignedIn || v.SignInError == "" {
+		t.Errorf("after it: signed in %v, %q", v.SignedIn, v.SignInError)
 	}
 }
 

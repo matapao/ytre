@@ -30,6 +30,8 @@ interface Connector {
   tools: Tool[];
   grant?: string;
   signedIn: boolean;
+  signingIn?: boolean;
+  signInError?: string;
   from?: string;
   apps?: string[];
 }
@@ -190,6 +192,7 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
       actions.append(h("button", { type: "button", class: "button", text: w("retry"),
         onclick: () => change(() => post(c, "rediscover")) }));
     }
+    if (c.signInError && !c.signedIn && !c.signingIn) actions.append(h("span", { class: "small", text: w("connSignInEnded") }));
     if (c.grant === "code" && !c.signedIn) {
       const signIn = h("button", { type: "button", class: "button", text: w("connSignIn"), onclick: () => {
         change(async () => {

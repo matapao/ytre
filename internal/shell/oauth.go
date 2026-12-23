@@ -93,7 +93,26 @@ type signIn struct {
 	used                      bool
 }
 
-var errSignInFirst = errors.New("sign in to it first")
+var (
+	errSignInFirst = errors.New("sign in to it first")
+	errSignInAgain = errors.New("its sign-in has ended, sign in to it again")
+	errRefused     = errors.New("the sign-in service refused it")
+)
+
+// signedIn says whether the connection's calls have a token or get one
+// without the person. A service that refused to renew it left no access.
+func (c *connection) signedIn() bool {
+	t := c.Token
+	return t != nil && t.Access != "" && (t.fresh() || t.Refresh != "" || c.Auth.grant() != "code")
+}
+
+// signInEnded says why a connection that had a sign-in has none.
+func (c *connection) signInEnded() string {
+	if c.Auth.grant() == "code" {
+		return errSignInAgain.Error()
+	}
+	return errRefused.Error()
+}
 
 // tokenRequest is a request for a token under way and, once done, what came.
 type tokenRequest struct {
@@ -149,21 +168,36 @@ func (r *registry) askToken(ctx context.Context, c connection) *tokenRequest {
 	return req
 }
 
-// renewed keeps the token that came for c, unless c's sign-in has ended. One
-// that can't be saved is used still, and its saving tried again.
+// renewed keeps what a token request for c brought, unless c's sign-in has
+// ended here. A refusal leaves a token without access, which says that the
+// service ended it. What renews it stays, so that a service that takes it
+// after all signs it in again. What can't be saved is used still, and its
+// saving tried again.
 func (r *registry) renewed(c *connection, got *token, err error) (*token, error) {
-	if err != nil {
+	refused := errors.Is(err, errRefused)
+	if err != nil && !refused {
 		return nil, err
 	}
 	cur := r.conns[c.client()]
 	if cur == nil || cur.Generation != c.Generation {
 		return nil, errChanged
 	}
-	cur.Token = got
+	if refused {
+		got = &token{}
+		if c.Token != nil {
+			got.Refresh = c.Token.Refresh
+		}
+	}
+	cur.Token, cur.SignInError = got, ""
 	if err := r.save(); err != nil {
 		slog.Warn("a renewed sign-in could not be saved", "err", r.saveFallback(err))
 	}
-	if !cur.Enabled {
+	switch {
+	case refused && c.Auth.grant() == "code":
+		return nil, errSignInAgain
+	case refused:
+		return nil, err
+	case !cur.Enabled:
 		return nil, errChanged
 	}
 	return got, nil
@@ -211,8 +245,10 @@ func (r *registry) fetchToken(ctx context.Context, c *connection, old *token) (*
 	switch {
 	case a.grant() == "login":
 		return r.login(ctx, c)
-	case a.grant() == "code" && (old == nil || old.Refresh == ""):
+	case a.grant() == "code" && old == nil:
 		return nil, errSignInFirst
+	case a.grant() == "code" && old.Refresh == "":
+		return nil, errSignInAgain
 	}
 	conf, params, ctx, err := oauthOf(ctx, c)
 	if err != nil {
@@ -220,7 +256,7 @@ func (r *registry) fetchToken(ctx context.Context, c *connection, old *token) (*
 	}
 	if old != nil && old.Refresh != "" {
 		t, err := refreshed(ctx, conf, old.Refresh, a.TokenTTL)
-		if err == nil || a.grant() == "code" {
+		if a.grant() == "code" || !errors.Is(err, errRefused) {
 			return t, err
 		}
 	}
@@ -353,11 +389,26 @@ func refreshed(ctx context.Context, conf *oauth2.Config, refresh string, ttl int
 	return tokenOf(t, err, ttl)
 }
 
+// refusal is a sign-in service's answer without a token. It is errRefused,
+// unless the service says that it can't answer now, which ends no sign-in.
+func refusal(status int, code string) error {
+	switch {
+	case status >= 500, status == http.StatusRequestTimeout, status == http.StatusTooEarly, status == http.StatusTooManyRequests,
+		code == "temporarily_unavailable", code == "server_error":
+		return fmt.Errorf("the sign-in service can't answer now (HTTP %d)", status)
+	}
+	return fmt.Errorf("%w (HTTP %d)", errRefused, status)
+}
+
 // tokenOf is a token as the connection keeps it, the recipe's lifetime its
-// own where the provider gives none; or why the provider refused it.
+// own where the provider gives none; or why there is none.
 func tokenOf(t *oauth2.Token, err error, ttl int) (*token, error) {
-	if err != nil {
-		return nil, errors.New("the sign-in service refused the token request")
+	var answer *oauth2.RetrieveError
+	switch {
+	case errors.As(err, &answer):
+		return nil, refusal(answer.Response.StatusCode, answer.ErrorCode)
+	case err != nil:
+		return nil, errors.New("the sign-in service was unreachable or gave no token")
 	}
 	out := &token{Access: t.AccessToken, Refresh: t.RefreshToken, Expiry: t.Expiry}
 	if out.Expiry.IsZero() && ttl > 0 {
@@ -399,7 +450,7 @@ func (r *registry) login(ctx context.Context, c *connection) (*token, error) {
 		return nil, err
 	}
 	if status >= 400 {
-		return nil, fmt.Errorf("the login was refused (HTTP %d)", status)
+		return nil, refusal(status, "")
 	}
 	var answer any
 	if json.Unmarshal(raw, &answer) != nil {
@@ -589,7 +640,7 @@ func (r *registry) signIn(ctx context.Context, app, id string, expected *int) (s
 		r.mu.Lock()
 		if r.signIns[key] == s {
 			delete(r.signIns, key)
-			if cur := r.conns[key]; cur != nil && cur.Token == nil {
+			if cur := r.conns[key]; cur != nil && !cur.signedIn() {
 				cur.SignInError = "the sign-in wasn't finished in ten minutes"
 			}
 		}

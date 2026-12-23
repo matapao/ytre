@@ -191,6 +191,8 @@ Its connections: services a turn uses as tools, whose keys and sign-in {product}
   OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
 - POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, signin (gives the address to open),
   headers {"headers"}, inputs {"inputs"}. {product} keeps these values and never shows them back.
+- In the list, signedIn says whether a connection with auth is signed in, signingIn that the person is doing it now, and
+  signInError why it failed or ended.
 
 Its operations, between its pages
 - import { serve, call, list, follow, use } from "/.webapps/operations.js". It takes the token from the address;
