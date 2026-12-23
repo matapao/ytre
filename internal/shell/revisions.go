@@ -446,10 +446,9 @@ func rewriteManifest(dir, id, name string) error {
 	return os.WriteFile(file, append(out, '\n'), 0o644) //nolint:gosec // an app's files are its page, served as web files
 }
 
-// copyTree copies a folder's regular files and folders to dst, which it
-// makes, without what a name that starts with a dot holds: nothing dotted is
-// an app's (a package is read the same way, a version leaves it out, and
-// nothing dotted is served), and no Git ref's name starts with a dot.
+// copyTree copies a folder's files and folders to dst, which it makes, but
+// for those that are no app's (notServed, links): a package is read the same
+// way, a version leaves them out, and no address serves them.
 func copyTree(src, dst string) error {
 	root, err := confinedRoot(src)
 	if err != nil {
@@ -464,21 +463,9 @@ func copyTree(src, dst string) error {
 		return err
 	}
 	defer func() { _ = out.Close() }()
-	return fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if rel != "." && strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
+	return walkFiles(root, notServed, func(rel string, d fs.DirEntry) error {
 		if d.IsDir() {
 			return out.MkdirAll(filepath.FromSlash(rel), 0700)
-		}
-		if !d.Type().IsRegular() {
-			return fmt.Errorf("not a regular file: %s", rel)
 		}
 		in, err := treeFile(root, rel)
 		if err != nil {

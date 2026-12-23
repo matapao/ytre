@@ -146,15 +146,15 @@ func readManifest(profile, version string) ([]entry, error) {
 // snapshot keeps the files of the app in dir as blobs in profile, and says
 // the version they make. The version's manifest is kept with them.
 func snapshot(profile, dir string) ([]entry, string, error) {
-	paths, err := filesOf(dir)
-	if err != nil {
-		return nil, "", err
-	}
 	root, err := confinedRoot(dir)
 	if err != nil {
 		return nil, "", err
 	}
 	defer func() { _ = root.Close() }()
+	paths, err := filesOf(root)
+	if err != nil {
+		return nil, "", err
+	}
 	entries := make([]entry, 0, len(paths))
 	for _, rel := range paths {
 		f, err := appFile(root, rel)

@@ -46,10 +46,34 @@ func appFile(root *os.Root, rel string) (*os.File, error) {
 	return treeFile(root, rel)
 }
 
+// treePath says whether treeFile opens anything by rel.
+func treePath(rel string) bool { return fs.ValidPath(rel) && !strings.ContainsAny(rel, "\\:") }
+
+// notServed says whether no address serves name, or what it holds.
+func notServed(name string) bool { return dotted(name) || !treePath(name) }
+
+// walkFiles calls do with each folder and plain file under root, by its slash
+// path, a folder before what it holds. Links are left out, wherever they
+// lead, and so is anything else that isn't a plain file, and what a name that
+// leftOut says holds: notServed for an app's own files.
+func walkFiles(root *os.Root, leftOut func(name string) bool, do func(rel string, d fs.DirEntry) error) error {
+	return fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil || rel == ".":
+			return err
+		case d.IsDir() && leftOut(d.Name()):
+			return fs.SkipDir
+		case !d.IsDir() && (!d.Type().IsRegular() || leftOut(d.Name())):
+			return nil
+		}
+		return do(rel, d)
+	})
+}
+
 // treeFile opens rel, a plain file under root. Each folder on the way is
 // opened once, from the one above it, and is no link.
 func treeFile(root *os.Root, rel string) (*os.File, error) {
-	if !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\:") {
+	if !treePath(rel) {
 		return nil, fs.ErrPermission
 	}
 	dir := root

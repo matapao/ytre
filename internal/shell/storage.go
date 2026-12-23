@@ -391,11 +391,11 @@ func (st *storage) keepIn(id, folder string, alone bool) error {
 	k := keptApp{Lineage: lineage, App: id, Name: app.Name, Version: app.Version, Revision: head(st.s.data, id),
 		At: st.now().UTC(), Owner: st.owner, Computer: st.computer, Files: map[string]string{}}
 	budget := snapshotLimit{bytes: maxBackupBytes, entries: maxAppEntries}
-	if err := budget.add(p, appDir(st.s.data, id), k.Files); err != nil {
+	if err := budget.add(p, appDir(st.s.data, id), notServed, k.Files); err != nil {
 		return err
 	}
 	folders := map[string]string{}
-	if err := budget.add(p, filepath.Join(st.s.data, "folders", id), folders); err != nil {
+	if err := budget.add(p, filepath.Join(st.s.data, "folders", id), dotted, folders); err != nil {
 		return err
 	}
 	if err := validateKeptFolders(folders); err != nil {
@@ -453,9 +453,9 @@ type snapshotLimit struct {
 	entries int
 }
 
-// add stores every file below dir, by its path below dir, but those a dot
-// starts and what is in folders so named, which are never an app's.
-func (st *snapshotLimit) add(p *localFolder, dir string, into map[string]string) error {
+// add stores every file below dir, by its path below dir, but links and what
+// a name that leftOut says holds.
+func (st *snapshotLimit) add(p *localFolder, dir string, leftOut func(name string) bool, into map[string]string) error {
 	root, err := confinedRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) && filepath.Base(filepath.Dir(dir)) == "folders" {
 		return nil
@@ -464,21 +464,9 @@ func (st *snapshotLimit) add(p *localFolder, dir string, into map[string]string)
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	return fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if rel != "." && strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
+	return walkFiles(root, leftOut, func(rel string, d fs.DirEntry) error {
 		if d.IsDir() {
 			return nil
-		}
-		if !d.Type().IsRegular() {
-			return fmt.Errorf("not a regular file: %s", rel)
 		}
 		return st.addFile(p, root, rel, into)
 	})

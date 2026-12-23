@@ -1,6 +1,7 @@
 # Building an app
 
-An app is a folder with `index.html`, its local assets and an `app.json` manifest.
+An app is a folder with `index.html`, its local assets and an `app.json` manifest. Links in it, and names that start
+with a dot, are left out.
 
 ```json
 {"id":"counter","name":"Counter","version":"1.0.0"}

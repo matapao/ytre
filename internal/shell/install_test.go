@@ -558,7 +558,7 @@ func TestCatalogueConsistency(t *testing.T) {
 func TestBackupWriteLimits(t *testing.T) {
 	e, p := backupFixture(t)
 	for _, l := range []snapshotLimit{{bytes: 1, entries: maxAppEntries}, {bytes: maxBackupBytes, entries: 1}} {
-		if err := l.add(p, appDir(e.data, "demo"), map[string]string{}); err == nil {
+		if err := l.add(p, appDir(e.data, "demo"), notServed, map[string]string{}); err == nil {
 			t.Fatal("unrestorable backup accepted")
 		}
 	}

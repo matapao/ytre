@@ -34,46 +34,30 @@ var errMakerLocked = errors.New("its maker keeps this app as it is: it can't be 
 
 func sealFile(data, id string) string { return filepath.Join(data, "seals", id+".json") }
 
-// filesOf is each file of the app in dir, by its slash path: its dot files
-// and folders (its versions) left out, as a package does.
-func filesOf(dir string) ([]string, error) {
+// filesOf is each file of the app under root, by its slash path, as a package
+// has them.
+func filesOf(root *os.Root) ([]string, error) {
 	var out []string
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	err := walkFiles(root, notServed, func(rel string, d fs.DirEntry) error {
+		if !d.IsDir() {
+			out = append(out, rel)
 		}
-		if p != dir && strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			return fs.ErrPermission
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err == nil {
-			out = append(out, filepath.ToSlash(rel))
-		}
-		return err
+		return nil
 	})
 	return out, err
 }
 
 // sumsOf is the SHA-256 of each file of the app in dir, by its slash path.
 func sumsOf(dir string) (map[string]string, error) {
-	files, err := filesOf(dir)
-	if err != nil {
-		return nil, err
-	}
 	root, err := confinedRoot(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
+	files, err := filesOf(root)
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]string{}
 	for _, rel := range files {
 		if out[rel], err = hashFile(root, rel); err != nil {

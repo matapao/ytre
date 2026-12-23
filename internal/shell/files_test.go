@@ -1,7 +1,11 @@
 package shell
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -43,5 +47,87 @@ func TestFolderDepth(t *testing.T) {
 				t.Errorf("%d names, %.5s: %d %s", names, op, res.StatusCode, b)
 			}
 		}
+	}
+}
+
+// A package manager a turn ran leaves links in the app's folder. No address
+// serves one, so it is no file of the app's: what lists, keeps, copies,
+// shares, locks and backs up the app leaves it out, and never follows it.
+func TestLinkIsNoFileOfTheApps(t *testing.T) {
+	e, p := backupFixture(t)
+	dir, notes, outside := appDir(e.data, "demo"), filepath.Join(e.data, "folders", "demo", "notes"), t.TempDir()
+	const beyond = "not the app's"
+	backupWrite(t, filepath.Join(outside, "beyond.txt"), beyond)
+	backupWrite(t, filepath.Join(notes, "a.txt"), "a note")
+	backupWrite(t, filepath.Join(dir, "new.html"), "<p>new</p>")
+	extra := []string{"gone", "link.html", "out", "beyond.txt"}
+	link := func(dir string) {
+		for i, to := range []string{"nowhere", "index.html", outside, filepath.Join(outside, "beyond.txt")} {
+			if err := os.Symlink(to, filepath.Join(dir, extra[i])); err != nil {
+				t.Skip(err)
+			}
+		}
+	}
+	link(dir)
+	link(notes)
+	if runtime.GOOS != "windows" { // nor is a name no address has
+		extra = append(extra, "a:b.txt")
+		backupWrite(t, filepath.Join(dir, "a:b.txt"), "x")
+	}
+	leftOut := func(where, dir string) {
+		t.Helper()
+		if left := entryNames(t, dir); slices.ContainsFunc(left, func(name string) bool { return slices.Contains(extra, name) }) {
+			t.Errorf("%s: %v", where, left)
+		}
+	}
+	ok := func(method, path, body string, h map[string]string) string {
+		t.Helper()
+		res, b := e.do(method, path, body, h)
+		if res.StatusCode != 200 {
+			t.Errorf("%s %s: %d %s", method, path, res.StatusCode, b)
+		}
+		return b
+	}
+
+	revs := e.revisions("demo")
+	if len(revs) != 2 || revs[0].Files != 1 {
+		t.Fatalf("its versions: %+v", revs)
+	}
+	var source struct{ Paths []string }
+	b := ok("GET", "/shell/apps/demo/source", "", map[string]string{"X-WebApps-Installation": metaOf(e.data, "demo").Installation})
+	if json.Unmarshal([]byte(b), &source) != nil || !slices.Equal(source.Paths, []string{"app.json", "icon.svg", "index.html", "new.html"}) {
+		t.Errorf("its files: %s", b)
+	}
+	if err := e.s.storage.keep("demo", ""); err != nil {
+		t.Errorf("its backup: %v", err)
+	} else if list, err := keptList(p); err != nil || len(list) != 1 {
+		t.Errorf("its backup: %v %v", list, err)
+	} else if k, err := readKept(p, list[0].Name()); err != nil || len(k.Files) != 4 || len(k.Folders) != 1 {
+		t.Errorf("its backup: %v %+v", err, k)
+	}
+	ok("POST", "/shell/apps/demo/copy", `{}`, nil)
+	leftOut("the copy", appDir(e.data, "demo-copy"))
+	ok("PUT", "/shell/apps/demo/lock", `{"locked":true}`, nil)
+	if status, page := e.page("demo", "new.html"); status != 200 || page != "<p>new</p>" {
+		t.Errorf("locked: %d %s", status, page)
+	}
+	ok("PUT", "/shell/apps/demo/lock", `{"locked":false}`, nil)
+	unpacked := t.TempDir()
+	if _, err := unpackApp([]byte(ok("GET", "/shell/apps/demo/package", "", nil)), unpacked); err != nil {
+		t.Errorf("its package: %v", err)
+	}
+	leftOut("its package", unpacked)
+	folder := appFolder(t, map[string]string{"app.json": `{"id":"linked"}`, "index.html": "<p>linked</p>"})
+	link(folder)
+	if _, err := installFolder(e.data, folder, nil); err != nil {
+		t.Fatalf("installed from a folder: %v", err)
+	}
+	leftOut("installed from a folder", appDir(e.data, "linked"))
+	if ok("POST", "/shell/apps/demo/restore", `{"hash":"`+revs[1].Hash+`"}`, nil); e.exists("apps", "demo", "new.html") {
+		t.Error("it didn't go back")
+	}
+	leftOut("after going back", dir)
+	if slices.Contains(blobs(t, e.data), sum(beyond)) || p.has(blob(sum(beyond))) {
+		t.Error("a link was followed out of the app's folder")
 	}
 }
