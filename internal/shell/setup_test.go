@@ -739,47 +739,58 @@ func TestManagingWhileUsed(t *testing.T) {
 	const day = 24 * time.Hour
 	add := func(id string, manage bool, seen time.Duration) {
 		rm.devices[id] = &Device{ID: id, Revision: 1, All: true, Manage: manage, Approved: true, Direct: true,
-			Keys: map[string]string{deviceHome: hashOf(id)}, Added: time.Now().Add(-40 * day), Seen: time.Now().Add(-seen)}
+			Keys: map[string]string{deviceHome: hashOf(id), "demo": hashOf(id)}, Added: time.Now().Add(-40 * day), Seen: time.Now().Add(-seen)}
 	}
 	rm.mu.Lock()
-	rm.direct = true
+	rm.direct, rm.directTLS, rm.ports["demo"] = true, true, 4443
 	add("used", true, day)
 	add("left", true, 31*day)
 	add("other", false, day)
 	rm.mu.Unlock()
-	open := func(id string) (status int, cookies []*http.Cookie) {
-		req := httptest.NewRequestWithContext(t.Context(), "GET", via.origin+"/shell/seat", nil)
-		req.AddCookie(&http.Cookie{Name: via.cookie(deviceHome), Value: id + "." + id, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	open := func(id, app string) (status int, cookies []*http.Cookie) {
+		path, serve := "/shell/seat", func(w http.ResponseWriter, r *http.Request) { rm.serveHome(w, r, via) }
+		at := via
+		if app != "" {
+			at.origin += ":4443"
+			path, serve = "/", func(w http.ResponseWriter, r *http.Request) { rm.serveApp(w, r, http.NotFoundHandler(), app, at) }
+		}
+		req := httptest.NewRequestWithContext(t.Context(), "GET", at.origin+path, nil)
+		for _, key := range []string{deviceHome, app} { // a browser sends one address's cookies to all its ports
+			req.AddCookie(&http.Cookie{Name: via.cookie(key), Value: id + "." + id, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		}
 		w := httptest.NewRecorder()
-		rm.serveHome(w, req, via)
+		serve(w, req)
 		res := w.Result()
 		_ = res.Body.Close()
 		return res.StatusCode, res.Cookies()
 	}
 	for _, id := range []string{"left", "other"} {
-		if status, _ := open(id); status != http.StatusUnauthorized {
+		if status, _ := open(id, ""); status != http.StatusUnauthorized {
 			t.Fatalf("%s is still a device: %d", id, status)
 		}
 	}
-	renewed := func() bool {
+	renewed := func(app string) bool {
 		t.Helper()
-		status, cookies := open("used")
-		if status != 200 || !e.u.managed() {
+		status, cookies := open("used", app)
+		if status >= 400 || !e.u.managed() {
 			t.Fatalf("a device that is used no longer manages the computer: %d", status)
 		}
-		if len(cookies) != 0 && (len(cookies) != 1 || cookies[0].Value != "used.used" || cookies[0].MaxAge != int(deviceLife.Seconds())) {
+		if len(cookies) != 0 && (len(cookies) != 1 || cookies[0].Name != via.cookie(deviceHome) || cookies[0].Value != "used.used" ||
+			cookies[0].MaxAge != int(deviceLife.Seconds())) {
 			t.Fatalf("its cookie: %+v", cookies)
 		}
 		return len(cookies) == 1
 	}
-	if !renewed() || renewed() {
+	if !renewed("") || renewed("") {
 		t.Fatal("its cookie isn't renewed once")
 	}
-	rm.mu.Lock()
-	rm.devices["used"].renewed = time.Now().Add(-day)
-	rm.mu.Unlock()
-	if !renewed() {
-		t.Fatal("its cookie isn't renewed the next day")
+	for _, app := range []string{"", "demo"} { // the home, or an app alone
+		rm.mu.Lock()
+		rm.devices["used"].renewed = time.Now().Add(-day)
+		rm.mu.Unlock()
+		if !renewed(app) {
+			t.Fatalf("its cookie isn't renewed the next day, by %q", app)
+		}
 	}
 }
 

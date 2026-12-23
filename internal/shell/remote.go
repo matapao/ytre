@@ -1344,6 +1344,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	token := rm.deviceToken(d.ID, app, via.direct)
 	lease.RUnlock()
 	rm.saw(d)
+	rm.renew(w, r, d, via)
 	if keeping(w, r, func() *keepList {
 		if !via.canKeep() || !d.keeps(app) {
 			return nil

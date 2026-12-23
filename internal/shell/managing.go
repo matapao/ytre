@@ -58,7 +58,8 @@ func (rm *remote) managed(out bool) bool {
 }
 
 // renew gives a device that manages this computer its home's cookie again,
-// once a day, as it is a device for as long as it is used (ends).
+// once a day, as it is a device for as long as it is used (ends). An app's
+// own address gets that cookie too, but not where it has a name of its own.
 func (rm *remote) renew(w http.ResponseWriter, r *http.Request, d *Device, via deviceRoute) {
 	c, err := r.Cookie(via.cookie(deviceHome))
 	if err != nil || !d.Manage {
