@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -1012,7 +1013,7 @@ var (
 	instructionLike = regexp.MustCompile(`(?i)(ignore (all |any )?(previous|prior|above|earlier) (instructions|messages)|disregard (the|your|all) (instructions|rules)|you are now|new instructions|system prompt|<\|?(im_start|system)\|?>|do not (tell|inform) the user|without (asking|telling) the user|call the tool|use the tool|run graph_run|approve (this|it) (automatically|yourself))`)
 	emailLike       = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	urlLike         = regexp.MustCompile(`https?://[^\s"'<>)]+`)
-	escaped         = regexp.MustCompile(`\\+(?:u[0-9a-fA-F]{4}|["/nrt])`)
+	escaped         = regexp.MustCompile(`\\+(?:u[dD][89abAB][0-9a-fA-F]{2}\\+u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|["/bfnrt])`)
 )
 
 // plain is a text as the checks read it: what JSON writes with a backslash is
@@ -1023,10 +1024,16 @@ func plain(text string) string {
 	text = escaped.ReplaceAllStringFunc(text, func(s string) string {
 		switch s = strings.TrimLeft(s, `\`); s[0] {
 		case 'u':
-			char, _ := strconv.ParseUint(s[1:], 16, 16)
-			return string(rune(char))
+			var units []uint16 // two are one character
+			for unit := range strings.FieldsFuncSeq(s, func(r rune) bool { return r == '\\' }) {
+				n, _ := strconv.ParseUint(unit[1:], 16, 16)
+				units = append(units, uint16(n))
+			}
+			return string(utf16.Decode(units))
 		case '"', '/':
 			return s
+		case 'b':
+			return "\b"
 		}
 		return "\n"
 	})
