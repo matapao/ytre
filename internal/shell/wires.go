@@ -178,7 +178,6 @@ func serveWires(ctx context.Context, ws *websocket.Conn, session *mount.Session,
 			}
 		}
 	}()
-	busy := func() { _ = ws.Close(websocket.StatusTryAgainLater, "too much at once") }
 	start := time.Now()
 	frames, size := 0, 0
 	for {
@@ -205,23 +204,23 @@ func serveWires(ctx context.Context, ws *websocket.Conn, session *mount.Session,
 			if err != nil {
 				return
 			}
-			if id != 0 { // zero is credit for what the page was sent, which isn't of its own making
-				frames++
+			f, ready := m.Read(id)
+			if !ready || f.Flags == wire.End || f.Flags == wire.Error {
+				break // credit for what the page was sent, or a wire's end: neither goes to anyone
 			}
+			frames++
 			size += len(b)
-			if !group.Connection.Allows(frames, size, 0) {
-				busy()
-				return
+			err = mount.ErrLimit
+			if group.Connection.Allows(frames, size, 0) {
+				err = session.Publish(id, f)
 			}
-			if f, ready := m.Read(id); ready && f.Flags != wire.End && f.Flags != wire.Error {
-				switch err := session.Publish(id, f); {
-				case errors.Is(err, mount.ErrLimit) && f.Flags == wire.Droppable:
-				case errors.Is(err, mount.ErrLimit):
-					busy()
-					return
-				case err != nil:
-					return
-				}
+			switch {
+			case errors.Is(err, mount.ErrLimit) && f.Flags == wire.Droppable:
+			case errors.Is(err, mount.ErrLimit):
+				_ = ws.Close(websocket.StatusTryAgainLater, "too much at once")
+				return
+			case err != nil:
+				return
 			}
 		}
 		for b, ready := m.Next(); ready; b, ready = m.Next() {

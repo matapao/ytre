@@ -457,8 +457,16 @@ func TestWireBudget(t *testing.T) {
 	if err := many.Ping(ctx); err != nil {
 		t.Fatalf("too many optional frames ended it: %v", err)
 	}
-	one := bind("pad.1")
+	// One page has a limit of its own, 2,048 frames in a second.
+	one := bind("pad.1", "pad.2")
 	why := ended(one)
+	for range 3 * 2048 {
+		checkHubOperation(t, send(one, 1, wire.Droppable, 1, 'A'))
+	}
+	checkHubOperation(t, send(one, 2, wire.End, 0))
+	if err := one.Ping(ctx); err != nil {
+		t.Fatalf("too many optional frames of one page ended it: %v", err)
+	}
 	for ctx.Err() == nil && send(one, 1, wire.Data, 1, 'A') == nil {
 		continue // until it has sent more than fits in a second
 	}
