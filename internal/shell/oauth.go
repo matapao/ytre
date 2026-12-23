@@ -604,9 +604,15 @@ func (r *registry) signIn(ctx context.Context, app, id string, expected *int) (s
 	if err != nil {
 		return "", err
 	}
-	// One under way may have been given up. It ends here, and its port is free.
-	r.cancelSignIn(key)
-	ln, err := reach.Listen(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(a.RedirectPort)), 16, nil)
+	// One under way may have been given up. It ends here, and so does another
+	// connector's that waits at the same port: a service may take one alone.
+	at := net.JoinHostPort("127.0.0.1", strconv.Itoa(a.RedirectPort))
+	for other, s := range r.signIns {
+		if other == key || !s.used && s.ln.Addr().String() == at {
+			r.cancelSignIn(other)
+		}
+	}
+	ln, err := reach.Listen(ctx, at, 16, nil)
 	if err != nil {
 		return "", fmt.Errorf("the sign-in needs port %d on this computer, which another program has: %w", a.RedirectPort, err)
 	}
@@ -667,6 +673,7 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 			return
 		}
 		s.used = true
+		_ = s.ln.Close() // nothing more comes to it, and another sign-in may need its port
 		r.mu.Unlock()
 		why := "the sign-in was refused"
 		var tok *token
@@ -682,7 +689,6 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 			why = "the connection changed"
 		} else {
 			delete(r.signIns, key)
-			_ = s.ln.Close()
 			if tok != nil {
 				next := *cur
 				next.Token, next.Apps, next.Generation, next.SignInError = tok, nil, randID(), ""
