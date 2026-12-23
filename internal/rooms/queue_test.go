@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -58,7 +60,7 @@ func TestRoomFanoutQueue(t *testing.T) {
 }
 
 // still is a page that sends one message and then takes nothing: each write
-// to it waits until its socket closes.
+// to it waits until its socket closes, or its time is up.
 type still struct {
 	first []byte
 	code  chan websocket.StatusCode
@@ -75,9 +77,13 @@ func (s *still) Read(context.Context) (websocket.MessageType, []byte, error) {
 	return 0, nil, stream.ErrClosed
 }
 
-func (s *still) Write(context.Context, websocket.MessageType, []byte) error {
-	<-s.done
-	return stream.ErrClosed
+func (s *still) Write(ctx context.Context, _ websocket.MessageType, _ []byte) error {
+	select {
+	case <-s.done:
+		return stream.ErrClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *still) Ping(context.Context) error { return nil }
@@ -127,4 +133,22 @@ func TestFarBehindComesBack(t *testing.T) {
 	if _, w := back.next(TypeWelcome); w.You.N != 2 {
 		t.Fatalf("came back as %d", w.You.N)
 	}
+}
+
+// A page that takes nothing of one message is closed after 10 seconds.
+func TestStillPageIsClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := New()
+		defer m.Close()
+		c := m.admit(httptest.NewRecorder(), "games", origin, nil)
+		defer c.unregister()
+		page := &still{code: make(chan websocket.StatusCode, 1), done: make(chan struct{})}
+		page.first, _ = json.Marshal(newEvent("/page", TypeTime, nil))
+		defer time.AfterFunc(time.Minute, func() { _ = page.CloseNow() }).Stop()
+		start := time.Now()
+		m.run(c, page, httptest.NewRequestWithContext(t.Context(), "GET", "/", nil))
+		if waited := time.Since(start); waited != stream.WriteWait {
+			t.Fatalf("closed after %v", waited)
+		}
+	})
 }
