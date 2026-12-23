@@ -216,8 +216,12 @@ func TestInstallKeepsFilesFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flushed, err := os.Stat(filepath.Join(o.dir, "index.html"))
+	f, err := os.Open(filepath.Join(o.dir, "index.html"))
 	if err != nil {
+		t.Fatal(err)
+	}
+	flushed, err := f.Stat() // Windows looks for os.Stat's file as it is compared, and it has moved then
+	if err := errors.Join(err, f.Close()); err != nil {
 		t.Fatal(err)
 	}
 	e.s.turns.mu.Lock() // the install waits here, as others would wait for it
