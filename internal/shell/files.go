@@ -269,11 +269,14 @@ func atomicUpload(root *os.Root, p string, r io.Reader) error {
 var errUploadRevoked = errors.New("upload permission changed")
 
 // writing begins the name of each file this run of the program hasn't written
-// whole yet (uploadIf, writeAtomic). begun is such a name of any run, of an
-// earlier version's, or of the file with the person's rules (internal/gates).
+// whole yet (uploadIf, writeAtomic). begun is such a name, of any run or of a
+// released version's upload. begunOwn is what released versions' other writers,
+// and internal/gates, name theirs: it goes for the shell's own folders alone, as
+// a file in an app's can have such a name.
 var (
-	writing = ".writing-" + randID()[:8] + "-"
-	begun   = regexp.MustCompile(`^\.(writing-([0-9a-f]{32}|[0-9a-f]{8}-.+)|rules-[0-9]+)$`)
+	writing  = ".writing-" + randID()[:8] + "-"
+	begun    = regexp.MustCompile(`^\.writing-([0-9a-f]{32}|[0-9a-f]{8}-.+)$`)
+	begunOwn = regexp.MustCompile(`^\.(log|reach-v1|rules|token|webapps-installation|[a-z0-9.-]+\.(creds|json|pem|revoked))-[0-9]+$`)
 )
 
 // clearUploads removes what earlier runs hadn't written whole in the folders of
@@ -291,7 +294,7 @@ func clearUploads(ctx context.Context, data string) {
 			case err != nil || rel == ".":
 			case d.IsDir() && dotted(name):
 				return fs.SkipDir
-			case d.Type().IsRegular() && strings.HasPrefix(name, ".writing-") && begun.MatchString(name) && !strings.HasPrefix(name, writing):
+			case d.Type().IsRegular() && begun.MatchString(name) && !strings.HasPrefix(name, writing):
 				if err := root.Remove(filepath.FromSlash(rel)); err != nil {
 					slog.Warn("could not remove what was half written", "err", err)
 				}

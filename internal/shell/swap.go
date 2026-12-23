@@ -171,10 +171,11 @@ func clearAside(data string) {
 	for _, dir := range []string{"", "remote/", "remote/root/", "revisions/*/", "seals/", "sessions/", "state/", "transactions/"} {
 		found, _ := fs.Glob(os.DirFS(data), dir+".*-*")
 		for _, name := range found {
-			if !begun.MatchString(path.Base(name)) {
+			file, base := filepath.Join(data, filepath.FromSlash(name)), path.Base(name)
+			if st, err := os.Lstat(file); err != nil || !st.Mode().IsRegular() || !begun.MatchString(base) && !begunOwn.MatchString(base) {
 				continue
 			}
-			if err := os.Remove(filepath.Join(data, filepath.FromSlash(name))); err != nil {
+			if err := os.Remove(file); err != nil {
 				slog.Warn("could not remove what was half written", "err", err)
 			}
 		}

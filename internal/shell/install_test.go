@@ -177,12 +177,20 @@ func TestStartClearsWhatWasHalfWritten(t *testing.T) {
 	}
 	const upload, file = "/.writing-0123456789abcdef0123456789abcdef", "/.writing-01234567-apps.json-89"
 	left := []string{upload, file, "/.rules-12", "state" + upload, "sessions" + upload, "remote" + file, "remote/root" + upload, "seals" + file,
-		"transactions" + file, "revisions/demo" + file, "apps/demo" + file, "apps/demo/sub" + upload, "folders/demo/notes/deep/er" + upload}
-	others := []string{".writing-notes", ".rules-old", "mine" + upload, "state/.DS_Store", "apps/demo/.writing-2", "folders/demo/notes/.rules-1",
-		"folders/demo/notes/.git" + upload, "folders/demo/notes/" + writing + "now"}
+		"transactions" + file, "revisions/demo" + file, "apps/demo" + file, "apps/demo/sub" + upload, "folders/demo/notes/deep/er" + upload,
+		// as released versions name them
+		".registry.json-12", ".registry.json.revoked-3", ".token-4", "remote/.host.creds-7", "remote/.browser-key.pem-8", "seals/.demo.json-9",
+		"transactions/.demo.json-10", "revisions/demo/.log-11"}
+	others := []string{".writing-notes", ".rules-old", ".notes-2024", "mine" + upload, "state/.DS_Store", "apps/demo/.writing-2", "folders/demo/notes/.rules-1",
+		"folders/demo/notes/.registry.json-12", "folders/demo/notes/.git" + upload, "folders/demo/notes/" + writing + "now",
+		".Trash-1000/file"} // a volume's own, which the data folder can be
 	for _, name := range append(left, others...) {
 		backupWrite(t, filepath.Join(e.data, name), "half")
 	}
+	if err := os.Mkdir(filepath.Join(e.data, ".token-1000"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	others = append(others, ".token-1000")
 	clearAside(e.data)
 	clearUploads(t.Context(), e.data)
 	for _, name := range left {
