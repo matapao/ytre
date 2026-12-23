@@ -95,34 +95,52 @@ func checkDeletePaths(data, id string) error {
 }
 
 // errDeleteCleanup: an app is deleted, and its files are not all gone. No app
-// takes its id until they are.
+// takes its id while they are in the way.
 var errDeleteCleanup = errors.New("deleted app awaits file cleanup")
 
-// A committed deletion can only move forward. Keep the journal until all
-// copies are gone, then retain only the fact that this id was previously used.
-func finishDeletion(data, id string) error {
-	err := checkDeletePaths(data, id)
+// A committed deletion can only move forward. Keep the journal until no copy is
+// in the way, then retain only the fact that this id was previously used. left
+// says that files stay on the disk until a later start.
+func finishDeletion(data, id string) (left bool, err error) {
+	err = checkDeletePaths(data, id)
 	if err == nil {
-		err = removePrevious(data, id)
+		left, err = removePrevious(data, id)
 	}
 	if err == nil {
 		file := journal(data, id)
 		err = os.Rename(file, file+".deleted")
 	}
 	if err != nil {
-		return fmt.Errorf("%w: %w", errDeleteCleanup, err)
+		return true, fmt.Errorf("%w: %w", errDeleteCleanup, err)
 	}
-	return nil
+	return left, nil
 }
 
 // removePrevious removes what a committed change moved aside, as much of it as
 // can be.
-func removePrevious(data, id string) error {
-	var errs []error
+func removePrevious(data, id string) (left bool, err error) {
 	for _, p := range transactionPaths(data, id) {
-		errs = append(errs, removeTree(p+".previous"))
+		stays, e := clearAway(data, p+".previous")
+		left, err = left || stays, errors.Join(err, e)
 	}
-	return errors.Join(errs...)
+	return left, err
+}
+
+// clearAway removes p. What can't be removed, as with a file the person locked,
+// goes whole where each start tries again (clearAside), and left says so.
+func clearAway(data, p string) (left bool, err error) {
+	if err = removeTree(p); err == nil {
+		return false, nil
+	}
+	to, moved := aside(data)
+	if moved == nil {
+		moved = moveWhole(p, filepath.Join(to, "old"))
+	}
+	if moved != nil {
+		return true, errors.Join(err, moved)
+	}
+	slog.Warn("files left for the next start", "err", err)
+	return true, nil
 }
 
 // aside is an empty folder to put together what is to become an app in. The
@@ -185,7 +203,7 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 			return err
 		}
 		had[i] = ok
-		if err := removeTree(p + ".previous"); err != nil {
+		if _, err := clearAway(data, p+".previous"); err != nil {
 			return err
 		}
 	}
@@ -225,8 +243,11 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 		if err := writeAtomic(file, []byte("deleted")); err != nil {
 			return fail(err)
 		}
-		err := finishDeletion(data, id)
+		left, err := finishDeletion(data, id)
 		forgetBlobs(data, had)
+		if err == nil && left {
+			err = errDeleteCleanup
+		}
 		return err
 	}
 	// Committed: the journal now says what is left to do, and recovery does it.
@@ -253,8 +274,8 @@ const (
 	committedAside = "committed, set aside"
 )
 
-// errLeftToRemove: an update took effect, and its old files are not all gone.
-// Its app works, and its next update waits until they are.
+// errLeftToRemove: an update took effect, and its old files are in the way. Its
+// app works, and its next update waits until they are gone.
 var errLeftToRemove = errors.New("an update took effect, and its old files are left to remove")
 
 // finishUpdate finishes a committed update, and can be run again.
@@ -264,7 +285,7 @@ func finishUpdate(data, id, state string) error {
 		err = setAside(data, id, appDir(data, id)+".previous")
 	}
 	if err == nil {
-		err = removePrevious(data, id)
+		_, err = removePrevious(data, id)
 	}
 	if err == nil {
 		err = os.Remove(journal(data, id))
@@ -308,7 +329,8 @@ func recoverUpdate(data, id string) error {
 	}
 	switch string(b) {
 	case "deleted":
-		return finishDeletion(data, id)
+		_, err := finishDeletion(data, id)
+		return err
 	case committed, committedAside:
 		return finishUpdate(data, id, string(b))
 	}
@@ -332,7 +354,7 @@ func recoverUpdate(data, id string) error {
 		if !ok && had[i] {
 			continue
 		}
-		if err := removeTree(p); err != nil {
+		if _, err := clearAway(data, p); err != nil {
 			return err
 		}
 		if ok {
