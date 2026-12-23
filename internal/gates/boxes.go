@@ -56,6 +56,7 @@ type Received struct {
 	Chars   int    `json:"chars"`
 	JSON    bool   `json:"json,omitempty"`
 	Digest  string `json:"digest"` // of exactly what would be delivered
+	size    int    // its bytes, as JSON
 }
 
 // BoxItem is a call waiting in the outbox, or its answer in the inbox, and
@@ -124,7 +125,7 @@ type Held struct {
 	sending  string // approved outbox item being sent
 	Done     bool
 	Final    *mcp.CallToolResult
-	size     int // of what Final holds, in bytes
+	size     int // of what it was answered, as JSON
 	Created  time.Time
 	Updated  time.Time
 }
@@ -144,6 +145,7 @@ type boxStore struct {
 	instance  string                  // which server run wrote a log line
 	decided   func(BoxItem)           // told of each decision as it is made
 	onDeliver map[string]func() error // inbox item -> what delivering it commits
+	room      int                     // for what ended calls were answered: maxKeptAnswer
 }
 
 // KeepLog appends every decision, sending, ending and rule change to file, one
@@ -217,7 +219,7 @@ func appendLine(file string, v any) error {
 func newBoxStore(fixed []graph.Rule) (*boxStore, error) {
 	b := &boxStore{
 		seq: map[string]int{}, items: map[string]*BoxItem{}, helds: map[string]*Held{},
-		onDeliver: map[string]func() error{}, temporary: make(map[*graph.Rule]func() bool),
+		onDeliver: map[string]func() error{}, temporary: make(map[*graph.Rule]func() bool), room: maxKeptAnswer,
 	}
 	b.cond = sync.NewCond(&b.mu)
 	for i := range fixed {
@@ -501,7 +503,7 @@ func (b *boxStore) newHeld(node, owner, scope, provider string) *Held {
 		if h.scope == scope {
 			count++
 		}
-		if !h.Done {
+		if !h.Done || b.unsettled(h) {
 			continue
 		}
 		if oldest == nil || h.Created.Before(oldest.Created) {
@@ -615,21 +617,13 @@ func (b *boxStore) setLocked(h *Held, stage string, final *mcp.CallToolResult) b
 	return true
 }
 
-// keep counts the answer of a call that has ended, and drops the oldest ended
-// calls while there is too much to keep. The caller holds the lock.
+// keep counts what a call that has ended was answered, delivered or not, and
+// drops the oldest ended calls while there is too much to keep. The caller holds
+// the lock.
 func (b *boxStore) keep(h *Held) {
-	for _, c := range h.Final.Content {
-		switch c := c.(type) {
-		case *mcp.TextContent:
-			h.size += len(c.Text)
-		case *mcp.ImageContent:
-			h.size += len(c.Data)
-		case *mcp.AudioContent:
-			h.size += len(c.Data)
-		case *mcp.EmbeddedResource:
-			if c.Resource != nil {
-				h.size += len(c.Resource.Text) + len(c.Resource.Blob)
-			}
+	for _, it := range b.items {
+		if it.Call == h.ID && it.Content != nil {
+			h.size += it.Content.size
 		}
 	}
 	for {
@@ -639,23 +633,35 @@ func (b *boxStore) keep(h *Held) {
 				continue
 			}
 			kept += other.size
-			if other.size > 0 && (oldest == nil || other.Updated.Before(oldest.Updated)) {
+			if other.size > 0 && !b.unsettled(other) && (oldest == nil || other.Updated.Before(oldest.Updated)) {
 				oldest = other
 			}
 		}
-		if kept <= maxKeptAnswer || oldest == nil {
+		if kept <= b.room || oldest == nil {
 			return
 		}
 		b.expire(oldest)
 	}
 }
 
+// unsettled says whether h was cut off and the person may still say if it
+// arrived. The caller holds the lock.
+func (b *boxStore) unsettled(h *Held) bool {
+	it := b.items[h.sending]
+	return it != nil && it.Interrupted && it.Settled == nil
+}
+
 // carriedOut ends a call that has no inbox. One that succeeded arrived.
 // Whether one that failed did is as open as for one that was cut off.
 func (b *boxStore) carriedOut(h *Held, final *mcp.CallToolResult) {
+	raw, _ := json.Marshal(final) // a large one takes a while
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if it := b.items[h.sending]; it != nil && !h.Done && !final.IsError {
+	if h.Done {
+		return
+	}
+	h.size = len(raw)
+	if it := b.items[h.sending]; it != nil && !final.IsError {
 		arrived := true
 		it.Settled, h.sending = &arrived, ""
 	}
@@ -869,7 +875,7 @@ func receivedOf(r *mcp.CallToolResult) (*Received, []Flag) {
 	rc := &Received{IsError: r.IsError}
 	all, _ := json.Marshal(r)
 	sum := sha256.Sum256(all)
-	rc.Digest = hex.EncodeToString(sum[:])
+	rc.Digest, rc.size = hex.EncodeToString(sum[:]), len(all)
 	texts, odd := readable(r)
 	bare, unread := withoutBytes(texts)
 	seen, _ := json.Marshal(bare)

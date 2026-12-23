@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -265,18 +266,49 @@ func TestEachDecisionHasItsHour(t *testing.T) {
 	})
 }
 
-// Finished calls are kept to be read, the latest of them within one bound.
+// Finished calls are kept to be read, the latest of them within one bound for
+// all that was answered, delivered or not. One the person may still settle
+// stays, whatever comes after it.
 func TestFinishedAnswersAreBounded(t *testing.T) {
-	s, _, _ := muxBefore(t, "http://127.0.0.1:9")
-	answer := TextResult(strings.Repeat("a", maxKeptAnswer/4))
-	calls := make([]*Held, 0, 6)
-	for range cap(calls) {
-		h := s.boxes.newHeld("big", "turn", "app", "")
-		if !s.boxes.set(h, "done", answer) {
+	s, mux, n := muxBefore(t, "http://127.0.0.1:9")
+	inside := func(answer *mcp.CallToolResult) *Held {
+		r := insideCall("wipe", "destructive write")
+		r.Origin = &graph.Origin{App: "app", Turn: "turn"}
+		h := s.HoldInside(r, func(context.Context) *mcp.CallToolResult { return answer })
+		if code := command(mux, "person", "/boxes/"+s.boxes.Settle(h.ID).Waiting+"/approve", "{}"); code != 200 {
+			t.Fatal(code)
+		}
+		awaitDone(t, s.boxes, h.ID)
+		return h
+	}
+	answered := func(answer *mcp.CallToolResult, deliver bool) *Held {
+		r, err := s.g.Plan(n, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := s.boxes.newHeld(n.Name, "turn", "app", "")
+		it := s.boxes.Hold(h, "answered", "inbox", r, answer, nil)
+		if _, err := s.boxes.Decide(it.ID, deliver, "test", "", nil); err != nil {
+			t.Fatal(err)
+		}
+		final := answer
+		if !deliver {
+			final = ErrorResult("withheld")
+		}
+		if !s.boxes.set(h, "ended", final) {
 			t.Fatal("not finished")
 		}
-		calls = append(calls, h)
+		return h
 	}
+	const size = 1 << 16
+	s.boxes.mu.Lock()
+	s.boxes.room = 4*size + size/2
+	s.boxes.mu.Unlock()
+	text := strings.Repeat("a", size)
+	image := &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: bytes.Repeat([]byte{0xff}, size/4*3)}}}
+	cut := inside(ErrorResult("The line went."))
+	calls := []*Held{answered(image, true), answered(image, true),
+		answered(image, false), answered(&mcp.CallToolResult{StructuredContent: map[string]any{"a": text}}, true), inside(TextResult(text)), answered(TextResult(text), true)}
 	waiting := s.boxes.newHeld("waiting", "turn", "app", "")
 	for i, h := range calls {
 		if _, kept := s.Held(h.ID); kept != (i >= len(calls)-4) {
@@ -285,6 +317,15 @@ func TestFinishedAnswersAreBounded(t *testing.T) {
 	}
 	if _, ok := s.Held(waiting.ID); !ok {
 		t.Error("a call that isn't finished was dropped")
+	}
+	if _, ok := s.Held(cut.ID); !ok {
+		t.Error("a call the person may still settle was dropped for the room")
+	}
+	for range maxPerCaller - 1 {
+		s.boxes.newHeld("busy", "turn", "app:app", "")
+	}
+	if _, ok := s.Held(cut.ID); !ok {
+		t.Error("a call the person may still settle was dropped for the caller's next ones")
 	}
 }
 
