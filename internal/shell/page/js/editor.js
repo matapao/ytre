@@ -106,7 +106,7 @@ export function makeEditor(id, o) {
         if (frame.hidden === !!app().starter)
             return;
         if (app().starter) {
-            // An empty frame in its place: Chrome doesn't draw a page loaded as a frame that had one is shown again.
+            // A new frame, so the page that was here ends.
             const empty = appFrame(frame.title, { class: "editor-frame", hidden: true });
             frame.replaceWith(empty);
             frame = empty;

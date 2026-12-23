@@ -1,7 +1,7 @@
 // A screen keeps each phone in its own sealed room, with a single-use ticket.
 // Only the active app supplies its controller. The home never handles the controller's input.
 import { isRecord } from "./api.js";
-import { byId as $, h, icon } from "./dom.js";
+import { byId as $, h, icon, putFrames } from "./dom.js";
 import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { MAX_PANES } from "./layout.js";
@@ -229,7 +229,7 @@ export async function phone(app: Apps): Promise<void> {
       id: "steer-controller", src: current, title: app(active)?.name, referrerpolicy: "no-referrer",
       sandbox: "allow-same-origin allow-scripts", allow: "accelerometer; gyroscope; autoplay; screen-wake-lock",
     });
-    $("home").append(panel);
+    putFrames(panel, (frame) => $("home").append(frame));
   }
   function wait(ended: boolean): void {
     live = false;

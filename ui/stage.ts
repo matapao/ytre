@@ -3,7 +3,7 @@
 // navigation. Installed windows share navigation across all panes.
 
 import { requireHomeWorker, soon } from "./api.js";
-import { byId as $, h, icon, reloadFrame } from "./dom.js";
+import { byId as $, h, icon, putFrames, reloadFrame } from "./dom.js";
 import { starterPreview } from "./creator.js";
 import { icons } from "./icons.js";
 import { CREATOR, MIN_SHARE, arrange, isWebView, makeOf, roomPage, viewOf, type Line, type View } from "./layout.js";
@@ -147,7 +147,7 @@ function launchPage(status: HTMLElement, app: HTMLIFrameElement, origin: string,
       clearTimeout(timer);
       opening = false;
       app.src = room ? origin + "/#" + new URLSearchParams({ room: room.href, home: location.origin }) : origin + "/.webapps/launch";
-      status.replaceWith(app);
+      putFrames(app, () => status.replaceWith(app));
     }
     if (message === "webapps:renew" && !opening && app.isConnected) {
       helper.contentWindow?.location.replace(source);
@@ -174,7 +174,7 @@ async function openOnDevice(slot: HTMLElement, frame: HTMLIFrameElement, room?: 
     // Its own copy meanwhile. If the computer answers after all, and nobody has used the copy, it opens as it does there.
     const copy = frame.cloneNode() as HTMLIFrameElement;
     copy.src = kept;
-    status.replaceWith(copy);
+    putFrames(copy, () => status.replaceWith(copy));
     early = copy;
   }, 4000);
   try {
@@ -184,7 +184,7 @@ async function openOnDevice(slot: HTMLElement, frame: HTMLIFrameElement, room?: 
       referrerPolicy: "no-referrer", signal: soon(undefined, 15_000),
     });
     if (early) {
-      if (early.isConnected && document.activeElement !== early && response.type === "opaque") early.replaceWith(frame);
+      if (early.isConnected && document.activeElement !== early && response.type === "opaque") putFrames(frame, () => early?.replaceWith(frame));
       return;
     }
     if (response.type === "opaque" || response.status === 204) {
@@ -193,7 +193,7 @@ async function openOnDevice(slot: HTMLElement, frame: HTMLIFrameElement, room?: 
       requireHomeWorker();
       if (target) launchPage(status, frame, target, failed, room);
       else if (room) failed();
-      else status.replaceWith(frame);
+      else putFrames(frame, () => status.replaceWith(frame));
       return;
     }
     // A gateway answers for a computer that is away.
@@ -204,7 +204,7 @@ async function openOnDevice(slot: HTMLElement, frame: HTMLIFrameElement, room?: 
     if (early) return;
     if (kept && status.isConnected) {
       frame.src = kept;
-      status.replaceWith(frame);
+      putFrames(frame, () => status.replaceWith(frame));
       return;
     }
   } finally {
@@ -375,7 +375,7 @@ export function setupStage(o: StageOptions): Stage {
       } else slot.append(frame);
     }
     slots.set(key, slot);
-    stage.append(slot);
+    putFrames(slot, (pane) => stage.append(pane));
     return slot;
   }
 

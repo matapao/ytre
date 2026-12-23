@@ -70,13 +70,33 @@ export function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/**
+ * Gives a frame its page once the frame is laid out in its place. When that page goes on to another at once, Chrome may
+ * otherwise make the second before it has heard that the frame is shown. It then never lays it out, and the frame stays empty.
+ */
+function loadFrame(frame: HTMLIFrameElement, src: string): void {
+  frame.getBoundingClientRect();
+  frame.src = src;
+}
+
+/** Puts el in the page with put. The frames in it get their pages there, not before. */
+export function putFrames<T extends Element>(el: T, put: (el: T) => void): void {
+  const pages = [el, ...el.querySelectorAll("iframe")].flatMap((frame) => {
+    const src = frame instanceof HTMLIFrameElement && frame.getAttribute("src");
+    return src ? [{ frame, src }] : [];
+  });
+  for (const { frame } of pages) frame.removeAttribute("src");
+  put(el);
+  for (const { frame, src } of pages) loadFrame(frame, src);
+}
+
 let frameVersion = 0;
 
 /** Reload without losing the app's own fragment or query. */
 export function reloadFrame(frame: HTMLIFrameElement, src: string): void {
   const url = new URL(src, location.href);
   url.searchParams.append("v", String(++frameVersion));
-  frame.src = url.href;
+  loadFrame(frame, url.href);
 }
 
 export function hostOf(addr = ""): string {
