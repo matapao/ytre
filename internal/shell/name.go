@@ -110,14 +110,14 @@ func (n *namer) Named() bool {
 }
 
 // Set keeps a name checkName took, then gives it to where the shell is
-// installed; an error says why that didn't take it.
-func (n *namer) Set(name string) error {
+// installed: whether it is kept, and why it isn't, or why that didn't take it.
+func (n *namer) Set(name string) (kept bool, err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if err := os.WriteFile(filepath.Join(n.data, "name"), []byte(name+"\n"), 0o600); err != nil {
-		return err
+	if err := writeAtomic(filepath.Join(n.data, "name"), []byte(name+"\n")); err != nil {
+		return false, err
 	}
-	return n.give(name)
+	return true, n.give(name)
 }
 
 // Apply gives the kept name to where the shell is installed, as it starts:
@@ -395,10 +395,15 @@ func (s *shell) nameRoutes(mux *http.ServeMux) {
 			writeJSON(w, 422, map[string]any{"error": err.Error()})
 			return
 		}
+		kept, err := s.namer.Set(name)
+		if !kept {
+			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			return
+		}
 		// The name is kept even when its icon on the computer can't take it (an app only an administrator
 		// renames): the person is told why.
 		answer := map[string]any{"name": name}
-		if err := s.namer.Set(name); err != nil {
+		if err != nil {
 			answer["error"] = err.Error()
 		}
 		writeJSON(w, 200, answer)
