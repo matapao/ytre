@@ -1057,7 +1057,9 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 		form := ""
 		if via.proof == "" {
 			if code := pairingCode(r.URL.Query().Get(web.Start)); len(code) == startLen && r.URL.Path == "/" {
-				http.Redirect(w, r, web.Pair+"?code="+code, http.StatusSeeOther) // from its home screen
+				// From its home screen. The address is our own path, and pairingCode lets only the code's letters through.
+				// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
+				http.Redirect(w, r, web.Pair+"?code="+code, http.StatusSeeOther)
 				return
 			}
 			form = pairForm(words, "") // a page on a home screen can't be opened with a camera
