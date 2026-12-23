@@ -752,11 +752,7 @@ func versionIn(pkg []byte) (string, error) {
 
 // stage unpacks what was found aside, as an offer.
 func (s *shell) stage(f found) (*offer, error) {
-	base := filepath.Join(s.data, "offers")
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp(base, "offer-")
+	dir, err := aside(s.data)
 	if err != nil {
 		return nil, err
 	}
@@ -1002,7 +998,7 @@ func (o Options) InstallFrom(ctx context.Context, what, id string) (AppInfo, err
 		return AppInfo{}, err
 	}
 	defer func() { _ = lock.Close() }()
-	dir, err := os.MkdirTemp(data, "offer-")
+	dir, err := aside(data)
 	if err != nil {
 		return AppInfo{}, err
 	}

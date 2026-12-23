@@ -121,7 +121,7 @@ func restoreRevision(data, id, version string, live *shell, check func(AppInfo) 
 		return "", err
 	}
 	dest := appDir(data, id)
-	tmp, err := os.MkdirTemp(filepath.Dir(dest), ".restoring-")
+	tmp, err := aside(data)
 	if err != nil {
 		return "", err
 	}
@@ -269,7 +269,7 @@ func (s *shell) copyApp(id, name string, device *Device) (AppInfo, error) {
 	if err != nil {
 		return src, err
 	}
-	work, err := os.MkdirTemp(data, ".copy-")
+	work, err := aside(data)
 	if err != nil {
 		return src, err
 	}
@@ -319,7 +319,7 @@ func newApp(data, name string) (AppInfo, error) {
 	if err != nil {
 		return AppInfo{}, err
 	}
-	work, err := os.MkdirTemp(data, ".new-")
+	work, err := aside(data)
 	if err != nil {
 		return AppInfo{}, err
 	}

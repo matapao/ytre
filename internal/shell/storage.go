@@ -195,6 +195,20 @@ func (f *localFolder) write(name string, b []byte) error {
 	return nil
 }
 
+// clearAdding removes what a put or a write that stopped was adding to dir,
+// once it is too old to be another computer's, still going.
+func (f *localFolder) clearAdding(dir string) {
+	list, _ := f.list(dir)
+	for _, e := range list {
+		if !strings.Contains(e.Name(), ".adding-") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > removeAfter {
+			_ = f.remove(dir + "/" + e.Name())
+		}
+	}
+}
+
 // keptApp is one time an app was kept: what each of its files was.
 type keptApp struct {
 	Lineage  string            `json:"lineage,omitempty"`
@@ -542,6 +556,8 @@ func (st *snapshotLimit) addFile(p *localFolder, root *os.Root, rel string, into
 // nothing lists any more that are old enough not to be another computer's,
 // still on its way.
 func (st *storage) tidy(p *localFolder, list []fs.DirEntry, lineage string) error {
+	p.clearAdding("files")
+	p.clearAdding("kept")
 	mine := 1 // the one just kept
 	removed := false
 	for _, e := range list {
@@ -586,7 +602,7 @@ func (st *storage) tidy(p *localFolder, list []fs.DirEntry, lineage string) erro
 		return err
 	}
 	for _, d := range dirs {
-		if !d.IsDir() { // what put was still adding when it stopped
+		if !d.IsDir() { // what a put is adding
 			continue
 		}
 		files, err := p.list("files/" + d.Name())

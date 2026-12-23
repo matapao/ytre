@@ -121,7 +121,7 @@ func (st *storage) restore(id string, req restoreRequest, review bool) (restored
 			return result, errChanged
 		}
 	}
-	work, err := os.MkdirTemp(st.s.data, ".restore-")
+	work, err := aside(st.s.data)
 	if err != nil {
 		return result, err
 	}

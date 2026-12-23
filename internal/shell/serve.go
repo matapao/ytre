@@ -86,10 +86,7 @@ func Serve(ctx context.Context, o Options) error {
 		return err
 	}
 	defer g.Close()
-	// Only the process that owns the profile can discard abandoned offers.
-	if err := os.RemoveAll(filepath.Join(o.Data, "offers")); err != nil {
-		return err
-	}
+	clearAside(o.Data) // only the process that owns the profile may
 	if err := recoverUpdates(o.Data); err != nil {
 		return err
 	}

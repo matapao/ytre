@@ -351,7 +351,7 @@ document.body.append(drawView(await content.json(), navigator.language));
 `
 
 func (s *shell) convertWebView(c viewContent) (AppInfo, error) {
-	dir, err := os.MkdirTemp(s.data, ".webview-")
+	dir, err := aside(s.data)
 	if err != nil {
 		return AppInfo{}, err
 	}

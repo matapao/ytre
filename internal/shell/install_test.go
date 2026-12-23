@@ -92,6 +92,77 @@ func TestInstalledOperations(t *testing.T) {
 	declares("notes-copy", "list", declared)
 }
 
+// What becomes an app is put together in the one folder that each start
+// empties, so a shell that stopped in the middle of it leaves nothing behind.
+func TestPutTogetherInOneFolder(t *testing.T) {
+	e, p := backupFixture(t)
+	if err := e.s.storage.keep("demo", metaOf(e.data, "demo").Storage); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := keptList(p)
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("backups: %v %v", kept, err)
+	}
+	folder, file := t.TempDir(), filepath.Join(t.TempDir(), "sent.webapp")
+	backupWrite(t, filepath.Join(folder, "app.json"), `{"id":"added"}`)
+	backupWrite(t, filepath.Join(folder, "index.html"), "added")
+	backupWrite(t, file, string(zipOf(t, map[string]string{"app.json": `{"id":"sent"}`, "index.html": "sent"})))
+	owner := &sourceVersion{installation: metaOf(e.data, "demo").Installation, fingerprint: e.s.installedFingerprint("demo")}
+
+	offers := filepath.Join(e.data, "offers")
+	if err := os.RemoveAll(offers); err != nil {
+		t.Fatal(err)
+	}
+	backupWrite(t, offers, "in the way")
+	there := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "offers") {
+			t.Errorf("%s is put together elsewhere: %v", what, err)
+		}
+	}
+	_, err = e.s.installApp(folder)
+	there("a folder", err)
+	_, err = (Options{Data: e.data}).InstallFrom(t.Context(), file, "")
+	there("a file", err)
+	_, _, err = e.s.deploy(appEditor{owner: owner}, "demo", false, nil, nil, "Creator")
+	there("a change", err)
+	_, err = e.s.copyApp("demo", "", nil)
+	there("a copy", err)
+	_, err = newApp(e.data, "New")
+	there("a new app", err)
+	_, err = e.s.convertWebView(viewContent{Title: "View", Items: []viewItem{{Name: "One"}}})
+	there("a View", err)
+	_, err = e.s.storage.restore("demo", restoreRequest{Name: kept[0].Name()}, false)
+	there("a backup", err)
+	_, err = restoreRevision(e.data, "demo", head(e.data, "demo"), e.s, e.s.validateAppGraph)
+	there("a version", err)
+}
+
+// A start removes that folder, and what earlier versions put together beside
+// it, as far as it can.
+func TestStartClearsWhatWasPutTogether(t *testing.T) {
+	e := newShell(t)
+	left := []string{"offers/1/app/index.html", ".restore-1/state/doc", ".copy-1/log", ".deploying-1/a", ".new-1/a", ".webview-1/a",
+		"apps/.installing-1/a", "apps/.restoring-1/a"}
+	const theirs = "offer-1/letter.txt" // the person can choose the data folder
+	for _, name := range append(left, theirs) {
+		backupWrite(t, filepath.Join(e.data, name), "private")
+	}
+	clearAside(e.data)
+	if !e.exists(theirs) {
+		t.Error("the person's own folder went")
+	}
+	for _, name := range left {
+		top, _, _ := strings.Cut(strings.TrimPrefix(name, "apps/"), "/")
+		if e.exists(top) || e.exists("apps", top) {
+			t.Errorf("%s stayed", name)
+		}
+	}
+	if st, _ := e.page("demo", ""); st != 200 {
+		t.Fatalf("the app: %d", st)
+	}
+}
+
 func TestBusyReplacementPreservesApp(t *testing.T) {
 	e := newShell(t)
 	e.save("demo", `{"before":true}`)

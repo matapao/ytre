@@ -123,6 +123,32 @@ func removePrevious(data, id string) error {
 	return errors.Join(errs...)
 }
 
+// aside is an empty folder to put together what is to become an app in. The
+// caller removes it, and a start those of a shell that stopped before it did.
+func aside(data string) (string, error) {
+	all := filepath.Join(data, "offers")
+	if err := os.MkdirAll(all, 0o700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(all, "")
+}
+
+// clearAside removes what a shell that stopped had put together, in aside's
+// folder and where earlier versions did it. What can't be removed is left for
+// the next start.
+func clearAside(data string) {
+	names := []string{"offers"}
+	for _, old := range []string{".copy-*", ".deploying-*", ".new-*", ".restore-*", ".webview-*", "apps/.installing-*", "apps/.restoring-*"} {
+		found, _ := fs.Glob(os.DirFS(data), old)
+		names = append(names, found...)
+	}
+	for _, name := range names {
+		if err := removeTree(filepath.Join(data, filepath.FromSlash(name))); err != nil {
+			slog.Warn("could not remove what was left aside", "err", err)
+		}
+	}
+}
+
 func existsForSwap(p string) (bool, error) {
 	_, err := os.Lstat(p)
 	if errors.Is(err, fs.ErrNotExist) {

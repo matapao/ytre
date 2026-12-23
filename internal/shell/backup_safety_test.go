@@ -169,6 +169,28 @@ func TestBackupBesideAnUnreadableList(t *testing.T) {
 	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
 }
 
+// A backup that stopped halfway leaves the file it was adding. It goes once it
+// is too old to be another computer's, still going.
+func TestBackupClearsWhatWasBeingAdded(t *testing.T) {
+	e, p := backupFixture(t)
+	const late, other = "files/.adding-late", "kept/20250101T000000Z-another.json.adding-late"
+	for _, name := range []string{late, other, "files/.adding-now"} {
+		if err := p.write(name, []byte("half")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * removeAfter)
+	if err := errors.Join(p.root.Chtimes(late, old, old), p.root.Chtimes(other, old, old)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.storage.keep("demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	if p.has(late) || p.has(other) || !p.has("files/.adding-now") {
+		t.Fatalf("left: %t %t, still being added: %t", p.has(late), p.has(other), p.has("files/.adding-now"))
+	}
+}
+
 // A page's file is backed up by whatever name the system let it have, and one
 // that can't be is named.
 func TestBackupOfAnyName(t *testing.T) {

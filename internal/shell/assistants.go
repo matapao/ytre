@@ -747,7 +747,7 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 			}
 		}
 	}
-	work, err := os.MkdirTemp(s.data, ".deploying-")
+	work, err := aside(s.data)
 	if err != nil {
 		return AppInfo{}, "", err
 	}
