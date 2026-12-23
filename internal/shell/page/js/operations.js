@@ -1327,16 +1327,16 @@ export async function serve(name, handler) {
 /** Calls f with each change to the app's state, the state as it is first:
  * what stops it. */
 export function follow(f) {
-    followers.add(f);
     if (!following) {
-        following = true;
         link().send({ op: "follow" });
+        following = true;
     }
     else if (state) {
         const e = state;
         void Promise.resolve().then(() => { if (followers.has(f) && state === e)
             f(e); });
     }
+    followers.add(f);
     return () => { followers.delete(f); };
 }
 // take takes a call its page seals, with this page's half of what seals it.

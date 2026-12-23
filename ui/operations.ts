@@ -1266,14 +1266,14 @@ export async function serve(name: string, handler: Handler): Promise<() => void>
 /** Calls f with each change to the app's state, the state as it is first:
  * what stops it. */
 export function follow(f: (e: StateEvent) => void): () => void {
-  followers.add(f);
   if (!following) {
-    following = true;
     link().send({ op: "follow" });
+    following = true;
   } else if (state) {
     const e = state;
     void Promise.resolve().then(() => { if (followers.has(f) && state === e) f(e); });
   }
+  followers.add(f);
   return () => { followers.delete(f); };
 }
 

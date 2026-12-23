@@ -638,6 +638,26 @@ test("a page follows its app's state", async t => {
   assert.deepEqual(later.map(e => e.subject), ["document"]);
 });
 
+test("a page that asked to follow before it had a token follows once it has one", async t => {
+  const here = globalThis.location;
+  globalThis.location = new URL("http://demo.localhost:4721/apps/demo/");
+  const early = await import("../../internal/shell/page/js/operations.js?early");
+  globalThis.location = here;
+  t.after(early.end);
+  const refused = [], heard = [];
+  assert.throws(() => early.follow(e => refused.push(e)), e => e.code === "unavailable");
+  const opened = nextSocket();
+  early.use("t0k3n", { WebSocket: Host });
+  early.follow(e => heard.push(e));
+  const host = await opened;
+  await host.next("hello");
+  host.deliver({ op: "welcome", session: "s1", got: 0 });
+  await host.next("follow");
+  host.deliver({ n: 1, op: "state" }, JSON.stringify({ subject: "document" }));
+  assert.equal(heard.length, 1);
+  assert.equal(refused.length, 0, "a follower that was refused is told");
+});
+
 test("a call that is cancelled ends what its handler reads", async t => {
   t.after(end);
   const host = await connect();
