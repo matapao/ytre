@@ -46,7 +46,7 @@ export function setupParts(now: () => Parts, changed: (parts: Parts) => void, fi
   // has ended, or it would miss what it began on.
   let pressing: Promise<void> | undefined, released: (() => void) | undefined;
   rows.addEventListener("pointerdown", () => { pressing ??= new Promise((done) => { released = done; }); });
-  for (const end of ["pointerup", "pointercancel"]) {
+  for (const end of ["pointerup", "pointercancel", "contextmenu"]) { // a menu takes over the press that opens it
     window.addEventListener(end, () => setTimeout(() => { // after its click
       pressing = undefined;
       released?.();

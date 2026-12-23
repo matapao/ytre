@@ -2028,6 +2028,13 @@ async function heldPress() {
   await until(() => query("#part-codex-program").value === "/opt/codex" && !query("#part-codex-program").isSameNode(path), "the saved path was not shown");
   check(sent().slice(sends).join() === '{"paths":{"codex":"/opt/codex"}},{"creator":false}', "a press while a path was saved was lost: " + sent().slice(sends));
   check(!query("#part-creator").checked && document.activeElement === query("#part-creator"), "the pressed switch lost its state or the keyboard");
+  // A path pasted from the menu of a right click: on a Mac nothing says that the button was let go.
+  const pasted = query("#part-codex-program");
+  pasted.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+  pasted.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2 }));
+  pasted.value = "/opt/pasted";
+  pasted.dispatchEvent(new Event("change"));
+  await until(() => !pasted.isConnected && query("#part-codex-program").value === "/opt/pasted", "a pasted path was not shown as saved");
   // What is typed in a field stays when the list is read again, as when the window is shown again.
   query("#part-codex-program").focus();
   query("#part-codex-program").value = "/opt/co";
