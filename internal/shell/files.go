@@ -188,7 +188,7 @@ func (s *shell) serveAppFile(w http.ResponseWriter, r *http.Request, id string) 
 		refuseChanged(w, r)
 		return
 	}
-	if sandboxed(app, "/apps/"+id+"/"+rel) {
+	if sandboxed(root, app, rel) {
 		var framers []string
 		if home, _ := r.Context().Value(framerKey{}).(string); home != "" {
 			framers = append(framers, home)

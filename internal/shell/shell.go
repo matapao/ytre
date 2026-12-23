@@ -329,15 +329,19 @@ func (s *shell) installed(id string) (AppInfo, bool) {
 	return app, err == nil && app.ID == id
 }
 
-// sandboxed says whether p, a path of app's, is in one of its sandboxed folders.
-func sandboxed(app AppInfo, p string) bool {
-	p = path.Clean("/" + p)
-	for _, f := range app.Sandboxed {
-		if p == app.URL+f || strings.HasPrefix(p, app.URL+f+"/") {
-			return true
-		}
+// sandboxed says whether rel, a file of app's under root, is in one of its
+// sandboxed folders. The folder on the disk decides, not how rel spells it:
+// a disk may open one folder by several names.
+func sandboxed(root *os.Root, app AppInfo, rel string) bool {
+	if len(app.Sandboxed) == 0 {
+		return false
 	}
-	return false
+	top, _, _ := strings.Cut(rel, "/")
+	folder, err := root.Lstat(top)
+	return err != nil || slices.ContainsFunc(app.Sandboxed, func(name string) bool {
+		st, err := root.Lstat(name)
+		return err == nil && os.SameFile(folder, st)
+	})
 }
 
 // parsed keeps the operations of the app.json files read lately, by the
