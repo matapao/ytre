@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/matapao/ytre/internal/network"
@@ -46,7 +47,8 @@ func zones(file string) (countries []string, of map[string]string) {
 	return slices.Compact(countries), of
 }
 
-const zoneTab = "/usr/share/zoneinfo/zone.tab"
+// systemZones are those of the computer itself, read once.
+var systemZones = sync.OnceValues(func() ([]string, map[string]string) { return zones("/usr/share/zoneinfo/zone.tab") })
 
 // keyboards are the countries whose keyboard is named after them, and types
 // what a password and an address are made of.

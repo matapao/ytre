@@ -522,9 +522,9 @@ func (u *setup) view(zone string) setupView {
 	case !u.managed():
 		step = "claim"
 	}
+	countries, of := systemZones()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	countries, of := zones(zoneTab)
 	v := setupView{Step: step, Key: u.key.public(), Near: u.near, Wifi: st.Wifi, Alone: st.Alone, Hotspot: st.Hotspot,
 		Radio: u.now.Radio, Cable: u.now.Cable, Chats: u.s.enroll != nil, Joining: u.joining, Problem: u.problem, Tried: u.tried,
 		Address: localLabel() + ".local", Country: of[zone], Countries: append([]string{}, countries...)}
