@@ -50,20 +50,10 @@ func moveData(ctx context.Context, addr, old, data string) error {
 	if windowOpen(old) {
 		return errMoveBusy
 	}
-	if tok, err := storedToken(old); err == nil {
-		client := launcherClient()
-		err = reachShell(ctx, client, addr, tok, old, launcher{update: true})
-		client.CloseIdleConnections()
-		if err == nil {
-			return errMoveBusy // it works, so it didn't step down
-		}
-		if errors.Is(err, errHandedOver) {
-			if err := awaitProfile(ctx, old); err != nil {
-				return err
-			}
-		}
+	if err := askToStepDown(ctx, addr, old); err != nil {
+		return err
 	}
-	// One at another address holds its profile too.
+	// One that has work to finish holds its profile still, and so does one at another address.
 	lock, err := lockProfile(old)
 	if err != nil {
 		return errMoveBusy
