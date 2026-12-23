@@ -27,7 +27,7 @@ const { qrImage } = await import("/shell/js/qr.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
-const { appLabel, cardApp } = await import("/shell/js/dom.js");
+const { appLabel, cardApp, timeEl } = await import("/shell/js/dom.js");
 // An app's id shows only where its name alone could be another app's.
 for (const [name, id, want] of [["Steeper", "steeper", "Steeper"], ["Tea  timer", "tea-timer", "Tea  timer"], ["Steeper", "x", "Steeper (x)"],
   ["St\u0435eper", "steeper", "St\u0435eper (steeper)"], ["", "steeper", "steeper"]]) {
@@ -2216,6 +2216,8 @@ async function installedWindow() {
 
 async function exercise() {
   check(lang === (locale === "nn" ? "nb" : locale), "wrong language");
+  check(timeEl(new Date(Date.now() - 125000).toISOString()).textContent === new Intl.RelativeTimeFormat(lang).format(-2, "minute"),
+    "a time told in another language than the page's");
   if (role === "display" || role === "steer" || role === "mobile") {
     const { exerciseSteering } = await import("/steer-fixture.js");
     await exerciseSteering(role === "steer", { query, check, until });

@@ -1,5 +1,5 @@
 // Small DOM helpers. Text from the API is always set as text, never as HTML.
-import { product, w } from "./words.js";
+import { locale, product, w } from "./words.js";
 /**
  * h("div", {class: "x", onclick: fn}, child, "text", [more])
  * Attributes: on* become listeners, `text` becomes textContent,
@@ -87,9 +87,9 @@ export function byId(id, type = HTMLElement) {
 /** Return a whole code point, including letters outside the BMP. */
 export const initial = (name) => [...name.trim()][0]?.toUpperCase() || "?";
 export const timestamp = (iso) => Date.parse(iso ?? "") || 0;
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const fullFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const fullFmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" });
 /** "2 minutes ago" for recent times, the clock time after an hour. */
 function when(iso) {
     const d = new Date(iso);

@@ -1589,20 +1589,20 @@ const nb: Words = {
   cardAlways: "Tillat alltid …",
 };
 
-/** The language of the browser's first one the page has words for. */
-function pick(): { lang: string; words: Words } {
+/** The language of the browser's first one the page has words for, and the one it writes dates and numbers as. */
+function pick(): { lang: string; locale: string; words: Words } {
   for (const l of navigator.languages ?? [navigator.language]) {
     const code = l.toLowerCase().split("-")[0];
-    if (code === "nb" || code === "no" || code === "nn") return { lang: "nb", words: nb };
-    if (code === "en") return { lang: "en", words: en };
+    if (code === "nb" || code === "no" || code === "nn") return { lang: "nb", locale: "nb", words: nb };
+    if (code === "en") return { lang: "en", locale: l.replace(/@.*/, ""), words: en }; // Chrome on Linux may say en-US@posix
   }
-  return { lang: "en", words: en };
+  return { lang: "en", locale: "en-GB", words: en };
 }
 
 const chosen = pick();
 
-/** The page's language code. */
-export const lang = chosen.lang;
+/** The page's language code, and the one for its dates and numbers: English as the browser has it, such as en-GB. */
+export const lang = chosen.lang, locale = chosen.locale;
 
 const given = (name: string): string => // outside a page, as in Node's tests, there is none
   globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? "";

@@ -1,6 +1,6 @@
 // Small DOM helpers. Text from the API is always set as text, never as HTML.
 
-import { product, w } from "./words.js";
+import { locale, product, w } from "./words.js";
 
 /** A listener, for an attribute named on…. */
 type Listener = (event: Event) => void;
@@ -101,9 +101,9 @@ export const initial = (name: string): string => [...name.trim()][0]?.toUpperCas
 
 export const timestamp = (iso?: string): number => Date.parse(iso ?? "") || 0;
 
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const fullFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const fullFmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" });
 
 /** "2 minutes ago" for recent times, the clock time after an hour. */
 function when(iso: string): string {

@@ -1584,20 +1584,20 @@ const nb = {
     cardWarned: "{product} spør alltid før et svar med advarsel leveres.",
     cardAlways: "Tillat alltid …",
 };
-/** The language of the browser's first one the page has words for. */
+/** The language of the browser's first one the page has words for, and the one it writes dates and numbers as. */
 function pick() {
     for (const l of navigator.languages ?? [navigator.language]) {
         const code = l.toLowerCase().split("-")[0];
         if (code === "nb" || code === "no" || code === "nn")
-            return { lang: "nb", words: nb };
+            return { lang: "nb", locale: "nb", words: nb };
         if (code === "en")
-            return { lang: "en", words: en };
+            return { lang: "en", locale: l.replace(/@.*/, ""), words: en }; // Chrome on Linux may say en-US@posix
     }
-    return { lang: "en", words: en };
+    return { lang: "en", locale: "en-GB", words: en };
 }
 const chosen = pick();
-/** The page's language code. */
-export const lang = chosen.lang;
+/** The page's language code, and the one for its dates and numbers: English as the browser has it, such as en-GB. */
+export const lang = chosen.lang, locale = chosen.locale;
 const given = (name) => // outside a page, as in Node's tests, there is none
  globalThis.document?.querySelector(`meta[name="${name}"]`)?.content ?? "";
 /** What this build is called, its program's name on the command line, and where its website, privacy policy and terms are, if it has them. The shell that serves the page says them. */

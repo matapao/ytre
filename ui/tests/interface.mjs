@@ -29,6 +29,19 @@ test("the installed shell can draw behind the status bar", async () => {
   assert.match(html, /name="apple-mobile-web-app-status-bar-style" content="black-translucent"/);
 });
 
+test("the page speaks the browser's first language it has words for, and writes dates as that one", async () => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  try {
+    for (const [languages, lang, locale] of [["de-DE,en-GB,nb", "en", "en-GB"], ["nn-NO,en", "nb", "nb"], ["en-US@posix", "en", "en-US"], ["de-DE", "en", "en-GB"]]) {
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: languages.split(",") } });
+      const words = await import("../../internal/shell/page/js/words.js?" + languages);
+      assert.deepEqual([words.lang, words.locale], [lang, locale]);
+    }
+  } finally {
+    Object.defineProperty(globalThis, "navigator", own);
+  }
+});
+
 test("device access, approvals, connectors, offers and installation changes in the browser",
     { skip: !browser && !process.env.CI ? "Set CHROME_BIN to run the browser fixtures" : false }, async (t) => {
   assert.ok(browser, "A Chrome or Chromium executable is required for the page checks");
