@@ -100,7 +100,7 @@ func (wr *wrappedRelay) fragment(host string, values url.Values) string {
 // worker key for one installation, for at most five minutes.
 // Only Home can renew it. Neither side saves app signing authority to disk.
 func (rm *remote) bindAppLocked(proof string, grant entryToken) bool {
-	now := time.Now()
+	now := wallNow()
 	if old, ok := rm.wrapped.apps[proof]; ok && now.Before(old.until) &&
 		(old.device != grant.device || old.app != grant.app) {
 		return false

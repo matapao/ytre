@@ -1062,6 +1062,67 @@ func TestPairCodeLife(t *testing.T) {
 	}
 }
 
+// A grant's age counts the time the computer sleeps, which a reading of the
+// monotonic clock doesn't.
+func TestAgesCountSleep(t *testing.T) {
+	r := newRemote(t)
+	rm := r.s.remote
+	code, _ := r.code()
+	made := rm.code.until
+	if r.pair(code) != 303 {
+		t.Fatal("pairing")
+	}
+	id := r.approve()
+	r.home("GET", "/shell/seat", "", nil)
+	rm.open(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), "GET", "/", nil), rm.devices[id].snapshot(), "demo", deviceRoute{origin: "https://" + deviceName})
+
+	answer := r.openConnect(`{}`)
+	window := rm.oauth.connect
+	_, client := r.register(t)
+	verifier, challenge := pkcePair()
+	_, page := r.browse(authURL(client, challenge, nil))
+	asked := rm.oauth.requests[requestID.FindStringSubmatch(page)[1]]
+	res, _ := r.answer(requestID.FindStringSubmatch(page)[1], answer, true)
+	back, err := url.Parse(res.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := r.tokenReq(t, url.Values{"grant_type": {"authorization_code"}, "code": {back.Query().Get("code")}, "redirect_uri": {chatCallback},
+		"client_id": {client}, "code_verifier": {verifier}}, nil); st != 200 {
+		t.Fatalf("signing a chat in: %d", st)
+	}
+
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	d := rm.devices[id]
+	ages := map[string][]time.Time{"a pairing code": {made}, "a device": {d.Added, d.Seen}, "a chat's connection": {window.until},
+		"a chat's request": {asked.until}, "a chat's registration": {rm.clients[client].Added}}
+	for _, v := range rm.entryTokens {
+		ages["an entry token"] = append(ages["an entry token"], v.until)
+	}
+	for _, v := range rm.oauth.codes {
+		ages["a chat's code"] = append(ages["a chat's code"], v.until)
+	}
+	for _, v := range rm.oauth.access {
+		ages["a chat's token"] = append(ages["a chat's token"], v.until)
+	}
+	for _, v := range rm.assistants {
+		ages["a chat"] = append(ages["a chat"], v.RefreshUntil)
+	}
+	for _, what := range []string{"an entry token", "a chat's code", "a chat's token", "a chat"} {
+		if len(ages[what]) == 0 {
+			t.Errorf("no %s", what)
+		}
+	}
+	for what, times := range ages {
+		for _, at := range times {
+			if at.IsZero() || strings.Contains(at.String(), "m=") {
+				t.Errorf("%s: %v", what, at)
+			}
+		}
+	}
+}
+
 // A device not approved within pendingLife is no longer one: it pairs again.
 func TestRemotePendingExpires(t *testing.T) {
 	r := newRemote(t)

@@ -221,6 +221,9 @@ func TestWrappedKeysByApproval(t *testing.T) {
 	}
 	rm.mu.Lock()
 	g := rm.wrapped.apps[app.proof]
+	if strings.Contains(g.until.String(), "m=") {
+		t.Error("its age doesn't count the time the computer sleeps")
+	}
 	g.until = time.Now().Add(-time.Second)
 	rm.wrapped.apps[app.proof] = g
 	rm.mu.Unlock()

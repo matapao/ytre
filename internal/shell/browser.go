@@ -118,7 +118,7 @@ func (s *shell) localBrowser(next http.Handler) http.Handler {
 			}
 		}
 		lockedReply(w, &s.launches.mu, func() (int, any) {
-			return s.browserReply(req, time.Now())
+			return s.browserReply(req, wallNow())
 		})
 	})
 }

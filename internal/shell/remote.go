@@ -274,6 +274,11 @@ type remote struct {
 // in time.
 func gone(d *Device) bool { return time.Now().After(ends(d)) }
 
+// wallNow is the time by this computer's clock alone. What is let in for a
+// time counts it from here: time.Now also reads a clock that stands still
+// while the computer sleeps, and an age goes by that one when it can.
+func wallNow() time.Time { return time.Now().Round(0) }
+
 // confirmCode is what a device that asks to connect shows, and the person
 // enters on this computer to approve it: so the device approved is the one in
 // front of them, not whoever else got hold of the one-time code.
@@ -1065,7 +1070,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 	}
 	target := web.Launch
 	if r.Method != http.MethodHead {
-		now := time.Now()
+		now := wallNow()
 		for k, ps := range rm.entryTokens {
 			if now.After(ps.until) {
 				delete(rm.entryTokens, k)
@@ -1444,7 +1449,7 @@ func (rm *remote) saw(d *Device) {
 	if kept == nil {
 		return
 	}
-	now := time.Now()
+	now := wallNow()
 	// Kept on disk the first time, and hourly: not on every request.
 	save := kept.savedSeen.IsZero() || now.Sub(kept.savedSeen) >= time.Hour
 	kept.Seen = now
@@ -1522,7 +1527,7 @@ func (rm *remote) newCode(sc scope) pairCode {
 		return pairCode{}
 	}
 	sc.Installations = nil
-	pc := pairCode{code: freshCode(), until: time.Now().Add(codeLife), scope: sc}
+	pc := pairCode{code: freshCode(), until: wallNow().Add(codeLife), scope: sc}
 	rm.mu.Lock()
 	if rm.conf.Wrap != "" && !rm.off {
 		pc.wrapped = freshCode()
@@ -1630,7 +1635,7 @@ func (rm *remote) redeem(code, label string, via deviceRoute) (id, secret string
 		label = pc.Label // the person named it as they approved it
 	}
 	rm.devices[id] = &Device{ID: id, Revision: 1, Label: label, All: pc.All, Apps: slices.Clone(pc.Apps), Edit: pc.Edit, GuestView: pc.GuestView,
-		Serve: slices.Clone(pc.Serve), Keep: slices.Clone(pc.Keep), Keys: map[string]string{deviceHome: credential}, Added: time.Now(), Direct: via.direct,
+		Serve: slices.Clone(pc.Serve), Keep: slices.Clone(pc.Keep), Keys: map[string]string{deviceHome: credential}, Added: wallNow(), Direct: via.direct,
 		Manage: pc.manage, Approved: pc.manage || pc.Approved} // manage: it showed the password, and no one else could approve it
 	if err := rm.saveLocked(); err != nil {
 		delete(rm.devices, id)
