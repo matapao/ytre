@@ -37,7 +37,7 @@ const look = () => {
   next();
 };
 
-const there = await computer();
+let there = await computer();
 let state = {
   step: "setup", key: there.key, hotspot: "Box 1A2B", radio: true, cable: false, chats: true, address: "box.local", country: "NO",
   countries: ["GB", "NO"], near: [{ name: "Hjemme", signal: 80, security: "wpa2" }, { name: 'Kafé <b>"', signal: 40 }],
@@ -156,6 +156,12 @@ async function setupPage() {
   button("setupOpen").click();
   await until(() => query(".error-line:not([hidden])")?.textContent === w("setupClaimFailed"), "a refusal isn't told");
   state.busy = false;
+  // The computer has started again, with another key.
+  there = await computer();
+  state.key = there.key;
+  await until(() => again, "it doesn't look again");
+  look();
+  await until(() => again, "it doesn't look again");
   fill("#claim-password", "not it");
   button("setupOpen").click();
   await until(() => query(".error-line:not([hidden])")?.textContent === w("setupClaimWrong"), "a wrong password isn't told");

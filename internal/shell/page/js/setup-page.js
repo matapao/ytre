@@ -8,14 +8,17 @@ import { lang, product, w } from "./words.js";
 const body = $("setup");
 let shown = "";
 let linked = false;
+let key = ""; // the computer's, which it makes anew as it starts
 async function state() {
     const res = await fetch("/setup/state?zone=" + encodeURIComponent(zone()), { cache: "no-store" });
     if (!res.ok)
         throw new Error(String(res.status));
-    return (await res.json());
+    const s = (await res.json());
+    key = s.key;
+    return s;
 }
-async function send(path, s, message, secret = "") {
-    const { sealed, open } = seal(s.key, message, secret);
+async function send(path, message, secret = "") {
+    const { sealed, open } = seal(key, message, secret);
     const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sealed) });
     const got = res.status === 202 || res.status === 204 ? null : await res.json();
     return { status: res.status, answer: res.status === 200 && isRecord(got) ? open(text(got.box)) : got };
@@ -71,7 +74,7 @@ function confirm(s, choice) {
     join.addEventListener("click", () => {
         join.disabled = back.disabled = true;
         const name = choice.wifi || s.hotspot;
-        void send("/setup", s, choice).then(({ status }) => status, () => 0).then((status) => {
+        void send("/setup", choice).then(({ status }) => status, () => 0).then((status) => {
             if (status === 202) {
                 buttons.replaceWith(h("p", { role: "status", text: w("setupJoining", name) }));
                 shown = "joining";
@@ -93,7 +96,7 @@ function showClaim(s) {
         e.preventDefault();
         button.disabled = true;
         failed.hidden = true;
-        void send("/setup/claim", s, { now: now() }, password.value.trim()).catch(() => ({ status: 0, answer: null })).then(({ status, answer }) => {
+        void send("/setup/claim", { now: now() }, password.value.trim()).catch(() => ({ status: 0, answer: null })).then(({ status, answer }) => {
             const got = status === 200 && isRecord(answer) ? answer : {};
             const link = text(got.link);
             if (link.startsWith("https://"))
