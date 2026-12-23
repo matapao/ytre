@@ -2539,8 +2539,9 @@ async function installedWindow() {
   location.hash = "";
   await until(() => !query("#home").hidden && !menu.open, "navigation menu stranded");
   query("#to-edit").click();
-  // As wide as on the narrowest phone: Chrome's window stops at 500 px.
-  query("#app-grid").style.width = "284px";
+  // As wide as on the narrowest phone, as Chrome's window stops at 500 px, and with letters as wide as a phone's: a
+  // Linux desktop's own can be wider.
+  Object.assign(query("#app-grid").style, { width: "284px", fontFamily: "Arial" });
   const word = document.createRange();
   check([...document.querySelectorAll(".edit-mark")].every((mark) => {
     word.selectNodeContents(mark.lastChild);

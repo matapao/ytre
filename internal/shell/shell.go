@@ -336,7 +336,8 @@ func (s *shell) installed(id string) (AppInfo, bool) {
 
 // sandboxed says whether rel, a file of app's under root, is in one of its
 // sandboxed folders. The folder on the disk decides, not how rel spells it:
-// a disk may open one folder by several names.
+// a disk may open one folder by several names. One whose name differs from that
+// in app.json by its capitals alone counts as it on every disk.
 func sandboxed(root *os.Root, app AppInfo, rel string) bool {
 	if len(app.Sandboxed) == 0 {
 		return false
@@ -345,7 +346,7 @@ func sandboxed(root *os.Root, app AppInfo, rel string) bool {
 	folder, err := root.Lstat(top)
 	return err != nil || slices.ContainsFunc(app.Sandboxed, func(name string) bool {
 		st, err := root.Lstat(name)
-		return err == nil && os.SameFile(folder, st)
+		return strings.EqualFold(name, top) || err == nil && os.SameFile(folder, st)
 	})
 }
 

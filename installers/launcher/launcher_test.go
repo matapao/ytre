@@ -274,6 +274,9 @@ func TestMessage(t *testing.T) {
 
 // A terminal has the error already. What a menu entry's program writes goes elsewhere.
 func TestTerminal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a link names another path here, and only Linux asks")
+	}
 	link := filepath.Join(t.TempDir(), "2")
 	for to, want := range map[string]bool{"/dev/pts/3": true, "/dev/tty2": true, "/dev/null": false, "socket:[4711]": false, "/home/person/.xsession-errors": false} {
 		if err := os.Symlink(to, link); err != nil {
