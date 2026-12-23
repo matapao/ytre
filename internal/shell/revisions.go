@@ -16,6 +16,7 @@ import (
 	"html"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,13 +49,6 @@ func revDir(data, id string) string { return filepath.Join(data, "revisions", id
 // nothing changed. revMu is held.
 func commitLocked(data, id, message string) (string, error) {
 	return commitTo(data, data, id, message)
-}
-
-// commitApp keeps the app's folder as it is now as a version.
-func commitApp(data, id, message string) (string, error) {
-	revMu.Lock()
-	defer revMu.Unlock()
-	return commitLocked(data, id, message)
 }
 
 // head is the app's newest version, "" before its first.
@@ -127,7 +121,7 @@ func restoreRevision(data, id, version string, live *shell, check func(AppInfo) 
 		return "", err
 	}
 	dest := appDir(data, id)
-	tmp, err := os.MkdirTemp(filepath.Dir(dest), ".restoring-")
+	tmp, err := aside(data)
 	if err != nil {
 		return "", err
 	}
@@ -180,7 +174,12 @@ func headManifestSum(data, id string) (string, bool) {
 	if err != nil || newest == "" {
 		return "", false
 	}
-	entries, err := readManifest(data, newest)
+	return manifestSumOf(data, newest)
+}
+
+// manifestSumOf is the SHA-256 of app.json in a version.
+func manifestSumOf(data, version string) (string, bool) {
+	entries, err := readManifest(data, version)
 	if err != nil {
 		return "", false
 	}
@@ -189,6 +188,56 @@ func headManifestSum(data, id string) (string, bool) {
 		return "", false
 	}
 	return entries[i].SHA256, true
+}
+
+// mend puts the app.json of the app's newest version that has one the app may
+// have, with the reach the person approved, in place of the one in its folder,
+// which is set aside with its history. revMu is held.
+func mend(data, id string) error {
+	lines, err := logOf(data, id)
+	if err != nil {
+		return err
+	}
+	m, dir := metaOf(data, id), appDir(data, id)
+	for _, l := range slices.Backward(lines) {
+		sum, ok := manifestSumOf(data, l.Version)
+		if !ok {
+			continue
+		}
+		b, err := readBlob(data, sum, maxManifest)
+		if err != nil {
+			continue
+		}
+		if app, err := appFrom(b); err != nil || app.ID != id || !approvedReach(app, m) {
+			continue
+		}
+		if err := moveAside(data, id, dir, []string{"app.json"}); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		return writeAtomic(filepath.Join(dir, "app.json"), b)
+	}
+	return errors.New("none of its versions has one it may have")
+}
+
+// mendApps mends, as ytre starts, each app without an app.json it may have, as
+// a turn that was cut off can leave it: no list shows such an app, so the
+// person couldn't go back from it.
+func mendApps(data string) {
+	revMu.Lock()
+	defer revMu.Unlock()
+	entries, _ := os.ReadDir(filepath.Join(data, "apps"))
+	for _, e := range entries {
+		id := e.Name()
+		if app, err := readApp(appDir(data, id)); !e.IsDir() || !appID.MatchString(id) || err == nil && app.ID == id {
+			continue
+		}
+		if err := mend(data, id); err != nil {
+			slog.Warn("an app has no app.json it may have", "app", id, "err", err)
+		}
+	}
 }
 
 // copyApp copies an app, its history and all, to a new id with name, and says what it is.
@@ -220,7 +269,7 @@ func (s *shell) copyApp(id, name string, device *Device) (AppInfo, error) {
 	if err != nil {
 		return src, err
 	}
-	work, err := os.MkdirTemp(data, ".copy-")
+	work, err := aside(data)
 	if err != nil {
 		return src, err
 	}
@@ -270,7 +319,7 @@ func newApp(data, name string) (AppInfo, error) {
 	if err != nil {
 		return AppInfo{}, err
 	}
-	work, err := os.MkdirTemp(data, ".new-")
+	work, err := aside(data)
 	if err != nil {
 		return AppInfo{}, err
 	}
@@ -446,10 +495,9 @@ func rewriteManifest(dir, id, name string) error {
 	return os.WriteFile(file, append(out, '\n'), 0o644) //nolint:gosec // an app's files are its page, served as web files
 }
 
-// copyTree copies a folder's regular files and folders to dst, which it
-// makes, without what a name that starts with a dot holds: nothing dotted is
-// an app's (a package is read the same way, a version leaves it out, and
-// nothing dotted is served), and no Git ref's name starts with a dot.
+// copyTree copies a folder's files and folders to dst, which it makes, but
+// for those that are no app's (notServed, links): a package is read the same
+// way, a version leaves them out, and no address serves them.
 func copyTree(src, dst string) error {
 	root, err := confinedRoot(src)
 	if err != nil {
@@ -464,21 +512,9 @@ func copyTree(src, dst string) error {
 		return err
 	}
 	defer func() { _ = out.Close() }()
-	return fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if rel != "." && strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
+	return walkFiles(root, notServed, func(rel string, d fs.DirEntry) error {
 		if d.IsDir() {
 			return out.MkdirAll(filepath.FromSlash(rel), 0700)
-		}
-		if !d.Type().IsRegular() {
-			return fmt.Errorf("not a regular file: %s", rel)
 		}
 		in, err := treeFile(root, rel)
 		if err != nil {

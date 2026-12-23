@@ -40,6 +40,203 @@ func TestInvalidReplacementPreservesApp(t *testing.T) {
 	}
 }
 
+// An app's operations are those its app.json declares as soon as it is
+// installed, replaced, saved, taken back to a version or copied, and a page
+// that is open hears of them.
+func TestInstalledOperations(t *testing.T) {
+	e := newShell(t)
+	manifest := func(operation string) string {
+		return `{"id":"notes","operations":[{"name":"` + operation + `","description":"Reads.","inputSchema":{"type":"object"},
+			"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}`
+	}
+	install := func(operation string) {
+		t.Helper()
+		pkg := zipOf(t, map[string]string{"app.json": manifest(operation), "index.html": "<p>" + operation + "</p>"})
+		st, got := e.offer(t, string(pkg), map[string]string{"Content-Type": "application/octet-stream"})
+		if got.Offer == nil {
+			t.Fatalf("no offer: %d %+v", st, got)
+		}
+		if res, b := e.do("POST", "/shell/offers/"+got.Offer.ID, `{"keep":false,"confirmReplace":true}`, asJSON); res.StatusCode != 200 {
+			t.Fatalf("installing: %d %s", res.StatusCode, b)
+		}
+	}
+	declares := func(app, operation, declared string) {
+		t.Helper()
+		if strings.Count(declared, `"name"`) != 1 || !strings.Contains(declared, `"name":"`+app+`.`+operation+`"`) {
+			t.Fatalf("%s declares %s, want %s", app, declared, operation)
+		}
+	}
+	install("add")
+	page, declared := opOpen(t, e, "notes")
+	declares("notes", "add", declared)
+	_ = page.ws.CloseNow()
+	install("list") // a file says nothing of where it is from: another app
+	page, declared = opOpen(t, e, "notes")
+	declares("notes", "list", declared)
+	listed := e.revisions("notes")[0].Hash
+
+	edit, _ := json.Marshal(map[string]any{"fingerprint": e.s.installedFingerprint("notes"),
+		"edits": map[string]any{"files": []deployFile{{Path: "app.json", Text: manifest("find")}}}})
+	if res, b := e.do("POST", "/shell/apps/notes/source", string(edit), map[string]string{"X-WebApps-Installation": metaOf(e.data, "notes").Installation}); res.StatusCode != 200 {
+		t.Fatalf("saving: %d %s", res.StatusCode, b)
+	}
+	declares("notes", "find", string(page.expect("declared").body))
+	if res, b := e.do("POST", "/shell/apps/notes/restore", `{"hash":"`+listed+`"}`, nil); res.StatusCode != 200 {
+		t.Fatalf("going back: %d %s", res.StatusCode, b)
+	}
+	declares("notes", "list", string(page.expect("declared").body))
+	if res, b := e.do("POST", "/shell/apps/notes/copy", `{}`, nil); res.StatusCode != 200 {
+		t.Fatalf("copying: %d %s", res.StatusCode, b)
+	}
+	_, declared = opOpen(t, e, "notes-copy")
+	declares("notes-copy", "list", declared)
+}
+
+// What becomes an app is put together in the one folder that each start
+// empties, so a shell that stopped in the middle of it leaves nothing behind.
+func TestPutTogetherInOneFolder(t *testing.T) {
+	e, p := backupFixture(t)
+	if err := e.s.storage.keep("demo", metaOf(e.data, "demo").Storage); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := keptList(p)
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("backups: %v %v", kept, err)
+	}
+	folder, file := t.TempDir(), filepath.Join(t.TempDir(), "sent.webapp")
+	backupWrite(t, filepath.Join(folder, "app.json"), `{"id":"added"}`)
+	backupWrite(t, filepath.Join(folder, "index.html"), "added")
+	backupWrite(t, file, string(zipOf(t, map[string]string{"app.json": `{"id":"sent"}`, "index.html": "sent"})))
+	owner := &sourceVersion{installation: metaOf(e.data, "demo").Installation, fingerprint: e.s.installedFingerprint("demo")}
+
+	offers := filepath.Join(e.data, "offers")
+	if err := os.RemoveAll(offers); err != nil {
+		t.Fatal(err)
+	}
+	backupWrite(t, offers, "in the way")
+	there := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "offers") {
+			t.Errorf("%s is put together elsewhere: %v", what, err)
+		}
+	}
+	_, err = e.s.installApp(folder)
+	there("a folder", err)
+	_, err = (Options{Data: e.data}).InstallFrom(t.Context(), file, "")
+	there("a file", err)
+	_, _, err = e.s.deploy(appEditor{owner: owner}, "demo", false, nil, nil, "Creator")
+	there("a change", err)
+	_, err = e.s.copyApp("demo", "", nil)
+	there("a copy", err)
+	_, err = newApp(e.data, "New")
+	there("a new app", err)
+	_, err = e.s.convertWebView(viewContent{Title: "View", Items: []viewItem{{Name: "One"}}})
+	there("a View", err)
+	_, err = e.s.storage.restore("demo", restoreRequest{Name: kept[0].Name()}, false)
+	there("a backup", err)
+	_, err = restoreRevision(e.data, "demo", head(e.data, "demo"), e.s, e.s.validateAppGraph)
+	there("a version", err)
+}
+
+// A start removes that folder, and what earlier versions put together beside
+// it, as far as it can.
+func TestStartClearsWhatWasPutTogether(t *testing.T) {
+	e := newShell(t)
+	left := []string{"offers/1/app/index.html", ".restore-1/state/doc", ".copy-1/log", ".deploying-1/a", ".new-1/a", ".webview-1/a",
+		"apps/.installing-1/a", "apps/.restoring-1/a"}
+	const theirs = "offer-1/letter.txt" // the person can choose the data folder
+	for _, name := range append(left, theirs) {
+		backupWrite(t, filepath.Join(e.data, name), "private")
+	}
+	clearAside(e.data)
+	if !e.exists(theirs) {
+		t.Error("the person's own folder went")
+	}
+	for _, name := range left {
+		top, _, _ := strings.Cut(strings.TrimPrefix(name, "apps/"), "/")
+		if e.exists(top) || e.exists("apps", top) {
+			t.Errorf("%s stayed", name)
+		}
+	}
+	if st, _ := e.page("demo", ""); st != 200 {
+		t.Fatalf("the app: %d", st)
+	}
+}
+
+// Each file of a version is flushed to the disk, which takes seconds for some
+// thousands. An install does it before it holds up what others do.
+func TestInstallKeepsFilesFirst(t *testing.T) {
+	e := newShell(t)
+	o, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"notes"}`, "index.html": "notes"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.turns.mu.Lock() // the install waits here, as others would wait for it
+	unlock := sync.OnceFunc(e.s.turns.mu.Unlock)
+	defer unlock()
+	done := make(chan int, 1)
+	go func() {
+		res, _ := e.do("POST", "/shell/offers/"+o.ID, `{"keep":false}`, asJSON)
+		done <- res.StatusCode
+	}()
+	waitFile(t, filepath.Join(blobDir(e.data), sum("notes")))
+	unlock()
+	if st := <-done; st != 200 {
+		t.Fatalf("installing: %d", st)
+	}
+}
+
+// A backup can take minutes, on a disk far away. What waits for it holds up
+// nobody else.
+func TestBackupHoldsNobodyUp(t *testing.T) {
+	e, _ := backupFixture(t)
+	st := e.s.storage
+	if err := st.keep("demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := st.kept("demo")
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("backups: %v %v", kept, err)
+	}
+	o, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"notes"}`, "index.html": "notes"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	during := func(code int, method, path, body string, headers map[string]string) {
+		t.Helper()
+		st.mu.Lock() // as a backup does
+		unlock := sync.OnceFunc(st.mu.Unlock)
+		defer unlock()
+		done := make(chan int, 1)
+		go func() {
+			res, _ := e.do(method, path, body, headers)
+			done <- res.StatusCode
+		}()
+		for range 200 {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			req, _ := http.NewRequestWithContext(ctx, "GET", e.base+"/shell/apps", nil)
+			req.Header.Set("Authorization", "Bearer "+e.token)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				cancel()
+				t.Fatalf("%s %s: the home waits too: %v", method, path, err)
+			}
+			_ = res.Body.Close()
+			cancel()
+		}
+		unlock()
+		if st := <-done; st != code {
+			t.Fatalf("%s %s: %d", method, path, st)
+		}
+	}
+	during(200, "POST", "/shell/offers/"+o.ID, `{"keep":false}`, asJSON)
+	during(200, "POST", "/shell/apps/demo/storage/back", `{"name":"`+kept[0].Name+`"}`, nil)
+	folder, _ := json.Marshal(map[string]string{"folder": t.TempDir()})
+	during(200, "PUT", "/shell/apps/demo/storage", string(folder), nil)
+	body, headers := e.deleteRequest("demo")
+	during(204, "DELETE", "/shell/apps/demo", body, headers)
+}
+
 func TestBusyReplacementPreservesApp(t *testing.T) {
 	e := newShell(t)
 	e.save("demo", `{"before":true}`)
@@ -558,7 +755,7 @@ func TestCatalogueConsistency(t *testing.T) {
 func TestBackupWriteLimits(t *testing.T) {
 	e, p := backupFixture(t)
 	for _, l := range []snapshotLimit{{bytes: 1, entries: maxAppEntries}, {bytes: maxBackupBytes, entries: 1}} {
-		if err := l.add(p, appDir(e.data, "demo"), map[string]string{}); err == nil {
+		if err := l.add(p, appDir(e.data, "demo"), notServed, map[string]string{}); err == nil {
 			t.Fatal("unrestorable backup accepted")
 		}
 	}
@@ -896,6 +1093,19 @@ func TestReplacementNeedsEntryPage(t *testing.T) {
 	if doc != `{"before":true}` || head(e.data, "demo") != history || e.s.appHost("demo") != origin {
 		t.Error("failed replacement altered the prior installation")
 	}
+}
+
+// Windows moves no folder with an open file in it, such as one a page reads.
+func TestReplacementWaitsForAnOpenFile(t *testing.T) {
+	e := newShell(t)
+	file := filepath.Join(appDir(e.data, "demo"), "index.html")
+	f, err := os.Open(file) //nolint:gosec // G304: a file of the test's own app
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(200*time.Millisecond, func() { _ = f.Close() })
+	replaceFromFile(t, e, "demo")
+	backupCheck(t, file, "updated")
 }
 
 func TestManifestHasOneMeaning(t *testing.T) {

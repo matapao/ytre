@@ -1,6 +1,7 @@
 # Building an app
 
-An app is a folder with `index.html`, its local assets and an `app.json` manifest.
+An app is a folder with `index.html`, its local assets and an `app.json` manifest. Links in it, and names that start
+with a dot, are left out.
 
 ```json
 {"id":"counter","name":"Counter","version":"1.0.0"}
@@ -19,8 +20,8 @@ answers its requests, so show what the page can without them.
 
 | Need | Interface |
 | --- | --- |
-| Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts. |
-| Work with files | `/shell/folders/<app>/<folder>` |
+| Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts, and a refusal when the computer’s disk is nearly full. |
+| Work with files | `/shell/folders/<app>/<folder>`. Of two writes to one file, the last stays. |
 | Use a declared GET or POST address | `/shell/apps/<id>/https/<name>` |
 | Offer an existing control to Assistant | [registerActions](../ui/actions.ts) on the local app page |
 | Delegate a task and follow it | `/shell/work` and `/shell/turns`. ytre selects the runtime. |
@@ -30,7 +31,8 @@ answers its requests, so show what the page can without them.
 | Share live state | [Rooms](../ui/rooms.ts) via `/.webapps/rooms.js`. Sealed rooms require a link with the key in its fragment. |
 | Serve and call the app’s operations, and follow its state | `serve`, `call`, `list` and `follow` from [operations](../internal/operations/README.md) via `/.webapps/operations.js` |
 
-Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root.
+Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root. It is at most
+128 MB, and unpacked at most 512 MB, 10,000 files and folders and 32 names to a path.
 A site can publish a [catalogue](../internal/shell/catalogue.go) at `/.well-known/webapps.json`.
 Include each package’s SHA-256. Users can paste the site address into **Add a web app**.
 

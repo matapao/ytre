@@ -91,6 +91,7 @@ type shell struct {
 	bindingMu         sync.Mutex
 
 	storage *storage
+	reserve uint64 // the last of the disk, which only the person and the shell use (space.go)
 
 	// The program it runs as, kept as it started, and how it steps down for
 	// a newer one (launch.go). stepDown is nil where nothing serves it.
@@ -197,7 +198,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		return nil, err
 	}
 	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers,
-		look: func(string) string { return "" }}
+		look: func(string) string { return "" }, reserve: lastOfDisk}
 	if err := s.initReach(); err != nil {
 		return nil, err
 	}
@@ -330,15 +331,19 @@ func (s *shell) installed(id string) (AppInfo, bool) {
 	return app, err == nil && app.ID == id
 }
 
-// sandboxed says whether p, a path of app's, is in one of its sandboxed folders.
-func sandboxed(app AppInfo, p string) bool {
-	p = path.Clean("/" + p)
-	for _, f := range app.Sandboxed {
-		if p == app.URL+f || strings.HasPrefix(p, app.URL+f+"/") {
-			return true
-		}
+// sandboxed says whether rel, a file of app's under root, is in one of its
+// sandboxed folders. The folder on the disk decides, not how rel spells it:
+// a disk may open one folder by several names.
+func sandboxed(root *os.Root, app AppInfo, rel string) bool {
+	if len(app.Sandboxed) == 0 {
+		return false
 	}
-	return false
+	top, _, _ := strings.Cut(rel, "/")
+	folder, err := root.Lstat(top)
+	return err != nil || slices.ContainsFunc(app.Sandboxed, func(name string) bool {
+		st, err := root.Lstat(name)
+		return err == nil && os.SameFile(folder, st)
+	})
 }
 
 // parsed keeps the operations of the app.json files read lately, by the
@@ -372,13 +377,17 @@ func parseOperations(manifest [32]byte, raw json.RawMessage) ([]operations.Opera
 }
 
 func readApp(dir string) (AppInfo, error) {
-	var app AppInfo
 	b, err := readAppFile(dir, "app.json")
-	app.manifestSum = sha256.Sum256(b)
 	if err != nil {
-		return app, err
+		return AppInfo{}, err
 	}
-	if err := jsonutil.DecodeObject(b, &app, "id", "version"); err != nil {
+	return appFrom(b)
+}
+
+// appFrom is the app that manifest, an app.json, describes.
+func appFrom(manifest []byte) (AppInfo, error) {
+	app := AppInfo{manifestSum: sha256.Sum256(manifest)}
+	if err := jsonutil.DecodeObject(manifest, &app, "id", "version"); err != nil {
 		return app, fmt.Errorf("app.json: %w", err)
 	}
 	if !appID.MatchString(app.ID) {
@@ -390,6 +399,7 @@ func readApp(dir string) (AppInfo, error) {
 	if app.Name == "" {
 		app.Name = app.ID
 	}
+	var err error
 	if app.operations, err = parseOperations(app.manifestSum, app.Operations); err != nil {
 		return app, fmt.Errorf("app.json: %w", err)
 	}
@@ -1104,11 +1114,18 @@ func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 403, map[string]any{"error": "outside the folder"})
 		return
 	}
+	if strings.Count(filepath.ToSlash(p), "/") >= maxAppDepth {
+		writeJSON(w, 400, map[string]any{"error": errTooDeep.Error()})
+		return
+	}
+	room := s.roomFor(r)
 	switch r.URL.Query().Get("op") {
 	case "mkdir":
-		err = root.MkdirAll(p, 0700)
+		if err = room(0); err == nil {
+			err = root.MkdirAll(p, 0700)
+		}
 	case "write":
-		err = uploadIf(root, p, http.MaxBytesReader(w, r.Body, 512<<20), func() bool {
+		err = uploadIf(root, p, whileRoom{http.MaxBytesReader(w, r.Body, 512<<20), room}, func() bool {
 			return s.deviceCurrent(r, r.PathValue("app"))
 		})
 		if errors.Is(err, errUploadRevoked) {

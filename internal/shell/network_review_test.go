@@ -119,6 +119,52 @@ func TestNetworkReviewDeploy(t *testing.T) {
 	}
 }
 
+// New addresses that the runtime wrote into app.json itself are reviewed as
+// those it sends are. Until the person has allowed them, the app runs with the
+// app.json it had.
+func TestNetworkReviewWritten(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		t.Run(fmt.Sprint(allow), func(t *testing.T) {
+			e := newShell(t)
+			out := fakeDriver(t, e)
+			dir := appDir(e.data, "demo")
+			had, err := readAppFile(dir, "app.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ch := e.startTurn(strings.TrimSuffix(demoMaker, "}") + `,"reviewNetwork":true}`)
+			waitFile(t, filepath.Join(out, "ready"))
+			written := strings.TrimSuffix(string(had), "}") + "," + reviewGrant + "}"
+			backupWrite(t, filepath.Join(dir, "app.json"), written)
+			backupWrite(t, filepath.Join(dir, "index.html"), "made")
+			if err := os.WriteFile(filepath.Join(out, "go"), []byte("Made\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			req := next(t, ch, "call").data
+			want := map[string]any{"app": "demo", "addresses": []any{map[string]any{"host": "api.example.test:8443", "method": "POST"}}}
+			if req["name"] != reviewNetwork || !reflect.DeepEqual(req["arguments"], want) {
+				t.Fatalf("not the review: %v", req)
+			}
+			if app, ok := e.s.verifiedApp("demo"); !ok || len(app.HTTPS) != 0 {
+				t.Fatal("the app doesn't run while the person decides")
+			}
+			if res, _ := e.do("POST", "/shell/turns/answer", fmt.Sprintf(`{"id":%q,"result":%t}`, req["id"], allow), nil); res.StatusCode != 204 {
+				t.Fatalf("review reply: %d", res.StatusCode)
+			}
+			done := next(t, ch, "done").data
+			app, ok := e.s.verifiedApp("demo")
+			if !ok || len(app.HTTPS) == 1 != allow || done["ok"] != allow || done["revision"] != e.revisions("demo")[0].Hash {
+				t.Fatalf("allowed %t: %v, %d addresses", allow, done, len(app.HTTPS))
+			}
+			backupCheck(t, filepath.Join(dir, "index.html"), "made")
+			if !allow {
+				written = string(had)
+			}
+			backupCheck(t, filepath.Join(dir, "app.json"), written)
+		})
+	}
+}
+
 func TestNetworkReviewScope(t *testing.T) {
 	r := newRemote(t)
 	if err := r.s.turns.validateTurnTools(&turnSpec{App: "shell", Functions: []funcSpec{{Name: reviewNetwork}}}); err == nil {

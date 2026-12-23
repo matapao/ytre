@@ -2,9 +2,9 @@ package shell
 
 // The shell's own tools, over MCP, for whatever system the person lets use
 // them: the shell's chat, an app's editor, and anything that speaks MCP and has
-// the shell added as a server (/mcp), Claude Code and Codex among them. None
-// of it needs AI. With them a system reads what an app's page can use, and puts
-// an app it made among the person's apps, where its icon shows on the shell's
+// the shell added as a server (/mcp), such as an agent runtime. None of it
+// needs AI. With them a system reads what an app's page can use, and puts an
+// app it made among the person's apps, where its icon shows on the shell's
 // home. They say what ytre offers, never how an app looks.
 
 import (
@@ -161,7 +161,8 @@ app.json
 Its document
 - GET /shell/apps/<id>/state: the app's one JSON document (null before the first save), its revision in the ETag header.
 - PUT /shell/apps/<id>/state with "If-Match: <that ETag>" and the whole document (JSON, at most 64 MiB): 204 and the
-  new ETag, or 412 when another page saved first (read it again and make the change again).
+  new ETag, or 412 when another page saved first (read it again and make the change again). Any other answer means it
+  wasn't saved, such as when the computer's disk is nearly full: tell the person.
 
 Actions and optional work
 - import { registerActions } from "/.webapps/actions.js" offers what the page can do to the assistant beside the app:
@@ -188,7 +189,7 @@ Actions and optional work
 
 Its folders
 - /shell/folders/<id>/<folder>?op=list|read&path=<path in it> (GET), ?op=write|mkdir&path=… (POST; write's body is
-  the file), DELETE: the folder gone.
+  the file, at most 512 MiB), DELETE: the folder gone. A path written to has at most 32 names.
 
 Its connections: services a turn uses as tools, whose keys and sign-in {product} keeps
 - GET /shell/connections?app=<id>: {connections: its own, shared: the person's own and other apps' they let it use on

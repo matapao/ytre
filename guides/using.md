@@ -34,6 +34,10 @@ To remove ytre, drag it to the Trash on a Mac, uninstall it in the settings of W
   in a tab in full screen, both are behind the handle at the left edge.
 - **Creator** edits HTML, CSS and JavaScript. Save to preview and restore earlier versions in **History**.
   Use **Edit** to copy, lock or share an app. **Delete web app** permanently removes its data and history.
+- **Storage** in Creator also keeps a web app and what you saved in it in a folder you choose, such as on a disk or in
+  your cloud, after each change. The newest 100 from each computer stay. Bring one back from there; one from another
+  computer comes back as a copy. They are not encrypted. If one can’t be made, **Activity** says why, and ytre tries
+  again every ten minutes.
 - **Assistant** can arrange the screen. In a split, choose one pane to use that app’s registered
   actions. Review each action before it runs. Creator has a separate conversation for editing files.
 - When an open app’s code changes, it loads again by itself. If you have used it since it loaded, choose

@@ -25,7 +25,7 @@ func personOnly(h http.HandlerFunc) http.HandlerFunc {
 // Check the grant and installation at admission, with replacement excluded.
 // Clients without an editor header ask for the current installation.
 func (s *shell) checkEditor(r *http.Request, id string) (int, string) {
-	if d, _ := r.Context().Value(deviceKey{}).(*Device); d != nil && (!d.Edit || s.remote == nil || !s.remote.attach(r, d, id)) {
+	if d, _ := r.Context().Value(deviceKey{}).(*Device); d != nil && (!d.Edit || s.remote == nil || !s.remote.stillReaches(d, id)) {
 		return 404, "404 page not found"
 	}
 	if v := r.Header.Values("X-WebApps-Installation"); len(v) > 0 && (len(v) != 1 || v[0] != metaOf(s.data, id).Installation) {
@@ -171,22 +171,11 @@ func (s *shell) makingRoutes(mux *http.ServeMux) {
 		s.edit(w, r, app.ID, func() (int, any) {
 			revMu.Lock()
 			defer revMu.Unlock()
-			m := metaOf(s.data, app.ID)
-			if m.Maker {
+			if metaOf(s.data, app.ID).Maker {
 				return 409, errMakerLocked
 			}
-			if *body.Locked && !m.Locked {
-				if err := seal(s.data, app.ID); err != nil {
-					return 500, err
-				}
-			}
-			if err := setMeta(s.data, app.ID, func(m *appMeta) { m.Locked = *body.Locked }); err != nil {
+			if err := setLock(s.data, app.ID, *body.Locked); err != nil {
 				return 500, err
-			}
-			if !*body.Locked {
-				if err := unseal(s.data, app.ID); err != nil {
-					return 500, err
-				}
 			}
 			return 200, map[string]any{"locked": *body.Locked}
 		})

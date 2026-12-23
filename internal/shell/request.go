@@ -19,10 +19,18 @@ func readObject(w http.ResponseWriter, r *http.Request, limit int64, dst any) bo
 	return true
 }
 
-// Recheck the forwarding device after reading the change, before publishing it.
-func (s *shell) mayWrite(w http.ResponseWriter, r *http.Request) bool {
+// Recheck the forwarding device after reading the change, before publishing
+// it, and that a page has room on the disk for the n bytes it wants kept.
+func (s *shell) mayWrite(w http.ResponseWriter, r *http.Request, n int64) bool {
 	if !s.deviceCurrent(r, callerOf(r)) {
 		http.NotFound(w, r)
+		return false
+	}
+	if n <= 0 {
+		return true
+	}
+	if err := s.roomFor(r)(uint64(n)); err != nil {
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
 		return false
 	}
 	return true

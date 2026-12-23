@@ -351,7 +351,7 @@ document.body.append(drawView(await content.json(), navigator.language));
 `
 
 func (s *shell) convertWebView(c viewContent) (AppInfo, error) {
-	dir, err := os.MkdirTemp(s.data, ".webview-")
+	dir, err := aside(s.data)
 	if err != nil {
 		return AppInfo{}, err
 	}
@@ -374,6 +374,7 @@ func (s *shell) convertWebView(c viewContent) (AppInfo, error) {
 	}, nil); err != nil {
 		return AppInfo{}, err
 	}
+	s.storage.idle()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	return s.applyInstall(dir, "a View", installation{id: id, kind: "folder", newOnly: true, fromChat: true})

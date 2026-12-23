@@ -91,7 +91,7 @@ func (ts *turns) work(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "expected one work request"})
 		return
 	}
-	if !ts.s.mayWrite(w, r) {
+	if !ts.s.mayWrite(w, r, 0) {
 		return
 	}
 	spec, err := req.turn(app)

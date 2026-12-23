@@ -105,29 +105,19 @@ func (s *shell) keptFiles(app string) (*keepList, error) {
 	l := &keepList{Files: map[string]string{}}
 	files, left := 0, int64(maxKept)
 	stamp := sha256.New()
-	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case rel == ".":
-			return nil
-		case dotted(rel) && d.IsDir():
-			return fs.SkipDir
-		case dotted(rel) || d.IsDir():
+	err = walkFiles(root, notServed, func(rel string, d fs.DirEntry) error {
+		if d.IsDir() {
 			return nil
 		}
 		info, err := d.Info()
-		if err != nil || !info.Mode().IsRegular() {
-			return err // the address serves no link
+		if err != nil {
+			return err
 		}
 		files, left = files+1, left-info.Size()
 		if files > maxKeptFiles || left < 0 {
 			return errKeepLarge
 		}
 		_, _ = fmt.Fprintf(stamp, "%s\x00%d\x00%d\x00", rel, info.Size(), info.ModTime().UnixNano())
-		if strings.ContainsAny(rel, "\\:") {
-			return nil // the address serves none
-		}
 		at := (&url.URL{Path: "/apps/" + app + "/" + rel}).EscapedPath()
 		l.Files[at] = at
 		if path.Base(rel) == "index.html" {

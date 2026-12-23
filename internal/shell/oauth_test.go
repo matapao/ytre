@@ -862,6 +862,7 @@ func TestLostSignInIsRevoked(t *testing.T) {
 					e.connect(t, map[string]any{"grant": "client", "tokenUrl": p.URL + "/token"}, p.URL)
 					return nil
 				},
+				"its app deleted": func() error { return r.ForgetApp("demo") },
 				"signout, not saved": func() error {
 					in := func(file string) {
 						r.mu.Lock()

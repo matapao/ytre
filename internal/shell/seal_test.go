@@ -2,8 +2,10 @@ package shell
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -140,6 +142,38 @@ func TestLockSeals(t *testing.T) {
 	e.touch("demo", "index.html", "<p>again</p>")
 	if st, _ := e.page("demo", ""); st != 409 {
 		t.Fatalf("then changed: %d", st)
+	}
+}
+
+// A lock that can't be set or lifted leaves the app as it was, and running.
+func TestLockThatFails(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a folder's permissions bind no one here")
+	}
+	e := newShell(t)
+	lock := func(on bool, code int) {
+		t.Helper()
+		if res, b := e.do("PUT", "/shell/apps/demo/lock", fmt.Sprintf(`{"locked":%t}`, on), nil); res.StatusCode != code {
+			t.Fatalf("locked %t: %d %s, want %d", on, res.StatusCode, b, code)
+		}
+		if st, b := e.page("demo", ""); st != 200 || metaOf(e.data, "demo").Locked != (on == (code == 200)) {
+			t.Fatalf("after locked %t: %d %s", on, st, b)
+		}
+	}
+	for _, c := range []struct {
+		on  bool
+		dir string
+	}{{true, e.data}, {false, filepath.Dir(sealFile(e.data, "demo"))}} {
+		lock(true, 200)
+		lock(!c.on, 200)
+		if err := os.Chmod(c.dir, 0o500); err != nil { //nolint:gosec // G302: a folder nothing can be written in or removed from, as the test needs
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(c.dir, 0o700) }) //nolint:gosec // G302: the test's own folder, as the shell makes it
+		lock(c.on, 500)
+		if err := os.Chmod(c.dir, 0o700); err != nil { //nolint:gosec // G302: as above
+			t.Fatal(err)
+		}
 	}
 }
 

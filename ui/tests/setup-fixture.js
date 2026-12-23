@@ -25,15 +25,18 @@ async function until(condition, why) {
 }
 
 // What looks again after a while does so when the check says, never by the clock.
-let again;
+// The parts of the page have a timer each, and only the network's looks.
+const waiting = new Map();
+const wait = (fn) => { const id = -1 - waiting.size; waiting.set(id, fn); return id; };
+const again = () => [...waiting].findLast(([, fn]) => fn && String(fn).includes("look()"));
 const { setTimeout: later, clearTimeout: never, setInterval: each } = window;
-window.setTimeout = (fn, delay, ...args) => delay === 3000 ? (again = fn, -1) : later(fn, delay === 500 ? 0 : delay, ...args); // no other tab has a token
-window.clearTimeout = (id) => id === -1 ? again = undefined : never(id);
-window.setInterval = (fn, delay, ...args) => delay === 3000 ? (again = fn, -1) : each(fn, delay, ...args);
+window.setTimeout = (fn, delay, ...args) => delay === 3000 ? wait(fn) : later(fn, delay === 500 ? 0 : delay, ...args); // no other tab has a token
+window.clearTimeout = (id) => id < 0 ? waiting.set(id, null) : never(id);
+window.setInterval = (fn, delay, ...args) => delay === 3000 ? wait(fn) : each(fn, delay, ...args);
 const look = () => {
-  const next = again;
+  const [id, next] = again() || [];
   check(next, "nothing looks again");
-  if (role !== "host") again = undefined;
+  if (role !== "host") waiting.set(id, null);
   next();
 };
 
@@ -149,7 +152,7 @@ async function setupPage() {
   await nextTask();
   check(query("#setup-key").value === "another try", "what was typed is gone as it looks again");
   state = { ...state, step: "claim", problem: undefined, busy: true };
-  await until(() => again, "it doesn't look again");
+  await until(again, "it doesn't look again");
   look();
   await until(() => query("#claim-password"), "no one can manage it");
   fill("#claim-password", password);
@@ -159,9 +162,9 @@ async function setupPage() {
   // The computer has started again, with another key.
   there = await computer();
   state.key = there.key;
-  await until(() => again, "it doesn't look again");
+  await until(again, "it doesn't look again");
   look();
-  await until(() => again, "it doesn't look again");
+  await until(again, "it doesn't look again");
   fill("#claim-password", "not it");
   button("setupOpen").click();
   await until(() => query(".error-line:not([hidden])")?.textContent === w("setupClaimWrong"), "a wrong password isn't told");

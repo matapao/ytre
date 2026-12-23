@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 )
 
 // An update can replace the app alone or the app, document and folders.
@@ -92,21 +94,72 @@ func checkDeletePaths(data, id string) error {
 	return nil
 }
 
+// errDeleteCleanup: an app is deleted, and its files are not all gone. No app
+// takes its id until they are.
 var errDeleteCleanup = errors.New("deleted app awaits file cleanup")
 
 // A committed deletion can only move forward. Keep the journal until all
 // copies are gone, then retain only the fact that this id was previously used.
 func finishDeletion(data, id string) error {
-	if err := checkDeletePaths(data, id); err != nil {
-		return err
+	err := checkDeletePaths(data, id)
+	if err == nil {
+		err = removePrevious(data, id)
 	}
-	file := journal(data, id)
+	if err == nil {
+		file := journal(data, id)
+		err = os.Rename(file, file+".deleted")
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errDeleteCleanup, err)
+	}
+	return nil
+}
+
+// removePrevious removes what a committed change moved aside, as much of it as
+// can be.
+func removePrevious(data, id string) error {
+	var errs []error
 	for _, p := range transactionPaths(data, id) {
-		if err := removeTree(p + ".previous"); err != nil {
-			return err
+		errs = append(errs, removeTree(p+".previous"))
+	}
+	return errors.Join(errs...)
+}
+
+// aside is an empty folder to put together what is to become an app in. The
+// caller removes it, and a start those of a shell that stopped before it did.
+func aside(data string) (string, error) {
+	all := filepath.Join(data, "offers")
+	if err := os.MkdirAll(all, 0o700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(all, "")
+}
+
+// clearAside removes what a shell that stopped had put together, in aside's
+// folder and where earlier versions did it. What can't be removed is left for
+// the next start.
+func clearAside(data string) {
+	names := []string{"offers"}
+	for _, old := range []string{".copy-*", ".deploying-*", ".new-*", ".restore-*", ".webview-*", "apps/.installing-*", "apps/.restoring-*"} {
+		found, _ := fs.Glob(os.DirFS(data), old)
+		names = append(names, found...)
+	}
+	for _, name := range names {
+		if err := removeTree(filepath.Join(data, filepath.FromSlash(name))); err != nil {
+			slog.Warn("could not remove what was left aside", "err", err)
 		}
 	}
-	return os.Rename(file, file+".deleted")
+}
+
+// moveWhole renames what an app has at from. Windows moves no folder with an
+// open file in it, and a page or a virus scanner may be reading one: there it
+// is tried again for a little while.
+func moveWhole(from, to string) error {
+	err := os.Rename(from, to)
+	for start := time.Now(); err != nil && runtime.GOOS == "windows" && time.Since(start) < 3*time.Second; err = os.Rename(from, to) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	return err
 }
 
 func existsForSwap(p string) (bool, error) {
@@ -155,12 +208,12 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 	for i, source := range src {
 		p := dest[i]
 		if had[i] {
-			if err := os.Rename(p, p+".previous"); err != nil {
+			if err := moveWhole(p, p+".previous"); err != nil {
 				return fail(err)
 			}
 		}
 		if source != "" {
-			if err := os.Rename(source, p); err != nil {
+			if err := moveWhole(source, p); err != nil {
 				return fail(err)
 			}
 		}
@@ -173,7 +226,7 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 			return fail(err)
 		}
 		if err := finishDeletion(data, id); err != nil {
-			return errors.Join(errDeleteCleanup, err)
+			return err
 		}
 		forgetBlobs(data, had)
 		return nil
@@ -208,20 +261,20 @@ var errLeftToRemove = errors.New("an update took effect, and its old files are l
 
 // finishUpdate finishes a committed update, and can be run again.
 func finishUpdate(data, id, state string) error {
-	if err := checkDeletePaths(data, id); err != nil {
-		return err
+	err := checkDeletePaths(data, id)
+	if err == nil && state == committedAside {
+		err = setAside(data, id, appDir(data, id)+".previous")
 	}
-	if state == committedAside {
-		if err := setAside(data, id, appDir(data, id)+".previous"); err != nil {
-			return fmt.Errorf("%w: %w", errLeftToRemove, err)
-		}
+	if err == nil {
+		err = removePrevious(data, id)
 	}
-	for _, p := range transactionPaths(data, id) {
-		if err := removeTree(p + ".previous"); err != nil {
-			return fmt.Errorf("%w: %w", errLeftToRemove, err)
-		}
+	if err == nil {
+		err = os.Remove(journal(data, id))
 	}
-	return os.Remove(journal(data, id))
+	if err != nil {
+		return fmt.Errorf("%w: %w", errLeftToRemove, err)
+	}
+	return nil
 }
 
 // forgetBlobs removes what only a history that went, as a whole, named.
@@ -285,7 +338,7 @@ func recoverUpdate(data, id string) error {
 			return err
 		}
 		if ok {
-			if err := os.Rename(previous, p); err != nil {
+			if err := moveWhole(previous, p); err != nil {
 				return err
 			}
 		}
@@ -311,8 +364,8 @@ func recoverUpdates(data string) error {
 	}
 	for _, e := range entries {
 		if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && appID.MatchString(id) {
-			if err := recoverUpdate(data, id); errors.Is(err, errLeftToRemove) {
-				slog.Warn("an app's update took effect and its old files are left", "app", id, "err", err)
+			if err := recoverUpdate(data, id); errors.Is(err, errLeftToRemove) || errors.Is(err, errDeleteCleanup) {
+				slog.Warn("files left for the next start", "app", id, "err", err)
 			} else if err != nil {
 				return err
 			}

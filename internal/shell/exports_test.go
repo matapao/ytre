@@ -18,15 +18,19 @@ func TestExportBudgets(t *testing.T) {
 	if err := os.WriteFile(file, []byte("a"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	w := &packageWriter{w: io.Discard, left: 8}
-	if err := pack(w, dir); err == nil {
+	root, err := confinedRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if _, err := scanPackage(root, &packageWriter{w: io.Discard, left: 8}); err == nil {
 		t.Fatal("ignored compressed budget")
 	}
 	if err := os.Truncate(file, maxExpanded+1); err != nil {
 		t.Fatal(err)
 	}
 	var b bytes.Buffer
-	if err := pack(&b, dir); err == nil || b.Len() != 0 {
+	if _, err := scanPackage(root, &b); err == nil || b.Len() != 0 {
 		t.Fatal("ignored expanded budget")
 	}
 }

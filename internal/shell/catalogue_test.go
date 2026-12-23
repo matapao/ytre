@@ -6,12 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/matapao/ytre/internal/identity"
@@ -180,6 +182,50 @@ func TestCatalogueInstall(t *testing.T) {
 	}
 }
 
+// An address that leads to each version's own file is where an app came from,
+// so the version it leads to next is the app's update. One installed from such
+// a file itself is still from there.
+func TestPackageBehindARedirect(t *testing.T) {
+	e := newShell(t)
+	var version atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest" {
+			http.Redirect(w, r, "/"+version.Load().(string), http.StatusFound) //nolint:forcetypeassert // only strings are stored
+			return
+		}
+		_, _ = w.Write(zipOf(t, map[string]string{"app.json": `{"id":"notes","version":"` + r.URL.Path[1:] + `"}`, "index.html": r.URL.Path}))
+	}))
+	t.Cleanup(srv.Close)
+	install := func(address, at string, update bool) {
+		t.Helper()
+		version.Store(at)
+		_, got := e.offer(t, `{"from":"`+address+`"}`, asJSON)
+		if got.Offer == nil || got.Offer.App.Version != at || update != (got.Offer.Installed != nil && got.Offer.Installed.Update) {
+			t.Fatalf("%s offers %+v", address, got.Offer)
+		}
+		if res, b := e.do("POST", "/shell/offers/"+got.Offer.ID, `{"keep":false}`, asJSON); res.StatusCode != 200 {
+			t.Fatalf("installing %s: %d %s", at, res.StatusCode, b)
+		}
+	}
+	install(srv.URL+"/latest", "1.0.0", false)
+	e.save("notes", `{"mine":true}`)
+	version.Store("2.0.0")
+	if _, b := e.do("GET", "/shell/updates", "", nil); !strings.Contains(b, `"version":"2.0.0"`) {
+		t.Fatalf("updates: %s", b)
+	}
+	install(srv.URL+"/latest", "2.0.0", true)
+	if !e.exists("state", "notes.json") {
+		t.Fatal("the update took the app's data")
+	}
+	if err := setMeta(e.data, "notes", func(m *appMeta) { m.Source = &source{From: srv.URL + "/3.0.0"} }); err != nil {
+		t.Fatal(err)
+	}
+	install(srv.URL+"/latest", "3.0.0", true)
+	if from := metaOf(e.data, "notes").Source.From; from != srv.URL+"/3.0.0" {
+		t.Fatalf("it is from %s now", from)
+	}
+}
+
 // Apps from one catalogue: a check of updates asks it once for them all.
 func TestUpdatesAskACatalogueOnce(t *testing.T) {
 	e := newShell(t)
@@ -270,6 +316,52 @@ func TestCataloguePackageFile(t *testing.T) {
 	}
 	if st, _ := e.offer(t, string(zipOf(t, map[string]string{"app.json": `{"id":"x"}`})), e.as("demo", nil)); st != 404 {
 		t.Fatalf("an app's page made an offer: %d", st)
+	}
+}
+
+// A package with more files and folders than an app may have, the folders its
+// paths name among them, or with folders deeper in each other, is refused
+// before any of it is written.
+func TestPackageFolders(t *testing.T) {
+	deep := func(folders int) map[string]string {
+		return map[string]string{"app.json": `{"id":"deep"}`, strings.Repeat("a/", folders) + "x.txt": "x"}
+	}
+	wide := map[string]string{"app.json": `{"id":"wide"}`}
+	for i := range maxAppEntries/(maxAppDepth-1) + 1 {
+		wide[fmt.Sprintf("%d/%sx.txt", i, strings.Repeat("a/", maxAppDepth-3))] = "x"
+	}
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		taken bool
+	}{
+		{"as deep as it may be", deep(maxAppDepth - 1), true},
+		{"too deep", deep(maxAppDepth), false},
+		{"far too deep", deep(1000), false},
+		{"few files in too many folders", wide, false},
+	} {
+		dir := t.TempDir()
+		_, err := unpackApp(zipOf(t, tc.files), dir)
+		if made := entryNames(t, dir); (err == nil) != tc.taken || !tc.taken && len(made) != 0 {
+			t.Errorf("%s: %v, and it left %d entries", tc.name, err, len(made))
+		}
+	}
+	// What an assistant writes and what is shared keep to the same depth.
+	for folders, taken := range map[int]bool{maxAppDepth - 1: true, maxAppDepth: false} {
+		file := strings.Repeat("a/", folders) + "x.txt"
+		if _, err := inApp(file); (err == nil) != taken {
+			t.Errorf("a file in %d folders, written by an assistant: %v", folders, err)
+		}
+		dir := t.TempDir()
+		backupWrite(t, filepath.Join(dir, filepath.FromSlash(file)), "x")
+		root, err := confinedRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scanPackage(root, nil); (err == nil) != taken {
+			t.Errorf("a file in %d folders, shared: %v", folders, err)
+		}
+		_ = root.Close()
 	}
 }
 

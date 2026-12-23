@@ -329,15 +329,15 @@ func (r *registry) save() error {
 // writeAtomic writes a file whole or not at all: a crash midway leaves the one
 // before. CreateTemp makes it 0600.
 //
-// A new file has none before it. Were the power cut soon after, its name could
-// be there and its content not, so the content is put on the disk first.
+// Were the power cut soon after, the name could be there and its content not,
+// so the content is put on the disk first.
 func writeAtomic(file string, b []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(file), "."+filepath.Base(file)+"-*")
 	if err != nil {
 		return err
 	}
 	_, err = tmp.Write(b)
-	if err == nil && !exists(file) {
+	if err == nil {
 		err = tmp.Sync()
 	}
 	if cerr := tmp.Close(); err == nil {
@@ -862,7 +862,7 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 		if !readObject(w, req, 8<<20, &c) {
 			return
 		}
-		if !mine(w, req, c.App) || !s.mayWrite(w, req) {
+		if !mine(w, req, c.App) || !s.mayWrite(w, req, max(req.ContentLength, 1)) {
 			return
 		}
 		if callerOf(req) != "" {
@@ -881,8 +881,10 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 		action := req.PathValue("action")
 		var values map[string]string
 		var meta json.RawMessage
+		var adds int64 // bytes kept of what came. The others keep nothing, or remove
 		switch action {
 		case "headers", "inputs", "meta":
+			adds = max(req.ContentLength, 1)
 			var body map[string]json.RawMessage
 			if !readObject(w, req, 1<<20, &body) {
 				return
@@ -909,7 +911,7 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 				values[k] = *v
 			}
 		}
-		if !s.mayWrite(w, req) {
+		if !s.mayWrite(w, req, adds) {
 			return
 		}
 		if action == "signin" {

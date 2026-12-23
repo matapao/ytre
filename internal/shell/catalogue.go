@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -49,7 +50,8 @@ func DefaultCatalogue() string {
 }
 
 const (
-	maxAppEntries = 10000
+	maxAppEntries = 10000 // files and folders
+	maxAppDepth   = 32    // names in a file's path, its own among them
 	maxPackage    = 128 << 20
 	maxIcon       = 1 << 20 // a listed app's icon
 	maxExpanded   = 512 << 20
@@ -96,8 +98,8 @@ type offer struct {
 	Site    string   `json:"site,omitempty"` // the site it came from; none for a file
 	Reaches []string `json:"reaches"`        // the addresses and services it may reach
 	// Installed: the app this shell has with its id, which installing it replaces.
-	Installed   *installedApp `json:"installed,omitempty"`
-	fingerprint string
+	Installed   *installedApp     `json:"installed,omitempty"`
+	files       map[string]string // the SHA-256 of each, as they were unpacked
 	installedAt string
 	dir         string
 	src         *source
@@ -393,6 +395,16 @@ func siteOf(addr string) string {
 	return ""
 }
 
+// sites is the site of an address, and that of the one it led to when it is
+// another.
+func sites(addr, final string) string {
+	site := siteOf(addr)
+	if end := siteOf(final); end != site {
+		site += " → " + end
+	}
+	return site
+}
+
 // look reads what an address offers: a package, or a catalogue. With site,
 // any other page offers its site's catalogue, at /.well-known/webapps.json.
 func look(ctx context.Context, addr string, site bool) ([]byte, *catalogue, string, error) {
@@ -474,13 +486,25 @@ func readCatalogue(b []byte, addr string) (*catalogue, bool) {
 type found struct {
 	pkg  []byte
 	src  *source
+	file string // where an address that isn't a catalogue's led
 	site string
 	list *catalogue
 }
 
+// origin is where the package counts as from, when the app here came from
+// have: one installed from the very file the address leads to is still from
+// there.
+func (f found) origin(have *source) *source {
+	if have != nil && f.src != nil && *have == (source{From: f.file, ID: f.src.ID}) {
+		return have
+	}
+	return f.src
+}
+
 // find follows what the person gave (an address, a webapps: link) to a
 // package; or, when it is a catalogue of several apps and names none, to the
-// catalogue.
+// catalogue. A package is from the address given, which may lead to another
+// file for each version.
 func find(ctx context.Context, from, id string) (found, error) {
 	addr, id, err := address(from, id)
 	if err != nil {
@@ -491,7 +515,7 @@ func find(ctx context.Context, from, id string) (found, error) {
 		return found{}, err
 	}
 	if pkg != nil {
-		return found{pkg: pkg, src: &source{From: final, ID: id}, site: siteOf(final)}, nil
+		return found{pkg: pkg, src: &source{From: addr, ID: id}, file: final, site: sites(addr, final)}, nil
 	}
 	var pick *listing
 	for i := range c.Apps {
@@ -523,11 +547,7 @@ func find(ctx context.Context, from, id string) (found, error) {
 			return found{}, fmt.Errorf("the package at %s isn't the one its catalogue lists (its SHA-256 differs)", pick.Package)
 		}
 	}
-	site := siteOf(c.From)
-	if end := siteOf(final); end != site {
-		site += " → " + end
-	}
-	return found{pkg: pkg, src: &source{From: c.From, ID: pick.ID}, site: site}, nil
+	return found{pkg: pkg, src: &source{From: c.From, ID: pick.ID}, site: sites(c.From, final)}, nil
 }
 
 // ------------------------------------------------------------ packages ---
@@ -535,27 +555,6 @@ func find(ctx context.Context, from, id string) (found, error) {
 // packDate is every file's date in a package, so the same folder is always the
 // same package and its SHA-256 in a catalogue holds.
 var packDate = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-
-// pack writes an app's folder as a package: its files in name order, without
-// those whose name begins with a dot.
-func pack(w io.Writer, dir string) error {
-	root, err := confinedRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	_, err = scanPackage(root, w)
-	return err
-}
-
-// packageSum is the SHA-256 of an app's package, in hex.
-func packageSum(dir string) (string, error) {
-	h := sha256.New()
-	if err := pack(h, dir); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
 
 // zipRoot is where a package's app.json is: at its root, or in the one folder
 // at its root (a folder zipped as it is).
@@ -594,26 +593,28 @@ func openPackage(pkg []byte) (*zip.Reader, string, error) {
 	return zr, root, err
 }
 
-// unpackApp puts a package's files in dir, which is empty, and reads its app.json.
-// A file outside its folder fails it; links and files whose name begins with a
-// dot stay behind.
-func unpackApp(pkg []byte, dir string) (AppInfo, error) {
-	zr, prefix, err := openPackage(pkg)
-	if err != nil {
-		return AppInfo{}, err
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return AppInfo{}, err
-	}
-	defer func() { _ = root.Close() }()
+var errTooDeep = errors.New("the app's folders are too deep in each other")
+
+// packed is a file or folder of a package, and its path in the app's folder.
+type packed struct {
+	path string
+	file *zip.File
+}
+
+// contents are the files and folders a package puts in an app's folder. One
+// outside that folder fails the package, and so do more of them, or folders
+// deeper in each other, than an app may have. Links and files whose name
+// begins with a dot stay behind.
+func contents(zr *zip.Reader, prefix string) ([]packed, error) {
 	if len(zr.File) > maxAppEntries {
-		return AppInfo{}, errors.New("too many package files")
+		return nil, errors.New("too many package files")
 	}
+	var out []packed
+	names := map[string]bool{} // the folders that only a file's path names, too
 	remaining := uint64(maxExpanded)
 	for _, f := range zr.File {
 		if f.UncompressedSize64 > remaining {
-			return AppInfo{}, errors.New("package is too large")
+			return nil, errors.New("package is too large")
 		}
 		remaining -= f.UncompressedSize64
 		name, ok := strings.CutPrefix(f.Name, prefix)
@@ -622,26 +623,54 @@ func unpackApp(pkg []byte, dir string) (AppInfo, error) {
 		}
 		clean := strings.TrimSuffix(name, "/")
 		if strings.ContainsAny(name, "\\:") || !fs.ValidPath(clean) {
-			return AppInfo{}, fmt.Errorf("the package's %q is outside its folder", f.Name)
+			return nil, fmt.Errorf("the package's %q is outside its folder", f.Name)
 		}
-		if dotted(clean) {
+		if dotted(clean) || !f.FileInfo().IsDir() && !f.Mode().IsRegular() {
 			continue
 		}
-		if f.FileInfo().IsDir() {
-			if err := root.MkdirAll(clean, 0o755); err != nil {
+		if strings.Count(clean, "/") >= maxAppDepth {
+			return nil, errTooDeep
+		}
+		for p := clean; p != "." && !names[p]; p = path.Dir(p) {
+			names[p] = true
+		}
+		if len(names) > maxAppEntries {
+			return nil, errors.New("too many package files and folders")
+		}
+		out = append(out, packed{path: clean, file: f})
+	}
+	return out, nil
+}
+
+// unpackApp puts a package's files in dir, which is empty, and reads its
+// app.json. It writes nothing of a package it refuses for what it holds.
+func unpackApp(pkg []byte, dir string) (AppInfo, error) {
+	zr, prefix, err := openPackage(pkg)
+	if err != nil {
+		return AppInfo{}, err
+	}
+	all, err := contents(zr, prefix)
+	if err != nil {
+		return AppInfo{}, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return AppInfo{}, err
+	}
+	defer func() { _ = root.Close() }()
+	for _, p := range all {
+		if p.file.FileInfo().IsDir() {
+			if err := root.MkdirAll(p.path, 0o755); err != nil {
 				return AppInfo{}, err
 			}
 			continue
 		}
-		if !f.Mode().IsRegular() {
-			continue
-		}
-		if d := path.Dir(clean); d != "." {
+		if d := path.Dir(p.path); d != "." {
 			if err := root.MkdirAll(d, 0o755); err != nil {
 				return AppInfo{}, err
 			}
 		}
-		if err := unzipFile(root, clean, f); err != nil {
+		if err := unzipFile(root, p.path, p.file); err != nil {
 			return AppInfo{}, err
 		}
 	}
@@ -703,11 +732,7 @@ func versionIn(pkg []byte) (string, error) {
 
 // stage unpacks what was found aside, as an offer.
 func (s *shell) stage(f found) (*offer, error) {
-	base := filepath.Join(s.data, "offers")
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp(base, "offer-")
+	dir, err := aside(s.data)
 	if err != nil {
 		return nil, err
 	}
@@ -729,12 +754,12 @@ func (s *shell) stage(f found) (*offer, error) {
 	if f.src != nil && f.src.ID != "" && f.src.ID != app.ID {
 		return nil, errors.New("the package is for a different app")
 	}
-	fingerprint, err := packageSum(dir)
+	files, err := sumsOf(dir)
 	if err != nil {
 		return nil, err
 	}
 	staged = true
-	of := &offer{fingerprint: fingerprint, ID: rand.Text(), App: app, Site: f.site, Reaches: reaches(app), dir: dir, src: f.src}
+	of := &offer{files: files, ID: rand.Text(), App: app, Site: f.site, Reaches: reaches(app), dir: dir, src: f.src}
 	of.Icon = iconData(dir, app)
 	of.App.Graph, of.App.HTTPS = nil, nil
 	// The replacement decision must describe the exact installation reviewed.
@@ -742,8 +767,9 @@ func (s *shell) stage(f found) (*offer, error) {
 	of.installedAt = s.installedFingerprint(app.ID)
 	if have, ok := s.installed(app.ID); ok {
 		m := metaOf(s.data, app.ID)
-		same := sameSource(m.Source, f.src)
-		locked := m.replaceable(f.src) != nil || m.Maker && !makerUpdate(s.data, app, m)
+		of.src = f.origin(m.Source)
+		same := sameSource(m.Source, of.src)
+		locked := m.replaceable(of.src) != nil || m.Maker && !makerUpdate(s.data, app, m)
 		of.Installed = &installedApp{Name: have.Name, Version: have.Version, Locked: locked, Same: same, Update: same && !locked && (newer(app.Version, have.Version) || m.Maker)}
 	}
 	revMu.Unlock()
@@ -843,7 +869,6 @@ type update struct {
 	App     string `json:"app,omitempty"` // its id in the catalogue it came from
 }
 
-// latest is the version where src is now.
 // looked is what an address answered, for one check of updates: the apps
 // from one catalogue ask it once.
 type looked struct {
@@ -852,6 +877,7 @@ type looked struct {
 	err     error
 }
 
+// latest is the version where src is now.
 func latest(ctx context.Context, src source, seen map[string]looked) (string, error) {
 	l, ok := seen[src.From]
 	if !ok {
@@ -880,6 +906,7 @@ func latest(ctx context.Context, src source, seen map[string]looked) (string, er
 // installed), and adds what its graph declares, as the shell does for its apps
 // as it starts.
 func (s *shell) addApp(folder, where string, fromChat bool) (AppInfo, error) {
+	s.storage.idle()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	have, err := readApp(folder)
@@ -952,7 +979,7 @@ func (o Options) InstallFrom(ctx context.Context, what, id string) (AppInfo, err
 		return AppInfo{}, err
 	}
 	defer func() { _ = lock.Close() }()
-	dir, err := os.MkdirTemp(data, "offer-")
+	dir, err := aside(data)
 	if err != nil {
 		return AppInfo{}, err
 	}
@@ -965,7 +992,7 @@ func (o Options) InstallFrom(ctx context.Context, what, id string) (AppInfo, err
 	if f.src != nil {
 		kind = "catalogue"
 	}
-	return (installation{kind: kind, id: app.ID, origin: f.src, check: check}).install(data, dir)
+	return (installation{kind: kind, id: app.ID, origin: f.origin(metaOf(data, app.ID).Source), check: check}).install(data, dir)
 }
 
 // ------------------------------------------------------------- routes ---
@@ -1071,9 +1098,11 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 			return
 		}
 		defer func() { _ = os.RemoveAll(of.dir) }()
+		putAhead(s.data, of.dir)
+		s.storage.idle()
 		s.edit(w, r, of.App.ID, func() (int, any) {
-			fingerprint, err := packageSum(of.dir)
-			if err != nil || fingerprint != of.fingerprint || of.installedAt == "unavailable" || of.installedAt != s.installedFingerprint(of.App.ID) {
+			files, err := sumsOf(of.dir)
+			if err != nil || !maps.Equal(files, of.files) || of.installedAt == "unavailable" || of.installedAt != s.installedFingerprint(of.App.ID) {
 				return 409, "the app changed, review it again"
 			}
 			if of.Installed != nil && !*body.Keep && !of.Installed.Same && !body.ConfirmReplace {
