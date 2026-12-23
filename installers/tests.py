@@ -220,7 +220,7 @@ echo "$*" >>"{home}/built"
                     built = subprocess.run(["bash", ROOT / "installers/build.sh", "program"], env=env, capture_output=True, text=True, timeout=120)
                     self.assertEqual((built.returncode, (home / "built").exists()), (1, False) if change else (0, True), built.stderr)
                     for field in change:
-                        self.assertIn(f"{field.capitalize()} can't be", built.stderr)
+                        self.assertIn(f"{field} can't be", built.stderr)
 
 
 class PackageTests(unittest.TestCase):

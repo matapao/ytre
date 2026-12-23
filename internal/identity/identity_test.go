@@ -70,13 +70,21 @@ func TestPlainSharesNothingWithWebApps(t *testing.T) {
 }
 
 func TestParseRefuses(t *testing.T) {
+	if fields := reflect.TypeFor[Identity]().NumField(); len(may) != fields {
+		t.Errorf("%d fields, and %d with what they can be", fields, len(may))
+	}
 	plain, err := os.ReadFile("ytre.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for what, change := range map[string][2]string{
-		"a field missing":       {`"name": "ytre",`, ``},
-		"a field unknown":       {`"name": "ytre",`, `"name": "ytre", "domain": "ytre.dev",`},
+		"a field missing":     {`"name": "ytre",`, ``},
+		"a field unknown":     {`"name": "ytre",`, `"name": "ytre", "domain": "ytre.dev",`},
+		"a field twice":       {`"name": "ytre",`, `"name": "ytre", "name": "ytre",`},
+		"no word on the site": {`"site": "",`, ``},
+		"text after it": {`"publisherName": "ytre"
+}`, `"publisherName": "ytre"
+} {}`},
 		"a path as a folder":    {`"folder": "ytre"`, `"folder": "../ytre"`},
 		"a quote in the name":   {`"name": "ytre"`, `"name": "y'tre"`},
 		"capitals in a scheme":  {`"scheme": "ytre"`, `"scheme": "Ytre"`},
