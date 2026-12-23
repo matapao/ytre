@@ -1,7 +1,7 @@
 package operations
 
 // The pages' connections, protocol webapps.operations.v1. Each message is a
-// JSON line of at most 8 KiB, a newline, and a body of at most 1 MiB that
+// JSON line of at most 16 KiB, a newline, and a body of at most 1 MiB that
 // passes through unread: a call's MCP request, its answer, a state event or
 // stream bytes.
 //
@@ -73,7 +73,7 @@ func isHalf(key string, size int) bool {
 const MaxMessage = maxHead + 1 + maxBody + sealSize
 
 const (
-	maxHead        = 8 << 10
+	maxHead        = 16 << 10 // more than the names of MaxOperations take
 	maxBody        = 1 << 20
 	sealSize       = 16        // what sealing adds to a body
 	maxUnacked     = 1024      // numbered messages waiting to be acknowledged

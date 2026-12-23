@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -699,6 +700,24 @@ func TestDeclareAndForget(t *testing.T) {
 	h.pages.Forget("notes")
 	if !holder.gone() || !caller.gone() {
 		t.Fatal("a page of a removed app is still connected")
+	}
+}
+
+// One page can serve every operation an app may declare, whatever their names.
+func TestServeAll(t *testing.T) {
+	h := newHost(t)
+	ops := make([]Operation, MaxOperations)
+	names := make([]string, MaxOperations)
+	for i := range ops {
+		ops[i] = declared(t)[1]
+		names[i] = fmt.Sprintf("%s%03d", strings.Repeat("a", 60), i)
+		ops[i].Name = names[i]
+	}
+	if err := h.pages.Declare("notes", ops); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.open(t, "notes/a").serve(names...); got != strings.Join(names, ",") {
+		t.Fatalf("serving %q", got)
 	}
 }
 

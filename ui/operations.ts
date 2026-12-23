@@ -17,7 +17,7 @@ const PROTOCOL = "webapps.operations.v1";
 /** The MCP revision calls are made in. */
 export const VERSION = "2026-07-28";
 
-const MAX_HEAD = 8 << 10;
+const MAX_HEAD = 16 << 10;
 const MAX_BODY = 1 << 20;
 const SEAL = 16; // what sealing adds
 const CHUNK = 64 << 10; // stream bytes in one message

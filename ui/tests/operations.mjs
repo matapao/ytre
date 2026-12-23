@@ -315,7 +315,7 @@ test("a page serves an operation: input and output are checked, and a key's resu
   });
   const s = await host.next("serve");
   assert.deepEqual(s.h.names, ["add"]);
-  host.deliver({ n: 2, op: "serving", names: ["add"] });
+  host.deliver({ n: 2, op: "serving", names: ["add", ...Array(127).fill("a".repeat(63))] }); // as many as an app may declare
   await serving;
 
   // The request's id goes back as it came, past 2^53 and with spacing.
