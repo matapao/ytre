@@ -69,6 +69,7 @@ type Headless struct {
 type Result struct {
 	OK        bool
 	Text, Err string
+	Private   bool // Err, why the driver can't start, tells which one it is: for the person, no app
 	// Said is the last the program said of itself, where it ended without
 	// saying how the turn did. It names the driver and may hold private
 	// details: it is for the person, in a turn of their own.
@@ -86,7 +87,7 @@ var tooOld = regexp.MustCompile(`(?m)^error: (?:unknown option|unexpected argume
 func (res Result) after(said *lastBytes) Result {
 	res.Said = strings.TrimSpace(strings.ToValidUTF8(string(said.b), ""))
 	if tooOld.MatchString(res.Said) {
-		res.Err, res.lost = "The driver's program is too old for this. Update it.", false
+		res.Err, res.Private, res.lost = "The driver's program is too old for this. Update it.", false, false
 	}
 	return res
 }
@@ -219,7 +220,7 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 		return Result{Err: "Unknown driver"}
 	}
 	if err := h.Driver.Ready(); err != nil {
-		return Result{Err: "The driver can't start: " + err.Error()}
+		return Result{Err: "The driver can't start: " + err.Error(), Private: true}
 	}
 	files, err := os.MkdirTemp(h.Files, "run-")
 	if err != nil {

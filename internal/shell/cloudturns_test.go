@@ -18,6 +18,7 @@ import (
 
 	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/gates"
+	"github.com/matapao/ytre/internal/graph"
 )
 
 // fakeCloud makes a fake Codex the program of the one driver, in the cloud: it
@@ -190,6 +191,18 @@ func TestCloudTurn(t *testing.T) {
 	next(t, ch, "done")
 }
 
+// noCloud checks that an app isn't told of the cloud where its turn failed for
+// want, and that the person reads why in Activity.
+func (r *remoteEnv) noCloud(app string, done map[string]any, want string) {
+	r.t.Helper()
+	_, mine := r.do("GET", "/shell/activity", "", r.as(app, nil))
+	_, all := r.do("GET", "/shell/activity", "", nil)
+	told := fmt.Sprint(done["error"])
+	if done["ok"] == true || !strings.Contains(told, "in Activity in") || strings.Contains(told+mine, "cloud") || strings.Contains(told+mine, want) || !strings.Contains(all, want) {
+		r.t.Errorf("the app was told %v and sees %s; the person sees %s", done, mine, all)
+	}
+}
+
 // An app's turn in the cloud gets its folder as tools. One that needs no tools
 // needs no chat, and nothing of this computer goes along.
 func TestCloudAppTurn(t *testing.T) {
@@ -207,6 +220,13 @@ func TestCloudAppTurn(t *testing.T) {
 		t.Fatalf("%v", done)
 	}
 
+	r.noCloud("demo", next(t, r.startTurn(`{"app":"demo","prompt":"Test","folder":"work"}`), "done").data, "through an AI chat")
+	asking, node := progressTurn(t), askedNode(t)
+	asking.ID, asking.dir, asking.asks = "test", t.TempDir(), make(chan struct{}, 1)
+	asking.spec = turnSpec{App: "demo", driver: r.s.order()[0], Folder: "work"}
+	reply := r.s.turns.askNode(t.Context(), asking, &graph.Origin{App: "demo", Turn: asking.ID}, node, map[string]any{"question": "Test"})
+	r.noCloud("demo", map[string]any{"ok": !reply.IsError, "error": textOf(reply)}, "through an AI chat")
+
 	id, address := r.addAssistant("Chat")
 	cs := r.chat(address)
 	r.letChat(id, true)
@@ -218,6 +238,9 @@ func TestCloudAppTurn(t *testing.T) {
 	if text, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "folder_read", "arguments": map[string]any{"path": "notes/a.txt"}}); bad || text != "Kept" {
 		t.Errorf("read back: %s", text)
 	}
+	if text, bad := call(t, cs, "turn_read", map[string]any{"turn": key, "tool": "folder_list"}); bad || !strings.Contains(text, "a.txt") {
+		t.Errorf("listed: %s", text)
+	}
 	if text, bad := call(t, cs, "turn_call", map[string]any{"turn": key, "tool": "folder_write", "arguments": map[string]any{"path": "b.txt", "text": "No"}}); !bad || !strings.Contains(text, "turn_change") {
 		t.Errorf("overwrote by the tool that doesn't: %s", text)
 	}
@@ -228,7 +251,11 @@ func TestCloudAppTurn(t *testing.T) {
 		t.Errorf("the file: %q", b)
 	}
 	finishCloud(t, out)
-	next(t, ch, "done")
+	for ev := range ch {
+		if text := fmt.Sprint(ev.data["text"]); ev.name == "activity" && text != "Using a tool" && text != "Finished" {
+			t.Errorf("the app hears of its folder: %s", text)
+		}
+	}
 }
 
 // A call that takes long is answered at once, and its result is collected, as
@@ -444,9 +471,7 @@ esac
 	if err := os.WriteFile(filepath.Join(out, "go"), []byte("Not approved.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if done := next(t, ch, "done").data; done["ok"] == true || !strings.Contains(fmt.Sprint(done["error"]), "wasn't started") {
-		t.Fatalf("declined: %v", done)
-	}
+	r.noCloud("demo", next(t, ch, "done").data, "wasn't started in the cloud")
 
 	// A question nobody answers in time goes from Activity.
 	gone, cancel := context.WithCancel(t.Context())

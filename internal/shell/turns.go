@@ -686,7 +686,7 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	}
 	way, stop, err := ts.open(ctx, t, srv, own || len(exposed) > 0 || ts.seesFolder(t), false)
 	if err != nil {
-		ended(false, "", err.Error())
+		ended(false, "", ts.cantStart(t, err.Error()))
 		return
 	}
 	// The person's own turns get tools and nothing said about how to use them: what
@@ -713,6 +713,9 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		run.OnActivity = t.say
 	}
 	res := run.Run(ctx)
+	if res.Private {
+		res.Err = ts.cantStart(t, res.Err)
+	}
 	if spec.choice != nil && res.OK {
 		res.Text, res.OK = spec.choice.answer(res.Text)
 		if !res.OK {
@@ -748,6 +751,17 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		res.Err = strings.TrimSpace(res.Err + "\n" + res.Said)
 	}
 	ended(res.OK, res.Text, res.Err)
+}
+
+// cantStart is why a driver can't start, as whoever asked for the turn may hear
+// it. It can tell which driver it is, and where it works: of an app's turn the
+// person reads it in Activity, among what no app sees.
+func (ts *turns) cantStart(t *turn, why string) string {
+	if t.spec.App == "shell" || t.spec.ownerChat {
+		return why
+	}
+	ts.s.note(activity{Kind: "turn", App: "shell", Text: "A task for " + t.spec.App + " couldn't start: " + why, What: "taskNotStarted", With: []string{t.spec.App, why}})
+	return identity.Say("The driver can't start. The reason is in Activity in {product}.")
 }
 
 // permissionName is permissionFunc as the driver calls it.
@@ -898,8 +912,9 @@ func (ts *turns) askNode(ctx context.Context, t *turn, origin *graph.Origin, n g
 	}
 	way, stop, err := ts.open(ctx, t, ts.server(t, origin, exposed, id), len(exposed) > 0 || ts.seesFolder(t) && !work, true)
 	if err != nil {
-		t.emit("ask", map[string]any{"state": "done", "node": n.ID, "ask": id, "ok": false, "error": err.Error()})
-		return errorResult("%s", err)
+		why := ts.cantStart(t, err.Error())
+		t.emit("ask", map[string]any{"state": "done", "node": n.ID, "ask": id, "ok": false, "error": why})
+		return errorResult("%s", why)
 	}
 	defer ts.s.srv.ForgetTurnResults(id)
 	defer stop()
@@ -921,6 +936,9 @@ func (ts *turns) askNode(ctx context.Context, t *turn, origin *graph.Origin, n g
 	}
 	res := drivers.Headless{Driver: t.spec.driver, Dir: dir, Files: ts.s.runs(), Prompt: question, Instructions: n.Instructions,
 		MCPURL: ts.s.mcpURL(), Token: way.key, StartToken: way.start, Answers: way.answers, PermissionTool: permissionTool, Edits: t.spec.edits(), OnActivity: t.say}.Run(ctx)
+	if res.Private {
+		res.Err = ts.cantStart(t, res.Err)
+	}
 	t.emit("ask", map[string]any{"state": "done", "node": n.ID, "ask": id, "text": res.Text, "ok": res.OK, "error": res.Err})
 	if !res.OK {
 		return errorResult("%s couldn't answer: %s", n.ID, res.Err)

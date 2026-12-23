@@ -100,6 +100,10 @@ func (ts *turns) open(ctx context.Context, t *turn, srv *mcp.Server, needed, ask
 	}
 	c := &cloudTurn{life: life, tools: tools, patience: cloudPatience}
 	c.started = func(_, tool string, _ map[string]any) {
+		switch tool {
+		case "folder_list", "folder_read", "folder_write": // a driver on this computer has tools of its own for it
+			tool = "a tool"
+		}
 		if t.spec.choice == nil {
 			t.say("Using " + tool)
 		}

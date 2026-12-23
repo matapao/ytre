@@ -94,11 +94,11 @@ func (h Headless) runSaved(ctx context.Context, files string) Result {
 }
 
 // failed is a run that was stopped, or whose program did otherwise than asked,
-// having said that of itself.
+// having said that of itself. Why tells where the driver works.
 func failed(ctx context.Context, why string, said *lastBytes) Result {
 	switch ctx.Err() {
 	case nil:
-		return Result{Err: why}.after(said)
+		return Result{Err: why, Private: true}.after(said)
 	case context.Canceled:
 		return Result{Err: "Stopped"}
 	}
