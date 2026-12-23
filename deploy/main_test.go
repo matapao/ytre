@@ -386,7 +386,7 @@ func testLabHub(t *testing.T, wrap string) {
 	host := connect(auth, "host")
 	for _, edge := range []struct {
 		role, inbox, channel string
-		listen               func(*nats.Conn, string) (*transport.Listener, error)
+		listen               func(*nats.Conn, string, int) (*transport.Listener, error)
 	}{
 		{"gateway", "gateway", "tunnel", transport.Listen},
 		{"control-gateway", "control", "control", transport.ListenControl},
@@ -401,7 +401,7 @@ func testLabHub(t *testing.T, wrap string) {
 			}
 			continue
 		}
-		ln, err := edge.listen(host, claim.Name)
+		ln, err := edge.listen(host, claim.Name, 1)
 		check(t, err)
 		gw := service(edge.role, edge.inbox)
 		msg, err := gw.RequestWithContext(ctx, edge.channel+"."+claim.Name+".open", []byte(rand.Text()[:22]))

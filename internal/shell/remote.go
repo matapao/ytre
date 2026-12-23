@@ -214,15 +214,16 @@ type remote struct {
 	wrapped     wrappedRelay
 	s           *shell
 	dir         string
-	confMu      sync.RWMutex // conf and joined: written under it and mu, read under either
-	conf        RemoteConf   // as joined; changed only as the hub switch enrolls
-	joined      bool         // `remote join` ran: the relay may be on
-	reconnect   string       // binds confirmation to this startup's pending hub replacement
-	tls         *tls.Config  // nil: certificates from Let's Encrypt
-	own         *ownRoot     // the shell's own root, for sealed names: nil without
-	directIP    string       // the address apps' direct listeners listen on: "" for all of this computer's
-	directFirst int          // the first port apps' direct listeners are given: 0 for directFirstPort
-	steady      bool         // directly it is reached by its name, wherever its address changes to (setup.go)
+	confMu      sync.RWMutex  // conf and joined: written under it and mu, read under either
+	conf        RemoteConf    // as joined; changed only as the hub switch enrolls
+	joined      bool          // `remote join` ran: the relay may be on
+	reconnect   string        // binds confirmation to this startup's pending hub replacement
+	tls         *tls.Config   // nil: certificates from Let's Encrypt
+	own         *ownRoot      // the shell's own root, for sealed names: nil without
+	directIP    string        // the address apps' direct listeners listen on: "" for all of this computer's
+	directFirst int           // the first port apps' direct listeners are given: 0 for directFirstPort
+	steady      bool          // directly it is reached by its name, wherever its address changes to (setup.go)
+	hubAgain    time.Duration // between two tries at a hub that refuses the shell
 
 	switching sync.Mutex // one change of the relay or the direct listeners at a time
 	ctx       context.Context
@@ -244,7 +245,7 @@ type remote struct {
 	devices     map[string]*Device
 	code        pairCode              // the live one-time code, if any
 	entryTokens map[string]entryToken // entry tokens given and not used yet
-	relayConn                         // the hub's connection, while there is one
+	relayConn                         // the way to the hub, while the relay is on
 	expire      *time.Timer           // at the next device's end: it goes, and the person sees it go
 	conns       map[net.Conn]string   // a device's open connections -> the device
 	live        map[string]int        // device -> its open connections
@@ -386,7 +387,7 @@ func remoteDir(data string) string { return filepath.Join(data, "remote") }
 // openRemote reads what `remote join` wrote, if it ran, and the state since.
 func openRemote(s *shell) (*remote, error) {
 	dir := remoteDir(s.data)
-	rm := &remote{s: s, dir: dir, done: make(chan struct{}), names: map[string]string{}, devices: map[string]*Device{}, entryTokens: map[string]entryToken{},
+	rm := &remote{s: s, dir: dir, hubAgain: 10 * time.Second, done: make(chan struct{}), names: map[string]string{}, devices: map[string]*Device{}, entryTokens: map[string]entryToken{},
 		ports: map[string]int{}, listeners: map[string]*directListener{}, conns: map[net.Conn]string{}, live: map[string]int{}, ring: make(chan struct{}),
 		assistants: map[string]*Assistant{}, aiServers: map[string]*mcp.Server{}}
 	rm.clients = map[string]*oauthClient{}

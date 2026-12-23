@@ -14,6 +14,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -176,10 +177,13 @@ func pairs(fs *flag.FlagSet, flag, usage string, m map[string]string) {
 	})
 }
 
-// gateway serves remote devices on a public address: a fixed name's TLS goes,
-// unread, to the host it routes to; a random name under the zone has its TLS
-// ended here, with the zone's certificate, and goes on as it came to the host
-// the name says, over the hub's subjects. Nothing of a connection is logged.
+// gateway serves remote devices on a public address. With -control it ends the
+// TLS of the names under the connector zone, each of which is made from the key
+// of one shell, and goes on in a second TLS to the shell with that key. Without
+// it, a fixed name's TLS goes, unread, to the host it routes to, and a random
+// name under the zone has its TLS ended here, with the zone's certificate, and
+// goes on as it came to the host the name says. All of it passes over the hub's
+// subjects. Nothing of a connection is logged.
 func gateway(args []string) error {
 	fs := flag.NewFlagSet("gateway", flag.ExitOnError)
 	listen := fs.String("listen", ":443", "the public address devices connect to")
@@ -237,24 +241,37 @@ func gateway(args []string) error {
 	if conf.Control {
 		inbox, name = "_INBOX.control", "control-gateway" // its NATS user is allowed these alone
 	}
-	opts := []nats.Option{nats.UserCredentials(*creds), nats.CustomInboxPrefix(inbox),
-		nats.MaxReconnects(-1), nats.Name(name), nats.RetryOnFailedConnect(true)}
-	if *ca != "" {
-		opts = append(opts, nats.RootCAs(*ca))
+	return atHub(*hub, *ca, []nats.Option{nats.UserCredentials(*creds), nats.CustomInboxPrefix(inbox), nats.Name(name)},
+		func(ctx context.Context, nc *nats.Conn) error {
+			ln, err := reach.Listen(ctx, *listen, 16384, nil)
+			if err != nil {
+				return err
+			}
+			slog.Info("gateway", "listen", *listen)
+			return transport.Gateway(ctx, ln, nc, conf)
+		})
+}
+
+// atHub serves with a connection to the hub until a signal comes. A hub that
+// is away is waited for. A connection that was closed for good is an error,
+// for whatever started the program to start it again.
+func atHub(hub, ca string, opts []nats.Option, serve func(context.Context, *nats.Conn) error) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	opts = append(opts, nats.MaxReconnects(-1), nats.RetryOnFailedConnect(true), nats.ClosedHandler(func(*nats.Conn) { stop() }))
+	if ca != "" {
+		opts = append(opts, nats.RootCAs(ca))
 	}
-	nc, err := transport.ConnectHub(*hub, opts...)
+	nc, err := transport.ConnectHub(hub, opts...)
 	if err != nil {
 		return err
 	}
 	defer nc.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	ln, err := reach.Listen(ctx, *listen, 16384, nil)
-	if err != nil {
-		return err
+	err = serve(ctx, nc)
+	if nc.IsClosed() {
+		return fmt.Errorf("the hub closed the connection: %w", cmp.Or(nc.LastError(), nats.ErrConnectionClosed))
 	}
-	slog.Info("gateway", "listen", *listen)
-	return transport.Gateway(ctx, ln, nc, conf)
+	return err
 }
 
 // enrollService is the hub's enrollment service: each shell turned on with
@@ -286,18 +303,7 @@ func enrollService(args []string) error {
 	if err != nil {
 		return err
 	}
-	opts := []nats.Option{nats.UserCredentials(*creds), nats.MaxReconnects(-1), nats.Name("enroll"), nats.RetryOnFailedConnect(true)}
-	if *ca != "" {
-		opts = append(opts, nats.RootCAs(*ca))
-	}
-	nc, err := transport.ConnectHub(*hub, opts...)
-	if err != nil {
-		return err
-	}
-	defer nc.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return service.Serve(ctx, nc)
+	return atHub(*hub, *ca, []nats.Option{nats.UserCredentials(*creds), nats.Name("enroll")}, service.Serve)
 }
 
 // remoteJoin keeps the hub and this shell's credentials, for remote devices.

@@ -623,7 +623,7 @@ func TestInstallLeavesOutDotted(t *testing.T) {
 // A turn lasts at most 3 hours: then it ends, whatever its driver is doing.
 func TestTurnLife(t *testing.T) {
 	e := newShell(t)
-	out := fakeDriver(t, e)
+	fakeDriver(t, e) // it waits until it is stopped
 	if e.s.turns.life != 3*time.Hour {
 		t.Fatalf("a turn's life: %v", e.s.turns.life)
 	}
@@ -632,21 +632,20 @@ func TestTurnLife(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFile(t, filepath.Join(out, "ready"))
 	ended := make(chan bool, 1)
 	go func() {
 		tr.mu.Lock()
 		for tr.Ended.IsZero() {
 			tr.cond.Wait()
 		}
-		failed := tr.failed
+		failed := tr.failed && tr.Ended.Sub(tr.Started) >= time.Second
 		tr.mu.Unlock()
 		ended <- failed
 	}()
 	select {
 	case failed := <-ended:
 		if !failed {
-			t.Fatal("a turn past its life succeeded")
+			t.Fatal("a turn past its life succeeded, or one ended before it")
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("a turn outlived its life")

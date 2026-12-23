@@ -163,13 +163,13 @@ func TestQuestionCallReceipts(t *testing.T) {
 				synctest.Wait()
 				tr.mu.Lock()
 				call := tr.calls["turn-c1"]
-				pending := len(tr.events) == 1 && tr.events[0].Name == "call"
+				events := slices.Clone(tr.events)
 				tr.mu.Unlock()
-				if !pending || call == nil {
+				if len(events) != 1 || events[0].Name != "call" || call == nil {
 					t.Fatal("missing pending call")
 				}
-				if input, _ := tc.args["input"].(map[string]any); input["command"] != nil && !strings.Contains(string(tr.events[0].Data), `"command":"`+command+`"`) {
-					t.Fatalf("the person is shown %s", tr.events[0].Data)
+				if input, _ := tc.args["input"].(map[string]any); input["command"] != nil && !strings.Contains(string(events[0].Data), `"command":"`+command+`"`) {
+					t.Fatalf("the person is shown %s", events[0].Data)
 				}
 				switch tc.test {
 				case "cancel":

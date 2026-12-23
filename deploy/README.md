@@ -20,7 +20,7 @@ The tool runs on a computer without a network and writes a new folder: the NATS 
 
 With `-wrap`, the control gateway is the hub's one gateway: it gets a client certificate for the hub, and nothing is written for `webapps-gateway.service`. The hub's NATS certificate lasts 364 days and the offline CA 10 years. The tool makes both and renews neither.
 
-**Promises.** Each service gets only its own credentials, and runs as a user of its own. The account's seed is written apart from them, to be kept offline. No service logs the address of who connects: a gateway logs only the address it listens on, and what the NATS server says of one connection is left out of the journal, which needs systemd 253. Only the enrollment settings are public, and those are what an installer carries.
+**Promises.** Each service gets only its own credentials, and runs as a user of its own. The account's seed is written apart from them, to be kept offline. No service logs the address of who connects: a gateway logs only the address it listens on, and what the NATS server says of one connection is left out of the journal, which needs systemd 253. Only the enrollment settings are public, and those are what an installer carries. A gateway or the enrollment service whose connection to the hub is closed for good ends with an error, and systemd starts it again.
 
 **Relies on** [hubconfig](../internal/hubconfig/README.md) for what each role may say and hear.
 

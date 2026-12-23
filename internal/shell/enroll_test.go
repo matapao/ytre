@@ -81,11 +81,18 @@ func TestEnrollmentCoexistence(t *testing.T) {
 	cancel()
 	wrong := *h.channel
 	_, wrong.account = hubKey(t, nkeys.CreateAccount)
+	legacySigner := &EnrollmentSigner{key: h.account}
 	if h.channel.Serve(ctx, h.connect(t, "enroll-service")) == nil ||
 		h.channel.Serve(ctx, h.connect(t, "tap")) == nil ||
 		wrong.Serve(ctx, h.connect(t, "channel-enroll-service")) == nil ||
-		ServeEnroll(ctx, h.connect(t, "channel-enroll-service"), h.account, "") == nil {
+		legacySigner.Serve(ctx, h.connect(t, "channel-enroll-service")) == nil {
 		t.Fatal("accepted service credentials for the wrong signing policy")
+	}
+	// A hub that refuses the service ends it, so whoever runs it hears of it.
+	refused, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := legacySigner.Serve(refused, h.connect(t, "gateway")); !errors.Is(err, nats.ErrPermissionViolation) {
+		t.Fatalf("refused by the hub, the service ended with %v", err)
 	}
 	h.startEnrollment(t, false)
 	h.startEnrollment(t, true)
@@ -182,7 +189,7 @@ func TestConfirmHubReplacement(t *testing.T) {
 	port := rm.listenerFor(deviceHome)
 	state, _ := e.s.remoteView()
 	id, _ := state["reconnect"].(string)
-	if id == "" || state["canJoin"] != true || state["on"] != false || rm.nc != nil || port == 0 {
+	if id == "" || state["canJoin"] != true || state["on"] != false || rm.stop != nil || port == 0 {
 		t.Fatal("the old relay should stay dormant until reconnection")
 	}
 	const route = "/shell/remote"
@@ -274,7 +281,7 @@ func TestEnroll(t *testing.T) {
 	t.Cleanup(svc.Close)
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
-	go func() { _ = ServeEnroll(ctx, svc, account, "") }()
+	go func() { _ = (&EnrollmentSigner{key: account}).Serve(ctx, svc) }()
 	_ = svc.Flush()
 
 	e := newShell(t)
@@ -344,7 +351,7 @@ func TestEnroll(t *testing.T) {
 	if uc.Name != h || uc.Issuer != apub || uc.Subject == upub ||
 		!uc.Sub.Allow.Contains("tunnel."+h+".open") || !uc.Sub.Allow.Contains("tunnel."+h+".*.up") ||
 		!uc.Pub.Allow.Contains("tunnel."+h+".*.down") || len(uc.Pub.Allow) != 2 || len(uc.Sub.Allow) != 4 ||
-		controlAllowed(filepath.Join(remoteDir(e.data), "host.creds"), h) != nil {
+		checkControl(filepath.Join(remoteDir(e.data), "host.creds"), h, "") != nil {
 		t.Fatalf("claims: %+v", uc)
 	}
 	kp, err := jwt.ParseDecoratedNKey(creds)
