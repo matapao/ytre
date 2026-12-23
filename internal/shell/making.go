@@ -171,22 +171,11 @@ func (s *shell) makingRoutes(mux *http.ServeMux) {
 		s.edit(w, r, app.ID, func() (int, any) {
 			revMu.Lock()
 			defer revMu.Unlock()
-			m := metaOf(s.data, app.ID)
-			if m.Maker {
+			if metaOf(s.data, app.ID).Maker {
 				return 409, errMakerLocked
 			}
-			if *body.Locked && !m.Locked {
-				if err := seal(s.data, app.ID); err != nil {
-					return 500, err
-				}
-			}
-			if err := setMeta(s.data, app.ID, func(m *appMeta) { m.Locked = *body.Locked }); err != nil {
+			if err := setLock(s.data, app.ID, *body.Locked); err != nil {
 				return 500, err
-			}
-			if !*body.Locked {
-				if err := unseal(s.data, app.ID); err != nil {
-					return 500, err
-				}
 			}
 			return 200, map[string]any{"locked": *body.Locked}
 		})

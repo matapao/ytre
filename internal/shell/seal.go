@@ -103,6 +103,36 @@ func unseal(data, id string) error {
 	return nil
 }
 
+// setLock locks the app as it is now, or unlocks it. A seal and a lock without
+// each other close the app, so what fails halfway is taken back. revMu is held.
+func setLock(data, id string, locked bool) error {
+	was := metaOf(data, id).Locked
+	set := func(on bool) error {
+		return setMeta(data, id, func(m *appMeta) { m.Locked = on })
+	}
+	if !locked {
+		if err := set(false); err != nil {
+			return err
+		}
+		err := unseal(data, id)
+		if err != nil && was {
+			err = errors.Join(err, set(true))
+		}
+		return err
+	}
+	if was {
+		return nil
+	}
+	if err := seal(data, id); err != nil {
+		return err
+	}
+	err := set(true)
+	if err != nil {
+		err = errors.Join(err, unseal(data, id))
+	}
+	return err
+}
+
 // sealAsMade locks the app just installed as its maker says (editable:
 // false), or, once its maker no longer says so, unlocks it; one the person
 // locked is sealed again as it is now.
