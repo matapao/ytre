@@ -154,12 +154,13 @@ func TestCloudTurn(t *testing.T) {
 	}
 	finishCloud(t, out)
 	var states []string
+	session := ""
 	for ev := range ch {
 		if ev.name == "progress" && ev.data["name"] == "list_apps" {
 			states = append(states, fmt.Sprint(ev.data["state"]))
 		}
 		if ev.name == "done" {
-			if ev.data["ok"] != true || ev.data["text"] != "Finished" || ev.data["session"] != "thread-1" {
+			if session, _ = ev.data["session"].(string); ev.data["ok"] != true || ev.data["text"] != "Finished" || !sessionName.MatchString(session) {
 				t.Fatalf("%v", ev.data)
 			}
 			break
@@ -173,7 +174,7 @@ func TestCloudTurn(t *testing.T) {
 	}
 
 	// It goes on in the same thread, with a key of its own.
-	ch = r.startTurn(`{"app":"shell","prompt":"More","folder":"chat","session":"thread-1"}`)
+	ch = r.startTurn(`{"app":"shell","prompt":"More","folder":"chat","session":"` + session + `"}`)
 	again := cloudKey(t, out)
 	if args := waitFile(t, filepath.Join(out, "args")); again == key || !strings.HasSuffix(args, "resume\nthread-1\n-\n") {
 		t.Errorf("again: %q", args)
@@ -394,14 +395,16 @@ esac
 	if text, bad := call(t, cs, "turn_answer", map[string]any{"turn": key, "text": "Finished"}); bad {
 		t.Fatalf("its answer: %s", text)
 	}
-	if done := next(t, ch, "done").data; done["ok"] != true || done["text"] != "Finished" || done["session"] != "cse_abcDEF123456" {
+	done := next(t, ch, "done").data
+	session, _ := done["session"].(string)
+	if done["ok"] != true || done["text"] != "Finished" || !sessionName.MatchString(session) {
 		t.Fatalf("%v", done)
 	}
 
 	// It goes on in the same conversation, and nothing asks.
 	_ = os.Remove(filepath.Join(out, "prompt"))
 	_ = os.Remove(filepath.Join(out, "mcp.json"))
-	ch = r.startTurn(`{"app":"shell","prompt":"More","folder":"chat","session":"cse_abcDEF123456"}`)
+	ch = r.startTurn(`{"app":"shell","prompt":"More","folder":"chat","session":"` + session + `"}`)
 	key = cloudKey(t, out)
 	if _, bad := call(t, cs, "turn_answer", map[string]any{"turn": key, "text": "Again"}); bad {
 		t.Error("no second answer")

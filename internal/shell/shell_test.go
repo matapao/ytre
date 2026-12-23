@@ -435,8 +435,9 @@ func TestShellTurn(t *testing.T) {
 	ch := make(chan sse, 64)
 	go readEvents(res.Body, ch)
 	turnID, _ := next(t, ch, "turn").data["turn"].(string)
-	if s := next(t, ch, "session"); s.data["session"] != "sess-1" {
-		t.Fatalf("session: %v", s.data)
+	session, _ := next(t, ch, "session").data["session"].(string)
+	if !sessionName.MatchString(session) {
+		t.Fatalf("session: %q", session)
 	}
 	waitFile(t, filepath.Join(out, "ready"))
 	args := waitFile(t, filepath.Join(out, "args"))
@@ -551,7 +552,7 @@ func TestShellTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := next(t, ch, "done")
-	if done.data["ok"] != true || done.data["text"] != "All done" || done.data["session"] != "sess-1" {
+	if done.data["ok"] != true || done.data["text"] != "All done" || done.data["session"] != session {
 		t.Fatalf("done: %v", done.data)
 	}
 	if _, b := e.do("GET", "/shell/turns?app=demo", "", nil); !strings.Contains(b, `"endedAt"`) {

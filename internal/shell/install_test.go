@@ -392,7 +392,7 @@ func TestReplacementRetiresOldOriginAndState(t *testing.T) {
 	e := newShell(t)
 	old := e.as("demo", nil)
 	spec := turnSpec{App: "demo", driver: drivers.Driver{Kind: "codex"}, Folder: "work", Session: "existing"}
-	if !e.s.turns.rememberSession(spec, spec.Session) {
+	if e.s.turns.rememberSession(spec, spec.Session) == "" {
 		t.Fatal("session setup")
 	}
 	pending := e.s.state("demo")
@@ -418,7 +418,7 @@ func TestReplacementRetiresOldOriginAndState(t *testing.T) {
 	if got, page := e.page("demo", ""); got != 200 || page != "new" {
 		t.Fatal("new origin unavailable", got, page)
 	}
-	if e.s.turns.issuer(spec) != "" {
+	if kind, _ := e.s.turns.issuer(spec); kind != "" {
 		t.Fatal("old driver session was inherited")
 	}
 	if e.as("demo", nil)["Authorization"] == old["Authorization"] {
