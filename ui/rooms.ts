@@ -453,6 +453,49 @@ async function homeLink(page: URL, fields: string): Promise<string> {
   return home.origin + "/#webapps.open=" + encodeURIComponent(page.href) + "&" + fields;
 }
 
+// The computer's own name for an app leads no other device to it.
+const onComputer = (host: string): boolean => /\.localhost$/.test(host);
+
+/** Where the person's other devices find this computer's app now, or "". */
+async function reachLink(href: string): Promise<string> {
+  const page = new URL(href, location.href);
+  if (page.origin !== location.origin) throw new RoomsError("invalid", "Open this link from the same app.");
+  const answer = await fetch("/.webapps/reach", { credentials: "omit", redirect: "error", cache: "no-store", mode: "same-origin" });
+  if (!answer.ok) return "";
+  const { app, home } = await answer.json() as { app?: unknown; home?: unknown };
+  if (typeof app !== "string" || !app.startsWith("https://")) return "";
+  const there = new URL(page.pathname + page.search + page.hash, app);
+  if (typeof home !== "string" || !home) return there.href;
+  const fragment = there.hash.slice(1);
+  there.hash = "";
+  return home + "/#webapps.open=" + encodeURIComponent(there.href) + "&webapps.fragment=" + encodeURIComponent(fragment);
+}
+
+/** How often a page on the computer asks whether other devices reach it another way. */
+const REACH = 3000;
+
+/** Offers one of the app's own pages to other devices, as a phone's controls
+ * for a game: show is given the link to put in a code, drawn as the app likes,
+ * now and whenever it changes, and "" while no other device reaches the app.
+ * How they reach it, directly, through the hub or at a public name, is the
+ * shell's matter. The page needs a fragment. What it returns stops it. */
+export function offer(href: string, show: (link: string) => void): () => void {
+  let last: string | undefined;
+  let stopped = false;
+  const look = async (): Promise<void> => {
+    if (last !== undefined && document.hidden) return;
+    const link = await (onComputer(location.hostname) ? reachLink(href) : pageLink(new URL(href, location.href).href)).catch(() => "");
+    if (stopped || link === last) return;
+    show(last = link);
+  };
+  void look();
+  const timer = onComputer(location.hostname) ? setInterval(() => void look(), REACH) : undefined;
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
 /** Route an app's own invitation through the receiving device's Home.
  * Local and public players keep their original URL and join protocol. */
 export async function pageLink(href: string): Promise<string> {

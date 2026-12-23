@@ -14,7 +14,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | The MCP server's endpoints, and what an app's page and an AI chat may use | [mcp.go](mcp.go), [apptools.go](apptools.go), [assistants.go](assistants.go), [authserver.go](authserver.go), [signinpage.go](signinpage.go) |
 | How a driver in the cloud reaches a turn's tools and folder | [cloudturns.go](cloudturns.go), [turnfolder.go](turnfolder.go) |
 | Connectors, sign-in and grants | [connectors.go](connectors.go), [sources.go](sources.go), [registry.go](registry.go), [oauth.go](oauth.go), [resources.go](resources.go), [wires.go](wires.go), [wire_access.go](wire_access.go), [revocations.go](revocations.go) |
-| Other devices | [remote.go](remote.go), [direct.go](direct.go), [directroot.go](directroot.go), [seat.go](seat.go), [keep.go](keep.go), [relay.go](relay.go), [channel.go](channel.go), [control.go](control.go), [wrap.go](wrap.go), [enroll.go](enroll.go), [ownroot.go](ownroot.go) |
+| Other devices | [remote.go](remote.go), [direct.go](direct.go), [reachable.go](reachable.go), [directroot.go](directroot.go), [seat.go](seat.go), [keep.go](keep.go), [relay.go](relay.go), [channel.go](channel.go), [control.go](control.go), [wrap.go](wrap.go), [enroll.go](enroll.go), [ownroot.go](ownroot.go) |
 | A computer that runs nothing else, such as a Raspberry Pi: its setup page, its place, clock and language, and the device that manages it | [setup.go](setup.go), [place.go](place.go), [managing.go](managing.go) |
 | Views, and layouts saved as tiles | [webviews.go](webviews.go), [views.go](views.go) |
 | Live rooms, operations and public pages | [rooms.go](rooms.go), [operations.go](operations.go), [public.go](public.go) |

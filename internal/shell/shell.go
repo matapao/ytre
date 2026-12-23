@@ -817,6 +817,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 		web.SameOriginOnly(w.Header())
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("GET "+web.Reach, s.reachable)
 	mux.HandleFunc("GET "+web.Rooms, s.roomsSocket)
 	mux.HandleFunc("POST "+web.Rooms, s.roomsSocket)
 	mux.HandleFunc("GET "+web.Wires, s.wireSocket)

@@ -1061,7 +1061,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		if via.proof != "" {
 			target = rm.wrapped.fragment(rm.conn, url.Values{"p": {p}, "o": {via.origin}, "b": {hashOf(d.ID + "\x00" + origin)}})
 		} else {
-			target = web.Enter + "?pass=" + p
+			target = withPage(web.Enter+"?pass="+p, appPage(app, r.URL.Query().Get("page")))
 		}
 	}
 	rm.mu.Unlock()
@@ -1155,7 +1155,8 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 		http.Redirect(w, r, web.Keeping, http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, web.Launch, http.StatusSeeOther)
+	// Launch checks that the cookie came back, whichever page is next.
+	http.Redirect(w, r, withPage(web.Launch, appPage(app, r.URL.Query().Get("page"))), http.StatusSeeOther)
 }
 
 // homeOf is the device's home's address, the way via reached this computer,
@@ -1236,6 +1237,8 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		again := home + web.Open + app
 		if r.URL.Path == web.Keeping {
 			again += "?keep"
+		} else if via.proof == "" {
+			again = withPage(again, appPage(app, r.URL.Path)) // the browser keeps its fragment
 		}
 		if home == "" || r.Method != http.MethodGet || r.Header.Get("Authorization") != "" || r.Header.Get("Upgrade") != "" {
 			devicePage(w, http.StatusUnauthorized, pageWords(r).scan, "", "")
@@ -1266,6 +1269,12 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		l, _ := rm.s.keptFiles(app)
 		return l
 	}) {
+		return
+	}
+	if page := appPage(app, r.URL.Query().Get("page")); page != "" && r.URL.Path == web.Launch {
+		//nolint:gosec // G710: appPage only passes a path under this app at its own address
+		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
+		http.Redirect(w, r, (&url.URL{Path: page}).EscapedPath(), http.StatusFound)
 		return
 	}
 	if r.URL.Path == "/" || r.URL.Path == web.Launch {
