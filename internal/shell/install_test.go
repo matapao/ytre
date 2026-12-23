@@ -1015,8 +1015,8 @@ func TestBusyAppRetainsWorkingFolderOnRestore(t *testing.T) {
 	e.s.turns.mu.Lock()
 	e.s.turns.byID["busy"] = &turn{spec: turnSpec{App: "demo", Folder: "work"}}
 	e.s.turns.mu.Unlock()
-	if r, _ := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"version"}`, asJSON); r.StatusCode != 409 {
-		t.Fatal("restore admitted for busy app", r.StatusCode)
+	if r, _ := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"version"}`, asJSON); r.StatusCode != 423 {
+		t.Fatal("bringing back an app that a turn works in", r.StatusCode)
 	}
 }
 func TestBackupRequiresRestorableIdentity(t *testing.T) {

@@ -30,7 +30,7 @@ func (s *shell) restoreBackup(review bool) http.HandlerFunc {
 			if !review && body.Copy == "" {
 				access := s.appAccess(app.ID)
 				if s.turns.inUseLocked(app.ID) || !access.TryLock() {
-					return http.StatusConflict, errBusy
+					return http.StatusLocked, errBusy
 				}
 				defer access.Unlock()
 			}
