@@ -1,12 +1,12 @@
 // The network of a computer that runs ytre and nothing else (setup.go), for the person: on its own screen the first
 // time, and in the settings. Any other computer's network is its system's to set.
-import { api, errorStatus } from "./api.js";
+import { api, errorStatus, soon } from "./api.js";
 import { byId as $, h } from "./dom.js";
 import { qrImage } from "./qr.js";
 import { heading, networkForm, problem, refused, zone } from "./setup.js";
 import { product, w } from "./words.js";
 const path = "/shell/setup";
-const read = async () => (await api(path + "?zone=" + encodeURIComponent(zone())));
+const read = async () => (await api(path + "?zone=" + encodeURIComponent(zone()), { signal: soon() }));
 const send = (choice) => api(path, { method: "PUT", body: choice });
 /** The computer's network, or null where the system has it. */
 export async function hostSetup() {

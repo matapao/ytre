@@ -155,13 +155,14 @@ class ApiError extends Error {
         this.status = status;
     }
 }
-/** What the network gives. A browser tells in words of its own that it gave nothing. */
+/** What the network gives. A browser tells in words of its own that it gave nothing, or not in time. */
 async function answered(answer) {
     try {
         return await answer;
     }
     catch (err) {
-        throw err instanceof TypeError ? new ApiError(0, w("noContact")) : err;
+        const none = err instanceof TypeError || (err instanceof DOMException && err.name === "TimeoutError");
+        throw none ? new ApiError(0, w("noContact")) : err;
     }
 }
 /** The HTTP status of an ApiError, 0 for anything else thrown. */
@@ -236,6 +237,9 @@ async function failure(res, told = {}) {
     const words = told[res.status];
     return new ApiError(res.status, words ?? (said || (res.status + " " + res.statusText).trim()), { cause: words && said });
 }
+/** The limit of what is read again and again: an answer that never comes must not keep the next from being asked for.
+ *  A browser without such limits (iOS 15) waits. */
+export const soon = () => AbortSignal.timeout?.(30_000);
 /** One authenticated request path for JSON, event streams and packages. */
 export async function apiResponse(path, { method = "GET", body, signal, installation, accept, told } = {}) {
     const headers = { Authorization: "Bearer " + token() };

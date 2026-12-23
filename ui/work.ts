@@ -1,6 +1,6 @@
 // The owner's right-hand panel. Its overview contains routing metadata. Each attached
 // app has its own conversation, a closed list of operations and a separate message port.
-import { api, isRecord, listIn, profileKey, stream, text } from "./api.js";
+import { api, isRecord, listIn, profileKey, soon, stream, text } from "./api.js";
 import { connect, definitions, ready, reviewable, validInput, type Action, type Arguments } from "./actions.js";
 import { Conversation, conversationDom, emptyConversation, type PageFunction } from "./chat.js";
 import { byId as $, cardApp, h, icon, nameSaysId, refreshTimes, timeEl } from "./dom.js";
@@ -405,6 +405,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
     syncLauncher();
     if (!drawer.open || polling || stopped()) return;
     const request = polling = new AbortController();
+    soon()?.addEventListener("abort", () => request.abort());
     try {
       const got = await api("/shell/turns", { signal: request.signal });
       if (request.signal.aborted || !drawer.open || stopped()) return;

@@ -128,6 +128,7 @@ let siteAway = false;
 let kept; // what the shell says of the folder an app is kept in
 let programs = {};
 let listAway = role === "desktop"; // the computer doesn't answer yet
+let listLost = false; // nor does anything say so
 let views = [];
 const requests = [];
 const body = (path, method = "POST") => requests.find((r) => r.path === path && r.method === method)?.body;
@@ -154,8 +155,8 @@ const older = Promise.withResolvers();
 const inFiveMinutes = () => new Date(Date.now() + 300000).toISOString();
 let reaches = ["fixture.invalid"];
 const storagePath = "/shell/apps/a/storage";
-window.fetch = async (path, { method, body, headers } = {}) => {
-  requests.push({ path, method, headers, body: typeof body === "string" ? JSON.parse(body) : body });
+window.fetch = async (path, { method, body, headers, signal } = {}) => {
+  requests.push({ path, method, headers, signal, body: typeof body === "string" ? JSON.parse(body) : body });
   if (seat && method === "HEAD") {
     check(!headers?.Authorization && path.startsWith(location.origin + "/"), "unsafe app connection check");
     if (offlineApp) throw new TypeError("connection failed");
@@ -188,7 +189,9 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       return new Response(null, { status: 204, headers: { "X-WebApps-Profile": profile } });
     case "/shell/webviews": return json({ views: [] });
     case "/shell/apps":
-    case "/shell/apps?status": return listAway ? json({ error: "starting" }, 503) : json(seat ? { apps, edit, page: pageBuild } : { apps, parts, page: pageBuild });
+    case "/shell/apps?status":
+      if (listLost) return new Promise((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason)));
+      return listAway ? json({ error: "starting" }, 503) : json(seat ? { apps, edit, page: pageBuild } : { apps, parts, page: pageBuild });
     case "/shell/parts": {
       if (refusing) return json({ error: refusing }, 409);
       if (missing) return json({ error: "Codex wasn't found on this computer" }, 404);
@@ -2366,6 +2369,21 @@ async function lateList() {
   listAway = false;
   poll();
   await until(() => !shows("#apps-error"), "the error stayed after the list was read");
+
+  // An answer that never comes is given up, and the list is asked for again.
+  const lists = () => requests.filter((r) => r.path === "/shell/apps?status").length;
+  const { timeout } = AbortSignal;
+  const limits = [];
+  AbortSignal.timeout = () => { limits.push(new AbortController()); return limits.at(-1).signal; };
+  listLost = true;
+  await until(() => { poll(); return limits.length; }, "the list was read without a limit");
+  const asked = lists();
+  poll();
+  check(lists() === asked, "the list was asked for twice at once");
+  listLost = false;
+  for (const limit of limits) limit.abort(new DOMException("too late", "TimeoutError"));
+  await until(() => { poll(); return lists() > asked; }, "an answer that never came kept the list from being asked for again");
+  AbortSignal.timeout = timeout;
 }
 
 /** The shell updated while this window is open: a window that loaded again by itself would end the test. */
@@ -2610,6 +2628,11 @@ async function exercise() {
     await keptPlace();
   }
   await updatedShell();
+  // What is read again and again has a limit, where the browser has them.
+  for (const path of ["/shell/apps?status", ...(seat ? ["/shell/serving"] : ["/boxes", "/shell/activity"])]) {
+    const reads = requests.filter((r) => r.path === path);
+    check(reads.length && reads.every((r) => !AbortSignal.timeout || r.signal), path + " was read without a limit, or never");
+  }
   await menus();
   await resize();
   await layoutOrReplacement();

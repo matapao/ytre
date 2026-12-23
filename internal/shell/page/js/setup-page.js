@@ -1,6 +1,6 @@
 // The setup page (setup.html), at the computer's plain address: the network is chosen here, and then the first device
 // that shows it has the password gets its link. Nothing is sent as it is typed (seal.ts).
-import { fromBase64, isRecord, text } from "./api.js";
+import { fromBase64, isRecord, soon, text } from "./api.js";
 import { byId as $, download, h } from "./dom.js";
 import { seal } from "./seal.js";
 import { afterwards, heading, networkForm, now, problem, refused, zone } from "./setup.js";
@@ -10,7 +10,7 @@ let shown = "";
 let linked = false;
 let key = ""; // the computer's, which it makes anew as it starts
 async function state() {
-    const res = await fetch("/setup/state?zone=" + encodeURIComponent(zone()), { cache: "no-store" });
+    const res = await fetch("/setup/state?zone=" + encodeURIComponent(zone()), { cache: "no-store", signal: soon() ?? null });
     if (!res.ok)
         throw new Error(String(res.status));
     const s = (await res.json());

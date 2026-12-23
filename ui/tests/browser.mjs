@@ -82,6 +82,7 @@ test("no contact is told in the page's words, whatever the browser or a gateway 
   await assert.rejects(api("/local"), { message: "no driver is on" });
   fetch.mock.mockImplementation(async (_path, { signal }) => { throw signal.reason; });
   await assert.rejects(api("/local", { signal: AbortSignal.abort() }), { name: "AbortError" });
+  await assert.rejects(api("/local", { signal: AbortSignal.abort(new DOMException("signal timed out", "TimeoutError")) }), refused);
 });
 
 class Socket {

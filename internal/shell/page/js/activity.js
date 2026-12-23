@@ -1,5 +1,5 @@
 // The activity in Settings, the latest of it on the first page, refreshed only while either is visible.
-import { api, errorMessage, errorStatus, listIn } from "./api.js";
+import { api, errorMessage, errorStatus, listIn, soon } from "./api.js";
 import { byId as $, h, refreshTimes, timeEl, timestamp } from "./dom.js";
 import { isWord, w } from "./words.js";
 const KIND_LABEL = { turn: w("kindTurn"), decision: w("kindDecision"), app: w("kindApp") };
@@ -29,7 +29,7 @@ export function setupActivity(active) {
             return;
         busy = true;
         try {
-            const got = await api("/shell/activity");
+            const got = await api("/shell/activity", { signal: soon() });
             if (!visible())
                 return;
             renderActivity(listIn(got, "items"));

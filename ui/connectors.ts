@@ -4,7 +4,7 @@
 // simplest of their connectors, an address with no key (sources.ts), and have a list of their own.
 
 import { w } from "./words.js";
-import { api, errorMessage, installationsOf, isRecord, listIn, text } from "./api.js";
+import { api, errorMessage, installationsOf, isRecord, listIn, soon, text } from "./api.js";
 import { h, grantButtons, hostOf, reconcile, type AppIdentity } from "./dom.js";
 import { addSource, sourceFields } from "./sources.js";
 
@@ -114,7 +114,7 @@ function connectorsPage(root: HTMLElement): () => Promise<void> {
     const mine = ++request;
     clearTimeout(timer);
     try {
-      const got = await api("/shell/connectors").catch((err: unknown) => { if (mine === request) throw err; });
+      const got = await api("/shell/connectors", { signal: soon() }).catch((err: unknown) => { if (mine === request) throw err; });
       if (mine !== request || !asked && body.querySelector(".conn-row .conn-key:not([hidden])")) return;
       const now = JSON.stringify(got);
       if (now === shown) return;

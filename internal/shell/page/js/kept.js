@@ -30,7 +30,9 @@ async function look() {
     if (open || document.hidden)
         return;
     try {
-        const res = await fetch("/shell/seat", { cache: "no-store", credentials: "same-origin", redirect: "error" });
+        const res = await fetch("/shell/seat", {
+            cache: "no-store", credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout?.(10_000), // it is asked again after 15
+        });
         if ((res.status < 502 || res.status > 504) && !open)
             location.reload();
     }

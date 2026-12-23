@@ -9,7 +9,7 @@ import { openLocalBrowser, setupBrowsers } from "./browser.js";
 import { nameChosen, setupInstall } from "./install.js";
 import { isKept, keepUp } from "./keep.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
-import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
+import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, soon, askPeers, answerPeers } from "./api.js";
 import { appLabel, byId as $, cardApp, h, holdPlace, icon } from "./dom.js";
 import { icons } from "./icons.js";
 import * as menu from "./menu.js";
@@ -456,7 +456,7 @@ async function pollStatus() {
         statusBusy = true;
         try {
             const before = apps;
-            const got = await api("/shell/apps?status");
+            const got = await api("/shell/apps?status", { signal: soon() });
             const now = indexApps(listIn(got, "apps"));
             pageChanged(got);
             if (before === apps) {
@@ -938,11 +938,12 @@ function pageChanged(got) {
 let loading = 0;
 async function loadApps() {
     const request = ++loading;
+    const signal = soon();
     try {
         const [got, views, docs] = await Promise.all([
-            api(publicMode ? "/shell/public" : "/shell/apps"),
-            publicMode ? null : api("/shell/views").catch(() => null),
-            canEdit() ? api(endpoint).catch(() => null) : null,
+            api(publicMode ? "/shell/public" : "/shell/apps", { signal }),
+            publicMode ? null : api("/shell/views", { signal }).catch(() => null),
+            canEdit() ? api(endpoint, { signal }).catch(() => null) : null,
         ]);
         if (request !== loading)
             return;
@@ -1295,7 +1296,7 @@ function holdServed() {
             slots.delete(id);
         },
     }, async () => {
-        const got = await api("/shell/serving");
+        const got = await api("/shell/serving", { signal: soon() });
         return { serve: strings(got, "serve"), serving: strings(got, "serving") };
     });
 }
