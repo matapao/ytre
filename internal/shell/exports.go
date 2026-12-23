@@ -216,9 +216,9 @@ func (s *shell) preparePackage(app AppInfo) (io.ReadSeeker, string, func(), erro
 }
 
 func exportError(w http.ResponseWriter, err error) {
+	code, reason := http.StatusConflict, "package unavailable"
 	if errors.Is(err, errPackageBusy) {
-		http.Error(w, "try again later", http.StatusServiceUnavailable)
-		return
+		code, reason = http.StatusServiceUnavailable, "try again later"
 	}
-	http.Error(w, "package unavailable", http.StatusConflict)
+	writeJSON(w, code, map[string]any{"error": reason})
 }

@@ -317,5 +317,6 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
 export async function sharePackage(id: string): Promise<void> {
   const res = await apiResponse("/shell/apps/" + encodeURIComponent(id) + "/package");
   const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? id + ".webapp";
-  download(await res.blob(), name);
+  // The computer may go while it is sent.
+  download(await res.blob().catch(() => { throw new Error(w("noContact")); }), name);
 }

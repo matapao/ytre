@@ -220,6 +220,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       { at: "2026-01-02", kind: "turn", text: "second" },
     ] });
     case "/shell/apps/b/lock": return replaced ? json({ error: "the app was replaced, reload it" }, 409) : json(working, 423);
+    case "/shell/apps/b/package": return new Response(new ReadableStream({ pull(c) { c.error(new TypeError("network error")); } })); // cut off
     case storagePath: if (method === "PUT" && JSON.parse(body).folder === "/gone") return json({ error: "there's no folder at /gone" }, 400);
       if (method === "PUT" && JSON.parse(body).folder === "/busy") return json(working, 423);
       return json({ folder: "/current", last: kept, kept: [
@@ -2092,6 +2093,8 @@ async function creatorSplit() {
   query('.editor-actions [aria-pressed]').click();
   await until(() => !query(".editor-head .error-line").hidden, "a lock refused again went unseen");
   check(query(".editor-head .error-line").textContent === w("lockError") + "the app was replaced, reload it", "an app that was replaced is told as worked on: " + query(".editor-head .error-line").textContent);
+  query(`.editor-actions [aria-label="${w("share")}"]`).click();
+  await until(() => query(".editor-head .error-line").textContent === w("noContact"), "wrong words for a package that was cut off");
   apps = installed;
   location.hash = "";
   await until(() => !query("#home").hidden && query('#app-grid [data-app="a"]'), "apps not restored after Creator");
