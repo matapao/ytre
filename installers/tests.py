@@ -247,6 +247,18 @@ class PackageTests(unittest.TestCase):
             made, data = self.make("", version)
             self.assertTrue(made.returncode and not data, version)
 
+    @unittest.skipIf(os.name == "nt", "POSIX build script")
+    def test_a_version_the_store_refuses_is_said_before_anything_is_compiled(self):
+        with TemporaryDirectory() as tmp:
+            for name in ("go", "sips"):
+                Path(tmp, name).write_text('#!/bin/sh\necho "$0 $*" >>"$TMPDIR/log"\n')
+                Path(tmp, name).chmod(0o700)
+            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", TMPDIR=tmp, SRC=tmp, DIST=f"{tmp}/out")
+            built = subprocess.run(["bash", ROOT / "installers/build.sh", "msix"], env=env, capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(built.returncode, 0)
+            self.assertIn("three parts", built.stderr)
+            self.assertNotIn("go build", Path(tmp, "log").read_text())
+
 
 @unittest.skipIf(os.name == "nt", "POSIX script")
 class CardTests(unittest.TestCase):

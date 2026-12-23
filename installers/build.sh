@@ -16,7 +16,8 @@
 #   installers/build.sh                    all three
 #   installers/build.sh macos linux        only those
 #   installers/build.sh program            the program alone, for GOOS and GOARCH or this computer: a server's
-#   installers/build.sh msix               the Windows packages, unsigned: the Microsoft Store signs what it distributes
+#   installers/build.sh msix               the Windows packages, unsigned: the Microsoft Store signs what it distributes.
+#                                          It needs VERSION, of three parts and the first not 0
 #   installers/build.sh raspberrypi        the card of a 64-bit Raspberry Pi (Docker on an arm64 computer)
 #   installers/build.sh icons              icon.ico and the PNG icons into ICONS, from its icon.svg (macOS)
 # Environment:
@@ -305,6 +306,7 @@ build_windows() {
 build_msix() {
 	local arch goarch out
 	[ -z "$APP" ] || { echo "The Windows package carries no app" >&2; exit 2; }
+	python3 -I "$HERE/msix/pack.py" "$VERSION"
 	for arch in x64 arm64; do
 		goarch=$([ "$arch" = x64 ] && echo amd64 || echo arm64)
 		say "Windows $arch: the package of $NAME"
