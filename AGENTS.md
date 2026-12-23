@@ -33,9 +33,9 @@ git diff --exit-code -- internal/shell/page/js internal/channel/mlkem.js
 - Never test on the owner's profile or port 8099. Stop the test server when finished.
 - For workflows, also run `actionlint && zizmor --persona=auditor .github/workflows`. Pin actions by full commit. Give
   each job minimum permissions and a time limit. Keep Mac builds out of CI.
-- For installers, run `installers/build.sh windows linux`, plain and with `DISTRIBUTION=distributions/webapps.sh`, and
-  `installers/smoke.sh` on the program each one installs. For `installers/msix`, run the Windows package workflow.
-  [Making a release](guides/making-a-release.md) has the rest.
+- For installers, run `python3 -B installers/tests.py`, `installers/build.sh windows linux`, plain and with
+  `DISTRIBUTION=distributions/webapps.sh`, and `installers/smoke.sh` on the program each one installs. For
+  `installers/msix`, run the Windows package workflow. [Making a release](guides/making-a-release.md) has the rest.
 
 ```sh
 work=$(mktemp -d)
