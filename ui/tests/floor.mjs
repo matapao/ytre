@@ -25,6 +25,7 @@ const SCRIPT = {
   "a class's static block": /^\s*static \{/m,
   "Ed25519 or X25519": /\bX?(Ed)?25519\b/,
   "a time limit without ?.": /AbortSignal\.(timeout|any)\(/,
+  "how many a link's values are": /\b(\w+) = new URLSearchParams\([^]*?\b\1\.size\b/,
 };
 const STYLE = {
   "color-mix()": /color-mix\(/,

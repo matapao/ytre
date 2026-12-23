@@ -2,7 +2,7 @@
 // with this page in place of the home's own, and it asks for the computer now and then, to go back to that.
 
 import { byId as $, h, icon } from "./dom.js";
-import { APP_ALLOW, tileFor } from "./home.js";
+import { appFrame, tileFor } from "./home.js";
 import { icons } from "./icons.js";
 import { kept } from "./keeping.js";
 import { viewOf } from "./layout.js";
@@ -29,8 +29,7 @@ function route(): void {
   $("kept-name").textContent = app?.name ?? "";
   $("kept-app").querySelector("iframe")?.remove();
   if (app) {
-    $("kept-app").append(h("iframe", { class: "app-frame", title: app.name, src: app.page,
-      allow: APP_ALLOW }));
+    $("kept-app").append(appFrame(app.name, { src: app.page }));
   } else void look();
 }
 
