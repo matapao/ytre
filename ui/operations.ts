@@ -858,10 +858,8 @@ export interface StateEvent {
   [attribute: string]: unknown;
 }
 
-interface Pending {
-  known: Known;
-  resolve: (v: unknown) => void;
-  reject: (e: unknown) => void;
+interface Pending extends Waiting<unknown> {
+  known?: Known; // once the call is made
   credit?: Credit; // the input stream's
   output?: Incoming;
   done?: Promise<void>; // the output's consumer
@@ -883,7 +881,7 @@ let token = typeof location === "undefined" ? "" : new URLSearchParams(location.
 let WS: WebSocketClass | undefined;
 let current: Link | null = null;
 let tools: Map<string, Known> | null = null;
-let declared = waiting();
+let declared = waiting<void>();
 const handlers = new Map<string, Handler>();
 const calls = new Map<string, Pending>();
 const runs = new Map<string, Run>();
@@ -895,10 +893,16 @@ let serving: ((names: string[]) => void)[] = [];
 let servePending = false;
 let seq = 0;
 
-// waiting is the declared list to come, or the reason it won't.
-function waiting(): { promise: Promise<void>; resolve: () => void; reject: (e: Error) => void } {
-  let resolve = () => {}, reject: (e: Error) => void = () => {};
-  const promise = new Promise<void>((y, n) => { resolve = y; reject = n; });
+/** What is to come, or the reason it won't. */
+interface Waiting<T> {
+  promise: Promise<T>;
+  resolve: (v: T) => void;
+  reject: (e: Error) => void;
+}
+
+function waiting<T>(): Waiting<T> {
+  let resolve: (v: T) => void = () => {}, reject: (e: Error) => void = () => {};
+  const promise = new Promise<T>((y, n) => { resolve = y; reject = n; });
   promise.catch(() => {});
   return { promise, resolve, reject };
 }
@@ -943,6 +947,17 @@ function giveUp(id: string, why: Error): void {
   p.reject(why);
 }
 
+/** Gives up a call the host may have under way. */
+function cancel(id: string, why: Error): void {
+  const made = calls.get(id)?.known;
+  giveUp(id, why);
+  try {
+    if (made) current?.send({ op: "cancel", id });
+  } catch {
+    // Gone with the connection.
+  }
+}
+
 /** Ends a call this page carries out: its handler hears it on the signal, and on the streams it reads and writes. */
 function drop(id: string, why: OperationError): void {
   const r = runs.get(id);
@@ -954,13 +969,13 @@ function drop(id: string, why: OperationError): void {
 }
 
 function stopped(e: OperationError): void {
-  for (const id of [...calls.keys()]) giveUp(id, e);
+  for (const id of calls.keys()) giveUp(id, e);
   for (const id of [...runs.keys()]) drop(id, e);
   for (const f of serving) f([]);
   serving = [];
   tools = null;
   declared.reject(e);
-  declared = waiting();
+  declared = waiting<void>();
 }
 
 // started: a connection is open. A new session knows nothing of the old
@@ -969,7 +984,7 @@ function stopped(e: OperationError): void {
 function started(fresh: boolean): void {
   if (!fresh) return;
   const lost = fail("lost", "The connection was lost: whether the call was carried out is unknown.");
-  for (const id of [...calls.keys()]) giveUp(id, lost);
+  for (const [id, p] of calls) if (p.known) giveUp(id, lost);
   for (const id of [...runs.keys()]) drop(id, lost);
   if (handlers.size) sendServe();
   if (following) current?.send({ op: "follow" });
@@ -1057,7 +1072,8 @@ function settle(h: Head, body: Uint8Array): void {
   const id = h.id ?? "";
   if (h.op === "failed") return giveUp(id, fail(h.code ?? "failed", h.text ?? "The call failed."));
   const p = calls.get(id);
-  if (!p) return;
+  if (!p?.known) return;
+  const { output } = p.known;
   calls.delete(id);
   p.credit?.fail();
   p.output?.end();
@@ -1077,7 +1093,7 @@ function settle(h: Head, body: Uint8Array): void {
       const first = Array.isArray(result.content) ? result.content[0] : undefined;
       throw fail("failed", isObject(first) && typeof first.text === "string" ? first.text : "The operation failed.");
     }
-    const why = check(p.known.output, result.structuredContent);
+    const why = check(output, result.structuredContent);
     if (why) throw fail("invalid", `The result doesn't match its schema: ${why}`);
     return result.structuredContent;
   };
@@ -1106,32 +1122,29 @@ export async function list(): Promise<Tool[]> {
  * is its structured result. An operation that changes something gets an
  * idempotency key when args has none, so calling again is safe. */
 export async function call(name: string, args: Record<string, unknown> = {}, o: CallOptions = {}): Promise<unknown> {
-  const k = await known(name);
-  if (!isObject(args)) throw fail("invalid", "The arguments are an object.");
-  if (k.keyed && !has(args, KEY)) args = { ...args, [KEY]: randomKey() };
-  const text = JSON.stringify(args);
-  const why = check(k.input, JSON.parse(text));
-  if (why) throw fail("invalid", why);
-  if (o.signal?.aborted) throw fail("cancelled", "The call was cancelled.");
-  if (calls.size >= MAX_CALLS) throw fail("busy", "Too many calls are open.");
-  const id = "p" + (++seq).toString(36);
-  const body = encoder.encode(`{"jsonrpc":"2.0","id":${seq},"method":"tools/call","params":{"name":${JSON.stringify(k.tool.name)},` +
-    `"arguments":${text},"_meta":{"io.modelcontextprotocol/protocolVersion":"${VERSION}","io.modelcontextprotocol/clientCapabilities":{}}}}`);
-  if (body.length > MAX_BODY) throw fail("invalid", "The arguments are too large.");
-  const streams: string[] = [];
-  if (o.input) streams.push("in");
-  if (o.output) streams.push("out");
+  const n = ++seq, id = "p" + n.toString(36), p: Pending = waiting<unknown>();
   const deadline = o.timeout === undefined ? undefined : Math.max(1, Math.min(3600_000, Math.round(o.timeout)));
-  let kem: Pair | undefined, mine: Half | undefined;
-  if (subtle) {
-    kem = await pair();
-    mine = await half(kem.key);
-  }
-  if (o.signal?.aborted) throw fail("cancelled", "The call was cancelled.");
-  const l = link();
-  const over = new AbortController(); // the caller's signal may outlive many calls
-  return new Promise((resolve, reject) => {
-    const p: Pending = { known: k, resolve, reject };
+  const make = async () => {
+    const k = await known(name);
+    if (!isObject(args)) throw fail("invalid", "The arguments are an object.");
+    if (k.keyed && !has(args, KEY)) args = { ...args, [KEY]: randomKey() };
+    const text = JSON.stringify(args);
+    const why = check(k.input, JSON.parse(text));
+    if (why) throw fail("invalid", why);
+    if ([...calls.values()].filter(c => c.known).length >= MAX_CALLS) throw fail("busy", "Too many calls are open.");
+    const body = encoder.encode(`{"jsonrpc":"2.0","id":${n},"method":"tools/call","params":{"name":${JSON.stringify(k.tool.name)},` +
+      `"arguments":${text},"_meta":{"io.modelcontextprotocol/protocolVersion":"${VERSION}","io.modelcontextprotocol/clientCapabilities":{}}}}`);
+    if (body.length > MAX_BODY) throw fail("invalid", "The arguments are too large.");
+    const streams: string[] = [];
+    if (o.input) streams.push("in");
+    if (o.output) streams.push("out");
+    let kem: Pair | undefined, mine: Half | undefined;
+    if (subtle) {
+      kem = await pair();
+      mine = await half(kem.key);
+    }
+    if (!calls.has(id)) return; // over by now
+    p.known = k;
     if (o.input) p.credit = new Credit();
     if (o.output) p.output = new Incoming(read => { if (calls.has(id)) current?.send({ op: "read", id, stream: "out", bytes: read }); });
     // The streams begin once it is known what seals them, if anything does.
@@ -1146,17 +1159,6 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
         pump(id, "in", p.credit, by ? by.in.records(input) : input).catch((e: Error) => giveUp(id, e));
       }
     };
-    calls.set(id, p);
-    const cancel = () => {
-      if (!calls.has(id)) return;
-      giveUp(id, fail("cancelled", "The call was cancelled."));
-      try {
-        current?.send({ op: "cancel", id });
-      } catch {
-        // Gone with the connection.
-      }
-    };
-    o.signal?.addEventListener("abort", cancel, { signal: over.signal });
     if (mine && kem) {
       const { own, key: sent } = mine, { open } = kem;
       p.taken = async key => {
@@ -1167,24 +1169,31 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
             p.seals = await seals(own, theirs, await open(theirs.slice(POINT)), k.tool.name, sent, key);
           }
           const request = p.seals ? await p.seals.request.seal(body) : body;
-          if (calls.get(id) !== p) return;
+          if (!calls.has(id)) return;
           current?.send({ op: "request", id }, request);
           begin();
         } catch (e) {
-          reject(e);
-          cancel();
+          cancel(id, e as Error);
         }
       };
     }
-    try {
-      l.send({ op: "call", id, name: k.tool.name, version: VERSION, ...(deadline ? { deadline } : {}), ...(streams.length ? { streams } : {}),
-        ...(mine ? { key: mine.key } : {}) }, mine ? undefined : body);
-    } catch (e) {
-      giveUp(id, e as Error);
-      return;
-    }
+    link().send({ op: "call", id, name: k.tool.name, version: VERSION, ...(deadline ? { deadline } : {}), ...(streams.length ? { streams } : {}),
+      ...(mine ? { key: mine.key } : {}) }, mine ? undefined : body);
     if (!mine) begin();
-  }).finally(() => over.abort());
+  };
+
+  // Its time runs, and its caller may give it up, from now on, connected or not.
+  calls.set(id, p);
+  const over = new AbortController(); // the caller's signal may outlive many calls
+  const stop = () => cancel(id, fail("cancelled", "The call was cancelled."));
+  o.signal?.addEventListener("abort", stop, { signal: over.signal });
+  if (o.signal?.aborted) stop();
+  const timer = deadline && setTimeout(() => cancel(id, fail("timeout", "No answer came in time.")), deadline);
+  make().catch((e: Error) => giveUp(id, e));
+  return p.promise.finally(() => {
+    clearTimeout(timer);
+    over.abort();
+  });
 }
 
 function sendServe(): void {

@@ -252,6 +252,37 @@ test("a call its caller stops waiting for is cancelled", async t => {
   await assert.rejects(call("add", { title: "milk" }, { signal: stop.signal }), e => e.code === "cancelled");
 });
 
+test("a call ends in its time or when its caller says so, connected or not", async t => {
+  t.after(end);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const opened = nextSocket();
+  use("t0k3n", { WebSocket: Host });
+  const stop = new AbortController();
+  const late = call("demo.copy", {}, { timeout: 1000 }), left = call("demo.copy", {}, { signal: stop.signal });
+  const early = call("add", { title: "milk" });
+  const host = await opened;
+  await host.next("hello");
+  stop.abort();
+  await assert.rejects(left, e => e.code === "cancelled");
+  t.mock.timers.tick(1000);
+  await assert.rejects(late, e => e.code === "timeout");
+
+  host.deliver({ op: "welcome", session: "s1", got: 0 });
+  host.deliver({ n: 1, op: "declared" }, JSON.stringify(tools));
+  const first = await took(host, 2);
+  assert.equal(JSON.parse(dec.decode(first.body)).params.arguments.title, "milk");
+  host.deliver({ n: 3, op: "result", id: first.h.id }, await first.peer.seal("answer", answered({ count: 1 })));
+  assert.deepEqual(await early, { count: 1 });
+
+  const sent = call("demo.copy", {}, { timeout: 1000 });
+  const { h } = await host.next("call");
+  assert.equal(h.deadline, 1000);
+  t.mock.timers.tick(1000);
+  await assert.rejects(sent, e => e.code === "timeout");
+  assert.equal((await host.next("cancel")).h.id, h.id);
+  assert.deepEqual(host.sent.filter(m => m.h.op !== "ack"), [], "a call that was over was sent");
+});
+
 test("a page that ended its connection opens none for what was under way", async t => {
   t.after(end);
   const host = await connect();
