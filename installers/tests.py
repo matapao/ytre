@@ -641,6 +641,27 @@ esac
             self.assertTrue((chosen / "webapps-shell").exists())
             self.assertEqual(list(home.glob("~*")), [])
 
+    @unittest.skipIf(os.name == "nt", "POSIX installer script")
+    def test_linux_finds_the_one_that_is_installed(self):
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            run, chosen, usual = self.linux_run(home), home / "tools/webapps", home / ".local/opt/webapps-shell"
+            link, receipt = home / ".local/bin/webapps-shell", chosen / ".webapps-install"
+            run(0, "--dir", str(chosen))
+            (chosen / "webapps-shell").write_text("an earlier version")
+            self.assertIn(f"[{chosen}]", run(1, answers="\nn\n"))
+            run(0)
+            self.assertEqual((chosen / "webapps-shell").read_text(), "")
+            self.assertIn(f"installed in {chosen}", run(1, "--dir", str(usual)))
+            self.assertFalse(usual.exists())
+            # Where the link leads is an installation only when the folder's own receipt says so.
+            receipt.write_text(f"{usual}\n")
+            self.assertIn("Another program", run(1))
+            self.assertIn("isn't installed", run(0, "--uninstall"))
+            receipt.write_text(f"{chosen}\n")
+            run(0, "--uninstall")
+            self.assertFalse(chosen.exists() or os.path.lexists(link))
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux self-extracting installer")
     def test_linux_publication_failure(self):
         # A tiny local payload, an isolated home, and a failed last rename.
