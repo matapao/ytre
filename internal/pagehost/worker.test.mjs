@@ -58,6 +58,7 @@ function open(origin, files) {
     const [head, ...body] = new TextDecoder().decode(message).split("\n")
     const request = { ...JSON.parse(head), body: body.join("\n") }
     shell.sent.push(request)
+    shell.used?.push(keys)
     const { status, headers = {} } = await shell.answer(request)
     return new Response(JSON.stringify({ status, headers })).body
   }
@@ -118,6 +119,23 @@ const link = { n: "c".repeat(34) + ".gateway.example.test", k: "A".repeat(87), h
   other.answer = () => ({ status: 401 })
   const answer = await visit()
   assert.deepEqual([answer.status, answer.headers.get("location")], [303, home + "/#connect"])
+}
+
+// An app's own code, scanned, lets a device in with no name. One that is known asks with the key it has, and goes on to its home whatever the answer.
+{
+  const home = "https://habcdefghijklmnopqrstuvwxyz.p.example.test", c = "ABCDEFGH".repeat(4).slice(0, 26)
+  const guest = open(home), invited = { ...link, c, invited: true }, keys = []
+  guest.used = keys
+  guest.answer = () => ({ status: 403 })
+  assert.equal(await guest.ask({ link: invited, label: "" }), "used") // too old: it isn't known here
+  guest.answer = () => ({ status: 303, headers: { location: "/" } })
+  assert.equal(await guest.ask({ link: invited, label: "" }), true)
+  assert.equal(await guest.ask({ link: { ...invited, c: c.replace("A", "Z") }, label: "" }), true)
+  guest.answer = () => ({ status: 403 })
+  assert.equal(await guest.ask({ link: { ...invited, c: c.replace("A", "Y") }, label: "" }), true)
+  assert.deepEqual([keys[1] === keys[0], keys[2] === keys[1], keys[3] === keys[1]], [false, true, true])
+  guest.answer = () => { throw new TypeError("no network") }
+  assert.equal(await guest.ask({ link: { ...invited, c: c.replace("A", "X") }, label: "" }), "away")
 }
 
 // What a device keeps, stored by the shell's own page there, answers for a computer that is away, and for nothing else.

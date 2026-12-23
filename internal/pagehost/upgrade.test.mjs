@@ -181,6 +181,20 @@ const paired = [preflight(b), ["register", b, "none"], ["controllerchange", b], 
   }
 }
 
+// An app's own code lets the device in and leads on to the app, without what let it in. One that is paired goes the same way.
+{
+  const target = "webapps.open=" + encodeURIComponent("https://aabcdefghijklmnopqrstuvwxyz.p.example.test/apps/demo/pad/") + "&webapps.fragment=" + encodeURIComponent("space=1&key=2")
+  const fragment = target + "&n=gateway&k=pin&c=ABCDEFGH&h=" + digest(current), on = ["navigate", "/.webapps/home#" + target]
+  const { events, names } = await open(null, current, { fragment })
+  assert.deepEqual([events, names], [[...paired, on], [""]])
+  assert.deepEqual(await steps(current, current, { fragment }), [["version", b], ["start", b], on])
+  assert.deepEqual(await steps(current, current, { fragment, keeps: true }), [["version", b], on])
+  const late = await open(null, current, { fragment, takes: () => "used" })
+  assert.equal(late.events.some(([step]) => step === "navigate"), false)
+  assert.match(late.status, /no longer good/)
+  assert.deepEqual((await open(null, current, { fragment: fragment.replace("&k=pin", "") })).events, [])
+}
+
 // Its computer is away, and the device keeps a home of its own: that opens, where it was to go.
 assert.deepEqual(await steps(current, current, { keeps: true }), [["version", b], resume])
 assert.deepEqual(await steps(current, current, { keeps: true, link: digest(current) }), [["version", b], ["navigate", "/.webapps/home"]])

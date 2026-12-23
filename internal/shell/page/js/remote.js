@@ -588,8 +588,8 @@ function decide(d, report) {
     return confirmation("remoteCodeLabel", deviceLabel(d), { device: d.id + ":" + d.revision }, (code) => void act(path + "/approve", "POST", { code, revision: d.revision }, report), decline);
 }
 /** The same access is shown at pairing, quick approval and in Settings. */
-function scopeSummary(d, ways, code, plain = false) {
-    const directTLS = code ? !!code.directCert : last.directTLS && !plain;
+function scopeSummary(d, ways, code) {
+    const directTLS = code ? !!code.directCert : last.directTLS;
     const routes = ways.map((way) => way === "direct"
         ? w(directTLS ? "deviceDirectTLS" : "deviceDirect")
         : w(code?.root || last.sealedRelay ? "deviceRelaySealed" : "deviceRelay"));
@@ -603,7 +603,7 @@ function scopeSummary(d, ways, code, plain = false) {
         ...(keeps ? [w("deviceKeeps", keeps)] : []), ...(serves ? [w("deviceServes", serves)] : [])].join(" · ");
 }
 function deviceSummary(d) {
-    const summary = scopeSummary(d, [d.direct ? "direct" : "relay"], undefined, d.plain);
+    const summary = scopeSummary(d, [d.direct ? "direct" : "relay"]);
     return d.welcomed ? summary + " · " + w("welcomed") : summary;
 }
 function deviceLabel(d) {
@@ -761,7 +761,7 @@ function renderStatus(r) {
 function renderWelcome(r) {
     const card = $("remote-welcome");
     const apps = r.apps ?? [], on = r.welcome ?? [];
-    card.hidden = away || !r.direct || !r.directTLS || !apps.length;
+    card.hidden = away || !(r.direct && r.directTLS || r.on && r.wrappedRelay) || !apps.length;
     card.replaceChildren(h("strong", { text: w("welcomeTitle") }), h("span", { class: "muted", text: w("welcomeHelp") }), grantButtons(apps, on, (next) => {
         const app = apps.find((a) => on.includes(a.id) !== next.includes(a.id));
         if (app)

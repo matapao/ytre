@@ -220,9 +220,16 @@ const scan = @SCAN@
       return location.replace(page.href)
     }
     const resume = !app && /^(?:app|split|view|webapps\.open)=/.test(fragment)
-    let link = resume ? {} : Object.fromEntries(f)
-    if (fragment && !resume) {
-      check([...f].length === (app ? 6 : 4) && link.n && /^[\w-]{43}$/.test(link.h) && link.k)
+    // An app's own code can let the device in as well. What is left of it then is where to go.
+    const invited = resume && f.has("c")
+    let link = resume && !invited ? {} : Object.fromEntries(f)
+    if (invited) {
+      for (const field of ["n", "k", "h", "c"]) f.delete(field)
+      link = {n:link.n, k:link.k, h:link.h, c:link.c, invited}
+    }
+    const next = "/.webapps/home" + (resume ? "#" + (invited ? f : fragment) : "")
+    if (fragment && (!resume || invited)) {
+      check((invited || [...f].length === (app ? 6 : 4)) && link.n && /^[\w-]{43}$/.test(link.h) && link.k)
       if (app) {
         const home = new URL(link.o)
         check(link.p && home.origin === link.o && home.protocol === "https:" &&
@@ -237,9 +244,9 @@ const scan = @SCAN@
     let target = link.h
     if (!app && sw.controller) {
       away = true
-      const version = await ask(sw.controller, {version:true, code:link.c})
+      const version = await ask(sw.controller, {version:true, code:invited ? undefined : link.c})
       away = false
-      if (version === "kept") return location.replace("/.webapps/home" + (resume ? "#" + fragment : ""))
+      if (version === "kept") return location.replace(next)
       if (version !== true) {
         if (target !== version) link = {}
         target = version
@@ -253,9 +260,9 @@ const scan = @SCAN@
       if (answer === "name") return askName()
       if (answer !== true) {
         away = answer === "away"
-        return fail()
+        return fail(invited && text("That code is no longer good. Scan the one on the screen now.", "Den koden gjelder ikke lenger. Skann den som er på skjermen nå."))
       }
-      if (!app) return location.replace("/.webapps/home" + (resume ? "#" + fragment : ""))
+      if (!app) return location.replace(next)
       const origin = link.o
       sw.addEventListener("message", event => {
         if (event.source === sw.controller && event.data === "webapps:renew") parent.postMessage(event.data, origin)

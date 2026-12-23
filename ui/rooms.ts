@@ -399,7 +399,7 @@ const isSealed = (v: unknown): v is { sealed: string } =>
   typeof v === "object" && v !== null && typeof (v as { sealed?: unknown }).sealed === "string";
 
 async function roomSeal(room: string, text: string): Promise<Seal> {
-  if (!seals()) throw new RoomsError("unsupported", "This page can't seal a room.");
+  if (!canSeal()) throw new RoomsError("unsupported", "This page can't seal a room.");
   if (!room || !/^[A-Za-z0-9_-]{43}$/.test(text)) throw new RoomsError("invalid", "Invalid sealed room link.");
   const key = await crypto.subtle.importKey("raw", fromB64(text), "AES-GCM", false, ["encrypt", "decrypt"]);
   return { room, text, key };
@@ -463,14 +463,17 @@ async function reachLink(href: string): Promise<string> {
   const answer = await fetch("/.webapps/reach", { credentials: "omit", redirect: "error", cache: "no-store", mode: "same-origin" });
   if (!answer.ok) return "";
   const { app, home, welcome } = await answer.json() as { app?: unknown; home?: unknown; welcome?: unknown };
-  if (typeof app !== "string" || !/^https?:\/\//.test(app)) return "";
+  if (typeof app !== "string" || !app.startsWith("https://")) return "";
   const there = new URL(page.pathname + page.search + page.hash, app);
-  // The person lets devices in to this app as they scan: the link says so.
-  if (typeof welcome === "string" && welcome) there.searchParams.set("webapps.welcome", welcome);
-  if (typeof home !== "string" || !home) return there.href;
+  // The person lets devices in to this app as they scan: the link says so, through the hub to the page host's page (index.html).
+  const invites = typeof welcome === "string" && welcome;
+  if (typeof home !== "string" || !home) {
+    if (invites) there.searchParams.set("webapps.welcome", welcome);
+    return there.href;
+  }
   const fragment = there.hash.slice(1);
   there.hash = "";
-  return home + "/#webapps.open=" + encodeURIComponent(there.href) + "&webapps.fragment=" + encodeURIComponent(fragment);
+  return home + "/#webapps.open=" + encodeURIComponent(there.href) + "&webapps.fragment=" + encodeURIComponent(fragment) + (invites ? "&" + welcome : "");
 }
 
 /** How often a page on the computer asks whether other devices reach it another way. */
@@ -802,7 +805,7 @@ export class Rooms {
   /** Opens a room; join it (with its owner) to be in it. */
   async open(o: OpenOptions = {}): Promise<Opened> {
     const { sealed, ...rest } = o;
-    if (sealed && (o.code || !seals()))
+    if (sealed && (o.code || !canSeal()))
       throw new RoomsError("unsupported", o.code ? "A room with a typed code can't be sealed." : "This page can't seal a room.");
     const opened = await this.#ask<Opened>("webapps.room.open", rest);
     const seal = sealed ? await roomSeal(opened.room, toB64(crypto.getRandomValues(new Uint8Array(32)))) : null;
@@ -1007,14 +1010,8 @@ export class Rooms {
   }
 }
 
-/** Whether an app does well to seal a room it opens here. A page over HTTPS does. On this computer's own page a room may be for devices that
- *  come over plain HTTP (let in as they scan), where no browser can open what is sealed: that page seals only if the app asks for it anyway. */
+/** Whether this page can open and join a sealed room, whatever carries it: a browser has Web Crypto over HTTPS and on the computer itself. */
 export function canSeal(): boolean {
-  return seals() && location.protocol === "https:";
-}
-
-/** Whether this page can take part in a sealed room: a browser has Web Crypto over HTTPS and on this computer alone. */
-function seals(): boolean {
   return !!crypto.subtle;
 }
 

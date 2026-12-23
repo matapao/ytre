@@ -90,7 +90,9 @@ async function start({link, label}) {
   if (!home) requireOK(/^[a-f0-9]{64}$/.test(link.b))
   // One on a home screen, and one with no one at it, opens the link it paired with each time it starts.
   if (home && saved?.code === link.c) return true
-  const keys = !home && saved?.binding === link.b ? saved.keys : await crypto.subtle.generateKey(
+  // An app's own code, scanned. A device known here asks with the key it has, and its home says the rest.
+  const invited = home && link.invited === true
+  const keys = saved && (invited || !home && saved.binding === link.b) ? saved.keys : await crypto.subtle.generateKey(
     {name:"ECDSA", namedCurve:"P-256"}, false, ["sign","verify"])
   const profile = {name:link.n, pin:link.k, binding:link.b, code:link.c, keys}
   let response
@@ -107,6 +109,7 @@ async function start({link, label}) {
   if (home && response.status === 403) return saved ? true : "used"
   if (home && response.status === 400) return "name"
   requireOK(response.status === 303 && response.headers.get("location") === (home ? "/" : "/.webapps/launch"))
+  if (invited && saved) return true
   if (home) {
     // Retain the previously approved identity until the owner accepts
     // the new pairing. Another attempt must never be rolled back here.
