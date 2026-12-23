@@ -38,7 +38,7 @@ type browserRequest struct {
 	Code    string `json:"code"`
 	Pending string `json:"pending"`
 	Browser string `json:"browser"`
-	Window  bool   `json:"window"` // with approve: the launcher's window pairs itself, for the app installed from it
+	Window  bool   `json:"window"` // with approve, the launcher's window pairs itself, for the app installed from it; with start, that app starts over
 }
 
 // The comparison code goes from the new window to an authenticated one.
@@ -176,9 +176,9 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 		}
 		return 401, nil
 	case "start":
-		// A browser that starts over may be the installed app, its key gone:
-		// the launcher opens its own window next, which pairs it again.
-		if !s.forgetWindow(file) {
+		// The installed app starts over once its key is gone: the launcher opens
+		// its own window next, which pairs it again.
+		if r.Window && !s.forgetWindow(file) {
 			return 500, nil
 		}
 		return l.newBrowserPair(now)
@@ -229,12 +229,13 @@ func (s *shell) browserReply(r browserRequest, now time.Time) (int, any) {
 			return 401, nil
 		}
 	} else {
-		if len(grants) >= 32 {
-			return 429, nil
-		}
 		grant := browserGrant{Digest: digest, Until: now.Add(90 * 24 * time.Hour)}
 		if l.pending[pair].window {
+			grants = withoutWindow(grants) // the new pairing takes its place
 			grant.Window = launchMAC(s.token, s.data, "window", digest)
+		}
+		if len(grants) >= 32 {
+			return 429, nil
 		}
 		grants = append(grants, grant)
 		b, err := json.Marshal(grants)
@@ -259,12 +260,16 @@ func (s *shell) forgetWindow(file string) bool {
 	if err != nil || jsonutil.Decode(raw, &grants) != nil {
 		return false
 	}
-	kept := slices.DeleteFunc(slices.Clone(grants), func(g browserGrant) bool { return g.Window != "" })
+	kept := withoutWindow(slices.Clone(grants))
 	if len(kept) == len(grants) {
 		return true
 	}
 	b, err := json.Marshal(kept)
 	return err == nil && writeStored(file, b) == nil
+}
+
+func withoutWindow(grants []browserGrant) []browserGrant {
+	return slices.DeleteFunc(grants, func(g browserGrant) bool { return g.Window != "" })
 }
 
 // windowSignsIn says whether the app installed from the launcher's window can

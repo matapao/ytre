@@ -68,7 +68,7 @@ export async function redeemLaunch(launch: string): Promise<string> {
 }
 
 /** These 401s can mean an expired code. They must not end the owner's session. */
-export async function browserAccess(body: { op: "start" } | { op: "resume"; browser: string } |
+export async function browserAccess(body: { op: "start"; window?: true } | { op: "resume"; browser: string } |
   { op: "poll"; pending: string } | { op: "approve"; code: string; window?: true } | { op: "forget" }) {
   const headers: Record<string, string> = { "Content-Type": "application/json", "X-WebApps-Browser": "1" };
   if (body.op === "approve" || body.op === "forget") headers.Authorization = "Bearer " + token();

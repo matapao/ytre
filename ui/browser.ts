@@ -20,7 +20,8 @@ export async function openLocalBrowser(): Promise<boolean> {
     let reply = key ? await browserAccess({ op: "resume", browser: key }) : null;
     if (!reply) {
       if (key) rememberBrowser("");
-      reply = await browserAccess({ op: "start" });
+      // In a window of its own this is the app installed from the launcher's: that one's pairing ends.
+      reply = await browserAccess({ op: "start", ...(matchMedia("(display-mode: standalone)").matches ? { window: true } : {}) });
     }
     const code = text(reply?.code);
     const pending = text(reply?.pending);

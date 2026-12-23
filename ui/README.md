@@ -21,7 +21,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 
 **Relies on** the shell for every check. The page shows and asks, and decides nothing about access.
 
-**Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, operations, resources, rooms, sealed rooms, wires, steering a screen, pairing, how a page signs in, the page's own cryptography, QR codes, comparing a version's files, what a device's home keeps open, what a device keeps, setting up a computer and the names the oldest browsers have.
+**Proved by** [tests](tests), which run the compiled files in Node: the interface and its words, the layout, actions, operations, resources, rooms, sealed rooms, wires, steering a screen, pairing, installing the window, how a page signs in, the page's own cryptography, QR codes, comparing a version's files, what a device's home keeps open, what a device keeps, setting up a computer and the names the oldest browsers have.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts && pnpm run check && pnpm run build && pnpm test
