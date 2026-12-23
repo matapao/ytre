@@ -17,7 +17,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 
 **Promises.** Text from an app, a service or a model is set as text, never as HTML. A decision names one item and the digest the person saw. An app's page hands over only the actions its maker registered. An app whose code changed loads again by itself only where the person hasn't used it since it loaded, or chose **Live preview**.
 
-**Runs on** Safari 15.5, Chrome 105, Firefox 121, Samsung Internet 20 and later. [floor.mjs](tests/floor.mjs) refuses names in the served files that came after them. [menu.ts](menu.ts) stands in for popovers where a browser has none.
+**Runs on** Safari 15.5, Chrome 105, Firefox 121, Samsung Internet 20 and later. [floor.mjs](tests/floor.mjs) has a list of names that came after them and refuses those in every served file. A later member of an older type, such as `URLSearchParams.size`, it finds by the type, in the sources here only. What is on neither list goes unnoticed. [menu.ts](menu.ts) stands in for popovers where a browser has none.
 
 **Relies on** the shell for every check. The page shows and asks, and decides nothing about access.
 

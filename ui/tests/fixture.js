@@ -19,6 +19,7 @@ if (role === "legacy") {
   document.adoptedStyleSheets = [open];
   for (const name of ["toSorted", "toReversed", "toSpliced", "with"]) delete Array.prototype[name];
   delete AbortSignal.timeout;
+  delete URLSearchParams.prototype.size;
 }
 Object.defineProperty(navigator, "languages", { value: [locale] });
 const { w, lang, product, program } = await import("/shell/js/words.js");
