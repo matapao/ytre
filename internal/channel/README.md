@@ -1,6 +1,6 @@
 # channel
 
-Carries one request and one streamed reply between a page and the shell, encrypted past everything in between. The gateway and the hub see sizes and times.
+Carries one request and one streamed reply between a page and the shell, encrypted past everything in between. The gateway sees the page's origin, sizes and times, and the hub sizes and times.
 
 The exchange has two POSTs. In the first, the page sends a fresh P-256 key, and the shell answers with its own and an ML-KEM-768 key, signed. The signature covers the protocol, the endpoint, the page's exact origin and the shell's pinned key. In the second, the page sends what it made for the ML-KEM key, and its device key, a proof that it holds it and the request, sealed with keys from both secrets. The reply comes back as sealed records, and the last one is empty. [channel.go](channel.go) has the format to the byte. [client.js](client.js) is the page's side, which the [page host](../pagehost/README.md) puts in its worker. `mlkem.js` is compiled from [mlkem.ts](../../ui/mlkem.ts), for the browsers that have no ML-KEM of their own.
 
