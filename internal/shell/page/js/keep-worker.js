@@ -52,6 +52,14 @@ async function part(file, range) {
     headers.set("Content-Length", String(last - first + 1));
     return new Response(all.slice(first, last + 1), { status: 206, headers });
 }
+/** What the computer itself answers, or nothing: it can't be reached, takes too long to begin, or a gateway between it
+ *  and the device answers for it. */
+function own(network) {
+    return Promise.race([
+        network.then((res) => (res.status >= 502 && res.status <= 504 ? undefined : res), () => undefined),
+        new Promise((late) => setTimeout(() => late(undefined), PATIENCE)),
+    ]);
+}
 async function answer(request, path) {
     const looking = stored(path);
     const range = request.headers.get("Range");
@@ -64,12 +72,11 @@ async function answer(request, path) {
         }
     }
     const network = fetch(request);
-    // Between the device and a computer that is away, a gateway may answer for it.
-    const reached = network.then((res) => (res.status >= 502 && res.status <= 504 ? undefined : res), () => undefined);
+    const reached = own(network);
     const file = await looking;
     if (!file)
         return network;
-    const got = await Promise.race([reached, new Promise((late) => setTimeout(() => late(undefined), PATIENCE))]);
+    const got = await reached;
     if (got) {
         away = 0;
         return got;
@@ -77,7 +84,11 @@ async function answer(request, path) {
     away = Date.now() + LULL;
     return part(file, range);
 }
+/** Drops all that is kept here, and the worker. Any page can open this address, so what the computer still lists here
+ *  stays, and the answer is the computer's own to it, which has nothing to drop. */
 async function drop() {
+    if ((await own(fetch(LISTED, { cache: "no-store", redirect: "error" })))?.ok)
+        return new Response(null, { status: 204 });
     for (const name of await caches.keys())
         if (name.startsWith(STORED))
             await caches.delete(name);

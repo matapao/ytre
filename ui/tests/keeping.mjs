@@ -117,13 +117,33 @@ test("once the computer answers again, a page's files come from it too", async (
   assert.equal(await (await w.ask("/apps/a/s.mp3")).text(), "new");
 });
 
-test("asked to drop, the worker drops all of it and itself, without the computer", async (t) => {
+test("asked to drop, the worker drops all of it and itself, once the computer keeps none of it here or can't be reached", async (t) => {
+  for (const answer of [
+    async () => { throw new TypeError("offline"); },
+    async () => new Response("", { status: 502 }),
+    async () => new Response("", { status: 404 }), // not kept any more
+    async () => new Response("", { status: 401 }), // not a device any more
+    () => new Promise(() => {}),
+  ]) {
+    const caches = await filled();
+    await caches.open("the-apps-own");
+    const w = worker(t, caches, answer);
+    const got = w.ask("/.webapps/drop", { mode: "navigate" });
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    t.mock.timers.tick(3000);
+    assert.match(await (await got).text(), /webapps:dropped/);
+    assert.deepEqual([...caches.all.keys()], ["the-apps-own"]);
+    assert.equal(w.gone(), 1);
+    t.mock.timers.reset();
+  }
+});
+
+test("a page that opens the address to drop at drops nothing the computer still lists", async (t) => {
   const caches = await filled();
-  await caches.open("the-apps-own");
-  const w = worker(t, caches, async () => { throw new TypeError("offline"); });
-  assert.match(await (await w.ask("/.webapps/drop", { mode: "navigate" })).text(), /webapps:dropped/);
-  assert.deepEqual([...caches.all.keys()], ["the-apps-own"]);
-  assert.equal(w.gone(), 1);
+  const w = worker(t, caches, async (path) => path === "/.webapps/keep" ? Response.json({ build: "1", files: {} }) : new Response("new"));
+  assert.doesNotMatch(await (await w.ask("/.webapps/drop", { mode: "navigate" })).text(), /webapps:dropped/);
+  assert.deepEqual([...caches.all.keys()], ["webapps-kept-1", "webapps-kept-2"]);
+  assert.equal(w.gone(), 0);
 });
 
 test("a build takes the place of the one before once it is whole", async (t) => {

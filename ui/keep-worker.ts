@@ -51,6 +51,15 @@ async function part(file: Response, range: string | null): Promise<Response> {
   return new Response(all.slice(first, last + 1), { status: 206, headers });
 }
 
+/** What the computer itself answers, or nothing: it can't be reached, takes too long to begin, or a gateway between it
+ *  and the device answers for it. */
+function own(network: Promise<Response>): Promise<Response | undefined> {
+  return Promise.race([
+    network.then((res) => (res.status >= 502 && res.status <= 504 ? undefined : res), () => undefined),
+    new Promise<undefined>((late) => setTimeout(() => late(undefined), PATIENCE)),
+  ]);
+}
+
 async function answer(request: Request, path: string): Promise<Response> {
   const looking = stored(path);
   const range = request.headers.get("Range");
@@ -63,11 +72,10 @@ async function answer(request: Request, path: string): Promise<Response> {
     }
   }
   const network = fetch(request);
-  // Between the device and a computer that is away, a gateway may answer for it.
-  const reached = network.then((res) => (res.status >= 502 && res.status <= 504 ? undefined : res), () => undefined);
+  const reached = own(network);
   const file = await looking;
   if (!file) return network;
-  const got = await Promise.race([reached, new Promise<undefined>((late) => setTimeout(() => late(undefined), PATIENCE))]);
+  const got = await reached;
   if (got) {
     away = 0;
     return got;
@@ -76,7 +84,10 @@ async function answer(request: Request, path: string): Promise<Response> {
   return part(file, range);
 }
 
+/** Drops all that is kept here, and the worker. Any page can open this address, so what the computer still lists here
+ *  stays, and the answer is the computer's own to it, which has nothing to drop. */
 async function drop(): Promise<Response> {
+  if ((await own(fetch(LISTED, { cache: "no-store", redirect: "error" })))?.ok) return new Response(null, { status: 204 });
   for (const name of await caches.keys()) if (name.startsWith(STORED)) await caches.delete(name);
   await scope.registration.unregister();
   return new Response('<!doctype html><script>parent.postMessage("webapps:dropped", "*")</script>',
