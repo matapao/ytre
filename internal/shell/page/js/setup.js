@@ -29,6 +29,8 @@ export function problem(s) {
         default: return w("setupFailed", name);
     }
 }
+/** Why a choice wasn't taken, by the status of the answer, 0 for none. name is the network that was chosen. */
+export const refused = (status, name) => w(status === 0 ? "setupNoAnswer" : status === 400 ? "setupCheck" : "setupFailed", name);
 /**
  * The form. first: nothing is set up yet, so the hotspot's password, AI chats and the country are asked for too. Once
  * it is filled in, next gets the choice, and puts the form back with what it returns.
@@ -43,6 +45,9 @@ export function networkForm(s, first, next) {
     const countries = s.countries.map((code) => ({ code, name: names.of(code) ?? code })).sort((a, b) => a.name.localeCompare(b.name, lang));
     const country = h("select", { id: "setup-country", required: true }, h("option", { value: "" }), countries.map((c) => h("option", { value: c.code, selected: c.code === s.country, text: c.name })));
     const otherRow = h("p", { class: "setup-field" }, h("label", { for: other.id, text: w("setupNetworkName") }), other);
+    for (const input of [key, password]) {
+        input.addEventListener("input", () => input.setCustomValidity(/[^ -~]/.test(input.value) ? w("setupSigns") : ""));
+    }
     const keyLabel = h("label", { for: key.id });
     const keyRow = h("p", { class: "setup-field" }, keyLabel, key);
     // Each network's value is its name behind a letter, so no name can be taken for another choice.

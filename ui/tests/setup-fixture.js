@@ -63,6 +63,7 @@ async function answer(path, { method = "GET", body } = {}) {
       return new Response(null, { status: 202 });
     }
     case "/setup/claim":
+      if (state.busy) return json({ error: "refused" }, 409);
       try {
         await there.open(got, password);
       } catch {
@@ -72,6 +73,7 @@ async function answer(path, { method = "GET", body } = {}) {
     case "/shell/setup":
       if (method === "PUT") {
         sent.push(got);
+        if (got.wifi === "Hjemme" && manage) return json({ error: "refused" }, 409);
         state = { ...state, joining: got.wifi };
         return new Response(null, { status: 202 });
       }
@@ -96,7 +98,7 @@ async function answer(path, { method = "GET", body } = {}) {
 }
 
 const pick = (name) => queryAll(".setup-network").find((l) => l.textContent.includes(name))?.querySelector("input").click();
-const fill = (selector, value) => { query(selector).value = value; };
+const fill = (selector, value) => { query(selector).value = value; query(selector).dispatchEvent(new Event("input")); };
 const button = (key) => queryAll("button").find((b) => b.textContent === w(key) && b.getClientRects().length);
 
 async function setupPage() {
@@ -117,12 +119,14 @@ async function setupPage() {
   check(!query("form").checkValidity(), "sent without a name");
 
   pick("Hjemme");
+  fill("#setup-key", "passordet på ruteren");
+  check(!query("form").checkValidity() && query("#setup-key").validationMessage === w("setupSigns"), "a password that can't be isn't told");
   fill("#setup-key", "router password");
   fill("#setup-password", "refused-password");
   button("setupNext").click();
   check(query(".setup-steps strong")?.textContent === "http://box.local" && !sent.length, "the next steps come too late");
   button("setupJoin").click();
-  await until(() => query(".error-line:not([hidden])")?.textContent === "refused", "the computer's reason isn't shown");
+  await until(() => query(".error-line:not([hidden])")?.textContent === w("setupCheck"), "a choice it doesn't take isn't told");
   button("setupBack").click();
   pick("Hjemme");
   fill("#setup-key", "router password");
@@ -144,10 +148,14 @@ async function setupPage() {
   look();
   await nextTask();
   check(query("#setup-key").value === "another try", "what was typed is gone as it looks again");
-  state = { ...state, step: "claim", problem: undefined };
+  state = { ...state, step: "claim", problem: undefined, busy: true };
   await until(() => again, "it doesn't look again");
   look();
   await until(() => query("#claim-password"), "no one can manage it");
+  fill("#claim-password", password);
+  button("setupOpen").click();
+  await until(() => query(".error-line:not([hidden])")?.textContent === w("setupClaimFailed"), "a refusal isn't told");
+  state.busy = false;
   fill("#claim-password", "not it");
   button("setupOpen").click();
   await until(() => query(".error-line:not([hidden])")?.textContent === w("setupClaimWrong"), "a wrong password isn't told");
@@ -199,6 +207,11 @@ async function managing() {
   location.hash = "#settings";
   button("networkChange").click();
   check(query(".setup-dialog form") && !query(".setup-dialog #setup-country"), "the country is asked for again");
+  pick("Hjemme");
+  fill("#setup-key", "router password");
+  query(".setup-dialog form button").click();
+  await until(() => query(".setup-dialog .error-line:not([hidden])")?.textContent === w("setupFailed", "Hjemme"), "a refusal isn't told");
+  sent.length = 0;
   pick("Kafé");
   query(".setup-dialog form button").click();
   await until(() => query("#network").textContent.includes(w("setupJoining", 'Kafé <b>"')), "it doesn't say that it joins");

@@ -4,7 +4,7 @@
 import { fromBase64, isRecord, text } from "./api.js";
 import { byId as $, download, h } from "./dom.js";
 import { seal } from "./seal.js";
-import { afterwards, type Choice, heading, networkForm, now, problem, type Setup, zone } from "./setup.js";
+import { afterwards, type Choice, heading, networkForm, now, problem, refused, type Setup, zone } from "./setup.js";
 import { lang, product, w } from "./words.js";
 
 const body = $("setup");
@@ -71,12 +71,14 @@ function confirm(s: Setup, choice: Choice): void {
   const buttons = h("p", { class: "dialog-actions" }, back, join);
   join.addEventListener("click", () => {
     join.disabled = back.disabled = true;
-    void send("/setup", s, choice).then(({ status, answer }) => {
-      if (status !== 202) throw new Error(isRecord(answer) ? text(answer.error) : "");
-      buttons.replaceWith(h("p", { role: "status", text: w("setupJoining", choice.wifi || s.hotspot) }));
-      shown = "joining";
-    }).catch((err: unknown) => {
-      failed.textContent = err instanceof Error && err.message ? err.message : w("setupNoAnswer");
+    const name = choice.wifi || s.hotspot;
+    void send("/setup", s, choice).then(({ status }) => status, () => 0).then((status) => {
+      if (status === 202) {
+        buttons.replaceWith(h("p", { role: "status", text: w("setupJoining", name) }));
+        shown = "joining";
+        return;
+      }
+      failed.textContent = refused(status, name);
       failed.hidden = false;
       join.disabled = back.disabled = false;
     });
@@ -96,13 +98,11 @@ function showClaim(s: Setup): void {
     e.preventDefault();
     button.disabled = true;
     failed.hidden = true;
-    void send("/setup/claim", s, { now: now() }, password.value.trim()).then(({ status, answer }) => {
-      if (status !== 200 || !isRecord(answer)) {
-        throw new Error(status === 403 ? w("setupClaimWrong") : status === 429 ? w("setupClaimWait") : isRecord(answer) ? text(answer.error) : "");
-      }
-      showLink(text(answer.link), text(answer.root));
-    }).catch((err: unknown) => {
-      failed.textContent = err instanceof Error && err.message ? err.message : w("setupNoAnswer");
+    void send("/setup/claim", s, { now: now() }, password.value.trim()).catch(() => ({ status: 0, answer: null })).then(({ status, answer }) => {
+      const got: Record<string, unknown> = status === 200 && isRecord(answer) ? answer : {};
+      const link = text(got.link);
+      if (link.startsWith("https://")) return showLink(link, text(got.root));
+      failed.textContent = w(status === 0 ? "setupNoAnswer" : status === 403 ? "setupClaimWrong" : status === 429 ? "setupClaimWait" : "setupClaimFailed");
       failed.hidden = false;
       button.disabled = false;
     });
@@ -112,7 +112,6 @@ function showClaim(s: Setup): void {
 
 /** The link works once. Without the hub the device needs this computer's certificate first. */
 function showLink(link: string, root: string): void {
-  if (!/^https:\/\//.test(link)) throw new Error(w("setupNoAnswer"));
   linked = true;
   if (!root) {
     location.assign(link);
