@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -346,6 +347,22 @@ func TestFinishedAnswersAreBounded(t *testing.T) {
 	}
 	if h := s.boxes.newHeld("busy", "turn", "app:app", ""); h.ID != "" {
 		t.Error("a caller has more calls waiting than it may")
+	}
+	// With as many calls as there may be in all, another caller's settled one goes before it too.
+	s, mux, n = muxBefore(t, "http://127.0.0.1:9")
+	cut = inside(ErrorResult("The line went."))
+	settled := answered(TextResult("Done."), true)
+	for i := range maxHeld - 2 {
+		s.boxes.newHeld("busy", "turn", "app:other"+strconv.Itoa(i/maxPerCaller), "")
+	}
+	if h := s.boxes.newHeld("busy", "turn", "app:app", ""); h.ID == "" {
+		t.Error("calls that have ended keep a caller from the next one")
+	}
+	if _, ok := s.Held(cut.ID); !ok {
+		t.Error("a call the person may still settle was dropped before a settled one")
+	}
+	if _, ok := s.Held(settled.ID); ok {
+		t.Error("there are more calls than there may be")
 	}
 	s, mux, _ = muxBefore(t, "http://127.0.0.1:9")
 	s.boxes.mu.Lock()

@@ -515,8 +515,9 @@ func (b *boxStore) newHeld(node, owner, scope, provider string) *Held {
 		}
 	}
 	if count >= maxPerCaller || len(b.helds) >= maxHeld {
-		// Under global pressure reuse this caller's own completed slot first.
-		if count >= maxPerCaller || own != nil {
+		// Under global pressure reuse this caller's own completed slot first,
+		// but for one the person may still settle.
+		if count >= maxPerCaller || own != nil && !b.unsettled(own) {
 			oldest = own
 		}
 		if oldest == nil {
