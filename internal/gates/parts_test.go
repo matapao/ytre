@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -189,6 +190,37 @@ func TestEditKeepsTheOtherParts(t *testing.T) {
 		}
 		if got, want := marshal(it.held), marshal(tc.want); got != want {
 			t.Errorf("%s:\ngot  %s\nwant %s", name, got, want)
+		}
+	}
+}
+
+// Two images can look the same where the person takes parts out. Then nothing
+// says which of them they mean, and none is delivered in the other's place.
+func TestEditOfPartsThatLookAlike(t *testing.T) {
+	image := func(b byte) mcp.Content {
+		return &mcp.ImageContent{MIMEType: "image/png", Data: []byte{0x89, 'P', 'N', 'G', 0, b}}
+	}
+	text := &mcp.TextContent{Text: "Scans."}
+	without := func(n int) func(string) string {
+		return func(shown string) string {
+			return strings.Replace(shown, `{"type":"image","mimeType":"image/png","data":""},`, "", n)
+		}
+	}
+	for name, tc := range map[string]struct {
+		was  []mcp.Content
+		edit func(shown string) string
+		want []mcp.Content // nil is an edit that is refused
+	}{
+		"one of two":          {[]mcp.Content{image(1), image(2), text}, without(1), nil},
+		"both":                {[]mcp.Content{image(1), image(2), text}, without(2), []mcp.Content{text}},
+		"neither":             {[]mcp.Content{image(1), image(2), text}, without(0), []mcp.Content{image(1), image(2), text}},
+		"one of the same two": {[]mcp.Content{image(1), image(1), text}, without(1), []mcp.Content{image(1), text}},
+	} {
+		was := &mcp.CallToolResult{Content: tc.was}
+		rc, _ := receivedOf(was)
+		got, err := edited(was, rc.Text, tc.edit(rc.Text))
+		if (err != nil) != (tc.want == nil) || err == nil && !reflect.DeepEqual(got.Content, tc.want) {
+			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
 }

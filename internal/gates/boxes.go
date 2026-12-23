@@ -993,12 +993,23 @@ func edited(was *mcp.CallToolResult, shown, text string) (*mcp.CallToolResult, e
 	if json.Unmarshal([]byte(shown), &before) != nil || json.Unmarshal([]byte(text), &now) != nil {
 		return nil, errUnreadable
 	}
+	left := make([]bool, len(before.Content)) // of each part it had, whether they left it
 	for i, c := range now.Content {
-		j := slices.IndexFunc(before.Content, func(b mcp.Content) bool { return reflect.DeepEqual(b, c) })
-		if j >= 0 {
-			now.Content[i], before.Content[j] = was.Content[j], nil
+		j := 0
+		for j < len(left) && (left[j] || !reflect.DeepEqual(before.Content[j], c)) {
+			j++
+		}
+		if j < len(left) {
+			now.Content[i], left[j] = was.Content[j], true
 		} else if _, unseen := withoutBytes(&mcp.CallToolResult{Content: []mcp.Content{c}}); unseen > 0 {
 			return nil, errors.New("an image, a sound or a file can be taken out of the answer, not changed")
+		}
+	}
+	for j, out := range before.Content {
+		for k, in := range before.Content {
+			if !left[j] && left[k] && reflect.DeepEqual(out, in) && !reflect.DeepEqual(was.Content[j], was.Content[k]) {
+				return nil, errors.New("some parts of the answer look the same here, so nothing says which of them was taken out: take out all of those, or none")
+			}
 		}
 	}
 	if reflect.DeepEqual(now.Meta, before.Meta) {
