@@ -9,7 +9,7 @@ class Socket {
   sent = [];
   send(message) { this.sent.push(message); }
   receive(bytes) { this.onmessage({ data: Uint8Array.from(bytes).buffer }); }
-  close() { this.readyState = WebSocket.CLOSED; this.onclose?.(); }
+  close(reason = "") { this.readyState = WebSocket.CLOSED; this.onclose?.({ reason }); }
 }
 
 const bytes = (...values) => Uint8Array.of(...values);
@@ -137,8 +137,10 @@ test("socket loss releases pending reads and preserves earlier frames", async ()
   const pending = a.read(1);
   await assert.rejects(a.read(1), /pending/);
   s.receive([2, 0, 1, 42]);
-  s.close();
-  await assert.rejects(pending, /closed/);
+  assert.equal(a.closed, false);
+  s.close("too much at once");
+  assert.equal(a.closed, true);
+  await assert.rejects(pending, /^Error: wire closed: too much at once$/);
   assert.deepEqual((await a.read(2)).bytes, bytes(42));
   await assert.rejects(a.read(2), /closed/);
 });

@@ -87,7 +87,8 @@ type shell struct {
 	opStreams         *pagestream.Set
 	resources         resources.Registry
 	wires             wireAccess
-	binding           chan struct{}
+	binding           map[string]int // the pages of each app about to name their live subjects; bindingMu
+	bindingMu         sync.Mutex
 
 	storage *storage
 
@@ -215,7 +216,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 	context.AfterFunc(ctx, s.rooms.Close)
 	s.openOperations(ctx)
 	context.AfterFunc(ctx, s.resources.Close)
-	s.binding = make(chan struct{}, 64)
+	s.binding = make(map[string]int)
 	if err := s.wires.load(s); err != nil {
 		slog.Warn("wire imports disabled", "err", err)
 	}

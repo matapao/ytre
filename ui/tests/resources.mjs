@@ -163,3 +163,24 @@ test("failed opens may retry and closing also releases a late connection", async
   await assert.rejects(retry, { name: "AbortError" });
   assert.ok(all.every(s => s.readyState === 3));
 });
+
+test("a subject opens anew once its connection has ended", async t => {
+  const all = sockets(t);
+  const table = resources("test-token", { events: { kind: "subject", name: "events" } });
+  const first = table.open("events");
+  all[0].bind();
+  const before = await first;
+  assert.ok(await table.open("events"));
+  assert.equal(all.length, 1);
+  all[0].readyState = 3;
+  all[0].onclose({ reason: "" });
+  await assert.rejects(before.read(), /closed/);
+  const again = [table.open("events"), table.open("events")];
+  assert.equal(all.length, 2); // both wait for the same one
+  all[1].bind();
+  const [after] = await Promise.all(again);
+  all[1].onmessage({ data: Uint8Array.of(1, 0, 1, 7).buffer });
+  assert.deepEqual((await after.read()).bytes, Uint8Array.of(7));
+  table.close();
+  assert.ok(all.every(s => s.readyState === 3));
+});

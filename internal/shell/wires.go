@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -30,22 +31,21 @@ func (s *shell) wireSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "local app only", http.StatusForbidden)
 		return
 	}
-	select {
-	case s.binding <- struct{}{}:
-	default:
+	if !s.mayBind(app) {
 		http.Error(w, "busy", http.StatusServiceUnavailable)
 		return
 	}
+	bound := sync.OnceFunc(func() { s.bound(app) })
+	defer bound()
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{wire.Protocol}})
 	if err != nil {
-		<-s.binding
 		return
 	}
 	defer func() { _ = ws.CloseNow() }()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
 	session, ids := s.bindWires(ctx, ws, r.Host, app)
-	<-s.binding
+	bound()
 	if session == nil {
 		return
 	}
@@ -64,6 +64,27 @@ func (s *shell) wireSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serveWires(ctx, ws, session, m)
+}
+
+// mayBind counts a page of app that is about to name its subjects, which it
+// has 5 seconds to. As many may at once as indre lets an installation have
+// sessions, so no app can keep another out. bound ends the count.
+func (s *shell) mayBind(app string) bool {
+	s.bindingMu.Lock()
+	defer s.bindingMu.Unlock()
+	if s.binding[app] == 16 {
+		return false
+	}
+	s.binding[app]++
+	return true
+}
+
+func (s *shell) bound(app string) {
+	s.bindingMu.Lock()
+	defer s.bindingMu.Unlock()
+	if s.binding[app]--; s.binding[app] == 0 {
+		delete(s.binding, app)
+	}
 }
 
 func (s *shell) bindWires(ctx context.Context, ws *websocket.Conn, host, app string) (*mount.Session, []uint32) {
@@ -139,6 +160,8 @@ func writeWire(ctx context.Context, ws *websocket.Conn, kind websocket.MessageTy
 
 // Only the socket reader runs separately. The owner serializes all mux
 // changes, including credit returned after consuming an incoming message.
+// What an app sends too much of in a second is dropped when it is optional,
+// and closes the socket when it isn't: the page can connect again.
 func serveWires(ctx context.Context, ws *websocket.Conn, session *mount.Session, m *wire.Mux) {
 	input := make(chan []byte)
 	go func() {
@@ -155,6 +178,7 @@ func serveWires(ctx context.Context, ws *websocket.Conn, session *mount.Session,
 			}
 		}
 	}()
+	busy := func() { _ = ws.Close(websocket.StatusTryAgainLater, "too much at once") }
 	start := time.Now()
 	frames, size := 0, 0
 	for {
@@ -177,17 +201,25 @@ func serveWires(ctx context.Context, ws *websocket.Conn, session *mount.Session,
 			if now.Sub(start) >= time.Second {
 				start, frames, size = now, 0, 0
 			}
-			frames++
-			size += len(b)
-			if !group.Connection.Allows(frames, size, 0) {
-				return
-			}
 			id, err := m.Receive(b)
 			if err != nil {
 				return
 			}
+			if id != 0 { // zero is credit for what the page was sent, which isn't of its own making
+				frames++
+			}
+			size += len(b)
+			if !group.Connection.Allows(frames, size, 0) {
+				busy()
+				return
+			}
 			if f, ready := m.Read(id); ready && f.Flags != wire.End && f.Flags != wire.Error {
-				if session.Publish(id, f) != nil {
+				switch err := session.Publish(id, f); {
+				case errors.Is(err, mount.ErrLimit) && f.Flags == wire.Droppable:
+				case errors.Is(err, mount.ErrLimit):
+					busy()
+					return
+				case err != nil:
 					return
 				}
 			}
