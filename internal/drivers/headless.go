@@ -69,9 +69,37 @@ type Headless struct {
 type Result struct {
 	OK        bool
 	Text, Err string
+	// Said is the last the program said of itself, where it ended without
+	// saying how the turn did. It names the driver and may hold private
+	// details: it is for the person, in a turn of their own.
+	Said string
 
-	lost  bool // the program ended without saying how the turn did
+	lost  bool // the program ended so, for a reason that may pass
 	began bool // the turn had begun by then
+}
+
+// tooOld is what a program says of an option it is too old to know.
+var tooOld = regexp.MustCompile(`(?m)^error: (?:unknown option|unexpected argument) '-`)
+
+// after is res with the last its program said of itself, and what that tells
+// everyone: that the program is too old.
+func (res Result) after(said *lastBytes) Result {
+	res.Said = strings.TrimSpace(strings.ToValidUTF8(string(said.b), ""))
+	if tooOld.MatchString(res.Said) {
+		res.Err, res.lost = "The driver's program is too old for this. Update it.", false
+	}
+	return res
+}
+
+// lastBytes keeps the last of what is written to it.
+type lastBytes struct{ b []byte }
+
+func (l *lastBytes) Write(p []byte) (int, error) {
+	l.b = append(l.b, p...)
+	if over := len(l.b) - 4096; over > 0 {
+		l.b = append([]byte(nil), l.b[over:]...)
+	}
+	return len(p), nil
 }
 
 // args is how ytre starts each runtime headless for a turn: its program's
@@ -205,16 +233,13 @@ func (h Headless) run(ctx context.Context, maxEvent int) Result {
 		return h.runSaved(ctx, files)
 	}
 	if Cloud(h.Driver.Kind) {
-		return h.runCloud(ctx, func(h Headless) (Result, *lastBytes) {
-			said := &lastBytes{}
-			return h.once(ctx, files, maxEvent, said), said
-		})
+		return h.runCloud(ctx, func(h Headless) Result { return h.once(ctx, files, maxEvent) })
 	}
-	return h.once(ctx, files, maxEvent, nil)
+	return h.once(ctx, files, maxEvent)
 }
 
-// once is one run of the program, with what it says of itself going to said.
-func (h Headless) once(ctx context.Context, files string, maxEvent int, said *lastBytes) Result {
+// once is one run of the program.
+func (h Headless) once(ctx context.Context, files string, maxEvent int) Result {
 	argv, err := h.args(files)
 	if err != nil {
 		return Result{Err: "Could not prepare the driver's settings"}
@@ -235,10 +260,13 @@ func (h Headless) once(ctx context.Context, files string, maxEvent int, said *la
 		token = h.Token
 	}
 	cmd.Env = withEnv(cmd.Env, TokenVariable, token)
-	if said != nil {
-		cmd.Stderr = said
+	said := &lastBytes{}
+	cmd.Stderr = said
+	res := h.events(ctx, cmd, maxEvent, cancel)
+	if res.lost {
+		return res.after(said)
 	}
-	return h.events(ctx, cmd, maxEvent, cancel)
+	return res
 }
 
 // withEnv is env with key set to value, in place of any it had in any case,

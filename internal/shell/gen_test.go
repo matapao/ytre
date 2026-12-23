@@ -103,6 +103,34 @@ esac
 	}
 }
 
+// What a driver's program says of itself as it fails is for the person, in a
+// turn of their own. An app hears what failed, and Activity says no more.
+func TestWhatAFailedProgramSaid(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake is a shell script")
+	}
+	const script = `#!/bin/sh
+echo "error: unknown option '--fixture'" >&2
+echo "Authorization: Bearer fixture-secret" >&2
+exit 1
+`
+	program := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // an executable test fixture
+		t.Fatal(err)
+	}
+	e := newShell(t)
+	e.drive(drivers.Driver{Kind: "claude-code", Program: program})
+	for _, spec := range []string{`{"app":"shell","prompt":"Test","folder":"chat"}`, `{"app":"shell","prompt":"Test","make":"demo"}`, `{"app":"demo","prompt":"Test"}`} {
+		why, _ := next(t, e.startTurn(spec), "done").data["error"].(string)
+		if !strings.Contains(why, "too old") || strings.Contains(why, "fixture-secret") || strings.Contains(why, "--fixture") != strings.Contains(spec, `"shell"`) {
+			t.Errorf("%s: %q", spec, why)
+		}
+	}
+	if _, b := e.do("GET", "/shell/activity", "", nil); strings.Contains(b, "fixture") || !strings.Contains(b, "too old") {
+		t.Errorf("in Activity: %s", b)
+	}
+}
+
 // A turn writes nothing outside ytre's data folder (§10): its scratch folder,
 // its sources' answers and the driver's own files of each run are in the
 // data folder's runs, and gone when it ends.

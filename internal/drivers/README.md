@@ -35,7 +35,7 @@ Everything else comes from the person's own config for the driver: its permissio
 - No window opens on Windows.
 - What starts a turn in the cloud works in an empty folder, with no token in its environment, and sends the message alone. The program that begins a saved task also gets a token for one tool, which asks the person.
 - A model or session is a plain ID, never a flag. On Windows, arguments `cmd.exe` would interpret are refused.
-- An error says what failed, never which driver.
+- An error says what failed, never which driver, and that the program is too old where it didn't know an option ytre gave it. The last a program said of itself as it failed comes beside the error, for the person's own turns alone.
 - What an app sees of a turn is one line at a time: what the driver says, which of the turn's own tools it uses, or that it runs a command or uses another tool, in the same words from every driver. The person sees records made for display, the first naming the driver, without reasoning, and commands that seem to have credentials are hidden.
 
 **Relies on** the shell for the turn's token, the folder it works in and the person's order, and on the gates for every call the turn makes on ytre's MCP server.

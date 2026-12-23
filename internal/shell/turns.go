@@ -737,6 +737,9 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 			ts.s.changed(spec.App, "folders", "turn\x00"+spec.App, map[string]any{})
 		}
 	}
+	if own || spec.ownerChat {
+		res.Err = strings.TrimSpace(res.Err + "\n" + res.Said)
+	}
 	ended(res.OK, res.Text, res.Err)
 }
 
