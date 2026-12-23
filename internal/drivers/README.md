@@ -11,7 +11,7 @@ It starts the program headless. The prompt goes in on its input, and its events 
 | | Claude Code | Codex |
 |---|---|---|
 | **ytre's MCP server** | in an MCP config file in the run's folder, with the turn's token as a bearer token | by `-c` settings, with the token in an environment variable they name |
-| **ytre's tools** | allowed, and waited for as long as a turn may last | approved, and waited for as long |
+| **ytre's tools** | allowed, each call with as long as a turn may last | approved, each call with as long |
 | **Instructions and settings in the turn's folder** | left out: only the person's own are read | its `AGENTS.md` files are left out |
 | **Files in the turn's folder** | written without asking, by a rule for that folder | written without asking, in its own sandbox: that folder and the temporary ones. On Windows, as the person's config for it says |
 | **In a turn that writes no files** | no such rule | its sandbox lets it only read. On Windows, as the person's config for it says |
@@ -45,6 +45,7 @@ Everything else comes from the person's own config for the driver: its permissio
 - install a driver, or read or keep its sign-in;
 - promise a sandbox: a driver's built-in tools run as the person's account on the computer, under the limits the driver itself and the person's config for it set;
 - check how a driver started;
+- keep a call going that the program gives up: some earlier versions end one that has been silent for five minutes, however long they are told to wait;
 - promise that a turn stopped here stops in the cloud at once: its tools do;
 - notice when a conversation begun by a saved task ends without its answer: the turn waits until it is stopped or its time is up;
 - make, change or delete the saved task.
