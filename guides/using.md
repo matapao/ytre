@@ -85,6 +85,9 @@ what needs approval elsewhere.
 An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
 [drivers](../internal/drivers/README.md) says what ytre asks of each runtime.
 
+An agent runtime you start yourself can use ytre’s tools as well. On the command line, `ytre runtimes` prints the command
+that adds them to each one, and says where its key is.
+
 ## Use a Raspberry Pi
 
 The card is for a Raspberry Pi 3, 4, 400, 5 or 500, which then runs ytre and nothing else. Use a memory card of 8 GB or more.
