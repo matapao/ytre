@@ -4,8 +4,8 @@ package shell
 // else may have no screen, so the first device that shows it has the
 // computer's password (setup.go) stands in for it, for as long as it is used:
 // it adds and removes apps, answers what waits for the person, pairs devices
-// and AI chats, and changes the settings. It still starts no turn and no
-// program, and it adds no connector.
+// and AI chats, and changes the settings. Its home still starts no turn and no
+// program, and adds no connector.
 
 import (
 	"maps"
@@ -106,6 +106,7 @@ func (rm *remote) turnDirect() error {
 	return rm.setDirect(true)
 }
 
+// atHub is atHubLocked, for a caller without the lock.
 func (rm *remote) atHub() bool {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()

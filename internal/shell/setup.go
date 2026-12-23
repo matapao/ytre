@@ -5,9 +5,10 @@ package shell
 // hotspot, and any phone on it finds the setup page. The page joins the
 // computer to a Wi-Fi network, or leaves it with its own hotspot alone.
 //
-// Afterwards the same address takes the hotspot's password from the first
-// device that is to manage the computer. The password itself is never sent:
-// what the page sends is sealed with it, to a key this run of the shell made.
+// Afterwards the same address lets the first device that has the hotspot's
+// password manage the computer. What the page sends is sealed to a key this run
+// of the shell made: the form with a new password in it, and later, instead of
+// the password itself, something sealed with it.
 
 import (
 	"context"

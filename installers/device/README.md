@@ -29,7 +29,8 @@ to set one up.
 **Doesn't**
 
 - have files for macOS or Windows.
-- add the computer's own root, which a direct HTTPS link needs. A link through the hub needs none.
+- add the computer's own root, which a direct link needs, and one to a sealed name at a hub. No other link through a hub
+  needs it.
 - outlast other devices. It ends 30 days after it paired, and pairs again with a new link.
 
 **Proved by** `device_test.go`, which reads the unit and runs `ytre-device-open` in a temporary folder,

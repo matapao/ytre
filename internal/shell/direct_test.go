@@ -604,7 +604,7 @@ func TestDirectAndSealedRelay(t *testing.T) {
 	}
 }
 
-// pairRootFits: the gateway's pairing page (indre's pair.js) offers a root
+// pairRootFits: the gateway's pairing page (internal/pairpage) offers a root
 // only as one vouching for the shell the link goes to alone, and no other
 // site: a critical limit to that host's names, and no IP address of either
 // family. The root in a relay link is one.

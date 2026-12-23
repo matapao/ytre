@@ -5,10 +5,12 @@ package shell
 // reaches, alone or side by side, and the views it saved of them, its own
 // alone. A guest has just one read-only View and no app access.
 // One the person lets change apps (Device.Edit) also takes those apps
-// back to a version, locks them and copies them. A device never starts a turn:
-// no assistant, no editor, no agent runtime of this computer's at all. The devices, the
-// settings and the computer's name are this computer's alone, and a device's that manages it (managing.go).
-// The page leaves out what a device can't do, and the server refuses it all the same.
+// back to a version, locks them and copies them. No turn starts from here:
+// there is no assistant, no editor, no agent runtime of this computer's at all.
+// An app's own page is served elsewhere (serveApp) and starts that app's turns.
+// The devices, the settings and the computer's name are this computer's alone,
+// and a device's that manages it (managing.go). The page leaves out what a
+// device can't do, and the server refuses it all the same.
 
 import (
 	"crypto/subtle"
