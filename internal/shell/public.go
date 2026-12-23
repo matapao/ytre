@@ -98,6 +98,7 @@ func (rm *remote) publicInstallers() []publicInstaller {
 		if strings.HasPrefix(strings.ToLower(path.Base(u.Path)), strings.ToLower(identity.This.Name)+"-desktop") {
 			continue
 		}
+		in.URL = u.String() // a space in the name as a browser asks for it
 		out = append(out, in)
 	}
 	return out
@@ -116,11 +117,12 @@ func (rm *remote) listedInstaller(r *http.Request, name string) (file, media str
 		{"-raspberrypi.img.xz", "raspberrypi", "arm64", "application/x-xz"},
 	} {
 		download := identity.This.Name + d.suffix
-		if r.Host != name || r.RequestURI != "/"+download {
+		target := "/" + url.PathEscape(download)
+		if r.Host != name || r.RequestURI != target {
 			continue
 		}
 		for _, entry := range rm.publicInstallers() {
-			if entry.System == d.system && entry.Arch == d.arch && entry.URL == "https://"+name+"/"+download {
+			if entry.System == d.system && entry.Arch == d.arch && entry.URL == "https://"+name+target {
 				return download, d.media
 			}
 		}

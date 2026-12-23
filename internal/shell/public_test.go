@@ -128,6 +128,29 @@ func TestRemotePublicDownloads(t *testing.T) {
 	}
 }
 
+// A distribution's name may have a space, which an operator may write either way.
+func TestInstallerNameWithSpace(t *testing.T) {
+	was := identity.This.Name
+	identity.This.Name = "My App"
+	t.Cleanup(func() { identity.This.Name = was })
+	for _, listed := range []string{"My App.dmg", "My%20App.dmg"} {
+		rm := &remote{dir: t.TempDir()}
+		backupWrite(t, filepath.Join(rm.dir, "installers.json"), `[{"system":"macos","arch":"universal","url":"https://`+homeName+"/"+listed+`"}]`)
+		backupWrite(t, filepath.Join(rm.dir, "downloads", "My App.dmg"), "installer")
+		offered := rm.publicInstallers()
+		if len(offered) != 1 || offered[0].URL != "https://"+homeName+"/My%20App.dmg" {
+			t.Fatalf("listed as %s, offered as %+v", listed, offered)
+		}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), "GET", "/My%20App.dmg", nil)
+		req.Host = homeName
+		rm.public(w, req, nil, homeName, "", true)
+		if w.Code != 200 || w.Body.String() != "installer" || w.Header().Get("Content-Disposition") != `attachment; filename="My App.dmg"` {
+			t.Errorf("listed as %s: %d %v", listed, w.Code, w.Header())
+		}
+	}
+}
+
 func TestPublicInstallerLinks(t *testing.T) {
 	mac := "/" + identity.This.Name + ".dmg"
 	dir := appFolder(t, map[string]string{
