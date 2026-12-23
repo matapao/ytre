@@ -30,6 +30,7 @@ read only as far as you need.
 | [internal/hubconfig](internal/hubconfig/README.md), [deploy](deploy/README.md) | What each service may say on a hub, and how to set one up |
 | [internal/jsonutil](internal/jsonutil/README.md), [internal/textutil](internal/textutil/README.md) | Strict JSON, and short text for display |
 | [installers](installers/README.md), [installers/launcher](installers/launcher/README.md), [installers/device](installers/device/README.md) | What people download, the program they open it with, and the browser of a device without a person |
+| [.github/workflows](.github/workflows/README.md) | What GitHub checks and builds with each change |
 
 ## Guides
 

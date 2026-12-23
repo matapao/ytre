@@ -1,6 +1,6 @@
 name: Scorecard
 # OpenSSF Scorecard: the repository's supply-chain posture, weekly and on main, as code scanning results and on the
-# public API (the README's badge). Public repositories only: Scorecard publishes nothing for a private one.
+# public API. Public repositories only: Scorecard publishes nothing for a private one.
 on:
   push:
     branches: [main]

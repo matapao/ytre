@@ -18,6 +18,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | A computer that runs nothing else, such as a Raspberry Pi: its setup page, its place, clock and language, and the device that manages it | [setup.go](setup.go), [place.go](place.go), [managing.go](managing.go) |
 | Views, and layouts saved as tiles | [webviews.go](webviews.go), [views.go](views.go) |
 | Live rooms, operations and public pages | [rooms.go](rooms.go), [operations.go](operations.go), [public.go](public.go) |
+| What a browser is served: the interface, the setup page, the page of kept apps, and the licenses | [page](page), whose `js` is compiled from [ui](../../ui/README.md) |
 
 **Promises**
 
@@ -55,6 +56,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 
 - keep out someone who poses as a computer while it is set up. Its setup page has a plain address, because no device trusts the computer's certificate yet;
 - protect against programs that run as the person, or against the person's own browser extensions;
+- keep a sender who can reach it from using up what it answers at a time, such as the five tries a minute on the setup page. Others are refused until that sender stops;
 - encrypt the data folder, so connector keys are in files only the account can read;
 - hold a call a page makes to an address it was granted. The address is approved as the app is installed, and the calls are not in the record;
 - keep a lasting record of turns;

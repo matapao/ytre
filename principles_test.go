@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,8 @@ func eachFile(t *testing.T, do func(repo fs.FS, file string)) {
 		switch {
 		case err != nil:
 			return err
-		case d.IsDir() && file != "." && (strings.HasPrefix(d.Name(), ".") && d.Name() != ".github" || d.Name() == "node_modules" || d.Name() == "dist"):
+		case d.IsDir() && file != "." && (strings.HasPrefix(d.Name(), ".") && d.Name() != ".github" ||
+			slices.Contains([]string{"node_modules", "dist", "__pycache__"}, d.Name())): // what .gitignore has
 			return fs.SkipDir
 		case !d.IsDir():
 			do(repo, file)
@@ -123,25 +125,28 @@ var (
 )
 
 // Each part has one description (D3, S7), whose links lead somewhere and
-// whose proofs exist (D6). Only the root has working rules, and its README.md
-// is a short map.
+// whose proofs exist (D6). A folder without one is named by the description
+// above it. Only the root has working rules, and its README.md is a short map.
 func TestDescriptions(t *testing.T) {
 	there := func(file string) bool {
 		_, err := fs.Stat(os.DirFS("."), file)
 		return err == nil
 	}
-	code := map[string]bool{}
+	code := map[string]bool{} // a folder -> whether it has Go code
+	says := map[string]string{}
 	eachFile(t, func(repo fs.FS, file string) {
 		dir, name := path.Dir(file), path.Base(file)
+		code[dir] = code[dir] || path.Ext(name) == ".go"
 		switch {
-		case path.Ext(name) == ".go":
-			code[dir] = true
 		case name == "CLAUDE.md", name == "AGENTS.md" && dir != ".":
 			t.Errorf("%s: a folder has one description, its README.md", file)
 		case path.Ext(name) == ".md":
 			b, err := fs.ReadFile(repo, file)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if name == "README.md" {
+				says[dir] = string(b)
 			}
 			if n := strings.Count(string(b), "\n"); dir == "." && n > 100 {
 				t.Errorf("%s has %d lines, and 100 is the most", file, n)
@@ -162,9 +167,18 @@ func TestDescriptions(t *testing.T) {
 			}
 		}
 	})
-	for dir := range code {
-		if !there(path.Join(dir, "README.md")) {
+	for dir, has := range code {
+		if says[dir] != "" || path.Base(dir) == "testdata" {
+			continue
+		}
+		above, folder := path.Split(dir) // the nearest folder with a description, and the one in it that leads here
+		for above = path.Clean(above); says[above] == "" && above != "."; above = path.Dir(above) {
+			folder = path.Base(above)
+		}
+		if has {
 			t.Errorf("%s has code and no description", dir)
+		} else if !regexp.MustCompile("[(`]" + regexp.QuoteMeta(folder) + "[)/`]").MatchString(says[above]) {
+			t.Errorf("%s has no description, and the one of %s doesn't name it", dir, above)
 		}
 	}
 }
