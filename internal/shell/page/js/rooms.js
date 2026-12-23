@@ -460,12 +460,13 @@ export class Rooms {
     /**
      * Bytes to everyone else, the leader or one member, as they are. Droppable
      * ones (a stream's, which the next replaces) are left out for a reader
-     * already behind, and not sent while this socket is: it says whether it sent.
+     * already behind, and not sent while this socket is. It says whether it
+     * sent: not while the page is in no room or the connection is away.
      */
     sendBytes(bytes, o = {}) {
         const { to, channel } = address(o);
         const ws = __classPrivateFieldGet(this, _Rooms_ws, "f");
-        if (__classPrivateFieldGet(this, _Rooms_joining, "f") || !ws || ws.readyState !== WebSocket.OPEN)
+        if (!this.room || __classPrivateFieldGet(this, _Rooms_joining, "f") || !ws || ws.readyState !== WebSocket.OPEN)
             return false;
         if (o.droppable && this.buffered > BEHIND)
             return false;

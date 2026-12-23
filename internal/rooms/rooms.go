@@ -768,7 +768,7 @@ func (c *client) binary(msg []byte) error {
 	c.m.mu.Lock()
 	defer c.m.mu.Unlock()
 	if c.me == nil {
-		return errors.New("join a room first")
+		return nil // still on their way as the page left, or the room ended
 	}
 	to := "all"
 	switch msg[1] {

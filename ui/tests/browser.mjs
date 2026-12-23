@@ -77,9 +77,27 @@ async function connect() {
   return { rooms, ws };
 }
 
-test("invalid recipients and channels never send, including bytes that would wrap to a broadcast", async () => {
+async function joined() {
   const { rooms, ws } = await connect();
+  const join = rooms.join({ room: "r" });
+  const member = { n: 1, connected: true };
+  ws.receive({ type: "webapps.room.welcome", inreplyto: ws.sent.id, source: "/apps/demo/rooms",
+    data: { you: member, leader: 1, members: [member], room: "r", resume: "place" } });
+  await join;
+  return { rooms, ws };
+}
+
+test("a page in no room sends no bytes", async () => {
+  const { rooms, ws } = await connect();
+  assert.equal(rooms.sendBytes(Uint8Array.of(42)), false);
+  assert.equal(ws.sent, undefined);
+  rooms.end();
+});
+
+test("invalid recipients and channels never send, including bytes that would wrap to a broadcast", async () => {
+  const { rooms, ws } = await joined();
   const bytes = Uint8Array.of(42);
+  const last = ws.sent;
   for (const to of [0, -1, 1.5, 254, 255, 256, NaN, Infinity, null, "", "1", "unknown"]) {
     assert.throws(() => rooms.sendBytes(bytes, { to }), /member/);
     assert.throws(() => rooms.send("private", { to }), /member/);
@@ -88,7 +106,7 @@ test("invalid recipients and channels never send, including bytes that would wra
     assert.throws(() => rooms.sendBytes(bytes, { channel }), /channel/);
     assert.throws(() => rooms.send("private", { channel }), /channel/);
   }
-  assert.equal(ws.sent, undefined);
+  assert.equal(ws.sent, last);
   for (const [to, dest] of [["all", 0], [undefined, 0], ["leader", 255], [1, 1], [253, 253]]) {
     assert.ok(rooms.sendBytes(bytes, { channel: 255, to, droppable: true }));
     assert.deepEqual([...ws.sent], [255, dest, 1, 42]);
@@ -225,16 +243,6 @@ test("end cancels a queued room reconnect", async (t) => {
   timeout.mock.calls[0].arguments[0]();
   assert.equal(Socket.all.length, previous);
 });
-
-async function joined() {
-  const { rooms, ws } = await connect();
-  const join = rooms.join({ room: "r" });
-  const member = { n: 1, connected: true };
-  ws.receive({ type: "webapps.room.welcome", inreplyto: ws.sent.id, source: "/apps/demo/rooms",
-    data: { you: member, leader: 1, members: [member], room: "r", resume: "place" } });
-  await join;
-  return { rooms, ws };
-}
 
 test("a page connects again after a limit that passes, and not after a close that is final", async (t) => {
   const timer = t.mock.method(globalThis, "setTimeout", () => 1);

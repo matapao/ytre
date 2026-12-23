@@ -700,6 +700,23 @@ func TestCloseCodes(t *testing.T) {
 	}
 }
 
+// Bytes from a page in no room go nowhere, as those still on their way when
+// it leaves, and its connection stays.
+func TestBytesOutsideRoom(t *testing.T) {
+	_, addr := serve(t)
+	p := dial(t, addr)
+	for range 2 {
+		p.frame(websocket.MessageBinary, []byte{1, 0, 1, 9})
+		room := opened(t, p, nil)
+		p.send(TypeJoin, map[string]string{"room": room.Room, "owner": room.Owner})
+		p.next(TypeWelcome)
+		p.next(TypeMembers)
+		p.send(TypeLeave, nil)
+		p.frame(websocket.MessageBinary, []byte{1, 0, 1, 9})
+		p.next(TypeOK)
+	}
+}
+
 // What a page sends while its close is on its way changes nothing about it.
 func TestClosingPageIsNotHeard(t *testing.T) {
 	m := &Manager{apps: map[string]*appRooms{}}

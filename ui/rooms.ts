@@ -822,12 +822,13 @@ export class Rooms {
   /**
    * Bytes to everyone else, the leader or one member, as they are. Droppable
    * ones (a stream's, which the next replaces) are left out for a reader
-   * already behind, and not sent while this socket is: it says whether it sent.
+   * already behind, and not sent while this socket is. It says whether it
+   * sent: not while the page is in no room or the connection is away.
    */
   sendBytes(bytes: Uint8Array, o: Address & { droppable?: boolean } = {}): boolean {
     const { to, channel } = address(o);
     const ws = this.#ws;
-    if (this.#joining || !ws || ws.readyState !== WebSocket.OPEN) return false;
+    if (!this.room || this.#joining || !ws || ws.readyState !== WebSocket.OPEN) return false;
     if (o.droppable && this.buffered > BEHIND) return false;
     const head = [channel, to === "leader" ? 255 : to === "all" ? 0 : to, o.droppable ? 1 : 0];
     const frameOf = (body: Uint8Array): Uint8Array<ArrayBuffer> => {
