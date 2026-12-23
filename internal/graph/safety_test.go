@@ -320,7 +320,7 @@ func TestAddressIsShown(t *testing.T) {
 		"https://service.invalid/key-in-path/orders":        "https://service.invalid/…/orders",
 		"https://service.invalid/account/close?confirm=yes": "https://service.invalid/account/close?confirm=yes",
 		"https://service.invalid/key-in-paths":              "https://service.invalid/key-in-paths",
-		"https://service.invalid/of/{password}":             "https://service.invalid/of/[redacted]",
+		"https://service.invalid/of/{cookie}":               "https://service.invalid/of/[redacted]",
 	} {
 		g, err := Load("", []byte(fmt.Sprintf(`{"clients":{"api":{"kind":"http","base_url":"https://service.invalid/key-in-path"}},"nodes":{"save":{"behind":{"client":"api","call":{"path":%q}}}}}`, path)))
 		if err != nil {
@@ -329,7 +329,7 @@ func TestAddressIsShown(t *testing.T) {
 		t.Cleanup(g.Close)
 		args := map[string]any{}
 		if strings.Contains(path, "{") {
-			args["password"] = "correct"
+			args["cookie"] = "crumb"
 		}
 		r, err := g.Plan(g.Node("save"), args)
 		if err != nil {
