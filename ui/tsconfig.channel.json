@@ -1,0 +1,6 @@
+{
+  "//": "ML-KEM again, for the worker a phone encrypts with: the Go package that carries the worker embeds its own files only.",
+  "extends": "./tsconfig.rooms.json",
+  "compilerOptions": { "outDir": "../internal/channel" },
+  "include": ["mlkem.ts"]
+}

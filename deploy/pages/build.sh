@@ -17,15 +17,17 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ytre-pages.XXXXXXXX")
 context="$work/context"
 
 # Use a locally installed Go toolchain, without workspace replacements,
-# build flags, credentials, VCS metadata or access to module registries.
+# build flags, credentials, VCS metadata or access to module registries. The
+# modules are those already in the module cache, checked against go.sum.
+modules=$(go env GOMODCACHE)
 build_go() {
-  env -i PATH="$PATH" HOME="$work" TMPDIR="$work" GOENV=off GOWORK=off \
+  env -i PATH="$PATH" HOME="$work" TMPDIR="$work" GOENV=off GOWORK=off GOMODCACHE="$modules" \
     GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS="${GOOS:-}" GOARCH="${GOARCH:-}" go "$@"
 }
 inputs=$(build_go list -mod=readonly -buildvcs=false -deps \
   -f '{{if not .Standard}}{{.ImportPath}}:{{join .EmbedFiles " "}}{{end}}' ./cmd/pagehost)
 if [ "$inputs" != 'github.com/matapao/indre/x/reach:
-github.com/matapao/ytre/internal/channel:client.js
+github.com/matapao/ytre/internal/channel:client.js mlkem.js
 github.com/matapao/ytre/internal/identity:ytre.json
 github.com/matapao/ytre/internal/pagehost:index.html worker.js
 github.com/matapao/ytre/cmd/pagehost:' ]; then

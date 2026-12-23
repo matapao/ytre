@@ -11,7 +11,7 @@ const origin = "https://habcdefghijklmnopqrstuvwxyz.p.example.test"
 const digest = bytes => createHash("sha256").update(bytes).digest("base64url")
 const url = hash => origin + "/sw-" + hash + ".js"
 
-async function open(from, to, { bytes = to, link, active = false } = {}) {
+async function open(from, to, { bytes = to, link, active = false, asleep = false, language = "en" } = {}) {
   const events = []
   const sw = new EventTarget()
   function control(worker) {
@@ -25,7 +25,7 @@ async function open(from, to, { bytes = to, link, active = false } = {}) {
       postMessage(data, [port]) {
         events.push([data.version ? "version" : data.claim ? "claim" : "start", scriptURL])
         if (data.claim) control(this)
-        port.postMessage(data.version ? digest(to) : true)
+        port.postMessage(data.version ? !asleep && digest(to) : true)
       },
     }
   }
@@ -42,16 +42,18 @@ async function open(from, to, { bytes = to, link, active = false } = {}) {
   location.hash = link ? "n=gateway&k=pin&c=ABCDEFGH&h=" + link : "app=demo"
   location.replace = path => events.push(["navigate", path])
   const form = { querySelector: () => ({}) }
+  const status = {}
   await loader.runInNewContext({
     self, top: self, location, crypto, btoa, URL, URLSearchParams, MessageChannel, setTimeout, clearTimeout,
-    navigator: { serviceWorker: sw, language: "en" },
+    navigator: { serviceWorker: sw, language },
     history: { replaceState() { location.hash = "" } },
-    document: { documentElement: {}, querySelector: selector => selector === "form" ? form : {} },
+    document: { documentElement: {}, querySelector: selector => selector === "form" ? form : selector === "#status" ? status : {} },
     fetch(path, options) {
       events.push(["fetch", path, options.credentials, options.cache, options.redirect, options.referrerPolicy])
       return new Response(bytes)
     },
   })
+  if (asleep) return { events, form, status: status.textContent }
   return events
 }
 
@@ -74,3 +76,11 @@ assert.deepEqual(await open(current, current), [["version", b], ["start", b], re
 assert.deepEqual(await open(previous, current, { bytes: "altered" }), [["version", a], preflight(b)])
 assert.deepEqual(await open(current, current, { link: digest(previous) }), [["version", b]])
 assert.deepEqual(await open(previous, current, { link: digest(previous) }), [["version", a]])
+
+// A paired device whose computer doesn't answer is told so, and not to pair again.
+for (const [language, words] of [["en", /doesn't answer/], ["nb", /svarer ikke/], ["nn", /svarer ikke/]]) {
+  const { events, form, status } = await open(current, current, { asleep: true, language })
+  assert.deepEqual(events, [["version", b]])
+  assert.equal(form.hidden, true)
+  assert.match(status, words)
+}

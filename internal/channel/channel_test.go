@@ -18,7 +18,15 @@ import (
 	"time"
 )
 
+// The current worker's side, and that of devices paired before it.
 func TestWebCrypto(t *testing.T) {
+	for _, client := range []string{"./client.js", "./testdata/client-v1.js"} {
+		t.Run(client, func(t *testing.T) { testClient(t, client) })
+	}
+}
+
+func testClient(t *testing.T, client string) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +64,7 @@ func TestWebCrypto(t *testing.T) {
 		})
 	}))
 	defer h.Close()
-	cmd := exec.CommandContext(ctx, "node", "client.test.mjs")
+	cmd := exec.CommandContext(ctx, "node", "client.test.mjs", client) //nolint:gosec // G204: client is one of two file names in this test
 	cmd.Stdin = bytes.NewBufferString(h.URL + "/channel\n" + hex.EncodeToString(pin))
 	if output, err := cmd.CombinedOutput(); err != nil {
 		cancel()
@@ -120,7 +128,7 @@ func TestRejectEnvelope(t *testing.T) {
 		"no origin":      func(r *http.Request) { r.Header.Del("Origin") },
 		"two origins":    func(r *http.Request) { r.Header.Add("Origin", "https://other.test") },
 		"unknown length": func(r *http.Request) { r.ContentLength = -1 },
-		"oversize":       func(r *http.Request) { r.ContentLength = maxRequest + overhead + 1 },
+		"oversize":       func(r *http.Request) { r.ContentLength = maxRequest + overhead2 + 1 },
 		"extra type":     func(r *http.Request) { r.Header.Add("Content-Type", "text/plain") },
 	} {
 		t.Run(name, func(t *testing.T) {

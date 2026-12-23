@@ -35,7 +35,7 @@ var workerPath = "/sw-" + WorkerHash() + ".js"
 func buildWorker() string {
 	start, _ := json.Marshal(index)
 	return "const startPage = " + string(start) + ";\n" +
-		strings.Replace(channel.ClientJS, "export async function exchange(", "async function exchange(", 1) + "\n" + script
+		channel.ClientJS + "\n" + script
 }
 
 func sum(s string, alphabet *base64.Encoding) string {

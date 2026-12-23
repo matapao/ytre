@@ -7,6 +7,7 @@ The shell's page, and the files an app's page may load from it. TypeScript here 
 - [sources.ts](sources.ts) has the person's sources to pick from and add, for New and Settings.
 - [view.ts](view.ts) draws a View from its content, and [webviews.ts](webviews.ts) checks, makes, saves and shares it. An app made from a View gets a copy of `view.ts`, which has its own few words.
 - [setup-page.ts](setup-page.ts) sets up a computer that runs nothing else, from a phone on its hotspot, and [network.ts](network.ts) does it on the computer's own screen and in the settings. [seal.ts](seal.ts) seals what the page sends with [ciphers.ts](ciphers.ts), because a page at a plain address is denied the browser's own cryptography.
+- [mlkem.ts](mlkem.ts) is ML-KEM-768, the browser's own where it has one. What the setup page sends, a page's call and a phone's connection through the hub use it beside P-256, never alone.
 - [qr.ts](qr.ts) draws every QR code on the page, so a link's key stays there.
 - [diff.ts](diff.ts) compares a file's text before and after a version, line by line, for [editor.ts](editor.ts). The shell sends the texts and compares nothing.
 - [holding.ts](holding.ts) is what a device's home keeps open: the page of each app the device may serve, opened the way [stage.ts](stage.ts) opens an app there.

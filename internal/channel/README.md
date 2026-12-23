@@ -2,11 +2,14 @@
 
 Carries one request and one streamed reply between a page and the shell, encrypted past everything in between. The gateway and the hub see sizes and times.
 
-The exchange has two POSTs. In the first, the page sends a fresh key, and the shell answers with its own, signed. The signature covers the protocol, the endpoint, the page's exact origin and the shell's pinned key. In the second, the page sends its device key, a proof that it holds it and the request, sealed. The reply comes back as sealed records, and the last one is empty. [channel.go](channel.go) has the format to the byte. [client.js](client.js) is the page's side, which the [page host](../pagehost/README.md) puts in its worker.
+The exchange has two POSTs. In the first, the page sends a fresh P-256 key, and the shell answers with its own and an ML-KEM-768 key, signed. The signature covers the protocol, the endpoint, the page's exact origin and the shell's pinned key. In the second, the page sends what it made for the ML-KEM key, and its device key, a proof that it holds it and the request, sealed with keys from both secrets. The reply comes back as sealed records, and the last one is empty. [channel.go](channel.go) has the format to the byte. [client.js](client.js) is the page's side, which the [page host](../pagehost/README.md) puts in its worker. `mlkem.js` is compiled from [mlkem.ts](../../ui/mlkem.ts), for the browsers that have no ML-KEM of their own.
+
+This is version 2. Version 1 has P-256 alone, and is answered for the workers of devices paired before version 2, until they are upgraded.
 
 **Promises**
 
 - Keys are new for each exchange, so a key taken later opens nothing recorded earlier.
+- Who recorded an exchange has to break both P-256 and ML-KEM-768 to read it. The current worker speaks version 2 alone, so nothing on the way can turn it back. A device that has it therefore doesn't reach a shell from before version 2. The signatures of the shell and the device are P-256's alone: one who could break P-256 at the time could pose as either.
 - A challenge is used once and lasts 45 seconds.
 - A reply that is cut short is noticed: without its empty record it is an error, never a shorter answer.
 - 512 challenges can wait, 128 exchanges run and 128 MiB be read at once. A request is at most 64 MiB and 32 KiB, and has 45 seconds to arrive. A reply is at most 1 GiB, in at most 1,048,576 records. What doesn't fit is refused.
@@ -15,4 +18,4 @@ The exchange has two POSTs. In the first, the page sends a fresh key, and the sh
 
 **Doesn't** know a device, an app or a person, or log anything. The labels in the format are published and never change. A new format gets a new version.
 
-**Proved by** `channel_test.go`, which runs the page's side against this one in Node, lets challenges expire, refuses altered envelopes and goes to each bound of number and size.
+**Proved by** `channel_test.go`, which runs the page's side of both versions against this one in Node, lets challenges expire, refuses altered envelopes and goes to each bound of number and size.

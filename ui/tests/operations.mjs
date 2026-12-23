@@ -75,6 +75,84 @@ class Host {
     }
   }
 }
+// The other page, sealing as operations.ts describes it, written apart from it.
+const KEM = "ML-KEM-768";
+const b64 = b => Buffer.from(b).toString("base64url");
+class Peer {
+  static async make() {
+    const p = new Peer();
+    p.pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+    p.kem = await crypto.subtle.generateKey(KEM, false, ["encapsulateBits", "decapsulateBits"]);
+    p.point = await crypto.subtle.exportKey("raw", p.pair.publicKey);
+    p.key = b64(Buffer.concat([p.point, await crypto.subtle.exportKey("raw-public", p.kem.publicKey)].map((b) => Buffer.from(b)))); // as a caller
+    return p;
+  }
+  // meet derives the four keys with the page's half. caller says whether this end calls.
+  async meet(theirs, name, caller) {
+    const got = Buffer.from(theirs, "base64url");
+    let other;
+    if (caller) other = await crypto.subtle.decapsulateBits(KEM, this.kem.privateKey, got.subarray(65));
+    else {
+      const to = await crypto.subtle.importKey("raw-public", got.subarray(65), KEM, false, ["encapsulateBits"]);
+      const { sharedKey, ciphertext } = await crypto.subtle.encapsulateBits(KEM, to);
+      other = sharedKey;
+      this.key = b64(Buffer.concat([Buffer.from(this.point), Buffer.from(ciphertext)]));
+    }
+    const point = await crypto.subtle.importKey("raw", got.subarray(0, 65), { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: point }, this.pair.privateKey, 256);
+    const root = await crypto.subtle.importKey("raw", Buffer.concat([Buffer.from(shared), Buffer.from(other)]), "HKDF", false, ["deriveKey"]);
+    const salt = await crypto.subtle.digest("SHA-256", enc.encode(["webapps.operations.v1", name, ...(caller ? [this.key, theirs] : [theirs, this.key])].join("\n")));
+    this.ways = {};
+    for (const way of ["request", "answer", "in", "out"]) {
+      this.ways[way] = { n: 0, key: await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: enc.encode(way) }, root, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]) };
+    }
+    return this;
+  }
+  #algorithm(way, last) {
+    const iv = Buffer.alloc(12);
+    iv.writeUInt32BE(this.ways[way].n++, 7);
+    iv[11] = last ? 1 : 0;
+    return { name: "AES-GCM", iv };
+  }
+  async seal(way, plain, last = true) {
+    return new Uint8Array(await crypto.subtle.encrypt(this.#algorithm(way, last), this.ways[way].key, typeof plain === "string" ? enc.encode(plain) : plain));
+  }
+  async open(way, sealed, last = true) {
+    return new Uint8Array(await crypto.subtle.decrypt(this.#algorithm(way, last), this.ways[way].key, sealed));
+  }
+  async record(way, plain, last) {
+    const sealed = await this.seal(way, plain, last), size = Buffer.alloc(4);
+    size.writeUInt32BE(sealed.length);
+    size[0] = last ? 1 : 0;
+    return Buffer.concat([size, sealed]);
+  }
+  // records opens a whole stream: what was in it, once its last record came.
+  async records(way, bytes) {
+    const out = [];
+    for (let at = 0, last = false; at < bytes.length;) {
+      assert.equal(last, false, "bytes after the last record");
+      last = bytes[at] === 1;
+      const size = Buffer.from(bytes).readUInt32BE(at) & 0xffffff;
+      out.push(await this.open(way, bytes.slice(at + 4, at + 4 + size), last));
+      at += 4 + size;
+      if (at === bytes.length) assert.equal(last, true, "no last record");
+    }
+    return Buffer.concat(out);
+  }
+}
+
+// took is the call the page makes, taken by a page that seals it: its request, opened.
+async function took(host, n) {
+  const m = await host.next("call");
+  assert.equal(m.body.length, 0, "a request was sent before a page took it");
+  const peer = await (await Peer.make()).meet(m.h.key, m.h.name, false);
+  host.deliver({ n, op: "taken", id: m.h.id, key: peer.key });
+  const r = await host.next("request");
+  assert.equal(r.h.id, m.h.id);
+  return { h: m.h, sealed: r.body, body: await peer.open("request", r.body), peer };
+}
+const answered = structuredContent => JSON.stringify({ jsonrpc: "2.0", id: 1, result: { resultType: "complete", content: [], structuredContent } });
+
 const nextSocket = () => new Promise(resolve => { socketWaiter = s => { socketWaiter = null; resolve(s); }; });
 
 const tools = [
@@ -103,8 +181,9 @@ test("a call is checked, sent as one tools/call request, and its result checked"
   await assert.rejects(call("add", { title: "" }), e => e instanceof OperationError && e.code === "invalid");
 
   const result = call("add", { title: "milk" });
-  const m = await host.next("call");
+  const m = await took(host, 2);
   assert.equal(m.h.n, 1);
+  assert.ok(!dec.decode(m.sealed).includes("milk"));
   assert.equal(m.h.name, "demo.add");
   assert.equal(m.h.version, "2026-07-28");
   const req = JSON.parse(dec.decode(m.body));
@@ -114,19 +193,100 @@ test("a call is checked, sent as one tools/call request, and its result checked"
   assert.equal(req.params.arguments.title, "milk");
   assert.match(req.params.arguments.idempotencyKey, /^[0-9a-f]{32}$/);
   assert.equal(req.params._meta["io.modelcontextprotocol/protocolVersion"], "2026-07-28");
-  host.deliver({ n: 2, op: "result", id: m.h.id }, JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { resultType: "complete", content: [], structuredContent: { count: 2 } } }));
+  host.deliver({ n: 3, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({ count: 2 })));
   assert.deepEqual(await result, { count: 2 });
 
   // A result that doesn't match the output schema, a failure and an error.
   const bad = call("add", { title: "x", idempotencyKey: "k" });
-  const b = await host.next("call");
+  const b = await took(host, 4);
   assert.equal(JSON.parse(dec.decode(b.body)).params.arguments.idempotencyKey, "k");
-  host.deliver({ n: 3, op: "result", id: b.h.id }, JSON.stringify({ jsonrpc: "2.0", id: 1, result: { resultType: "complete", content: [], structuredContent: { count: 1.5 } } }));
+  host.deliver({ n: 5, op: "result", id: b.h.id }, await b.peer.seal("answer", answered({ count: 1.5 })));
   await assert.rejects(bad, e => e.code === "invalid");
   const nobody = call("demo.copy", {});
-  host.deliver({ n: 4, op: "failed", id: (await host.next("call")).h.id, code: "nobody", text: "no page holds it" });
+  host.deliver({ n: 6, op: "failed", id: (await host.next("call")).h.id, code: "nobody", text: "no page holds it" });
   await assert.rejects(nobody, e => e.code === "nobody");
   await assert.rejects(call("demo.missing", {}), e => e.code === "invalid");
+});
+
+test("a call to a page that can't seal goes as it is, and one that was sealed takes no other answer", async t => {
+  t.after(end);
+  const host = await connect();
+  const plain = call("add", { title: "milk" });
+  const m = await host.next("call");
+  host.deliver({ n: 2, op: "taken", id: m.h.id });
+  assert.equal(JSON.parse(dec.decode((await host.next("request")).body)).params.arguments.title, "milk");
+  host.deliver({ n: 3, op: "result", id: m.h.id }, answered({ count: 1 }));
+  assert.deepEqual(await plain, { count: 1 });
+
+  const forged = call("add", { title: "milk" });
+  const f = await took(host, 4);
+  host.deliver({ n: 5, op: "result", id: f.h.id }, answered({ count: 1 }));
+  await assert.rejects(forged, e => e.code === "failed" && /opened/.test(e.message));
+
+  const wrong = call("add", { title: "milk" });
+  host.deliver({ n: 6, op: "taken", id: (await host.next("call")).h.id, key: "A".repeat(1538) });
+  await assert.rejects(wrong, e => e instanceof Error);
+  assert.equal((await host.next()).h.op, "cancel", "a request was sent under a key that is none");
+});
+
+test("a page opens a sealed call and seals its answer and its streams", async t => {
+  t.after(end);
+  const host = await connect();
+  let ran = 0;
+  const serving = serve("copy", async (_args, { input, write }) => {
+    ran++;
+    for await (const b of input) await write(b);
+    return { done: true };
+  });
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  let n = 2;
+  // begin is a call offered with a key and taken with one.
+  const begin = async id => {
+    const peer = await Peer.make();
+    host.deliver({ n: ++n, op: "offer", id, name: "copy", key: peer.key });
+    const m = await host.next("take");
+    return peer.meet(m.h.key, "demo.copy", true);
+  };
+  const request = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "demo.copy", arguments: {} } });
+  const finish = async (id, peer) => {
+    const out = [];
+    for (;;) {
+      const m = await host.next();
+      if (m.h.op === "data") out.push(Buffer.from(m.body));
+      if (m.h.op === "result") return { out: Buffer.concat(out), result: JSON.parse(dec.decode(await peer.open("answer", m.body))).result };
+    }
+  };
+
+  const peer = await begin("h1");
+  host.deliver({ n: ++n, op: "run", id: "h1", name: "demo.copy", streams: ["in", "out"] }, await peer.seal("request", request));
+  // The records don't follow the messages that carry them.
+  const sent = Buffer.concat([await peer.record("in", enc.encode("one "), false), await peer.record("in", enc.encode("two"), false), await peer.record("in", new Uint8Array(), true)]);
+  for (let at = 0; at < sent.length; at += 7) host.deliver({ n: ++n, op: "data", id: "h1", stream: "in" }, new Uint8Array(sent.subarray(at, at + 7)));
+  host.deliver({ n: ++n, op: "end", id: "h1", stream: "in" });
+  const whole = await finish("h1", peer);
+  assert.ok(!whole.out.includes("one"));
+  assert.equal(dec.decode(await peer.records("out", new Uint8Array(whole.out))), "one two");
+  assert.deepEqual(whole.result.structuredContent, { done: true });
+
+  // A stream that ends without its last record was cut short.
+  const cut = await begin("h2");
+  host.deliver({ n: ++n, op: "run", id: "h2", name: "demo.copy", streams: ["in", "out"] }, await cut.seal("request", request));
+  host.deliver({ n: ++n, op: "data", id: "h2", stream: "in" }, new Uint8Array(await cut.record("in", enc.encode("one"), false)));
+  host.deliver({ n: ++n, op: "end", id: "h2", stream: "in" });
+  assert.equal((await finish("h2", cut)).result.isError, true);
+
+  // A request nobody sealed isn't carried out, nor one cancelled while it is opened.
+  const forged = await begin("h3");
+  host.deliver({ n: ++n, op: "run", id: "h3", name: "demo.copy", streams: ["in", "out"] }, request);
+  assert.equal((await finish("h3", forged)).result.isError, true);
+  const gone = await begin("h4");
+  const sealed = await gone.seal("request", request);
+  host.deliver({ n: ++n, op: "run", id: "h4", name: "demo.copy", streams: ["in", "out"] }, sealed);
+  host.deliver({ n: ++n, op: "cancel", id: "h4" });
+  await begin("h5");
+  assert.equal(ran, 2);
 });
 
 test("a page serves an operation: input and output are checked, and a key's result is kept", async t => {
@@ -171,17 +331,17 @@ test("a lost connection resumes its session, and a new session loses its calls",
   t.after(end);
   const host = await connect();
   const first = call("demo.copy", {});
-  const m = await host.next("call");
+  const m = await took(host, 2);
   const again = nextSocket();
   host.close(1006);
   const second = await again;
   const hello = await second.next("hello");
-  assert.deepEqual(hello.h, { op: "hello", token: "t0k3n", session: "s1", got: 1 });
-  second.deliver({ op: "welcome", session: "s1", got: 0 });
-  const resent = await second.next("call");
-  assert.deepEqual(resent.h, m.h);
-  assert.deepEqual(resent.body, m.body);
-  second.deliver({ n: 2, op: "result", id: m.h.id }, JSON.stringify({ jsonrpc: "2.0", id: 1, result: { resultType: "complete", content: [], structuredContent: {} } }));
+  assert.deepEqual(hello.h, { op: "hello", token: "t0k3n", session: "s1", got: 2 });
+  second.deliver({ op: "welcome", session: "s1", got: 1 });
+  const resent = await second.next("request");
+  assert.equal(resent.h.id, m.h.id);
+  assert.deepEqual(resent.body, m.sealed);
+  second.deliver({ n: 3, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({})));
   assert.deepEqual(await first, {});
 
   const lost = call("demo.copy", {});
@@ -252,9 +412,10 @@ test("streams go both ways within their window", async t => {
   const data = new Uint8Array(700_000).map((_, i) => i % 251);
   const got = [];
   const result = call("demo.copy", {}, { input: data, output: chunk => { got.push(chunk); } });
-  const m = await host.next("call");
+  const m = await took(host, 2);
   assert.deepEqual(m.h.streams, ["in", "out"]);
-  let n = 1, received = 0;
+  let n = 2, received = 0;
+  const sent = [];
   for (;;) {
     const d = await host.next();
     if (d.h.op === "read") continue; // what the page read of the echo
@@ -262,13 +423,17 @@ test("streams go both ways within their window", async t => {
     assert.equal(d.h.op, "data");
     assert.ok(d.body.length <= 65536);
     received += d.body.length;
-    // The page waits for room: tell it what was read, and echo it back.
+    sent.push(d.body);
+    // The page waits for room: tell it what was read.
     host.deliver({ n: ++n, op: "read", id: m.h.id, stream: "in", bytes: received });
-    host.deliver({ n: ++n, op: "data", id: m.h.id, stream: "out" }, d.body);
   }
-  assert.equal(received, data.length);
+  assert.deepEqual(new Uint8Array(await m.peer.records("in", new Uint8Array(Buffer.concat(sent)))), data);
+  for (let i = 0; i < data.length; i += 60_000) {
+    host.deliver({ n: ++n, op: "data", id: m.h.id, stream: "out" }, new Uint8Array(await m.peer.record("out", data.subarray(i, i + 60_000), false)));
+  }
+  host.deliver({ n: ++n, op: "data", id: m.h.id, stream: "out" }, new Uint8Array(await m.peer.record("out", new Uint8Array(), true)));
   host.deliver({ n: ++n, op: "end", id: m.h.id, stream: "out" });
-  host.deliver({ n: ++n, op: "result", id: m.h.id }, JSON.stringify({ jsonrpc: "2.0", id: 1, result: { resultType: "complete", content: [], structuredContent: {} } }));
+  host.deliver({ n: ++n, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({})));
   await result;
   const joined = new Uint8Array(got.reduce((a, c) => a + c.length, 0));
   let at = 0;

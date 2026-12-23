@@ -15,6 +15,7 @@ const (
 	QRModule         = "/.webapps/qr.js"         // what it draws a link's QR code with
 	Operations       = "/.webapps/operations"    // a page's operations
 	OperationsModule = "/.webapps/operations.js" // their client
+	MLKEMModule      = "/.webapps/mlkem.js"      // what it seals calls with, where the browser has none
 	Wires            = "/.webapps/wires"         // an installed app's wires
 	WiresModule      = "/.webapps/wires.js"
 	ResourcesModule  = "/.webapps/resources.js"
@@ -38,7 +39,7 @@ const (
 
 // modules are the files of each module.
 var modules = map[string]string{
-	RoomsModule: "rooms.js", QRModule: "qr.js", OperationsModule: "operations.js",
+	RoomsModule: "rooms.js", QRModule: "qr.js", OperationsModule: "operations.js", MLKEMModule: "mlkem.js",
 	WiresModule: "wires.js", ResourcesModule: "resources.js", ActionsModule: "actions.js",
 }
 
@@ -52,7 +53,7 @@ func RoomsClient(p string) bool { return p == RoomsModule || p == QRModule }
 // InstalledModule says whether p is a module of an installed app's page,
 // apart from its sockets.
 func InstalledModule(p string) bool {
-	return p == ActionsModule || p == ResourcesModule || p == WiresModule || p == OperationsModule
+	return p == ActionsModule || p == ResourcesModule || p == WiresModule || p == OperationsModule || p == MLKEMModule
 }
 
 // ServeModules serves each module on mux from files, which has each by its

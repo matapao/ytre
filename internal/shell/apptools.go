@@ -209,6 +209,8 @@ Live between its pages (a game on two phones, a quiz on a screen), without a ser
 - import { connect, joinFromLocation } from "/.webapps/rooms.js"; const rooms = await connect().
 - To start: const o = await rooms.open({participants:8, observers:4, code:true}), then
   await rooms.join({room:o.room, owner:o.owner, name, role}). o.code is a short code to type.
+- With sealed:canSeal() in place of code, only the pages in the room can read what it sends. canSeal is exported by the
+  same module. Everyone else joins by a link from rooms.link, which carries the key.
 - To join: const at = joinFromLocation(); if it isn't null, await rooms.join({...at, name}). Or rooms.join({code, name}).
 - const l = await rooms.link({role}): l.url opens this page on another device and joins once. await rooms.qr(l.url) is
   its QR code as a data URL. The other device must be able to open the app: paired with {product}, or by a link it shared.

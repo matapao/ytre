@@ -202,6 +202,14 @@ func TestDirectDevice(t *testing.T) {
 	if _, err := d.get("GET", home, "/", "", nil); err == nil {
 		t.Fatal("accepted a TLS version below 1.3")
 	}
+	// A browser that has the hybrid key exchange gets it.
+	var exchanged tls.CurveID
+	d.device.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
+		VerifyConnection: func(c tls.ConnectionState) error { exchanged = c.CurveID; return nil }}}
+	if _, err := d.get("GET", home, "/", "", nil); err != nil || exchanged != tls.X25519MLKEM768 {
+		t.Fatalf("key exchange %v: %v", exchanged, err)
+	}
 	d.device.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}}
 	if res, err := d.get("GET", "http://"+host, "/", "", nil); err == nil && res.StatusCode != 400 {
 		t.Fatal("accepted cleartext")

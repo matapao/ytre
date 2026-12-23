@@ -15,6 +15,7 @@ import (
 	"crypto/cipher"
 	"crypto/ecdh"
 	"crypto/hkdf"
+	"crypto/mlkem"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -68,7 +69,7 @@ const (
 	setupConnections = 64      // a few phones, each with a few at once
 	setupBytes       = 4 << 10 // a form is a few names and passwords
 	setupGuesses     = 5       // wrong passwords in a minute, from everyone together
-	setupLabel       = "ytre setup v1"
+	setupLabel       = "ytre setup v2"
 	setupRounds      = 100_000 // for one who posed as this computer, each guess at a password costs this much
 )
 
@@ -104,7 +105,7 @@ type setup struct {
 	clock  func(ctx context.Context, now int64) error                  // gives the computer the time
 	screen func() bool                                                 // a screen is connected
 	over   string                                                      // a file that says to start over, left by the card
-	key    *ecdh.PrivateKey
+	key    *setupKey
 	asked  chan setupForm
 
 	mu      sync.Mutex
@@ -129,7 +130,7 @@ func newSetup(s *shell, n hostNetwork) (*setup, error) {
 	// Devices find it by its name, because no one is at hand to renew a
 	// certificate as its address changes.
 	s.remote.steady = true
-	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	key, err := newSetupKey()
 	if err != nil {
 		return nil, err
 	}
@@ -515,7 +516,7 @@ func (u *setup) view(zone string) setupView {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	countries, of := zones(zoneTab)
-	v := setupView{Step: step, Key: u.key.PublicKey().Bytes(), Near: u.near, Wifi: st.Wifi, Alone: st.Alone, Hotspot: st.Hotspot,
+	v := setupView{Step: step, Key: u.key.public(), Near: u.near, Wifi: st.Wifi, Alone: st.Alone, Hotspot: st.Hotspot,
 		Radio: u.now.Radio, Cable: u.now.Cable, Chats: u.s.enroll != nil, Joining: u.joining, Problem: u.problem, Tried: u.tried,
 		Address: localLabel() + ".local", Country: of[zone], Countries: append([]string{}, countries...)}
 	if v.Near == nil {
@@ -707,15 +708,53 @@ func (u *setup) check(f setupForm) error {
 // sealed is a message between the setup page and this computer, on a network
 // anyone near may listen to.
 type sealed struct {
-	From []byte `json:"from,omitempty"` // the page's own key
+	From []byte `json:"from,omitempty"` // the page's own key, and what it sends to the computer's ML-KEM one
 	Box  []byte `json:"box"`
+}
+
+// setupKey is what the page seals to: a P-256 key and an ML-KEM-768 one, so
+// who recorded a message has to break both.
+type setupKey struct {
+	point *ecdh.PrivateKey
+	kem   *mlkem.DecapsulationKey768
+}
+
+func newSetupKey() (*setupKey, error) {
+	point, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	kem, err := mlkem.GenerateKey768()
+	return &setupKey{point, kem}, err
+}
+
+func (k *setupKey) public() []byte {
+	return slices.Concat(k.point.PublicKey().Bytes(), k.kem.EncapsulationKey().Bytes())
+}
+
+// shared is the secret of both keys, with from, what the page sent to them.
+func (k *setupKey) shared(from []byte) ([]byte, error) {
+	const point = 65
+	if len(from) != point+mlkem.CiphertextSize768 {
+		return nil, errors.New("not sent to this key")
+	}
+	theirs, err := ecdh.P256().NewPublicKey(from[:point])
+	if err != nil {
+		return nil, err
+	}
+	first, err := k.point.ECDH(theirs)
+	if err != nil {
+		return nil, err
+	}
+	second, err := k.kem.Decapsulate(from[point:])
+	return append(first, second...), err
 }
 
 // unseal opens what the page sent into dst. secret is what both must know. The
 // key for the answer comes back.
 func (u *setup) unseal(w http.ResponseWriter, r *http.Request, secret string, dst any) (reply cipher.AEAD, ok bool) {
 	var in sealed
-	if !readObject(w, r, 2*setupBytes, &in) {
+	if !readObject(w, r, 3*setupBytes, &in) {
 		return nil, false
 	}
 	plain, reply, err := openPassword(u.key, in, secret)
@@ -733,7 +772,7 @@ func (u *setup) unseal(w http.ResponseWriter, r *http.Request, secret string, ds
 // openPassword is openSealed with secret without the spaces at its ends, as
 // the page sends it, leaving off those a phone's keyboard may add; or with
 // secret as it is. A password set before may have them.
-func openPassword(key *ecdh.PrivateKey, in sealed, secret string) ([]byte, cipher.AEAD, error) {
+func openPassword(key *setupKey, in sealed, secret string) ([]byte, cipher.AEAD, error) {
 	if trimmed := strings.TrimSpace(secret); trimmed != secret && trimmed != "" {
 		if plain, reply, err := openSealed(key, in, trimmed); err == nil {
 			return plain, reply, nil
@@ -742,16 +781,12 @@ func openPassword(key *ecdh.PrivateKey, in sealed, secret string) ([]byte, ciphe
 	return openSealed(key, in, secret)
 }
 
-func openSealed(key *ecdh.PrivateKey, in sealed, secret string) ([]byte, cipher.AEAD, error) {
-	from, err := ecdh.P256().NewPublicKey(in.From)
+func openSealed(key *setupKey, in sealed, secret string) ([]byte, cipher.AEAD, error) {
+	shared, err := key.shared(in.From)
 	if err != nil {
 		return nil, nil, err
 	}
-	shared, err := key.ECDH(from)
-	if err != nil {
-		return nil, nil, err
-	}
-	salt := sha256.Sum256(slices.Concat(in.From, key.PublicKey().Bytes()))
+	salt := sha256.Sum256(slices.Concat(in.From, key.public()))
 	if secret != "" {
 		stretched, err := pbkdf2.Key(sha256.New, secret, salt[:], setupRounds, 32)
 		if err != nil {
