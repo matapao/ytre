@@ -891,11 +891,16 @@ func (m *Manager) listLocked(app string) []listed {
 	return out
 }
 
-// removeLocked takes me out of r, and the lead with it.
-func (m *Manager) removeLocked(r *room, me *member) {
+// dropLocked frees me's number and its place in the limits.
+func (m *Manager) dropLocked(r *room, me *member) {
 	delete(r.members, me.n)
 	m.members--
 	m.app(r.app).members--
+}
+
+// removeLocked takes me out of r, and the lead with it.
+func (m *Manager) removeLocked(r *room, me *member) {
+	m.dropLocked(r, me)
 	if r.leader == me.n {
 		r.leader, r.leaderAway = 0, time.Time{}
 		m.electLocked(r)
@@ -979,9 +984,7 @@ func (m *Manager) tidyLocked(now time.Time) {
 					pending = append(pending, me.c)
 				}
 				if me.c == nil && now.Sub(me.away) > r.grace {
-					delete(r.members, me.n)
-					m.members--
-					m.app(r.app).members--
+					m.dropLocked(r, me)
 					changed = true
 				}
 			}
