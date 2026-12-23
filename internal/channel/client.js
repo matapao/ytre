@@ -31,7 +31,7 @@ export async function exchange(url, serverKey, deviceKeys, data, signal) {
 
     // Bound every read, including the unauthenticated server hello. HTTP
     // chunk boundaries need not coincide with encrypted record boundaries.
-    async function post(body) {
+    async function post(body, signal) {
         const response = await fetch(target.href, {
             method: "POST", mode: "cors", credentials: "omit", redirect: "error",
             referrerPolicy: "no-referrer", cache: "no-store", signal,
@@ -65,15 +65,33 @@ export async function exchange(url, serverKey, deviceKeys, data, signal) {
 
     const ephemeral = await subtle.generateKey(ecdh, false, ["deriveBits"])
     const client = await raw(ephemeral.publicKey)
-    const hello = await post(join(Uint8Array.of(3), client))
-    let server, signature
-    try {
-        server = await hello.take(65 + 1184)
-        signature = await hello.take(64)
-        await hello.end()
-    } finally {
-        await hello.cancel()
+    let late = false
+    async function hello(seconds) {
+        const limit = new AbortController()
+        const stop = () => limit.abort()
+        const timer = setTimeout(() => { late = true; stop() }, seconds * 1000)
+        signal?.addEventListener("abort", stop)
+        let answer
+        try {
+            if (signal?.aborted) stop()
+            answer = await post(join(Uint8Array.of(3), client), limit.signal)
+            const server = await answer.take(65 + 1184)
+            const signature = await answer.take(64)
+            await answer.end()
+            return [server, signature]
+        } finally {
+            clearTimeout(timer)
+            signal?.removeEventListener("abort", stop)
+            await answer?.cancel()
+        }
     }
+    // The shell answers this POST at once, and it changes nothing there. One
+    // that nobody answers went to a connection whose other end is gone, which
+    // the browser would keep and use again. Give it up and ask on another.
+    const [server, signature] = await hello(10).catch(error => {
+        if (!late || signal?.aborted) throw error
+        return hello(20)
+    })
     const version = "WebApps channel v2 P256 MLKEM768 HKDF-SHA256 AES256GCM\0"
     const binding = await digest(utf8(version + target.host + "\0" + target.pathname + "\0" + origin + "\0"), serverKey)
     const transcript = join(binding, client, server)
@@ -96,7 +114,7 @@ export async function exchange(url, serverKey, deviceKeys, data, signal) {
     const sealed = await subtle.encrypt({ name: "AES-GCM", iv, additionalData: session },
         await key("request", "encrypt"), join(device, signed, data))
     const reply = await key("reply", "decrypt")
-    const stream = await post(join(Uint8Array.of(4), id, ciphertext, new Uint8Array(sealed)))
+    const stream = await post(join(Uint8Array.of(4), id, ciphertext, new Uint8Array(sealed)), signal)
     let count = 0, total = 0
     return new ReadableStream({
         async pull(controller) {

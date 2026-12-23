@@ -11,6 +11,7 @@ This is version 2. Version 1 has P-256 alone, and is answered for the workers of
 - Keys are new for each exchange, so a key taken later opens nothing recorded earlier.
 - Who recorded an exchange has to break both P-256 and ML-KEM-768 to read it. The current worker speaks version 2 alone, so nothing on the way can turn it back. A device that has it therefore doesn't reach a shell from before version 2. The signatures of the shell and the device are P-256's alone: one who could break P-256 at the time could pose as either.
 - A challenge is used once and lasts 45 seconds.
+- The first POST changes nothing, and the shell answers it at once. The page gives it 10 seconds, and once more 20. A browser would otherwise wait on a connection whose other end is gone, as after the shell was killed, and use it again. The second POST is sent once and waits for its answer as long as the page does.
 - A reply that is cut short is noticed: without its empty record it is an error, never a shorter answer.
 - 512 challenges can wait, 128 exchanges run and 128 MiB be read at once. A request is at most 64 MiB and 32 KiB, and has 45 seconds to arrive. A reply is at most 1 GiB, in at most 1,048,576 records. What doesn't fit is refused.
 
@@ -18,4 +19,4 @@ This is version 2. Version 1 has P-256 alone, and is answered for the workers of
 
 **Doesn't** know a device, an app or a person, or log anything. The labels in the format are published and never change. A new format gets a new version.
 
-**Proved by** `channel_test.go`, which runs the page's side of both versions against this one in Node (`client.test.mjs`), lets challenges expire, refuses altered envelopes and goes to each bound of number and size.
+**Proved by** `channel_test.go`, which runs the page's side of both versions against this one in Node (`client.test.mjs`, also with a first POST that nobody answers), lets challenges expire, refuses altered envelopes and goes to each bound of number and size.

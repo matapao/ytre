@@ -24,6 +24,9 @@ const run = async (data = marker, key = server, pair = device, signal) => {
 }
 
 let tamper, recorded, secondPosts = 0
+// How many of the next POSTs nobody answers, and those there were.
+let silent = 0
+const unanswered = []
 globalThis.fetch = async (target, init) => {
     assert.equal(target, url)
     assert.equal(init.redirect, "error")
@@ -34,6 +37,15 @@ globalThis.fetch = async (target, init) => {
     assert(!Buffer.from(body).includes(pub))
     const opening = body[0] === first
     if (!opening) secondPosts++
+    if (silent) {
+        silent--
+        unanswered.push(body[0])
+        return new Promise((_, no) => {
+            const end = () => no(init.signal.reason)
+            if (init.signal.aborted) end()
+            else init.signal.addEventListener("abort", end)
+        })
+    }
     const changeOrigin = tamper === (opening ? "hello origin" : "request origin")
     init.headers.Origin = changeOrigin ? "https://other.test" : location.origin
     if (!opening) {
@@ -110,3 +122,54 @@ await Promise.all(Array.from({ length: 20 }, async (_, i) => {
 const reader = (await exchange(url, server, device, bytes("wait"))).getReader()
 assert.deepEqual((await reader.read()).value, pub)
 await reader.cancel()
+
+// The first POST changes nothing, so one that nobody answers in time is given
+// up and made once more. The one with the request is made once, and waits.
+if (first === 3) {
+    const { setTimeout, clearTimeout } = globalThis
+    const timers = new Map(), limits = []
+    globalThis.setTimeout = (done, ms, ...rest) => {
+        if (ms !== 10_000 && ms !== 20_000) return setTimeout(done, ms, ...rest)
+        const timer = {} // it passes when the test says so
+        timers.set(timer, done)
+        limits.push(ms)
+        return timer
+    }
+    globalThis.clearTimeout = timer => {
+        timers.delete(timer)
+        clearTimeout(timer)
+    }
+    const asked = async n => { while (unanswered.length < n) await new Promise(setImmediate) }
+    const pass = () => { for (const done of timers.values()) done() }
+    const start = (n, signal) => {
+        silent = n
+        unanswered.length = limits.length = 0
+        const result = run(marker, server, device, signal)
+        result.catch(() => {})
+        return result
+    }
+    let result = start(1)
+    await asked(1)
+    pass()
+    assert.deepEqual(await result, expect)
+    assert.deepEqual(limits, [10_000, 20_000])
+    result = start(2)
+    await asked(1)
+    pass()
+    await asked(2)
+    pass()
+    await assert.rejects(result, { name: "AbortError" })
+    // Who asked can leave before the time is up, and is asked for no more.
+    const leaves = new AbortController()
+    result = start(1, leaves.signal)
+    let left = false
+    result.catch(() => { left = true })
+    await asked(1)
+    leaves.abort()
+    for (let i = 0; i < 100 && !left; i++) await new Promise(setImmediate)
+    assert(left, "who left still waits")
+    await assert.rejects(result, { name: "AbortError" })
+    await assert.rejects(start(1, leaves.signal), { name: "AbortError" })
+    assert.deepEqual(unanswered, [3])
+    assert.equal(timers.size, 0, "a limit outlived its POST")
+}
