@@ -23,16 +23,22 @@ const TABS = [
     { key: "changes", word: "tabChanges" },
     { key: "history", word: "tabHistory" },
 ];
-/** A version's line as the person reads it: the shell's own (revisions.go) in the page's words, theirs as written. */
+/** A version's line as the person reads it: the shell's own (revisions.go, assistants.go) in the page's words, theirs as written. */
 function said(message) {
-    const m = /^(Made|Installed|A copy of|Back to:|From the folder:) (.+)$/s.exec(message);
-    if (message === "As it was")
+    const m = /^(Made|Installed|A copy of|Back to:|From the folder:|Assistant:|Creator:) (.+)$/s.exec(message);
+    if (message === "As it was" || message === "Before deployment")
         return w("vAsWas");
     if (message === "Before going back")
         return w("vBeforeBack");
+    if (message === "Creator")
+        return w("creator");
     if (!m)
         return message;
     const rest = m[2] ?? "";
+    if (m[1] === "Assistant:")
+        return w("chat") + ": " + rest;
+    if (m[1] === "Creator:")
+        return w("creator") + ": " + rest;
     if (m[1] === "Made")
         return w("vMade", rest);
     if (m[1] === "Installed")

@@ -220,7 +220,8 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/apps/b/source?path=index.html": return json({ fingerprint: "starter", paths: ["index.html", "app.json"], text: "<body>\r\n</body>\r\n" });
     case "/shell/apps/b/source": return json({ error: "stale" }, 409);
     case "/shell/apps/a/revisions": return json({ revisions: [
-      { hash: "new", message: "latest" }, { hash: "old", message: "older" },
+      { hash: "new", message: "latest" }, { hash: "hand", message: "Creator" }, { hash: "asked", message: "Assistant: a chart" },
+      { hash: "outside", message: "Before deployment" }, { hash: "old", message: "older" },
     ] });
     case "/shell/apps/a/revisions/old": return older.promise;
     case "/shell/apps/a/revisions/new": return json({ files: [] });
@@ -2158,6 +2159,8 @@ async function layoutOrReplacement() {
     await until(() => query(".app-editor .messages")?.textContent.includes("old message"), "editor not loaded");
     query('.editor-tab[id$="-history"]').click();
     await until(() => query(".version"), "no versions");
+    const named = [...document.querySelectorAll(".version-text strong")].map((el) => el.textContent).join("|");
+    check(named === ["latest", w("creator"), w("chat") + ": a chart", w("vAsWas"), "older"].join("|"), "a version has the shell's words: " + named);
     query(".version:last-child button").click();
     query('.editor-tab[id$="-history"]').click();
     query(".version:first-child button").click();
