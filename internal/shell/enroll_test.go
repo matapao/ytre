@@ -282,7 +282,10 @@ func TestEnroll(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go func() { _ = (&EnrollmentSigner{key: account}).Serve(ctx, svc) }()
-	_ = svc.Flush()
+	asked, err := svc.SubscribeSync(enrollSubject)
+	if err != nil || svc.Flush() != nil {
+		t.Fatal("no look at what a shell sends", err)
+	}
 
 	e := newShell(t)
 	// Nowhere to enroll: the switch says so, and nothing changes.
@@ -360,6 +363,10 @@ func TestEnroll(t *testing.T) {
 	}
 	if pub, _ := kp.PublicKey(); pub != uc.Subject {
 		t.Fatal("its seed isn't its key's")
+	}
+	// It sent its public key, and nothing else.
+	if msg, err := asked.NextMsg(5 * time.Second); err != nil || string(msg.Data) != `{"key":"`+uc.Subject+`"}` {
+		t.Fatalf("asked: %v %+v", err, msg)
 	}
 	b, _ := os.ReadFile(filepath.Join(remoteDir(e.data), "remote.json"))
 	var kept RemoteConf

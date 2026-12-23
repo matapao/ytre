@@ -161,9 +161,9 @@ what each means for the connection.
 - **Direct** uses Wi-Fi, a hotspot or a private VPN. Choose **Download certificate** and compare the full
   SHA-256 fingerprint on both screens before trusting it. Never bypass a certificate warning.
   Older HTTP installations need direct access switched off and back on, then fresh pairing over HTTPS.
-- **Hub** works away from home. A sealed connection ends TLS on your computer.
-  In experimental `-wrap` mode, the browser encrypts content for your computer. Older configurations
-  that end device TLS at the gateway let the gateway and hub read the traffic.
+- **Hub** works away from home. On a hub with `-wrap`, the device's browser encrypts what it sends for your computer,
+  and the gateway and the hub can't read it. On one without, a sealed connection's TLS ends on your computer. Older
+  configurations that end a device's TLS at the gateway let the gateway and hub read the traffic.
 
 For standard AI chat connections, the gateway decrypts the stream in memory and encrypts it again
 before forwarding it through the hub. It does not parse the messages. The chat provider’s retention

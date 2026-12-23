@@ -1,8 +1,8 @@
 # device
 
-A device without a person: a browser with no screen, which keeps open the page of each app the device may serve. A
-distribution ships these files. ytre never starts or watches the browser. [using.md](../../guides/using.md) says how
-to set one up.
+A device without a person: a browser with no screen, which keeps open the page of each app the device may serve. No
+installer has these files: whoever sets one up takes them from here, as [using.md](../../guides/using.md) says. ytre
+never starts or watches the browser.
 
 | | |
 |---|---|

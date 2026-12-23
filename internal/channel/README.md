@@ -18,4 +18,4 @@ This is version 2. Version 1 has P-256 alone, and is answered for the workers of
 
 **Doesn't** know a device, an app or a person, or log anything. The labels in the format are published and never change. A new format gets a new version.
 
-**Proved by** `channel_test.go`, which runs the page's side of both versions against this one in Node, lets challenges expire, refuses altered envelopes and goes to each bound of number and size.
+**Proved by** `channel_test.go`, which runs the page's side of both versions against this one in Node (`client.test.mjs`), lets challenges expire, refuses altered envelopes and goes to each bound of number and size.
