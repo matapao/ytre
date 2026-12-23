@@ -25,6 +25,7 @@ func (s *shell) restoreBackup(review bool) http.HandlerFunc {
 		if !readObject(w, r, 1<<16, &body) {
 			return
 		}
+		s.storage.idle()
 		s.editUnlockedApp(w, r, func(app AppInfo) (int, any) {
 			if !review && body.Copy == "" {
 				access := s.appAccess(app.ID)

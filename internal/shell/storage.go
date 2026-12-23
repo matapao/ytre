@@ -359,6 +359,14 @@ func (st *storage) keepAfterLocked(id string, wait time.Duration) {
 	st.timers[id] = timer
 }
 
+// idle waits until no backup is under way. One can take minutes, and what
+// waited for mu with the turn lock held would keep every app waiting, so it
+// waits here first.
+func (st *storage) idle() {
+	st.mu.Lock()
+	st.mu.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: having had the lock is all it is for
+}
+
 func (st *storage) status(id string) keepStatus {
 	st.tmu.Lock()
 	defer st.tmu.Unlock()
@@ -791,14 +799,19 @@ func (s *shell) storageRoutes(mux *http.ServeMux) {
 			writeJSON(w, 400, map[string]any{"error": `the body is {"folder": "<a folder>" | ""}`})
 			return
 		}
+		folder := strings.TrimSpace(*body.Folder)
+		lineage := s.storage.lineage(app.ID)
+		if folder != "" {
+			folder = filepath.Clean(folder)
+			// It is kept there once before it is the app's storage: a folder it can't be kept in isn't one.
+			if err := s.storage.keep(app.ID, folder); err != nil {
+				writeJSON(w, 400, map[string]any{"error": err.Error()})
+				return
+			}
+		}
 		s.edit(w, r, app.ID, func() (int, any) {
-			folder := strings.TrimSpace(*body.Folder)
-			if folder != "" {
-				folder = filepath.Clean(folder)
-				// It is kept there once before it is the app's storage: a folder it can't be kept in isn't one.
-				if err := s.storage.keep(app.ID, folder); err != nil {
-					return 400, err
-				}
+			if s.storage.lineage(app.ID) != lineage {
+				return 409, "the app was replaced, reload it"
 			}
 			if err := setMeta(s.data, app.ID, func(m *appMeta) { m.Storage = folder }); err != nil {
 				return 500, err

@@ -926,6 +926,7 @@ func latest(ctx context.Context, src source, seen map[string]looked) (string, er
 // installed), and adds what its graph declares, as the shell does for its apps
 // as it starts.
 func (s *shell) addApp(folder, where string, fromChat bool) (AppInfo, error) {
+	s.storage.idle()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	have, err := readApp(folder)
@@ -1118,6 +1119,7 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 		}
 		defer func() { _ = os.RemoveAll(of.dir) }()
 		putAhead(s.data, of.dir)
+		s.storage.idle()
 		s.edit(w, r, of.App.ID, func() (int, any) {
 			fingerprint, err := packageSum(of.dir)
 			if err != nil || fingerprint != of.fingerprint || of.installedAt == "unavailable" || of.installedAt != s.installedFingerprint(of.App.ID) {

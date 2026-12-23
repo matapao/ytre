@@ -374,6 +374,7 @@ func (s *shell) convertWebView(c viewContent) (AppInfo, error) {
 	}, nil); err != nil {
 		return AppInfo{}, err
 	}
+	s.storage.idle()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	return s.applyInstall(dir, "a View", installation{id: id, kind: "folder", newOnly: true, fromChat: true})

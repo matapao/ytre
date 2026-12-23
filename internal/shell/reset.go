@@ -76,6 +76,9 @@ func (s *shell) deleteApp(id, installation, build string) error {
 	if id == "shell" || !appID.MatchString(id) {
 		return errTurnReplaced
 	}
+	if s.storage != nil {
+		s.storage.idle()
+	}
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	if s.storage != nil {

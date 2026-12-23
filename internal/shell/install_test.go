@@ -186,6 +186,57 @@ func TestInstallKeepsFilesFirst(t *testing.T) {
 	}
 }
 
+// A backup can take minutes, on a disk far away. What waits for it holds up
+// nobody else.
+func TestBackupHoldsNobodyUp(t *testing.T) {
+	e, _ := backupFixture(t)
+	st := e.s.storage
+	if err := st.keep("demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := st.kept("demo")
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("backups: %v %v", kept, err)
+	}
+	o, err := e.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"notes"}`, "index.html": "notes"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	during := func(code int, method, path, body string, headers map[string]string) {
+		t.Helper()
+		st.mu.Lock() // as a backup does
+		unlock := sync.OnceFunc(st.mu.Unlock)
+		defer unlock()
+		done := make(chan int, 1)
+		go func() {
+			res, _ := e.do(method, path, body, headers)
+			done <- res.StatusCode
+		}()
+		for range 200 {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			req, _ := http.NewRequestWithContext(ctx, "GET", e.base+"/shell/apps", nil)
+			req.Header.Set("Authorization", "Bearer "+e.token)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				cancel()
+				t.Fatalf("%s %s: the home waits too: %v", method, path, err)
+			}
+			_ = res.Body.Close()
+			cancel()
+		}
+		unlock()
+		if st := <-done; st != code {
+			t.Fatalf("%s %s: %d", method, path, st)
+		}
+	}
+	during(200, "POST", "/shell/offers/"+o.ID, `{"keep":false}`, asJSON)
+	during(200, "POST", "/shell/apps/demo/storage/back", `{"name":"`+kept[0].Name+`"}`, nil)
+	folder, _ := json.Marshal(map[string]string{"folder": t.TempDir()})
+	during(200, "PUT", "/shell/apps/demo/storage", string(folder), nil)
+	body, headers := e.deleteRequest("demo")
+	during(204, "DELETE", "/shell/apps/demo", body, headers)
+}
+
 func TestBusyReplacementPreservesApp(t *testing.T) {
 	e := newShell(t)
 	e.save("demo", `{"before":true}`)
