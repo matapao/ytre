@@ -80,7 +80,7 @@ type BoxItem struct {
 	Instance    string         `json:"instance,omitempty"` // the app's allocated connector instance
 	Folder      string         `json:"folder,omitempty"`   // the folder that turn works in
 	Turn        string         `json:"turn,omitempty"`
-	Interrupted bool           `json:"interrupted,omitempty"` // it went, and nothing here says how it ended
+	Interrupted bool           `json:"interrupted,omitempty"` // it went, and nothing here says that it was carried out
 	AuditFailed bool           `json:"auditFailed,omitempty"`
 	Settled     *bool          `json:"settled,omitempty"` // whether it arrived, where no answer in the inbox says so: the person's word on an interrupted one
 	held        *mcp.CallToolResult
@@ -503,13 +503,13 @@ func (b *boxStore) newHeld(node, owner, scope, provider string) *Held {
 		if h.scope == scope {
 			count++
 		}
-		if !h.Done || b.unsettled(h) {
+		if !h.Done {
 			continue
 		}
-		if oldest == nil || h.Created.Before(oldest.Created) {
+		if b.sooner(h, oldest) {
 			oldest = h
 		}
-		if h.scope == scope && (own == nil || h.Created.Before(own.Created)) {
+		if h.scope == scope && b.sooner(h, own) {
 			own = h
 		}
 	}
@@ -618,8 +618,7 @@ func (b *boxStore) setLocked(h *Held, stage string, final *mcp.CallToolResult) b
 }
 
 // keep counts what a call that has ended was answered, delivered or not, and
-// drops the oldest ended calls while there is too much to keep. The caller holds
-// the lock.
+// drops ended calls while there is too much to keep. The caller holds the lock.
 func (b *boxStore) keep(h *Held) {
 	for _, it := range b.items {
 		if it.Call == h.ID && it.Content != nil {
@@ -633,7 +632,7 @@ func (b *boxStore) keep(h *Held) {
 				continue
 			}
 			kept += other.size
-			if other.size > 0 && !b.unsettled(other) && (oldest == nil || other.Updated.Before(oldest.Updated)) {
+			if other.size > 0 && b.sooner(other, oldest) {
 				oldest = other
 			}
 		}
@@ -642,6 +641,19 @@ func (b *boxStore) keep(h *Held) {
 		}
 		b.expire(oldest)
 	}
+}
+
+// sooner says whether h, which has ended, makes room for others before than does:
+// one that is settled goes first, then the one that ended first. The caller holds
+// the lock.
+func (b *boxStore) sooner(h, than *Held) bool {
+	if than == nil {
+		return true
+	}
+	if open := b.unsettled(h); open != b.unsettled(than) {
+		return !open
+	}
+	return h.Updated.Before(than.Updated)
 }
 
 // unsettled says whether h was cut off and the person may still say if it

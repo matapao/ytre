@@ -286,7 +286,8 @@ Its calls waiting for the person: a tool's call in "ask" mode waits until the pe
   hour after the call ended.
 - POST /boxes/<id>/approve or /reject. Approve a request with {"arguments"} to send those instead, and an answer with
   {"text"} to deliver that instead.
-- One with interrupted: true was sent, and nothing says how it ended. Ask the person whether it arrived, and
-  POST /shell/held/<id>/settle {"arrived": true or false}. Its settled then says so.
+- One with interrupted: true was sent, and nothing says that it was carried out: it was cut off, or an operation answered
+  with an error. Ask the person whether it arrived, and POST /shell/held/<id>/settle {"arrived": true or false}. Its
+  settled then says so.
 - One with borrowed: true uses a shared connection, on the person's authority. The page can't approve it, only reject it. The
   person decides in {product} itself, under "Waiting for you", on this computer. Show that it waits there.`)

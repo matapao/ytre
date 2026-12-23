@@ -268,7 +268,7 @@ func TestEachDecisionHasItsHour(t *testing.T) {
 
 // Finished calls are kept to be read, the latest of them within one bound for
 // all that was answered, delivered or not. One the person may still settle
-// stays, whatever comes after it.
+// stays while there is another to drop.
 func TestFinishedAnswersAreBounded(t *testing.T) {
 	s, mux, n := muxBefore(t, "http://127.0.0.1:9")
 	inside := func(answer *mcp.CallToolResult) *Held {
@@ -326,6 +326,69 @@ func TestFinishedAnswersAreBounded(t *testing.T) {
 	}
 	if _, ok := s.Held(cut.ID); !ok {
 		t.Error("a call the person may still settle was dropped for the caller's next ones")
+	}
+	// One that nobody settles goes last, but it goes: before the caller's next call is refused, and before its answer is one too many.
+	if h := s.boxes.newHeld("busy", "turn", "app:app", ""); h.ID == "" {
+		t.Error("a call that has ended keeps its caller from the next one")
+	}
+	if h := s.boxes.newHeld("busy", "turn", "app:app", ""); h.ID != "" {
+		t.Error("a caller has more calls waiting than it may")
+	}
+	s, mux, _ = muxBefore(t, "http://127.0.0.1:9")
+	s.boxes.mu.Lock()
+	s.boxes.room = 4*size + size/2
+	s.boxes.mu.Unlock()
+	var failed []*Held
+	for range 6 {
+		failed = append(failed, inside(ErrorResult("%s", text)))
+	}
+	for i, h := range failed {
+		if _, kept := s.Held(h.ID); kept != (i >= len(failed)-4) {
+			t.Errorf("failed call %d: kept %v", i, kept)
+		}
+	}
+}
+
+// The answer of a tool that stays inside and runs as a task counts in the
+// same bound.
+func TestTaskInsideIsCounted(t *testing.T) {
+	const size = 1 << 16
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(bytes.Repeat([]byte("a"), size))
+	}))
+	defer service.Close()
+	g, err := graph.Load("", []byte(`{"clients":{"here":{"kind":"http","base_url":"`+service.URL+`","zone":"internal"}},
+		"nodes":{"long_read":{"behind":{"client":"here","call":{"method":"GET","path":"/"}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewServer(g, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	s.boxes.mu.Lock()
+	s.boxes.room = 3*size + size/2
+	s.boxes.mu.Unlock()
+	n := g.Node("long_read")
+	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: n.Name}}
+	var tasks []string
+	for range 5 {
+		r, err := g.Plan(n, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task, err := s.startTask(req, n, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitDone(t, s.boxes, task.TaskID)
+		tasks = append(tasks, task.TaskID)
+	}
+	for i, id := range tasks {
+		if h, kept := s.Held(id); kept != (i >= len(tasks)-3) || kept && h.Final.IsError {
+			t.Errorf("task %d: kept %v, %+v", i, kept, h.Final)
+		}
 	}
 }
 

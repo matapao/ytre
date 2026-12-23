@@ -165,7 +165,7 @@ func (s *Server) startTask(req *mcp.CallToolRequest, n *graph.Node, r *graph.Req
 	} else {
 		h = s.boxes.newHeld(n.Name, r.Caller, r.Caller, "")
 		if s.boxes.set(h, "running", nil) {
-			s.boxes.run(h, func() { s.boxes.set(h, "done", s.direct(h.ctx, n, r)) })
+			s.boxes.run(h, func() { s.boxes.carriedOut(h, s.direct(h.ctx, n, r)) })
 		}
 	}
 	if h.ID == "" {
