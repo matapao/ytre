@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -94,55 +95,78 @@ type signIn struct {
 
 var errSignInFirst = errors.New("sign in to it first")
 
-// Each connection shares one in-flight refresh. Waiting for an unrelated
-// provider must never hold up calls, or keep a cancelled caller waiting.
+// tokenRequest is a request for a token under way and, once done, what came.
+type tokenRequest struct {
+	done chan struct{}
+	tok  *token
+	err  error
+}
+
+// currentToken is the connection's token, a new one once it has run out. The
+// request for one is the connection's and not the call's. Calls that need it
+// at once share it and what comes of it, and it goes on when they have gone:
+// the service may end the old refresh token as it sends the new one.
 func (r *registry) currentToken(ctx context.Context, key, gen string) (*authSpec, *token, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	for {
-		c := r.conns[key]
-		if c == nil || c.Auth == nil || c.Generation != gen || !c.Enabled {
-			return nil, nil, errNotFound
-		}
-		if c.Token.fresh() {
-			return c.Auth, c.Token, nil
-		}
-		pending := r.refreshing[key]
-		if pending == nil {
-			break
-		}
+	c := r.conns[key]
+	if c == nil || c.Auth == nil || c.Generation != gen || !c.Enabled {
 		r.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			r.mu.Lock()
-			return nil, nil, ctx.Err()
-		case <-pending:
-			r.mu.Lock()
-		}
+		return nil, nil, errNotFound
 	}
-	snap := *r.conns[key]
-	if r.refreshing == nil {
-		r.refreshing = make(map[string]chan struct{})
+	auth, tok, fresh, req := c.Auth, c.Token, c.Token.fresh(), r.asked[gen]
+	if !fresh && req == nil {
+		req = r.askToken(ctx, *c)
 	}
-	r.refreshing[key] = make(chan struct{})
 	r.mu.Unlock()
-	got, err := r.fetchToken(ctx, &snap, snap.Token)
-	r.mu.Lock()
-	close(r.refreshing[key])
-	delete(r.refreshing, key)
+	if fresh {
+		return auth, tok, nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	case <-req.done:
+		return auth, req.tok, req.err
+	}
+}
+
+// askToken begins a token request for c. The caller holds the lock, which
+// closeSignIns takes too before it waits for the last of them.
+func (r *registry) askToken(ctx context.Context, c connection) *tokenRequest {
+	req := &tokenRequest{done: make(chan struct{}), err: r.ctx.Err()}
+	if req.err != nil {
+		close(req.done)
+		return req
+	}
+	r.asked[c.Generation] = req
+	r.work.Go(func() {
+		defer close(req.done)
+		got, err := r.fetchToken(context.WithoutCancel(ctx), &c, c.Token)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.asked, c.Generation)
+		req.tok, req.err = r.renewed(&c, got, err)
+	})
+	return req
+}
+
+// renewed keeps the token that came for c, unless c's sign-in has ended. One
+// that can't be saved is used still, and its saving tried again.
+func (r *registry) renewed(c *connection, got *token, err error) (*token, error) {
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	cur := r.conns[key]
-	if cur == nil || cur.Generation != gen || !cur.Enabled || cur.Token != snap.Token {
-		return nil, nil, errChanged
+	cur := r.conns[c.client()]
+	if cur == nil || cur.Generation != c.Generation {
+		return nil, errChanged
 	}
-	next := *cur
-	next.Token = got
-	if err := r.commit(key, &next, false); err != nil {
-		return nil, nil, err
+	cur.Token = got
+	if err := r.save(); err != nil {
+		slog.Warn("a renewed sign-in could not be saved", "err", r.saveFallback(err))
 	}
-	return next.Auth, got, nil
+	if !cur.Enabled {
+		return nil, errChanged
+	}
+	return got, nil
 }
 
 // Bind rejection to the exact credential sent. A late failure for an old
@@ -478,12 +502,19 @@ func (r *registry) SignIn(ctx context.Context, app, id string) (string, error) {
 	return r.signIn(ctx, app, id, nil)
 }
 
-// Finish closing the callback listeners before the profile lock is released.
+// closeSignIns closes the callback listeners, and lets the requests under way
+// to sign-in services finish, before the profile lock is released.
 func (r *registry) closeSignIns() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	for key := range r.signIns {
 		r.cancelSignIn(key)
+	}
+	r.mu.Unlock()
+	done := make(chan struct{})
+	go func() { defer close(done); r.work.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
 	}
 }
 

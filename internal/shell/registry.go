@@ -217,17 +217,18 @@ func startDiscovery(srv *gates.Server, g *graph.Graph, n *graph.Node, origin *gr
 }
 
 type registry struct {
-	mu         sync.Mutex
-	active     func(string) bool
-	refreshing map[string]chan struct{} // one token request per connection
-	signIns    map[string]*signIn
-	file       string
-	fallback   string
-	ctx        context.Context
-	retrying   bool
-	conns      map[string]*connection // by client name
-	srv        *gates.Server
-	g          *graph.Graph
+	mu       sync.Mutex
+	active   func(string) bool
+	asked    map[string]*tokenRequest // under way, by the connection's generation
+	work     sync.WaitGroup           // the requests to sign-in services
+	signIns  map[string]*signIn
+	file     string
+	fallback string
+	ctx      context.Context
+	retrying bool
+	conns    map[string]*connection // by client name
+	srv      *gates.Server
+	g        *graph.Graph
 }
 
 // openRegistry reads the connections kept in file and places those that are
@@ -254,7 +255,8 @@ func openRegistry(ctx context.Context, srv *gates.Server, file string, active fu
 }
 
 func readRegistry(file string) (*registry, bool, error) {
-	r := &registry{file: file, fallback: file + ".revoked", conns: map[string]*connection{}, signIns: map[string]*signIn{}}
+	r := &registry{file: file, fallback: file + ".revoked", conns: map[string]*connection{},
+		signIns: map[string]*signIn{}, asked: map[string]*tokenRequest{}}
 	b, err := readProfileFile(r.fallback)
 	recovering := err == nil
 	if errors.Is(err, os.ErrNotExist) {

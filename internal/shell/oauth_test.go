@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -307,6 +309,221 @@ func TestSignInShutdown(t *testing.T) {
 	}
 	if _, err := r.SignIn(t.Context(), "demo", "acct"); err == nil {
 		t.Error("a sign-in started after shutdown")
+	}
+}
+
+// rotating is a stand-in service that takes each refresh token once: as it
+// takes one, only the next works, which its answer carries.
+type rotating struct {
+	*httptest.Server
+	came   chan struct{} // a token request has come
+	answer chan struct{} // closed, it answers them
+
+	mu     sync.Mutex
+	issued int
+	asked  int                       // token requests
+	say    func(http.ResponseWriter) // its answer instead of a token
+}
+
+func newRotating(t *testing.T) *rotating {
+	s := &rotating{came: make(chan struct{}, 8), answer: make(chan struct{})}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.asked++
+		ok, say := r.PostFormValue("refresh_token") == fmt.Sprint("r", s.issued), s.say
+		if ok && say == nil {
+			s.issued++
+		}
+		n := s.issued
+		s.mu.Unlock()
+		s.came <- struct{}{}
+		<-s.answer
+		switch {
+		case say != nil:
+			say(w)
+		case !ok:
+			writeJSON(w, 400, map[string]any{"error": "invalid_grant"})
+		default:
+			writeJSON(w, 200, map[string]any{"access_token": fmt.Sprint("a", n), "refresh_token": fmt.Sprint("r", n), "expires_in": 3600})
+		}
+	})
+	s.Server = httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	t.Cleanup(s.resume)
+	return s
+}
+
+func (s *rotating) resume() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.answer:
+	default:
+		close(s.answer)
+	}
+}
+
+// wait waits for a token request to come.
+func (s *rotating) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-s.came:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no token request came")
+	}
+}
+
+func (s *rotating) requests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked
+}
+
+// signedInAt connects demo to the service with a sign-in whose access token
+// has run out, and gives its generation and what refuses that token.
+func (e *shellEnv) signedInAt(t *testing.T, s *rotating) (string, func()) {
+	t.Helper()
+	e.connect(t, map[string]any{"authorizationUrl": s.URL + "/authorize", "tokenUrl": s.URL + "/token", "clientId": "public"}, s.URL)
+	r := e.s.registry
+	r.mu.Lock()
+	c := r.conns["demo.acct"]
+	c.Token = &token{Access: "a0", Refresh: "r0"}
+	gen := c.Generation
+	r.mu.Unlock()
+	_, refuse, err := r.authHeaders(t.Context(), "demo.acct", gen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	c.Token.Expiry = time.Unix(1, 0)
+	r.mu.Unlock()
+	return gen, refuse
+}
+
+// A service may end the old refresh token as it sends the new one: whatever
+// happens here in the meantime, the connector keeps what it sent.
+func TestRefreshKeepsWhatCame(t *testing.T) {
+	for name, meanwhile := range map[string]func(t *testing.T, r *registry, leave, refuse func()){
+		"its caller left":       func(_ *testing.T, _ *registry, leave, _ func()) { leave() },
+		"the old token refused": func(_ *testing.T, _ *registry, _, refuse func()) { refuse() },
+		"turned off": func(t *testing.T, r *registry, _, _ func()) {
+			if _, err := r.Change("demo", "acct", "disable", nil, nil); err != nil {
+				t.Error(err)
+			}
+		},
+		"the file can't be written": func(t *testing.T, r *registry, _, _ func()) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.file = filepath.Join(t.TempDir(), "missing", "registry.json")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, s := newShell(t), newRotating(t)
+			gen, refuse := e.signedInAt(t, s)
+			r := e.s.registry
+			file := r.file
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			left := make(chan struct{})
+			go func() { defer close(left); _, _, _ = r.authHeaders(ctx, "demo.acct", gen) }()
+			s.wait(t)
+			meanwhile(t, r, func() { cancel(); <-left }, refuse)
+			s.resume()
+			<-left
+			if _, err := r.Change("demo", "acct", "enable", nil, nil); err != nil && r.file == file {
+				t.Fatal(err)
+			}
+			if h, _, err := r.authHeaders(t.Context(), "demo.acct", gen); err != nil || h["Authorization"] != "Bearer a1" {
+				t.Errorf("the next call: %v %v", h, err)
+			}
+			kept, _, err := readRegistry(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tok := kept.conns["demo.acct"].Token; tok == nil || tok.Refresh != "r1" {
+				t.Error("the new refresh token isn't on the disk")
+			}
+		})
+	}
+}
+
+// waiter says when it is waited on.
+type waiter struct {
+	context.Context
+	once sync.Once
+	on   chan struct{}
+}
+
+func (w *waiter) Done() <-chan struct{} {
+	w.once.Do(func() { close(w.on) })
+	return w.Context.Done()
+}
+
+// Calls that need a token at once share one request for it, and its failure.
+func TestCallersShareATokenRequest(t *testing.T) {
+	for _, status := range []int{200, 503} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			e, s := newShell(t), newRotating(t)
+			gen, _ := e.signedInAt(t, s)
+			if status != 200 {
+				s.say = func(w http.ResponseWriter) { w.WriteHeader(status) }
+			}
+			done := make(chan error, 2)
+			ask := func(ctx context.Context) {
+				_, _, err := e.s.registry.authHeaders(ctx, "demo.acct", gen)
+				done <- err
+			}
+			go ask(t.Context())
+			s.wait(t)
+			second := &waiter{Context: t.Context(), on: make(chan struct{})}
+			go ask(second)
+			<-second.on
+			s.resume()
+			for range 2 {
+				if err := <-done; (err == nil) != (status == 200) {
+					t.Errorf("answered %d, a caller got %v", status, err)
+				}
+			}
+			if n := s.requests(); n != 1 {
+				t.Errorf("%d token requests", n)
+			}
+		})
+	}
+}
+
+// A shell that closes finishes the token requests it has sent, and sends no
+// more.
+func TestShutdownFinishesRefresh(t *testing.T) {
+	e, s := newShell(t), newRotating(t)
+	gen, _ := e.signedInAt(t, s)
+	r := e.s.registry
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	r.mu.Lock()
+	r.ctx = ctx
+	r.mu.Unlock()
+	left := make(chan struct{})
+	go func() { defer close(left); _, _, _ = r.authHeaders(ctx, "demo.acct", gen) }()
+	s.wait(t)
+	stop()
+	<-left
+	closed := make(chan struct{})
+	go func() { defer close(closed); r.closeSignIns() }()
+	s.resume()
+	<-closed
+	kept, _, err := readRegistry(r.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok := kept.conns["demo.acct"].Token; tok == nil || tok.Refresh != "r1" {
+		t.Fatal("the new refresh token isn't on the disk")
+	}
+	r.mu.Lock()
+	r.conns["demo.acct"].Token.Expiry = time.Unix(1, 0)
+	r.mu.Unlock()
+	if _, _, err := r.authHeaders(t.Context(), "demo.acct", gen); err == nil || s.requests() != 1 {
+		t.Errorf("after closing: %v, %d token requests", err, s.requests())
 	}
 }
 
