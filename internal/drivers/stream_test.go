@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -28,6 +29,11 @@ echo '{"type":"turn.failed","error":{"message":"fixture-error"}}'`, ""},
 		if !strings.HasSuffix(r.Said, tc.said) || tc.said == "" && r.Said != "" || len(r.Said) > 4096 {
 			t.Fatalf("for the person alone: %+v", r)
 		}
+	}
+	// Why one can't start may tell which one it is.
+	gone := Headless{Driver: Driver{Kind: "codex", Program: filepath.Join(t.TempDir(), "codex")}, Dir: t.TempDir(), Files: t.TempDir()}
+	if r := gone.Run(t.Context()); r.OK || !r.Private || !strings.HasPrefix(r.Err, "The driver can't start: ") {
+		t.Fatalf("for the person alone: %+v", r)
 	}
 }
 
