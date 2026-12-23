@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,8 +25,9 @@ func TestDiskSaysWhatIsFree(t *testing.T) {
 }
 
 // An app's page, an AI chat and a backup nobody asked for leave the last of
-// the disk alone, its bytes and its files, and what they had begun goes. The
-// person still saves, keeps a backup and deletes the app.
+// the disk alone, its bytes and its files, and what they had begun goes. A turn
+// that the page starts would make a folder. The person still saves, keeps a
+// backup and deletes the app.
 func TestLastOfTheDisk(t *testing.T) {
 	for what, left := range map[string][2]uint64{"bytes": {lastOfDisk - 1, math.MaxUint64}, "files": {math.MaxUint64, lastFiles}} {
 		t.Run(what, func(t *testing.T) { lastOfTheDisk(t, left) })
@@ -42,13 +44,19 @@ func lastOfTheDisk(t *testing.T, left [2]uint64) {
 	if res, b := e.do("POST", "/shell/connections", conn, e.as("demo", nil)); res.StatusCode != 200 {
 		t.Fatalf("a connection: %d %s", res.StatusCode, b)
 	}
-	writes := []struct{ method, path, body string }{
+	type request struct{ method, path, body string }
+	writes := []request{
 		{"POST", "/shell/connections", conn},
 		{"POST", "/shell/connections/demo/c/inputs", `{"inputs":{"a":"b"}}`},
 		{"POST", folder + "write&path=a.txt", "a note"},
 		{"POST", folder + "mkdir&path=deep/er", ""},
 		{"PUT", state, `{"n":2}`},
 	}
+	turns := []request{
+		{"POST", "/shell/turns", `{"app":"demo","prompt":"Go on","folder":"new"}`},
+		{"POST", "/shell/work", `{"description":"Go on","folder":"new"}`},
+	}
+	e.present("claude-code")
 
 	// What is refused for another reason makes no folder either.
 	for ask, status := range map[string]int{"move&path=a.txt": 400, "write&path=.git/a": 403, "write&path=" + strings.Repeat("a/", maxAppDepth) + "a": 400} {
@@ -57,7 +65,7 @@ func lastOfTheDisk(t *testing.T, left [2]uint64) {
 		}
 	}
 	e.s.free = func(string) (uint64, uint64, bool) { return left[0], left[1], true }
-	for _, w := range writes {
+	for _, w := range slices.Concat(writes, turns) {
 		if res, b := e.do(w.method, w.path, w.body, e.as("demo", saved)); res.StatusCode != 500 || !strings.Contains(b, errNoRoom.Error()) {
 			t.Errorf("an app's page: %s %s: %d %s", w.method, w.path, res.StatusCode, b)
 		}
