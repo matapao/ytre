@@ -267,6 +267,11 @@ func supportsPublicAuth(method, supported json.RawMessage) bool {
 	return json.Unmarshal(supported, &methods) == nil && !slices.Contains(methods, "") && slices.Contains(methods, "none")
 }
 
+// documentClient reads the document the chat names as its own. The address is
+// https alone (documentID), only a public one answers, and no redirect is
+// followed (documentFetcher).
+//
+//nolint:gosec // G704: the request is guarded as above
 func (rm *remote) documentClient(ctx context.Context, id string) (clientMeta, error) {
 	rm.mu.Lock()
 	if e, ok := rm.oauth.documents[id]; ok && time.Now().Before(e.until) {
@@ -277,12 +282,12 @@ func (rm *remote) documentClient(ctx context.Context, id string) (clientMeta, er
 	rm.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", id, nil) //nolint:gosec // G704: the chat names its own document, by https alone (documentID)
+	req, err := http.NewRequestWithContext(ctx, "GET", id, nil)
 	if err != nil {
 		return clientMeta{}, err
 	}
 	req.Header.Set("Accept", "application/json")
-	res, err := fetch.Do(req) //nolint:gosec // G704: only a public address answers, and no redirect is followed (documentFetcher)
+	res, err := fetch.Do(req)
 	if err != nil {
 		return clientMeta{}, fmt.Errorf("its metadata document: %w", err)
 	}
