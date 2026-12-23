@@ -507,11 +507,11 @@ async function welcoming() {
   await showDeviceCode({ all: false, apps: ["a"] });
   const visitor = { id: "v", label: "Scanned device 1", revision: 1, apps: ["a"], approved: true, direct: true, welcomed: true };
   push(state({ devices: [visitor], code: "demo" }));
-  await until(() => query('#remote-devices [data-row="v:1"]'), "a device let in isn't listed");
+  await until(() => query('#remote-devices [data-row="v"]'), "a device let in isn't listed");
   push(state({ devices: [visitor, { ...visitor, id: "v2" }] }));
-  await until(() => query('#remote-devices [data-row="v2:1"]'), "a second device let in isn't listed");
+  await until(() => query('#remote-devices [data-row="v2"]'), "a second device let in isn't listed");
   check(!query("#device-dialog").textContent.includes("Scanned device"), "a device let in took the pairing code's place");
-  const row = query('#remote-devices [data-row="v:1"]');
+  const row = query('#remote-devices [data-row="v"]');
   check(row.textContent.includes(w("welcomed")) && row.querySelectorAll("button").length === 1, "a device let in offers more than Forget");
   query("#device-dialog").close();
   push(state({ direct: false }));
