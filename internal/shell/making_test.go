@@ -305,6 +305,7 @@ func TestMakerTurn(t *testing.T) {
 func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 	for name, test := range map[string]struct {
 		left string // app.json as the turn leaves it, "" for none
+		keep bool   // the turn has the app's maker keep it as it is, in the app.json from before
 		stop bool   // the person stops the turn then
 		gone bool   // the turn removes the app's folder, and all in it
 	}{
@@ -315,6 +316,8 @@ func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 		"a bad service": {left: `{"id":"demo","name":"Demo","graph":{"clients":{"api":{"kind":"http","base_url":"http://example.invalid"}}}}`},
 		"an address":    {left: `{"id":"demo","name":"Demo",` + reviewGrant + `}`},
 		"stopped":       {left: `{"id":"demo",`, stop: true},
+		"a lock":        {keep: true},
+		"only a lock":   {left: `{"id":"demo","name":"Demo","editable":false}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newShell(t)
@@ -323,6 +326,9 @@ func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 			manifest, err := readAppFile(dir, "app.json")
 			if err != nil {
 				t.Fatal(err)
+			}
+			if test.keep {
+				test.left = keptByMaker(manifest)
 			}
 			before := head(e.data, "demo")
 			ch := e.startTurn(demoMaker)
@@ -350,7 +356,8 @@ func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := next(t, ch, "done").data
-			if why, _ := done["error"].(string); done["ok"] != false || !strings.Contains(why, "app.json") {
+			why, _ := done["error"].(string)
+			if done["ok"] != false || !strings.Contains(why, "app.json") || strings.Contains(why, errMakerLocked.Error()) {
 				t.Errorf("the person wasn't told: %v", done)
 			}
 			if app, ok := e.s.verifiedApp("demo"); !ok || len(app.HTTPS) != 0 || e.s.g.Node("demo_send") == nil {
@@ -372,25 +379,48 @@ func TestMakerLeavesAnAppThatRuns(t *testing.T) {
 	}
 }
 
+// keptByMaker is manifest with its maker's word that the app stays as it is.
+func keptByMaker(manifest []byte) string {
+	return strings.Replace(string(manifest), "{", `{"editable":false,`, 1)
+}
+
 // An app that a turn cut off left without an app.json it may have gets the one
-// of its newest version as ytre starts.
+// of its newest version as ytre starts. One that was installed with its maker's
+// lock keeps it.
 func TestStartMendsAnApp(t *testing.T) {
+	for name, left := range map[string]func(manifest []byte) string{
+		"cut short": func([]byte) string { return `{"id":"demo",` },
+		"a lock":    keptByMaker,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newShell(t)
+			dir := appDir(e.data, "demo")
+			manifest, err := readAppFile(dir, "app.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			backupWrite(t, filepath.Join(dir, "app.json"), left(manifest))
+			if _, ok := e.s.verifiedApp("demo"); ok {
+				t.Fatal("the app.json is one it may have")
+			}
+			mendApps(e.data)
+			if _, ok := e.s.verifiedApp("demo"); !ok {
+				t.Fatal("the app is gone")
+			}
+			backupCheck(t, filepath.Join(dir, "app.json"), string(manifest))
+			backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", "app.json"), left(manifest))
+		})
+	}
 	e := newShell(t)
-	dir := appDir(e.data, "demo")
-	manifest, err := readAppFile(dir, "app.json")
-	if err != nil {
+	kept := `{"id":"fixed","name":"Fixed","version":"1.0.0","editable":false}`
+	if _, err := e.s.installApp(appFolder(t, map[string]string{"app.json": kept, "index.html": "x"})); err != nil {
 		t.Fatal(err)
 	}
-	backupWrite(t, filepath.Join(dir, "app.json"), `{"id":"demo",`)
-	if _, ok := e.s.installed("demo"); ok {
-		t.Fatal("the app.json is one it may have")
-	}
 	mendApps(e.data)
-	if _, ok := e.s.verifiedApp("demo"); !ok {
-		t.Fatal("the app is gone")
+	backupCheck(t, filepath.Join(appDir(e.data, "fixed"), "app.json"), kept)
+	if _, ok := e.s.verifiedApp("fixed"); !ok || !metaOf(e.data, "fixed").Maker {
+		t.Fatal("the start changed an app that its maker keeps as it is")
 	}
-	backupCheck(t, filepath.Join(dir, "app.json"), string(manifest))
-	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", "app.json"), `{"id":"demo",`)
 }
 
 // What a name that starts with a dot holds in an app's folder, as one

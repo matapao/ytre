@@ -32,6 +32,12 @@ import (
 // errMakerLocked: an app its maker keeps as it is.
 var errMakerLocked = errors.New("its maker keeps this app as it is: it can't be changed or unlocked, and only what comes after it where it came from replaces it; install another beside it instead")
 
+// errNoMakerLock: a maker's lock in an app.json that is saved, not installed.
+var errNoMakerLock = errors.New(identity.Say(`app.json can't say "editable": false here, as nobody could change the app again. Lock it in {product} instead`))
+
+// byMaker says whether its app.json says that its maker keeps the app as it is.
+func (a AppInfo) byMaker() bool { return a.Editable != nil && !*a.Editable }
+
 func sealFile(data, id string) string { return filepath.Join(data, "seals", id+".json") }
 
 // filesOf is each file of the app under root, by its slash path, as a package
@@ -137,10 +143,9 @@ func setLock(data, id string, locked bool) error {
 // false), or, once its maker no longer says so, unlocks it; one the person
 // locked is sealed again as it is now.
 func sealAsMade(data string, app AppInfo) error {
-	byMaker := app.Editable != nil && !*app.Editable
 	m := metaOf(data, app.ID)
 	switch {
-	case byMaker:
+	case app.byMaker():
 		if err := setMeta(data, app.ID, func(m *appMeta) { m.Locked, m.Maker, m.LockedVersion = true, true, app.Version }); err != nil {
 			return err
 		}

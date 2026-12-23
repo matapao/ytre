@@ -114,7 +114,7 @@ func (p installation) install(data, src string) (AppInfo, error) {
 	if p.id != "" && id != p.id || p.origin != nil && p.origin.ID != "" && p.origin.ID != id {
 		return app, errors.New("package identity differs from the listing")
 	}
-	if app.Editable != nil && !*app.Editable && !numericVersion(app.Version) {
+	if app.byMaker() && !numericVersion(app.Version) {
 		return app, errors.New("a maker-locked app needs a numeric version")
 	}
 	if err := os.MkdirAll(filepath.Dir(appDir(data, id)), 0700); err != nil {

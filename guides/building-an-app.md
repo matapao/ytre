@@ -12,7 +12,8 @@ Bundle the assets the page needs offline. Add `graph` for tools, `https` for exa
 `operations` for what the app’s pages can do, as MCP tools. An app’s turn calls one that changes something only
 once the person approves it, unless it is marked `destructiveHint: false` and `openWorldHint: false`. One marked
 `readOnlyHint` waits for the person only when it is also marked `openWorldHint`.
-A maker lock (`"editable": false`) allows only newer versions from the original source.
+A maker lock (`"editable": false`) allows only newer versions from the original source. It is set as the app is
+installed, and refused in a change saved to an app.
 Read the app token from the URL fragment and send `Authorization: Bearer <token>` only to the
 app’s own origin. The [app API](../internal/shell/apptools.go) describes the available operations.
 A device that keeps the app also opens it while the computer is away. Its address then has no token and nothing

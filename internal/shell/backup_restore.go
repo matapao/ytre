@@ -144,7 +144,7 @@ func (st *storage) restore(id string, req restoreRequest, review bool) (restored
 	if err != nil || app.ID != id {
 		return result, errors.New("the saved app has the wrong identity")
 	}
-	if app.Editable != nil && !*app.Editable {
+	if app.byMaker() {
 		return result, errMakerLocked
 	}
 	if review {

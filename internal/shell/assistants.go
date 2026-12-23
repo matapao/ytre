@@ -794,8 +794,8 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 		return fail(fmt.Errorf("its app.json: %w", err))
 	case after.ID != id:
 		return fail(fmt.Errorf("app.json's id stays %q", id))
-	case after.Editable != nil && !*after.Editable:
-		return fail(errMakerLocked)
+	case after.byMaker():
+		return fail(errNoMakerLock)
 	case editor.approved != nil && (editor.approved.app != id || editor.approved.manifest != after.manifestSum):
 		return fail(errNewReach)
 	case !sameReach(before, after):

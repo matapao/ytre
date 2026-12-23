@@ -146,7 +146,7 @@ func restoreRevision(data, id, version string, live *shell, check func(AppInfo) 
 			return "", err
 		}
 	}
-	if app.Editable != nil && !*app.Editable {
+	if app.byMaker() {
 		return "", errMakerLocked
 	}
 	if err := entryPage(tmp); err != nil {
@@ -190,15 +190,22 @@ func manifestSumOf(data, version string) (string, bool) {
 	return entries[i].SHA256, true
 }
 
-// mend puts the app.json of the app's newest version that has one the app may
-// have, with the reach the person approved, in place of the one in its folder,
-// which is set aside with its history. revMu is held.
+// mayHave says whether the app m is the record of may have the app.json app is
+// read from: one with the reach the person approved, and with a maker's lock
+// only if it was installed with one. Any other would close the app for good.
+func mayHave(app AppInfo, m appMeta) bool {
+	return approvedReach(app, m) && (m.Maker || !app.byMaker())
+}
+
+// mend puts the app.json of the app's newest version that has one it may have
+// in place of the one in its folder, which is set aside with its history.
+// revMu is held.
 func mend(data, id string) error {
 	lines, err := logOf(data, id)
 	if err != nil {
 		return err
 	}
-	m, dir := metaOf(data, id), appDir(data, id)
+	m, dir := recordOf(data, id), appDir(data, id)
 	for _, l := range slices.Backward(lines) {
 		sum, ok := manifestSumOf(data, l.Version)
 		if !ok {
@@ -208,7 +215,7 @@ func mend(data, id string) error {
 		if err != nil {
 			continue
 		}
-		if app, err := appFrom(b); err != nil || app.ID != id || !approvedReach(app, m) {
+		if app, err := appFrom(b); err != nil || app.ID != id || !mayHave(app, m) {
 			continue
 		}
 		if err := moveAside(data, id, dir, []string{"app.json"}); err != nil {
@@ -223,15 +230,20 @@ func mend(data, id string) error {
 }
 
 // mendApps mends, as ytre starts, each app without an app.json it may have, as
-// a turn that was cut off can leave it: no list shows such an app, so the
-// person couldn't go back from it.
+// a turn that was cut off can leave it: the person couldn't go back from it. One
+// that can be read stays in an app that is locked, where no turn worked, and in
+// one without a record of what it may have.
 func mendApps(data string) {
 	revMu.Lock()
 	defer revMu.Unlock()
 	entries, _ := os.ReadDir(filepath.Join(data, "apps"))
 	for _, e := range entries {
 		id := e.Name()
-		if app, err := readApp(appDir(data, id)); !e.IsDir() || !appID.MatchString(id) || err == nil && app.ID == id {
+		if !e.IsDir() || !appID.MatchString(id) {
+			continue
+		}
+		app, err := readApp(appDir(data, id))
+		if m := recordOf(data, id); err == nil && app.ID == id && (m.Locked || m.Reach == "" || !app.byMaker()) {
 			continue
 		}
 		if err := mend(data, id); err != nil {
@@ -604,6 +616,26 @@ func (s *shell) metaSnapshot() map[string]appMeta {
 }
 
 func checkedMeta(data, id string, all map[string]appMeta) appMeta {
+	m := recordIn(data, id, all)
+	if !m.Locked {
+		// Losing both records cannot turn a maker-locked manifest into a
+		// locally editable app. It needs a verified source again.
+		if app, err := readApp(appDir(data, id)); err == nil && app.byMaker() {
+			return appMeta{Locked: true, Maker: true, Installation: m.Installation}
+		}
+	}
+	return m
+}
+
+// recordOf is what the shell keeps of the app, whatever the app.json in its
+// folder says: a turn that makes the app can write that one.
+func recordOf(data, id string) appMeta {
+	metaMu.Lock()
+	defer metaMu.Unlock()
+	return recordIn(data, id, readMeta(data))
+}
+
+func recordIn(data, id string, all map[string]appMeta) appMeta {
 	m, ok := all[id]
 	if all == nil || m.Maker && !m.Locked {
 		return appMeta{Locked: true, Maker: true, Installation: "unavailable"}
@@ -620,13 +652,6 @@ func checkedMeta(data, id string, all map[string]appMeta) appMeta {
 	}
 	if !ok {
 		if _, e := os.Stat(sealFile(data, id)); !errors.Is(e, fs.ErrNotExist) {
-			return appMeta{Locked: true, Maker: true, Installation: m.Installation}
-		}
-	}
-	if !m.Locked && !m.Maker {
-		// Losing both records cannot turn a maker-locked manifest into a
-		// locally editable app. It needs a verified source again.
-		if app, err := readApp(appDir(data, id)); err == nil && app.Editable != nil && !*app.Editable {
 			return appMeta{Locked: true, Maker: true, Installation: m.Installation}
 		}
 	}
