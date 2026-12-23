@@ -227,7 +227,8 @@ func TestCloudAppTurn(t *testing.T) {
 	next(t, ch, "done")
 }
 
-// A call that takes long is answered at once, and its result is collected.
+// A call that takes long is answered at once, and its result is collected, as
+// often as it is asked for and by a driver that never got the call's id too.
 func TestCloudCallWaits(t *testing.T) {
 	release := make(chan struct{})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test"}, nil)
@@ -243,22 +244,35 @@ func TestCloudCallWaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &cloudTurn{life: t.Context(), tools: tools, patience: time.Millisecond, calls: map[string]chan *mcp.CallToolResult{},
+	c := &cloudTurn{life: t.Context(), tools: tools, patience: time.Millisecond,
 		started: func(string, string, map[string]any) {}, ended: func(string, *mcp.CallToolResult) {}}
 	if text := resultText(c.call(t.Context(), "slow", map[string]any{})); !strings.Contains(text, "turn_wait with call call-1") {
 		t.Fatal(text)
 	}
-	close(release)
 	c.patience = time.Minute
-	if text := resultText(c.wait(t.Context(), "call-1")); text != "Finally" {
+	gone, cut := context.WithCancel(t.Context())
+	cut()
+	c.call(gone, "slow", map[string]any{})
+	if text := resultText(c.collect(t.Context(), "")); text != `[{"call":"call-1","tool":"slow","finished":false},{"call":"call-2","tool":"slow","finished":false}]` {
 		t.Fatal(text)
 	}
-	if !c.wait(t.Context(), "call-1").IsError {
-		t.Error("collected twice")
+	close(release)
+	for _, id := range []string{"call-1", "call-2", "call-1"} {
+		if text := resultText(c.collect(t.Context(), id)); text != "Finally" {
+			t.Fatal(id, text)
+		}
 	}
-	c.patience = 0
+	if !c.collect(t.Context(), "call-3").IsError {
+		t.Error("collected a call that wasn't made")
+	}
 	for range maxCloudCalls {
-		c.calls[randID()] = make(chan *mcp.CallToolResult, 1)
+		c.call(t.Context(), "slow", map[string]any{})
+	}
+	if len(c.calls) != maxCloudCalls || !c.collect(t.Context(), "call-2").IsError || c.collect(t.Context(), "call-3").IsError {
+		t.Errorf("%d calls are kept", len(c.calls))
+	}
+	for _, k := range c.calls {
+		k.done = make(chan struct{})
 	}
 	if !c.call(t.Context(), "slow", map[string]any{}).IsError {
 		t.Error("no limit on what waits")
