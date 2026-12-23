@@ -211,7 +211,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     ] });
     case storagePath + "/review": return json({ name: "Old app", reaches, digest: "reviewed" });
     case storagePath + "/back": return json({ revision: "new", id: "copy" });
-    case "/shell/apps/b/source?path=index.html": return json({ fingerprint: "starter", paths: ["index.html", "app.json"], text: "<body></body>" });
+    case "/shell/apps/b/source?path=index.html": return json({ fingerprint: "starter", paths: ["index.html", "app.json"], text: "<body>\r\n</body>\r\n" });
     case "/shell/apps/b/source": return json({ error: "stale" }, 409);
     case "/shell/apps/a/revisions": return json({ revisions: [
       { hash: "new", message: "latest" }, { hash: "old", message: "older" },
@@ -1781,8 +1781,8 @@ async function blankStarter() {
     !query(".app-editor .messages").textContent.includes("current") && query("#messages").textContent.includes("current"), "mixed chat histories");
   query('.editor-tab[id$="-files"]').click();
   const editor = query(".panel-files textarea");
-  await until(() => editor.value === "<body></body>", "no starter file");
-  const bodyText = "<h1>Hello</h1>" + " ".repeat(20000);
+  await until(() => editor.value === "<body>\n</body>\n", "no starter file");
+  const bodyText = "<h1>Hello</h1>\n" + " ".repeat(20000);
   editor.value = bodyText;
   editor.dispatchEvent(new Event("input"));
   query('.editor-tab[id$="-chat"]').click();
@@ -1792,7 +1792,8 @@ async function blankStarter() {
   await until(() => query(".panel-files [role=status]").textContent === w("fileConflict"), "stale save not reported");
   const sent = requests.find((r) => r.path === "/shell/apps/b/source");
   check(sent.headers["X-WebApps-Installation"] === "second" && sent.body.fingerprint === "starter" &&
-    sent.body.edits.files[0].text === bodyText && editor.value === bodyText, "stale save lost text or identity");
+    editor.value === bodyText, "stale save lost text or identity");
+  check(sent.body.edits.files[0].text === bodyText.replace("\n", "\r\n"), "a save changed how the file ends its lines");
   query('.editor-tab[id$="-chat"]').click();
   delete apps[1].starter;
   window.dispatchEvent(new Event("focus"));
