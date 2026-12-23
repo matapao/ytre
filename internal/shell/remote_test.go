@@ -2,6 +2,7 @@ package shell
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -25,7 +26,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -1747,5 +1750,146 @@ func TestRemotePublicInstallation(t *testing.T) {
 	current := metaOf(r.data, "other").Installation
 	if res, _ := r.do("POST", "/shell/remote/code", `{"apps":["other"],"installations":{"other":"`+current+`"}}`, nil); res.StatusCode != 200 {
 		t.Fatalf("new pairing code: %d", res.StatusCode)
+	}
+}
+
+// lost is a device's end of a connection whose gateway is gone: it reads
+// nothing until it closes.
+type lost struct {
+	net.Conn
+	closed context.Context
+}
+
+func (l lost) Read(b []byte) (int, error) {
+	<-l.closed.Done()
+	return l.Conn.Read(b)
+}
+
+// A device that stops in the middle of a request, or of reading its answer,
+// loses its connection, since a gateway that vanished can't say so. One that is
+// only slow keeps it, and so does one whose answer takes its time.
+func TestDeviceThatStops(t *testing.T) {
+	const slow, large = turnWait - time.Second, 8 << 20 // more than a protocol keeps for a reader
+	type ask func(body ...string) (answer io.Reader)    // each part of the body after the time slow, and no end after ""
+	send := func(n int) func(http.ResponseWriter, *http.Request) error {
+		return func(w http.ResponseWriter, _ *http.Request) error {
+			_, err := w.Write(make([]byte, n))
+			return err
+		}
+	}
+	receive := func(_ http.ResponseWriter, r *http.Request) error {
+		_, err := io.Copy(io.Discard, r.Body)
+		return err
+	}
+	get, half := func(_ *testing.T, ask ask) { ask() }, func(_ *testing.T, ask ask) { ask("ha", "") }
+	for _, test := range []struct {
+		name   string
+		answer func(http.ResponseWriter, *http.Request) error
+		device func(*testing.T, ask)
+		lost   bool          // the gateway is gone from the start
+		took   time.Duration // the answer, at least
+		cut    bool          // it is told of the device then
+	}{
+		{"half a request", receive, half, false, slow + turnWait, true},
+		{"half a request nobody reads", send(1), half, false, 0, false},
+		{"a slow request", receive, func(_ *testing.T, ask ask) { ask("s", "l", "o", "w") }, false, 4 * slow, false},
+		{"an answer that isn't read", send(large), get, false, turnWait, true},
+		{"an answer to nobody", send(large), get, true, turnWait, true},
+		{"a short answer to nobody", send(1), get, true, 0, false},
+		{"an answer with less time", func(w http.ResponseWriter, r *http.Request) error {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(eventWait))
+			return send(large)(w, r)
+		}, get, false, eventWait, true},
+		{"an answer read slowly", send(large), func(t *testing.T, ask ask) {
+			body := ask()
+			for range 4 {
+				time.Sleep(slow)
+				if _, err := io.CopyN(io.Discard, body, large/4); err != nil {
+					t.Error(err)
+				}
+			}
+		}, false, 2 * slow, false},
+		{"an answer that takes its time", func(w http.ResponseWriter, r *http.Request) error {
+			_, _ = io.Copy(w, r.Body)
+			_, _ = r.Body.Read(make([]byte, 1)) // its end again
+			_ = http.NewResponseController(w).Flush()
+			time.Sleep(24 * time.Hour)
+			_, err := io.WriteString(w, "ed")
+			return cmp.Or(err, r.Context().Err())
+		}, func(t *testing.T, ask ask) {
+			if b, err := io.ReadAll(ask("wait")); string(b) != "waited" || err != nil {
+				t.Errorf("answered %q %v", b, err)
+			}
+		}, false, slow + 24*time.Hour, false},
+	} {
+		for _, two := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/HTTP2=%v", test.name, two), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					start, answered := time.Now(), make(chan error, 1)
+					srv := (&remote{}).deviceServer(t.Context(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						answered <- test.answer(w, r)
+					}))
+					srv.Protocols = new(http.Protocols)
+					srv.Protocols.SetHTTP1(!two)
+					srv.Protocols.SetUnencryptedHTTP2(two)
+					ended, noted := context.WithCancel(t.Context())
+					state := srv.ConnState
+					srv.ConnState = func(c net.Conn, st http.ConnState) {
+						if state(c, st); st == http.StateClosed {
+							noted()
+						}
+					}
+					here, there := net.Pipe()
+					l := newConnQueue(here.LocalAddr())
+					var running sync.WaitGroup
+					running.Go(func() { _ = srv.Serve(l) })
+					l.put(here)
+					over, end := context.WithCancel(t.Context())
+					browser := &http.Transport{Protocols: srv.Protocols, DialContext: func(context.Context, string, string) (net.Conn, error) {
+						if test.lost {
+							return lost{there, over}, nil
+						}
+						return there, nil
+					}}
+					running.Go(func() {
+						test.device(t, func(body ...string) io.Reader {
+							r, _ := http.NewRequestWithContext(over, "GET", "http://x/", nil)
+							if body != nil {
+								out, in := io.Pipe()
+								r.Method, r.Body, r.ContentLength = "POST", out, 4
+								running.Go(func() {
+									for _, part := range body {
+										if part == "" {
+											<-over.Done()
+											break
+										}
+										time.Sleep(slow)
+										_, _ = io.WriteString(in, part)
+									}
+									_ = in.Close()
+								})
+							}
+							res, err := browser.RoundTrip(r)
+							if err != nil {
+								return strings.NewReader(err.Error())
+							}
+							return res.Body
+						})
+					})
+					err := <-answered
+					if took := time.Since(start); (err != nil) != test.cut || took < test.took || test.cut && took != test.took {
+						t.Errorf("%v after %v", err, took)
+					}
+					time.Sleep(turnWait + 3*time.Minute) // an idle one has two
+					if ended.Err() == nil {
+						t.Error("the connection is still there")
+					}
+					end()
+					_, _ = srv.Close(), there.Close()
+					running.Wait()
+					time.Sleep(time.Minute) // for what else ends with them
+				})
+			})
+		}
 	}
 }

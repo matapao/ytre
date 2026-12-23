@@ -12,6 +12,7 @@ package shell
 // here and on the device.
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -795,8 +796,9 @@ func (rm *remote) deviceServer(ctx context.Context, next http.Handler) *http.Ser
 		rm.work.Add(1)
 		rm.mu.Unlock()
 		defer rm.work.Done()
-		next.ServeHTTP(w, r)
+		serveTimed(next, w, r)
 	}))
+	srv.HTTP2 = &http.HTTP2Config{WriteByteTimeout: turnWait} // for what all its requests write
 	srv.BaseContext = func(net.Listener) context.Context { return ctx }
 	srv.ErrorLog = log.New(io.Discard, "", 0) // it would name the device's address
 	srv.ConnContext = func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) }
@@ -807,6 +809,70 @@ func (rm *remote) deviceServer(ctx context.Context, next http.Handler) *http.Ser
 	}
 	return srv
 }
+
+// timed is a request of a device, an AI chat or a public page. Its other end has
+// turnWait for each read of the body and each write of the answer, or the time
+// the handler sets: nothing else tells that a gateway vanished. A handler with
+// nothing to say for longer is left alone.
+type timed struct {
+	http.ResponseWriter
+	conn        *http.ResponseController
+	body        io.ReadCloser
+	arrived     bool      // the body, to its end
+	read, write time.Time // what the handler set
+}
+
+func serveTimed(next http.Handler, w http.ResponseWriter, r *http.Request) {
+	t := &timed{ResponseWriter: w, conn: http.NewResponseController(w), body: r.Body}
+	if r.Body != http.NoBody {
+		r.Body = t
+		_ = t.conn.SetReadDeadline(time.Now().Add(turnWait)) // for a body the handler doesn't read, too
+	}
+	next.ServeHTTP(t, r)
+	_ = t.conn.SetWriteDeadline(t.writeBy()) // for what the server still has to send
+}
+
+func (t *timed) writeBy() time.Time { return cmp.Or(t.write, time.Now().Add(turnWait)) }
+
+func (t *timed) Read(b []byte) (int, error) {
+	if !t.arrived {
+		_ = t.conn.SetReadDeadline(cmp.Or(t.read, time.Now().Add(turnWait)))
+	}
+	n, err := t.body.Read(b)
+	t.arrived = t.arrived || errors.Is(err, io.EOF)
+	return n, err
+}
+
+func (t *timed) Close() error { return t.body.Close() }
+
+func (t *timed) Write(b []byte) (n int, err error) {
+	defer func() { _ = t.conn.SetWriteDeadline(time.Time{}) }()
+	for {
+		_ = t.conn.SetWriteDeadline(t.writeBy())
+		k, err := t.ResponseWriter.Write(b[n:min(len(b), n+64<<10)])
+		if n += k; err != nil || n == len(b) {
+			return n, err
+		}
+	}
+}
+
+func (t *timed) FlushError() error {
+	defer func() { _ = t.conn.SetWriteDeadline(time.Time{}) }()
+	_ = t.conn.SetWriteDeadline(t.writeBy())
+	return t.conn.Flush()
+}
+
+func (t *timed) SetReadDeadline(at time.Time) error {
+	t.read = at
+	return nil
+}
+
+func (t *timed) SetWriteDeadline(at time.Time) error {
+	t.write = at
+	return nil
+}
+
+func (t *timed) Unwrap() http.ResponseWriter { return t.ResponseWriter } // for a WebSocket, which ends before its handler does
 
 type connKey struct{}
 type deviceKey struct{}
