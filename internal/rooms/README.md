@@ -4,7 +4,7 @@ Live messages between an app's pages: a game on two phones, a quiz on a screen, 
 
 A page talks over a WebSocket with the subprotocol `webapps.rooms.v1`, or over a [stream](../stream/README.md) where a worker has to encrypt the traffic. Both run the same code. Every message is a CloudEvent in JSON, and bytes travel as binary messages with a channel and an address. [event.go](event.go) lists the types, which are published. [rooms.ts](../../ui/rooms.ts) is the client an app loads from `/.webapps/rooms.js`.
 
-A page joins by invite, ticket, code or link. With a sealed room, the link carries a key the shell never sees, and the members' messages and states are encrypted before they get here.
+A page joins by invite, ticket, code or link, or with the secret the room's opener got. A room opened as `open` also takes any page of the app that names it, with none of these: on this computer, on a device or at the app's public name. With a sealed room, the link carries a key the shell never sees, and the members' messages and states are encrypted before they get here.
 
 **Promises**
 
@@ -24,4 +24,4 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 
 **Doesn't** know an app, what its roles and messages mean, or what is in a sealed message. It doesn't deliver later: who isn't there doesn't get it.
 
-**Proved by** `rooms_test.go` (joining, leading, limits and what each close says, order, addresses read without loss, rooms that end), `queue_test.go` (readers that fall behind, and one that comes back), `stream_test.go` (a stream stays with the app and page that opened it), and the page's side in `ui/tests/browser.mjs` and `ui/tests/sealed.mjs`.
+**Proved by** `rooms_test.go` (joining, leading, how long a link, a place and the lead last, limits and what each close says, order, addresses read without loss, rooms that end), `queue_test.go` (readers that fall behind or stop, and one that comes back), `stream_test.go` (a stream stays with the app and page that opened it), `../shell/rooms_test.go` (who gets into an open room), and the page's side in `ui/tests/browser.mjs` and `ui/tests/sealed.mjs`. No test sends more than 5 MiB in one frame.

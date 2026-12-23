@@ -6,6 +6,10 @@ A node is a name with a title, a description, a JSON Schema for its input, annot
 
 A name is a set of terms, each of letters from a to z and digits, so `shop_orders` and `orders_shop` are one name. It has at most 56 characters. A node can also open others, or discover them from an MCP server or an OpenAPI description. `Find` searches them all by terms.
 
+What else a node carries is in its `attach`: resources, a prompt, a skill, an MCP Apps view, and whether a call to it that passes no gate may run as a task. The operator's graph file gives it, or an app's `app.json`, which can't name a file on the computer. The gates serve it to MCP clients on this computer.
+
+The graph file, which `-graph` names, is JSON of the type `File` in [graph.go](graph.go). `clients` has the services by name: for each a `kind`, `http` with a `base_url` or `mcp` with a `url`, and if needed a `title`, a `description`, `headers`, a `timeout_sec` and a `zone`, `internal` or `external`. `${NAME}` in an address or a header is a value from the environment. `nodes` has the tools by name: the fields of an MCP tool, `attach`, a `zone` that goes before the client's, and `behind`, which is a `client` with the `call` to make or where to `discover` others, or the nodes it `opens`. `rules` has decisions for the gates that hold until the file is changed. An MCP client on this computer is told the `name` and the `instructions`. An app gives `clients` and `nodes` in the same form, under `graph` in its `app.json`. A zone or a rule has no effect there, and `${NAME}` is sent as it stands.
+
 **Promises**
 
 - `Plan` makes the whole request before anything is sent. What it returns is what goes out and what the person sees, which leaves out only the values of fields named as secrets, here or at the service, and the path of the service's own address. Both are marked as hidden. `Inside` makes the same for a call that stays on the person's devices but waits for them, an app's operation or the start of a conversation in a provider's cloud: its digest is the SHA-256 of its exact bytes, and the graph never sends it.
@@ -25,4 +29,4 @@ A name is a set of terms, each of letters from a to z and digits, so `shop_order
 
 **Doesn't** decide whether a call may be made, or keep anything on disk.
 
-**Proved by** `kinds_test.go`, `channels_test.go`, `registration_test.go`, `safety_test.go` (what is shown and hidden, no redirect followed), `timeout_test.go`, `encoded_test.go`, `request_test.go` and `fuzz_test.go`.
+**Proved by** `kinds_test.go`, `channels_test.go`, `registration_test.go`, `safety_test.go` (what is shown and hidden, no redirect followed), `timeout_test.go`, `encoded_test.go`, `request_test.go` and `fuzz_test.go`, and by `../gates/gates_test.go` (a chain of calls, the file's rules) and `../gates/safety_test.go` (what a node carries).

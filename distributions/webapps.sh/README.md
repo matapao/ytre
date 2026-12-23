@@ -17,7 +17,8 @@ The Mac app is signed and notarized, and the Store signs the Windows package. Th
 ## The names it sets
 
 [identity.json](identity.json) has them all. Every copy people have was installed by these names, and an update finds it
-by them, so they never change. [tests.py](../../installers/tests.py) holds each of them.
+by them, so they never change. [identity_test.go](../../internal/identity/identity_test.go) holds each of them, and
+[tests.py](../../installers/tests.py) where the installers put them.
 
 | What | Name |
 | --- | --- |

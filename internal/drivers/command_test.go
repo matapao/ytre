@@ -40,15 +40,18 @@ func TestRuntimeFindsWhatIsBesideIt(t *testing.T) {
 }
 
 // Stopping a runtime lets it end the commands it put in process groups of
-// their own; one that doesn't end by itself is ended with its group.
+// their own, also where it runs under another program that passes nothing on;
+// one that doesn't end by itself is ended with its group.
 func TestStopEndsWhatItStarted(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a Job Object holds them all there")
 	}
+	// Monitor mode puts each background command in a group of its own.
+	const endsItsOwn = `set -m; tail -f /dev/null & echo $! > "$OUT/child.new"; trap 'kill $(cat "$OUT/child"); exit 143' TERM; mv "$OUT/child.new" "$OUT/child"; wait`
 	for name, script := range map[string]string{
-		// Monitor mode puts each background command in a group of its own.
-		"ends its own": `set -m; tail -f /dev/null & echo $! > "$OUT/child.new"; trap 'kill $(cat "$OUT/child"); exit 143' TERM; mv "$OUT/child.new" "$OUT/child"; wait`,
-		"won't end":    `trap '' TERM; tail -f /dev/null & echo $! > "$OUT/child.new"; mv "$OUT/child.new" "$OUT/child"; while :; do wait; done`,
+		"ends its own":  endsItsOwn,
+		"under another": `trap : TERM; (` + endsItsOwn + `) & wait; wait`,
+		"won't end":     `trap '' TERM; tail -f /dev/null & echo $! > "$OUT/child.new"; mv "$OUT/child.new" "$OUT/child"; while :; do wait; done`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			out := t.TempDir()
@@ -59,7 +62,9 @@ func TestStopEndsWhatItStarted(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cmd.WaitDelay = 200 * time.Millisecond
+			if name == "won't end" { // the others have the time they need
+				cmd.WaitDelay = 200 * time.Millisecond
+			}
 			ended := make(chan error, 1)
 			go func() { ended <- Run(cmd) }()
 			pid := 0

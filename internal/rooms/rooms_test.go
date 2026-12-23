@@ -465,6 +465,60 @@ func TestIdleRoomsEnd(t *testing.T) {
 	}
 }
 
+// What a page asks for, in seconds, of the time a link lasts and a place is
+// kept: 0 for neither.
+func TestAskedTimes(t *testing.T) {
+	m, addr := serve(t)
+	p := dial(t, addr)
+	for asked, want := range map[int]struct{ link, place time.Duration }{
+		0: {ticketLife, defaultGrace}, 3600: {time.Hour, time.Hour}, 7 * 86400: {maxLifetime, maxLifetime},
+	} {
+		room := opened(t, p, map[string]any{"grace": asked})
+		p.send(TypeLink, map[string]any{"room": room.Room, "owner": room.Owner, "ttl": asked})
+		_, linked := p.next(TypeLinked)
+		m.mu.Lock()
+		r := m.apps["games"].rooms[room.Room]
+		link, place := time.Until(r.tickets[linked.Ticket].until), r.grace
+		m.mu.Unlock()
+		if place != want.place || link > want.link || link < want.link-time.Minute {
+			t.Errorf("%d seconds: a link for %v and a place for %v", asked, link, place)
+		}
+	}
+}
+
+// The lead is handed on, a place let go and a link ended each at its time,
+// and not before.
+func TestTimesUp(t *testing.T) {
+	m := &Manager{apps: map[string]*appRooms{}, rooms: 1, members: 2}
+	a := m.app("games")
+	page := func() *client {
+		return &client{m: m, app: "games", group: a, origin: origin, out: make(chan frame, queued), done: make(chan struct{}), source: "/test"}
+	}
+	now := time.Now()
+	r := &room{id: "one", app: "games", grace: defaultGrace, leader: 1, leaderAway: now, participants: 8,
+		members: map[int]*member{1: {n: 1, away: now}, 2: {n: 2, c: page()}},
+		tickets: map[string]ticket{"link": {until: now.Add(ticketLife)}, "late": {until: now.Add(-time.Second)}}}
+	a.rooms[r.id], a.members = r, 2
+	late := page()
+	late.joinLocked(newEvent("/test", TypeJoin, map[string]string{"room": r.id, "ticket": "late"}))
+	if late.me != nil {
+		t.Error("joined by a link whose time was up")
+	}
+	for _, tc := range []struct {
+		after                  time.Duration
+		leader, members, links int
+	}{
+		{leaderGrace, 1, 2, 1}, {leaderGrace + 1, 2, 2, 1},
+		{defaultGrace, 2, 2, 1}, {defaultGrace + 1, 2, 1, 1},
+		{ticketLife, 2, 1, 1}, {ticketLife + 1, 2, 1, 0},
+	} {
+		m.tidyLocked(now.Add(tc.after))
+		if r.leader != tc.leader || len(r.members) != tc.members || a.members != tc.members || len(r.tickets) != tc.links {
+			t.Errorf("after %v: %d leads %d members, with %d links", tc.after, r.leader, len(r.members), len(r.tickets))
+		}
+	}
+}
+
 func TestTickets(t *testing.T) {
 	_, addr := serve(t)
 	host := dial(t, addr)
@@ -672,6 +726,64 @@ func TestRoomBudgets(t *testing.T) {
 	opened(t, dial(t, "ws"+strings.TrimPrefix(other.URL, "http")), nil)
 }
 
+// With no place left, in one app or in all of them together, one more is refused.
+func TestLimits(t *testing.T) {
+	m, addr := serve(t)
+	p := dial(t, addr)
+	join := map[string]string{"room": opened(t, p, map[string]any{"open": true}).Room}
+	m.mu.Lock()
+	a := m.app("games")
+	m.mu.Unlock()
+	for _, full := range []struct {
+		what   string
+		count  *int
+		limit  int
+		typ    string
+		asking any
+	}{
+		{"rooms of all apps", &m.rooms, totalRoomLimit, TypeOpen, nil},
+		{"members of an app", &a.members, appMembers, TypeJoin, join},
+		{"members of all apps", &m.members, totalMembers, TypeJoin, join},
+	} {
+		set := func(n int) int {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			was := *full.count
+			*full.count = n
+			return was
+		}
+		was := set(full.limit)
+		p.send(full.typ, full.asking)
+		if _, d := p.next(TypeError); d.Code != "limit" {
+			t.Errorf("%s: %+v", full.what, d)
+		}
+		set(was)
+	}
+	admits := func() bool {
+		c := m.admit(httptest.NewRecorder(), "games", origin, nil)
+		if c != nil {
+			c.unregister()
+		}
+		return c != nil
+	}
+	m.mu.Lock()
+	was := a.clients
+	a.clients = appClients
+	m.mu.Unlock()
+	if admits() {
+		t.Error("one more socket for an app")
+	}
+	m.mu.Lock()
+	a.clients = was
+	for range totalClients {
+		m.clients[&client{}] = struct{}{}
+	}
+	m.mu.Unlock()
+	if admits() {
+		t.Error("one more socket for all apps")
+	}
+}
+
 func TestRoomTraffic(t *testing.T) {
 	m := &Manager{}
 	a := &appRooms{}
@@ -697,8 +809,8 @@ func TestRoomTraffic(t *testing.T) {
 	}
 }
 
-// A page over a limit that passes is closed with a code it connects again
-// after, and one that breaks the protocol with a code it doesn't.
+// A page over a limit is closed with a code it connects again after, and one
+// that breaks the protocol with a code it doesn't.
 func TestCloseCodes(t *testing.T) {
 	m, addr := serve(t)
 	p := dial(t, addr)
@@ -730,6 +842,7 @@ func TestCloseCodes(t *testing.T) {
 		"bytes over the app's limit": {func(p *peer) { p.frame(websocket.MessageBinary, big) }, true, CloseBusy},
 		"bytes without a header":     {func(p *peer) { p.frame(websocket.MessageBinary, big[:2]) }, false, ClosePolicy},
 		"bytes to no member":         {func(p *peer) { p.frame(websocket.MessageBinary, []byte{1, 254, 0, 9}) }, false, ClosePolicy},
+		"text over 128 KiB":          {func(p *peer) { p.frame(websocket.MessageText, make([]byte, maxText+1)) }, false, CloseTooBig},
 	} {
 		t.Run(name, func(t *testing.T) {
 			full(false)

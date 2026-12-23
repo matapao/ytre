@@ -184,7 +184,7 @@ func TestOnlyACallCutOffIsInterrupted(t *testing.T) {
 }
 
 // A call waits an hour for the person. One they approve in its last minute
-// gets the time it needs.
+// gets the time it needs, be that hours.
 func TestLateApprovalIsNotCutOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, mux, _ := muxBefore(t, "http://127.0.0.1:9")
@@ -194,7 +194,7 @@ func TestLateApprovalIsNotCutOff(t *testing.T) {
 			select {
 			case <-ctx.Done():
 				return nil
-			case <-time.After(10 * time.Minute):
+			case <-time.After(3 * heldLifetime):
 				return TextResult("wiped")
 			}
 		})
