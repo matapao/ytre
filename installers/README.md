@@ -14,7 +14,7 @@ A build takes its names and icons from a [distribution](../distributions/webapps
 | [raspberrypi](raspberrypi/README.md) | the memory card, with the whole system of a Raspberry Pi that runs nothing else |
 | [smoke.sh](smoke.sh), [smoke.py](smoke.py) | checks the program installed on this system, on its own address with a profile of its own, and installs an app with it |
 | [stage.py](stage.py) | one clean copy of an app for every target |
-| [notices.py](notices.py) | the licenses of the parts made by others |
+| [notices.py](notices.py) | the licenses of the parts made by others. No build has an old list of them |
 | [enroll.go](enroll.go) | puts public enrollment settings in a build, after checking them |
 
 **Promises**
