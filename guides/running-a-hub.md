@@ -141,7 +141,9 @@ DISTRIBUTION=distributions/webapps.sh GATEWAY=c.infra.example deploy/pages/build
 
 Deploy only the folder it prints. It serves HTTP on port 8080, for `*.p.example`, behind whatever ends TLS. Keep the
 `sw-*.js` beside that folder, and give each one you have kept to the next build, since programs and devices of earlier
-versions use them. Run the page host somewhere else than the control gateway: who has both can read what devices send.
+versions use them. Run the page host somewhere else than the control gateway, which can’t read what devices send, and
+guard it well: a device runs what the page host serves each time it opens its home, so whoever changes that can act as
+the device.
 
 To try the hub, run a program built with the same `DISTRIBUTION`, open `open.html` in its data folder, and turn on **Hub**
 under **Settings → Other devices**:
