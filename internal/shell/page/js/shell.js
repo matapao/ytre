@@ -140,6 +140,8 @@ let apps = [];
 let byID = new Map();
 const appOf = (id) => byID.get(id);
 let appsLoaded = false;
+/** The last read of the list failed: the home says so, and the poll reads it again. */
+let appsFailed = false;
 /** Apps saved together, each a tile on the home after the apps'. */
 let saved = [];
 const documents = new Map();
@@ -187,12 +189,15 @@ function route() {
             return byID.has(made || k);
         });
         if (known.length < v.panes.length) {
-            if (!appsLoaded)
+            if (appsLoaded) {
+                // An app that is no longer installed: the rest of the view, or the icons.
+                v = known.length ? { ...v, panes: known, sizes: [] } : { kind: "home" };
+                go(viewOf(hashOf(v)), true);
+                return;
+            }
+            if (!appsFailed)
                 return; // the list hasn't arrived yet
-            // An app that is no longer installed: the rest of the view, or the icons.
-            v = known.length ? { ...v, panes: known, sizes: [] } : { kind: "home" };
-            go(viewOf(hashOf(v)), true);
-            return;
+            v = { kind: "home" }; // the address waits for it
         }
     }
     // A public home has no chat, nor a device that changes nothing. Without an agent runtime the panel opens while something
@@ -447,7 +452,7 @@ async function pollStatus() {
     clearTimeout(statusTimer);
     if (stopped || publicMode || statusBusy || document.visibilityState !== "visible")
         return;
-    if (view.kind !== "settings" && appsLoaded) {
+    if (view.kind !== "settings" || !appsLoaded) {
         statusBusy = true;
         try {
             const before = apps;
@@ -455,7 +460,7 @@ async function pollStatus() {
             const now = indexApps(listIn(got, "apps"));
             if (before === apps) {
                 previewUpdates(now);
-                if (editChanged(got) || partsChanged(got) || now.size !== apps.length || apps.some((a) => !sameInstallation(a, now.get(a.id)) || a.starter !== now.get(a.id)?.starter)) {
+                if (appsFailed || editChanged(got) || partsChanged(got) || now.size !== apps.length || apps.some((a) => !sameInstallation(a, now.get(a.id)) || a.starter !== now.get(a.id)?.starter)) {
                     await loadApps();
                 }
                 else if (view.kind === "home") {
@@ -666,7 +671,7 @@ function renderApps() {
     $("apps-title").classList.toggle("visually-hidden", !both);
     if (owns())
         $("dock").hidden = mode === "split";
-    $("apps-empty").hidden = apps.length > 0;
+    $("apps-empty").hidden = !appsLoaded || apps.length > 0;
     // The owner can use Creator beside the first app.
     const split = $("to-split", HTMLButtonElement);
     split.disabled = apps.length + documents.size < (canMake() ? 1 : 2) || (publicMode && phoneScreen);
@@ -978,6 +983,7 @@ async function loadApps() {
             picked = picked.filter(key => !isWebView(key) || documents.has(key));
         }
         appsLoaded = true;
+        appsFailed = false;
         if (seat && isRecord(got))
             void keepUp(apps, text(got.keep), renderApps);
         $("apps-error").hidden = true;
@@ -985,6 +991,7 @@ async function loadApps() {
     catch (err) {
         if (request !== loading || errorStatus(err) === 401)
             return;
+        appsFailed = true;
         $("apps-error").textContent = w("appsError") + errorMessage(err);
         $("apps-error").hidden = false;
     }

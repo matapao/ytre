@@ -110,6 +110,7 @@ if (fresh) apps = [];
 let parts = fresh ? { creator: false, agents: [] } : { creator: true, agents: ["claude-code", "codex"] };
 let refusing;
 let missing = false;
+let listAway = role === "desktop"; // the computer doesn't answer yet
 let views = [];
 const requests = [];
 const body = (path, method = "POST") => requests.find((r) => r.path === path && r.method === method)?.body;
@@ -169,7 +170,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       return new Response(null, { status: 204, headers: { "X-WebApps-Profile": profile } });
     case "/shell/webviews": return json({ views: [] });
     case "/shell/apps":
-    case "/shell/apps?status": return json(seat ? { apps, edit } : { apps, parts });
+    case "/shell/apps?status": return listAway ? json({ error: "starting" }, 503) : json(seat ? { apps, edit } : { apps, parts });
     case "/shell/parts": {
       if (refusing) return json({ error: refusing }, 409);
       if (missing) return json({ error: "Codex wasn't found on this computer" }, 404);
@@ -2006,6 +2007,24 @@ async function layoutOrReplacement() {
   }
 }
 
+/** The page opened by an app's address before the list of apps can be read, and a later read that fails. */
+async function lateList() {
+  const poll = () => document.dispatchEvent(new Event("visibilitychange"));
+  await until(() => shows("#apps-error"), "a list that couldn't be read left the page empty");
+  check(shows("#home") && !shows("#apps-empty") && location.hash === "#app=a", "no apps claimed, or the address lost");
+  await until(() => requests.some((r) => r.path === "/shell/apps?status"), "the list was not asked for again");
+  await nextTask(); // that one failed too
+  listAway = false;
+  poll();
+  await loadedApp("the app did not open once the list could be read");
+  listAway = true;
+  location.hash = "";
+  await until(() => shows("#apps-error") && query('[data-app="a"]'), "a failed read went unseen, or took the apps with it");
+  listAway = false;
+  poll();
+  await until(() => !shows("#apps-error"), "the error stayed after the list was read");
+}
+
 async function pairedWindow() {
   query('[data-app="b"]').click();
   await until(() => query(".app-opening button"), "failed connection did not offer Retry");
@@ -2116,7 +2135,9 @@ async function exercise() {
   if (role === "work") {
     for (const a of apps) a.url = `http://${a.id}.localhost:${location.port}/work-app`;
   }
+  if (listAway) location.hash = "app=a";
   await import("/shell/js/shell.js");
+  if (listAway) await lateList();
   if (role === "offline") {
     await until(() => !query("#no-token").hidden, "used stored credentials without identifying the profile");
     check(requests.length === 1 && !channels.length, "replayed a session during a connection failure");
