@@ -119,8 +119,8 @@ func TestInstalledApp(t *testing.T) {
 	}
 }
 
-// The system's opener gets the page, with the desktop's settings and the
-// person's PATH, and no credentials.
+// The system's opener gets the page, with the person's PATH and the settings
+// it finds the desktop and the default browser by, and no credentials.
 func TestBrowse(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake system opener is a shell script")
@@ -132,6 +132,8 @@ func TestBrowse(t *testing.T) {
 	}
 	const opener = `#!/bin/sh
 test "$HOME" = "$PATH" && test "$DISPLAY" = ":5" &&
+test "$KDE_FULL_SESSION$KDE_SESSION_VERSION$DESKTOP_SESSION" = true6plasma &&
+test "$XDG_CONFIG_HOME$XDG_DATA_HOME$XDG_CONFIG_DIRS" = /config/data/etc/xdg &&
 test -z "$WEBAPPS_SHELL_APPROVER_TOKEN$OPENAI_API_KEY$CODEX_HOME" &&
 printf '%s' "$1" > "$HOME/tab"
 `
@@ -140,7 +142,10 @@ printf '%s' "$1" > "$HOME/tab"
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", dir)
-	t.Setenv("DISPLAY", ":5")
+	for key, value := range map[string]string{"DISPLAY": ":5", "KDE_FULL_SESSION": "true", "KDE_SESSION_VERSION": "6", "DESKTOP_SESSION": "plasma",
+		"XDG_CONFIG_HOME": "/config", "XDG_DATA_HOME": "/data", "XDG_CONFIG_DIRS": "/etc/xdg"} {
+		t.Setenv(key, value)
+	}
 	for _, key := range []string{"WEBAPPS_SHELL_APPROVER_TOKEN", "OPENAI_API_KEY", "CODEX_HOME"} {
 		t.Setenv(key, "not-for-browser")
 	}
