@@ -279,6 +279,17 @@ var (
 	begunOwn = regexp.MustCompile(`^\.(log|reach-v1|rules|token|webapps-installation|[a-z0-9.-]+\.(creds|json|pem|revoked))-[0-9]+$`)
 )
 
+// withoutPath is err as an app's page is told it: what went wrong with a file, not
+// where the data folder is, which the log has.
+func withoutPath(err error) error {
+	var file *fs.PathError
+	if !errors.As(err, &file) {
+		return err
+	}
+	slog.Warn("an app's page was refused", "err", err)
+	return file.Err
+}
+
 // clearUploads removes what earlier runs hadn't written whole in the folders of
 // the apps. They can hold any number of files, so it runs while the shell
 // serves. What can't be read is left.

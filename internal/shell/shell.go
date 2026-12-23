@@ -1004,8 +1004,8 @@ func (s *shell) Routes(mux *http.ServeMux) {
 			if err != nil {
 				return 404, map[string]any{"error": "no such folder"}
 			}
-			if err := os.RemoveAll(dir); err != nil {
-				return 500, err
+			if err := removeTree(dir); err != nil {
+				return 500, withoutPath(err)
 			}
 			s.storage.changed(app)
 			s.changed(app, "folders/"+name, actor(r), map[string]any{})
@@ -1105,7 +1105,7 @@ func (s *shell) readFolder(w http.ResponseWriter, r *http.Request) {
 func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 	dir, err := s.folder(r.PathValue("app"), r.PathValue("folder"), true)
 	if err != nil {
-		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		writeJSON(w, 400, map[string]any{"error": withoutPath(err).Error()})
 		return
 	}
 	root, err := confinedRoot(dir)
@@ -1140,7 +1140,7 @@ func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeJSON(w, 500, map[string]any{"error": withoutPath(err).Error()})
 		return
 	}
 	s.storage.changed(r.PathValue("app"))

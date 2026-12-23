@@ -50,6 +50,41 @@ func TestFolderDepth(t *testing.T) {
 	}
 }
 
+// A page removes its folder whatever a tool made read-only in it. What it can't
+// do is told without the place of the data folder, which names the person.
+func TestPageIsNotToldWhere(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a folder's permissions bind no one here")
+	}
+	e := newShell(t)
+	mode := func(name string, mode os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(filepath.Join(e.data, name), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const folder, state = "/shell/folders/demo/", "/shell/apps/demo/state"
+	notes := filepath.Join(e.data, "folders", "demo", "notes")
+	backupWrite(t, filepath.Join(notes, "module", "go.mod"), "module m")
+	mode("folders/demo/notes/module", 0o500)
+	if res, b := e.do("DELETE", folder+"notes", "", e.as("demo", nil)); res.StatusCode != 204 || exists(notes) {
+		t.Errorf("a folder with a read-only one in it: %d %s", res.StatusCode, b)
+	}
+	backupWrite(t, filepath.Join(notes, "a.txt"), "a")
+	mode("folders/demo", 0o500)
+	mode("state", 0)
+	t.Cleanup(func() { mode("folders/demo", 0o700); mode("state", 0o700) })
+	for _, ask := range []struct {
+		method, path string
+		status       int
+	}{{"DELETE", folder + "notes", 500}, {"POST", folder + "more?op=mkdir&path=a", 400}, {"GET", state, 500}, {"PUT", state, 500}} {
+		res, b := e.do(ask.method, ask.path, `{}`, e.as("demo", nil))
+		if res.StatusCode != ask.status || strings.TrimSpace(b) != `{"error":"permission denied"}` {
+			t.Errorf("%s %s: %d %s", ask.method, ask.path, res.StatusCode, b)
+		}
+	}
+}
+
 // A package manager a turn ran leaves links in the app's folder. No address
 // serves one, so it is no file of the app's: what lists, keeps, copies,
 // shares, locks and backs up the app leaves it out, and never follows it.
