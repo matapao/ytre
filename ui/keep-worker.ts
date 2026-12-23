@@ -10,7 +10,7 @@ const DROP = "/.webapps/drop";
 const STORING = "X-WebApps-Keep"; // on what keeping.ts asks for, which only the computer answers
 /** How long the computer has to begin its answer. */
 const PATIENCE = 3000;
-/** For how long after a stored answer the next is stored too, without waiting: one page's files come together. */
+/** For how long after the computer was found away the stored files are answered without waiting: a page's come together. */
 const LULL = 10_000;
 let away = 0;
 
@@ -66,10 +66,7 @@ async function answer(request: Request, path: string): Promise<Response> {
   const page = request.mode === "navigate";
   if (!page && Date.now() < away) {
     const file = await looking;
-    if (file) {
-      away = Date.now() + LULL;
-      return part(file, range);
-    }
+    if (file) return part(file, range);
   }
   const network = fetch(request);
   const reached = own(network);

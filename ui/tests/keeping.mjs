@@ -117,6 +117,19 @@ test("once the computer answers again, a page's files come from it too", async (
   assert.equal(await (await w.ask("/apps/a/s.mp3")).text(), "new");
 });
 
+test("a page kept here that asks again and again hears from the computer within 10 seconds", async (t) => {
+  let away = true;
+  const w = worker(t, await filled(), async () => { if (away) throw new TypeError("offline"); return new Response("new"); });
+  assert.equal(await (await w.ask("/apps/a/", { mode: "navigate" })).text(), "page");
+  away = false;
+  const heard = [];
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(5000);
+    heard.push(await (await w.ask("/apps/a/s.mp3")).text());
+  }
+  assert.deepEqual(heard, ["0123456789", "new", "new"]);
+});
+
 test("asked to drop, the worker drops all of it and itself, once the computer keeps none of it here or can't be reached", async (t) => {
   for (const answer of [
     async () => { throw new TypeError("offline"); },
