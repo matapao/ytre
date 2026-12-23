@@ -5,7 +5,7 @@
 // is and looks like is the person's and their runtime's.
 
 import { sourceEditor } from "./source.js";
-import type { App } from "./home.js";
+import { appFrame, type App } from "./home.js";
 import { w } from "./words.js";
 import { api, errorMessage, isRecord, listIn, profileKey, text } from "./api.js";
 import { h, icon, timeEl, refreshTimes, fullTime, reloadFrame, tellSize } from "./dom.js";
@@ -156,7 +156,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
 
   // ------------------------------------------------------------ the app ---
 
-  let frame = h("iframe", { class: "editor-frame" });
+  let frame = appFrame("", { class: "editor-frame" });
   const frameBox = h("div", { class: "editor-frame-box" }, frame);
   let loads = 0;
   const reload = (): void => {
@@ -168,7 +168,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
     if (frame.hidden === !!app().starter) return;
     if (app().starter) {
       // An empty frame in its place: Chrome doesn't draw a page loaded as a frame that had one is shown again.
-      const empty = h("iframe", { class: "editor-frame", title: frame.title, hidden: true });
+      const empty = appFrame(frame.title, { class: "editor-frame", hidden: true });
       frame.replaceWith(empty);
       frame = empty;
       frameBox.append(starterPreview(app().name, undefined, o.ask()));

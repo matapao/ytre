@@ -6,7 +6,7 @@ import { byId as $, h, icon, reloadFrame } from "./dom.js";
 import { starterPreview } from "./creator.js";
 import { icons } from "./icons.js";
 import { CREATOR, MIN_SHARE, arrange, isWebView, makeOf, roomPage, viewOf } from "./layout.js";
-import { APP_ALLOW } from "./home.js";
+import { appFrame } from "./home.js";
 import { keptPage } from "./keep.js";
 import { w } from "./words.js";
 /** The same name in the tab title and the split controls. */
@@ -195,18 +195,11 @@ async function openOnDevice(slot, frame, room) {
     }
     failed();
 }
-function appFrame(key, app) {
-    return h("iframe", {
-        class: "app-frame", dataset: { app: key },
-        src: app?.url ?? "about:blank",
-        title: app?.name || key,
-        allow: APP_ALLOW,
-    });
-}
+const frameOf = (key, app) => appFrame(app?.name || key, { src: app?.url ?? "about:blank", dataset: { app: key } });
 /** Opens app's page in slot as the stage of a device's home opens it, for the home to hold (holding.ts). Once more,
  *  it opens the page again. */
 export function heldFrame(slot, app) {
-    void openOnDevice(slot, appFrame(app.id, app));
+    void openOnDevice(slot, frameOf(app.id, app));
 }
 export function setupStage(o) {
     const stage = $("stage");
@@ -357,7 +350,7 @@ export function setupStage(o) {
             slot = h("div", { class: "slot starter" }, starterPreview(app.name, () => edit(key)));
         }
         else {
-            const frame = appFrame(key, app);
+            const frame = frameOf(key, app);
             slot = h("div", { class: "slot" });
             if (o.paired && app) {
                 const room = invitation?.app === key ? invitation.page : undefined;

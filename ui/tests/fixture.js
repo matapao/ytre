@@ -1850,6 +1850,7 @@ async function creatorSplit() {
   await until(() => query("#stage .app-editor .editor-frame"), "Creator did not open the editor");
   check(panes() === ":make=b,b" && !query(".creator-start") && new URL(query(".editor-frame").src).searchParams.has("second") &&
     query("#stage .app-frame") === game && game.contentDocument === page, "editing replaced or reloaded the running app");
+  check(game.allow.includes("fullscreen") && query(".editor-frame").allow === game.allow, "the preview may do less than the app");
   apps = installed;
   location.hash = "";
   await until(() => !query("#home").hidden && query('#app-grid [data-app="a"]'), "apps not restored after Creator");
