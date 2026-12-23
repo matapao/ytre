@@ -225,11 +225,9 @@ func replaceAll(data, id string, src []string, finish func() error) error {
 		if err := writeAtomic(file, []byte("deleted")); err != nil {
 			return fail(err)
 		}
-		if err := finishDeletion(data, id); err != nil {
-			return err
-		}
+		err := finishDeletion(data, id)
 		forgetBlobs(data, had)
-		return nil
+		return err
 	}
 	// Committed: the journal now says what is left to do, and recovery does it.
 	// A new folder in place of the app's, with its history kept: what the old
