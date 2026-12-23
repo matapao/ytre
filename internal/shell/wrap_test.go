@@ -143,8 +143,12 @@ func TestWrappedDevice(t *testing.T) {
 		switch events.Text() {
 		case "approve":
 			id = r.approve()
+		case "keep":
+			if res, b := r.do("PUT", "/shell/remote/devices/"+id, `{"apps":["demo"],"keep":["demo"],"revision":2}`, nil); res.StatusCode != 204 {
+				t.Fatal("keeping an app", res.StatusCode, b)
+			}
 		case "forget":
-			if res, _ := r.do("DELETE", "/shell/remote/devices/"+id, `{"revision":2}`, nil); res.StatusCode != 204 {
+			if res, _ := r.do("DELETE", "/shell/remote/devices/"+id, `{"revision":3}`, nil); res.StatusCode != 204 {
 				t.Fatal("revoking device", res.StatusCode)
 			}
 			// The shell closes the device's connections. A browser sends again

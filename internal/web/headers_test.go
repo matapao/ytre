@@ -43,7 +43,7 @@ func TestRules(t *testing.T) {
 		"DevicePage": {func(h http.Header) { Unframed(h); DevicePage(h, "") }, map[string]string{
 			csp: "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"}},
 		"DevicePage with its script": {func(h http.Header) { FramedBy(h, "https://home.example"); DevicePage(h, "n0nce") }, map[string]string{
-			csp: "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'self' https://home.example; script-src 'nonce-n0nce'; connect-src 'self'; frame-src https:"}},
+			csp: "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'self' https://home.example; script-src 'nonce-n0nce'; connect-src 'self' https:; frame-src https:"}},
 		"KeepPage": {func(h http.Header) { FramedBy(h, "https://home.example"); KeepPage(h) }, map[string]string{
 			csp: "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://home.example"}},
 		"App": {func(h http.Header) { App(h, "http://demo.localhost:4721") }, map[string]string{

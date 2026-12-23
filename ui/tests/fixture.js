@@ -574,8 +574,24 @@ async function directPairing() {
   await refused("accepted a mismatched certificate");
   directCert = undefined;
   directLink = undefined;
-  push({ joined: true, on: true, connected: true, sealedRelay: true, wrappedRelay: true, ai: true });
+  // What a new device may keep is asked where its browser can store it: at any HTTPS address, through any hub.
+  const keepAsked = () => {
+    query("#remote-add").click();
+    [...dialog.querySelectorAll(".scope-choice input")].at(-1).click(); // every app
+    const keep = [...dialog.querySelectorAll(".scope-serve")].find(e => e.getAttribute("aria-label") === w("scopeKeep"));
+    const asked = !keep.hidden;
+    check([...keep.querySelectorAll("input")].every(box => !box.checked), "an app to keep was chosen already");
+    dialog.querySelector(".dialog-actions button").click();
+    return asked;
+  };
+  push({ apps, direct: true, ai: true });
+  await until(() => !query("#remote-on").checked, "the hub is still on");
+  check(!keepAsked(), "offered to keep apps over HTTP");
+  const wrapped = { joined: true, on: true, connected: true, sealedRelay: true, wrappedRelay: true, ai: true };
+  push({ ...wrapped, apps });
   await until(() => about("hub").includes(w("hubWrapped")), "missing wrapped status");
+  check(keepAsked(), "no choice to keep apps through the hub");
+  push(wrapped);
   await showDeviceCode({ all: false, apps: ["a"] });
   check(!dialog.querySelector(".remote-letters") && dialog.textContent.includes(w("scanLink")) &&
     dialog.querySelector(".remote-qr button")?.textContent === w("copyPair") &&
@@ -2535,6 +2551,23 @@ async function pairedWindow() {
   window.setTimeout = setTimeout;
   answer(Object.defineProperty(new Response(null), "type", { value: "opaque" }));
   await until(() => query('.app-frame[data-app="b"]').src === apps[1].url, "the copy stayed when the computer answered");
+  await home();
+  // So it does for an app at an address of its own, and for one that the computer says isn't there.
+  const slowly = async (reply) => {
+    window.setTimeout = (run, ms, ...rest) => setTimeout(run, ms === 4000 ? 0 : ms, ...rest);
+    answeredApp = new Promise((done) => { answer = done; });
+    query('[data-app="b"]').click();
+    await until(() => query('.app-frame[data-app="b"]')?.src === location.origin + "/apps/b/", "a kept app waited for a slow computer");
+    window.setTimeout = setTimeout;
+    answer(reply);
+  };
+  await slowly(new Response(null, { status: 204, headers: { "X-WebApps-Page": location.origin } }));
+  await until(() => query("iframe[data-page][hidden]") && !query(".app-frame"), "the copy stayed when the computer answered through a hub");
+  window.dispatchEvent(new MessageEvent("message", { data: "webapps:opened", origin: location.origin, source: query("iframe[data-page]").contentWindow }));
+  check(query('.app-frame[data-app="b"]').src === location.origin + "/.webapps/launch", "the app did not take its copy's place");
+  await home();
+  await slowly(new Response(null, { status: 404 }));
+  await until(() => query(".app-opening")?.textContent.includes(w("viewGone")) && !query(".app-frame"), "a copy stood in for a refusal");
   localStorage.removeItem("webapps-kept");
   await home();
   // An app at an address of its own opens once the page beside it, which the device doesn't show, says it can.

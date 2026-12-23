@@ -52,10 +52,11 @@ jobs:
       - name: The page's TypeScript compiles to the JavaScript the program embeds
         run: |
           expected="$(mktemp -d)"
-          mv internal/shell/page/js internal/channel/mlkem.js internal/pagehost/qr.js internal/pagehost/scan.js "$expected/"
+          mv internal/shell/page/js internal/channel/mlkem.js internal/pagehost/keep-worker.js internal/pagehost/qr.js internal/pagehost/scan.js "$expected/"
           pnpm run build
           diff -ru "$expected/js" internal/shell/page/js
           diff -u "$expected/mlkem.js" internal/channel/mlkem.js
+          diff -u "$expected/keep-worker.js" internal/pagehost/keep-worker.js
           diff -u "$expected/qr.js" internal/pagehost/qr.js
           diff -u "$expected/scan.js" internal/pagehost/scan.js
           node --test ui/tests/*.mjs

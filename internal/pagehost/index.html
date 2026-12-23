@@ -178,9 +178,29 @@ const scan = @SCAN@
       if (current()) finish()
     })
   }
+  // A device its computer no longer knows drops what it kept. The worker has dropped the home's, and without that nothing
+  // opens the apps', so an address that only looks like this one's drops nothing. Each app's own worker does the rest.
+  async function dropKept() {
+    if (!self.caches || (await caches.keys()).some(name => name.startsWith("webapps-kept-"))) return
+    const kept = JSON.parse(localStorage.getItem("webapps-kept") || "{}")
+    addEventListener("message", event => {
+      if (event.data !== "webapps:dropped") return
+      for (const id of Object.keys(kept)) if (kept[id].origin === event.origin) delete kept[id]
+      localStorage.setItem("webapps-kept", JSON.stringify(kept))
+    })
+    for (const {origin} of Object.values(kept)) {
+      const frame = document.createElement("iframe")
+      frame.hidden = true
+      frame.src = origin + "/.webapps/drop"
+      document.body.append(frame)
+    }
+  }
   try {
     check(app ? parent !== self : top === self)
-    if (!app && fragment === "connect") return fail()
+    if (!app && fragment === "connect") {
+      void dropKept()
+      return fail()
+    }
     // Open a room only inside an app that Home has already launched.
     // The ticket and encryption key stay in URL fragments on this device.
     const f = new URLSearchParams(fragment)
@@ -217,8 +237,9 @@ const scan = @SCAN@
     let target = link.h
     if (!app && sw.controller) {
       away = true
-      const version = await ask(sw.controller, {version:true})
+      const version = await ask(sw.controller, {version:true, code:link.c})
       away = false
+      if (version === "kept") return location.replace("/.webapps/home" + (resume ? "#" + fragment : ""))
       if (version !== true) {
         if (target !== version) link = {}
         target = version

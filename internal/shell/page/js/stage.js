@@ -8,6 +8,7 @@ import { icons } from "./icons.js";
 import { CREATOR, MIN_SHARE, arrange, isWebView, makeOf, roomPage, viewOf } from "./layout.js";
 import { appFrame } from "./home.js";
 import { keptPage } from "./keep.js";
+import { hearLaunches, launchPage } from "./launch.js";
 import { w } from "./words.js";
 /** The same name in the tab title and the split controls. */
 export function paneLabel(key, { app, viewTitle }) {
@@ -90,44 +91,6 @@ function navigation(stage, home, appAction) {
     };
     return { menu, edge, title };
 }
-// The fixed launch page stays alongside the pane. It can ask Home for a
-// new pass if the browser evicts the worker. It cannot choose a target.
-const launches = new WeakMap();
-function launchPage(status, app, origin, failed, room) {
-    if (room && room.origin !== origin)
-        return failed();
-    const source = app.src;
-    const helper = h("iframe", { hidden: true, "aria-hidden": "true", tabindex: -1, dataset: { page: origin }, src: source });
-    let opening = true;
-    const timer = window.setTimeout(() => {
-        if (opening && helper.isConnected) {
-            helper.remove();
-            failed();
-        }
-    }, 30000);
-    launches.set(helper, message => {
-        try {
-            requireHomeWorker();
-        }
-        catch {
-            helper.remove();
-            failed();
-            return;
-        }
-        if (message === "webapps:ready")
-            helper.contentWindow?.postMessage("webapps:frame", origin);
-        if (message === "webapps:opened" && opening) {
-            clearTimeout(timer);
-            opening = false;
-            app.src = room ? origin + "/#" + new URLSearchParams({ room: room.href, home: location.origin }) : origin + "/.webapps/launch";
-            putFrames(app, () => status.replaceWith(app));
-        }
-        if (message === "webapps:renew" && !opening && app.isConnected) {
-            helper.contentWindow?.location.replace(source);
-        }
-    });
-    status.after(helper);
-}
 /** A frame hides TLS and network errors from Home. Follow the same route
  *  without an app credential before navigating. An opaque response means
  *  the other address answered. The real launch still checks every grant.
@@ -156,26 +119,29 @@ async function openOnDevice(slot, frame, room) {
             method: "HEAD", mode: "no-cors", credentials: "same-origin", cache: "no-store",
             referrerPolicy: "no-referrer", signal: soon(undefined, 15_000),
         });
+        // A gateway answers for a computer that is away.
+        const away = response.status >= 502 && response.status <= 504;
         if (early) {
-            if (early.isConnected && document.activeElement !== early && response.type === "opaque")
-                putFrames(frame, () => early?.replaceWith(frame));
-            return;
+            if (away || !early.isConnected || document.activeElement === early)
+                return;
+            early.replaceWith(status);
+            early = undefined;
         }
         if (response.type === "opaque" || response.status === 204) {
             const target = response.headers.get("X-WebApps-Page");
             if (!status.isConnected)
                 return;
             requireHomeWorker();
-            if (target)
-                launchPage(status, frame, target, failed, room);
+            if (target && (!room || room.origin === target)) {
+                launchPage(status, frame, target, failed, target + (room ? "/#" + new URLSearchParams({ room: room.href, home: location.origin }) : "/.webapps/launch"));
+            }
             else if (room)
                 failed();
             else
                 putFrames(frame, () => status.replaceWith(frame));
             return;
         }
-        // A gateway answers for a computer that is away.
-        if (response.status >= 502 && response.status <= 504)
+        if (away)
             throw new Error("away");
         if (response.status === 403 || response.status === 404)
             message = w("viewGone");
@@ -211,20 +177,8 @@ export function setupStage(o) {
     let invitation = o.paired ? roomPage(location.hash) : undefined;
     if (invitation)
         history.replaceState(history.state, "", "/#app=" + invitation.app);
-    // Only acknowledge the expected origin in the frame opened for this app.
-    // No credentials or commands cross the window boundary.
     if (o.paired)
-        window.addEventListener("message", event => {
-            if (!event.source || typeof event.data !== "string" || !event.data.startsWith("webapps:"))
-                return;
-            // The stage's frames, and those a device's home holds (heldFrame).
-            for (const frame of document.querySelectorAll("iframe[data-page]")) {
-                if (frame.contentWindow === event.source && frame.dataset.page === event.origin) {
-                    launches.get(frame)?.(event.data);
-                    return;
-                }
-            }
-        });
+        hearLaunches();
     const appAction = o.paired && standalone
         ? h("button", { type: "button", class: "stage-retry", hidden: true }, w("retry"))
         : o.creator && o.openCreator

@@ -302,7 +302,8 @@ function scopePicker(apps, editing) {
     };
     const serve = some(w("scopeServe"), w("scopeServeHelp"), editing?.serve ?? []);
     const keep = some(w("scopeKeep"), w("scopeKeepHelp"), editing?.keep ?? []);
-    const canKeep = editing?.direct || (!editing && last.direct) ? !!last.directTLS : !last.wrappedRelay;
+    // A browser stores nothing for an address without HTTPS.
+    const canKeep = editing ? !editing.direct || !!last.directTLS : guestWay(last);
     // A device with no one at it: approved as the code is made, by the name given here.
     const readyBox = h("input", { type: "checkbox" });
     const readyName = h("input", { type: "text", maxlength: 40, autocomplete: "off", "aria-label": w("scopeReadyName"),

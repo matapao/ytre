@@ -242,11 +242,11 @@ func TestOnlyAVisitDrops(t *testing.T) {
 	}
 }
 
-// Over plain HTTP, and through the page host, a device keeps nothing.
-func TestKeepNeedsOwnHTTPS(t *testing.T) {
+// Over plain HTTP, a device keeps nothing.
+func TestKeepNeedsHTTPS(t *testing.T) {
 	for via, want := range map[deviceRoute]bool{
 		{origin: "https://x.test"}: true, {origin: "https://10.0.0.2:1", direct: true}: true,
-		{origin: "http://10.0.0.2:1", direct: true}: false, {origin: "https://x.test", proof: "key"}: false,
+		{origin: "http://10.0.0.2:1", direct: true}: false, {origin: "https://x.test", proof: "key"}: true,
 	} {
 		if via.canKeep() != want {
 			t.Errorf("%+v keeps: %v", via, !want)

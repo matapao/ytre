@@ -104,17 +104,17 @@ test("asked to seal: the opener gets the key, members join with it, and the serv
   assert.ok(!JSON.stringify((await seen).data).includes("move"));
 });
 
-test("a room with a typed code, or on a page that can't seal, is refused sealing rather than opened open", async () => {
+test("a room with a typed code, or on a page that can't seal, is refused sealing rather than opened open", async (t) => {
   const { rooms, ws } = await member();
   await assert.rejects(rooms.open({ sealed: true, code: true }), /typed code/);
   assert.equal(ws.wire.length, 0, "nothing was opened");
+  // A page on this computer has no HTTPS, and seals as the others in its room do.
+  t.after(() => { location.protocol = "https:"; delete crypto.subtle; });
   location.protocol = "http:";
-  try {
-    assert.equal(canSeal(), false);
-    await assert.rejects(rooms.open({ sealed: true }), /can't seal/);
-  } finally {
-    location.protocol = "https:";
-  }
+  assert.equal(canSeal(), true);
+  Object.defineProperty(crypto, "subtle", { configurable: true, value: undefined }); // as a browser has it for a page over plain HTTP from elsewhere
+  assert.equal(canSeal(), false);
+  await assert.rejects(rooms.open({ sealed: true }), /can't seal/);
 });
 
 async function join({ rooms, ws }, options, extra = {}) {

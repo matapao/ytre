@@ -162,8 +162,10 @@ nothing, but it gets what you type in it.
 In **Settings → Other devices**, choose a connection. Both start off. **Details**, under them, has
 what each means for the connection.
 
-- **Direct** uses Wi-Fi, a hotspot or a private VPN. Choose **Download certificate** and compare the full
-  SHA-256 fingerprint on both screens before trusting it. Never bypass a certificate warning.
+- **Direct** uses Wi-Fi, a hotspot or a private VPN. Choose **Download certificate** on the computer, send the file to
+  the device, for example with AirDrop, and install it there. Compare the full SHA-256 fingerprint on both screens
+  first. On iPhone and iPad, also turn it on under **Settings → General → About → Certificate Trust Settings**. Never
+  bypass a certificate warning: web apps don't open that way, so the device can't pair until it trusts the certificate.
   Older HTTP installations need direct access switched off and back on, then fresh pairing over HTTPS.
 - **Hub** works away from home. On a hub with `-wrap`, the device's browser encrypts what it sends for your computer,
   and the gateway and the hub can't read it. On one without, a sealed connection's TLS ends on your computer. Older
@@ -187,7 +189,7 @@ can do whatever the app can, so choose apps you would hand to a visitor. The dev
 certificate. Each one is listed under **Devices**, where **Forget** removes it. Through the hub, every device is paired.
 
 **Keep on this device** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
-off until you choose an app, and suits apps that don't need the computer. Once a mark shows on the app's icon, its files
+off until you choose an app, suits apps that don't need the computer, and works with **Direct** and **Hub**. Once a mark shows on the app's icon, its files
 are there. An app of more than 100 MB or 2,000 files can't be kept, and one that grows past that no longer is.
 **Forget** removes them when the device next reaches your computer, and can't remove them from one that is
 offline. The device's browser may remove them itself, and a private window keeps none.

@@ -1,0 +1,5 @@
+{
+  "//": "The same worker again, for the page host's own: the Go package that carries that one embeds its own files only.",
+  "extends": "./tsconfig.worker.json",
+  "compilerOptions": { "outDir": "../internal/pagehost" }
+}

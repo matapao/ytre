@@ -4,8 +4,10 @@
 // changed, and drops what is no longer there.
 
 import type { App } from "./home.js";
+import { wrappedHome } from "./api.js";
 import { h } from "./dom.js";
 import { drop, kept, store } from "./keeping.js";
+import { launchPage } from "./launch.js";
 
 /** By app: where it is kept, and the build that is there, "" for none yet. The page a device no longer known gets reads
  *  this too, to drop it all (keep.go). */
@@ -42,14 +44,16 @@ export function keptPage(id: string): string | undefined {
   return here?.build ? here.origin + "/apps/" + id + "/" : undefined;
 }
 
-/** Opens a page at an app's address out of sight, until it says it is done. Undefined when it said nothing. */
-function ask(origin: string, path: string, done: string): Promise<string | undefined> {
+/** Opens a page at an app's address out of sight, until it says it is done. Undefined when it said nothing. With launch,
+ *  the app at an address of the page host, which has to be launched before it has any page of the shell's. */
+function ask(origin: string, path: string, done: string, launch?: string): Promise<string | undefined> {
   return new Promise((resolve) => {
-    const frame = h("iframe", { hidden: true, "aria-hidden": "true", tabindex: -1, src: origin + path });
+    const frame = h("iframe", { hidden: true, "aria-hidden": "true", tabindex: -1, src: launch ? "/.webapps/open/" + launch : origin + path });
+    const box = launch ? h("div", { hidden: true }) : frame;
     const end = (said?: string): void => {
       clearTimeout(timer);
       removeEventListener("message", heard);
-      frame.remove();
+      box.remove();
       resolve(said);
     };
     const heard = (event: MessageEvent): void => {
@@ -59,9 +63,14 @@ function ask(origin: string, path: string, done: string): Promise<string | undef
         timer = setTimeout(end, 10 * 60_000);
       } else if (event.data.startsWith(done)) end(event.data.slice(done.length).trim());
     };
-    let timer = setTimeout(end, 15_000);
+    let timer = setTimeout(end, launch ? 45_000 : 15_000);
     addEventListener("message", heard);
-    document.body.append(frame);
+    document.body.append(box);
+    if (launch) {
+      const opening = h("span", {});
+      box.append(opening);
+      launchPage(opening, frame, origin, end, origin + path);
+    }
   });
 }
 
@@ -99,7 +108,7 @@ export function keepUp(apps: readonly App[], now: string, changed: () => void): 
       seen.add(at);
       const before = record()[id]?.build ?? "";
       note(id, { origin: keep.origin, build: before });
-      const build = await ask(keep.origin, "/.webapps/keeping", "webapps:kept");
+      const build = await ask(keep.origin, "/.webapps/keeping", "webapps:kept", wrappedHome() ? id : undefined);
       if (build) note(id, { origin: keep.origin, build });
       if (build && build !== before) changed();
     }

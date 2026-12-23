@@ -31,7 +31,7 @@ function worker(t, caches, fetch) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
   const on = {};
   let gone = 0;
-  const self = { addEventListener: (type, fn) => { on[type] = fn; }, skipWaiting: async () => {}, location: new URL(HOME),
+  const self = { addEventListener: (type, fn) => { on[type] = fn; }, skipWaiting: async () => {}, location: new URL(HOME + "/.webapps/keep.js"),
     registration: { unregister: async () => { gone++; } } };
   vm.runInNewContext(readFileSync(new URL("keep-worker.js", js), "utf8"),
     { self, caches, fetch, URL, Response, Headers, Date, setTimeout, Promise, Number, Math, String });
