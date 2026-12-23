@@ -84,6 +84,7 @@ const (
 	window         = 256 << 10
 	maxSessions    = 256
 	appSessions    = 64
+	callerSessions = 48               // of an app's, one identity's, by its stamp
 	maxCallerOps   = 64               // calls one identity has under way at once, by its stamp
 	maxPageOps     = 4 * maxCallerOps // calls a page has waiting for it at once: more than one caller can have
 	maxDeadline    = int64(time.Hour / time.Millisecond)
@@ -376,7 +377,8 @@ func (p *Pages) session(id string, who Identity) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(p.byID) >= maxSessions || a.sessions >= appSessions {
+	callers := p.sessionsLocked(who.App, func(s *session) bool { return s.who.From == who.From })
+	if len(p.byID) >= maxSessions || a.sessions >= appSessions || len(callers) >= callerSessions {
 		return nil, errors.New("too many connections")
 	}
 	s := &session{p: p, app: a, id: newSecret(), who: who, wake: make(chan struct{}, 1), calls: map[string]*pageCall{},
@@ -867,7 +869,9 @@ func (p *Pages) offer(ctx context.Context, app, name string, r *delivery) ([]byt
 
 func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]byte, error) {
 	s.mu.Lock()
-	if s.ended || len(s.offers) >= maxPageOps {
+	// Calls given up at once leave their messages behind. They may take half
+	// of what a page that is away or slow can have waiting, never its session.
+	if s.ended || len(s.offers) >= maxPageOps || len(s.out) > maxUnacked/2 {
 		s.mu.Unlock()
 		return nil, errNotTaken
 	}

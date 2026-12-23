@@ -723,6 +723,40 @@ func TestUnackedPerApp(t *testing.T) {
 	}
 }
 
+// One caller's pages leave room for another's.
+func TestSessionsPerCaller(t *testing.T) {
+	h := newHost(t)
+	for range callerSessions {
+		h.quiet(t, "notes/a")
+	}
+	_, _, err := h.dial(t, head{Op: "hello", Token: "notes/a"}).Read(t.Context())
+	if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+		t.Fatalf("one more: %v", err)
+	}
+	h.open(t, "notes/b")
+}
+
+// Calls that are given up as they are made don't end the session of a page
+// that is away.
+func TestGivenUpCalls(t *testing.T) {
+	h := newHost(t)
+	holder := h.open(t, "notes/a")
+	holder.serve("copy")
+	_ = holder.c.CloseNow()
+	<-holder.closed
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range maxUnacked {
+		if _, err := h.pages.Call(ctx, CallGrant("notes", "copy"), "notes", "copy", "stamp-b", request("notes.copy", "k")); err == nil {
+			t.Fatal("a call nobody took succeeded")
+		}
+	}
+	session := holder.session
+	if holder.connect(h.url, "notes/a"); holder.session != session {
+		t.Fatal("the page's session ended")
+	}
+}
+
 // Two pages that serve the same operation, as two devices may: each call
 // runs once.
 func TestEachCallRunsOnce(t *testing.T) {
