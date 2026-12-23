@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -901,8 +902,11 @@ func TestSignOutCancelsRefresh(t *testing.T) {
 	}
 	r.work.Wait()
 	close(revoked)
-	if first, late := <-revoked, <-revoked; first != "test-refresh" || late != "late-refresh" {
-		t.Errorf("ended %q, and %q that came late", first, late)
+	// Each is ended with a request of its own, and either can arrive first.
+	ended := []string{<-revoked, <-revoked}
+	slices.Sort(ended)
+	if !slices.Equal(ended, []string{"late-refresh", "test-refresh"}) {
+		t.Errorf("ended %q, not the sign-in it had and the one that came late", ended)
 	}
 }
 
