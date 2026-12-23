@@ -91,7 +91,9 @@ type shell struct {
 	bindingMu         sync.Mutex
 
 	storage *storage
-	reserve uint64 // the last of the disk, which only the person and the shell use (space.go)
+	// The last of the disk, in bytes and in files, which only the person and
+	// the shell use (space.go).
+	reserve, reserveFiles uint64
 
 	// The program it runs as, kept as it started, and how it steps down for
 	// a newer one (launch.go). stepDown is nil where nothing serves it.
@@ -198,7 +200,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		return nil, err
 	}
 	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers,
-		look: func(string) string { return "" }, reserve: lastOfDisk}
+		look: func(string) string { return "" }, reserve: lastOfDisk, reserveFiles: lastFiles}
 	if err := s.initReach(); err != nil {
 		return nil, err
 	}

@@ -12,8 +12,12 @@ import (
 	"net/http"
 )
 
-// lastOfDisk is how much of the disk they leave free.
-const lastOfDisk = 256 << 20
+// lastOfDisk is how much of the disk they leave free, and lastFiles how many
+// files on a disk that has a set number of them: as many as an app may have.
+const (
+	lastOfDisk = 256 << 20
+	lastFiles  = maxAppEntries
+)
 
 var errNoRoom = errors.New("the computer's disk is nearly full")
 
@@ -22,7 +26,7 @@ var errNoRoom = errors.New("the computer's disk is nearly full")
 // folder has to be short, too. A disk that doesn't say what is free has room.
 func (s *shell) room(dir string, n uint64) error {
 	for _, at := range []string{dir, s.data} {
-		if free, known := freeSpace(at); !known || free >= s.reserve+n {
+		if free, files, known := freeSpace(at); !known || free >= s.reserve+n && files >= s.reserveFiles {
 			return nil
 		}
 	}
