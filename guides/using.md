@@ -106,17 +106,19 @@ Everything on it is replaced. A newer version comes the same way, without the we
    it the one that manages the computer. On your own network, the device installs the computer's certificate first.
 
 That device adds web apps, answers requests, pairs other devices and has the settings. Creator, Assistant and connectors
-are on the Raspberry Pi's own screen alone. After 30 days, the device gives the password again.
-The screen asks for no password: anyone who is at it can do all this.
+are on the Raspberry Pi's own screen alone. The device manages the computer until it is forgotten or hasn't been used
+for 30 days. When no device manages it, the next one that gives the password does. Everyone who joins the hotspot has
+that password. The screen asks for none: anyone who is at it can do all this.
 
 **Settings → Network** changes the network and the password. If the network is gone for a minute, the hotspot opens with the
 computer's password, and the same page takes another network. The old one is tried again every five minutes while no
 one uses the page. With **Only its own hotspot**, a cable connected to the Raspberry Pi gives its devices internet. The
 device that sets it up gives it the time.
 
-To start over, put an empty file named `start-over` on the card from another computer. The network, the password and the
-managing device are forgotten, and your apps are kept. What was saved in the last ten seconds is lost if the power is cut.
-If the data on the card can't be read, the Raspberry Pi restarts again and again. Starting over then removes your apps too.
+To start over, put an empty file named `start-over` on the card from another computer. The network, the password, every
+device and every AI chat are forgotten, and your apps are kept. What was saved in the last ten seconds is lost if the
+power is cut. If the data on the card can't be read, the Raspberry Pi restarts again and again. Starting over then
+removes your apps too.
 
 ## Decide what an app may reach
 
@@ -172,7 +174,8 @@ the device shows. Change its access or choose **Forget** there at any time.
 
 **Keep on this device** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
 off until you choose an app, and suits apps that don't need the computer. Once a mark shows on the app's icon, its files
-are there. **Forget** removes them when the device next reaches your computer, and can't remove them from one that is
+are there. An app of more than 100 MB or 2,000 files can't be kept, and one that grows past that no longer is.
+**Forget** removes them when the device next reaches your computer, and can't remove them from one that is
 offline. The device's browser may remove them itself, and a private window keeps none.
 
 **Share read-only** gives a guest one saved View. Each device keeps its own layouts.

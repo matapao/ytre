@@ -18,7 +18,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -97,10 +96,10 @@ func (wr *wrappedRelay) fragment(host string, values url.Values) string {
 }
 
 // A Home key belongs to exactly one pairing. An entry token authorizes a fresh
-// worker key for one installation and revision, for at most five minutes.
+// worker key for one installation, for at most five minutes.
 // Only Home can renew it. Neither side saves app signing authority to disk.
 func (rm *remote) bindAppLocked(proof string, grant entryToken) bool {
-	now := time.Now()
+	now := wallNow()
 	if old, ok := rm.wrapped.apps[proof]; ok && now.Before(old.until) &&
 		(old.device != grant.device || old.app != grant.app) {
 		return false
@@ -143,13 +142,11 @@ func (rm *remote) wrappedDevice(key string, via deviceRoute) *Device {
 		p, ok := rm.wrapped.apps[via.proof]
 		d = rm.devices[p.device]
 		if !ok || p.app != key || !time.Now().Before(p.until) || d == nil || d.Direct ||
-			gone(d) || !d.Approved || p.revision != d.Revision || !d.reaches(key) {
+			gone(d) || !d.Approved || !d.reaches(key) {
 			return nil
 		}
 	}
-	cp := *d
-	cp.Keys, cp.Apps = nil, slices.Clone(d.Apps)
-	return &cp
+	return d.snapshot()
 }
 
 func (rm *remote) serveWrapped(w http.ResponseWriter, r *http.Request, name string) {
@@ -179,15 +176,13 @@ func (rm *remote) serveWrapped(w http.ResponseWriter, r *http.Request, name stri
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	conn := http.NewResponseController(w)
-	defer func() { _ = conn.SetWriteDeadline(time.Time{}) }() // the connection's next request has its own
 	rm.wrapped.Serve(w, r, key, func(device, data []byte, send func([]byte) error) error {
 		via := deviceRoute{origin: origin, proof: "key:" + hashOf(name+"\x00"+pin+"\x00"+origin+"\x00"+string(device))}
 		q, err := wrappedRequest(r, host, device, data)
 		if err != nil {
 			return err
 		}
-		out := &wrappedResponse{header: make(http.Header), send: send, limit: conn.SetWriteDeadline}
+		out := &wrappedResponse{header: make(http.Header), send: send, limit: http.NewResponseController(w).SetWriteDeadline}
 		if app == deviceHome {
 			if q.Method == http.MethodGet && q.RequestURI == web.Worker {
 				// Only an approved Home may ask the pinned shell which
@@ -235,7 +230,8 @@ func wrappedRequest(r *http.Request, host string, device, data []byte) (*http.Re
 		return nil, errChannelRequest
 	}
 	u, err := url.ParseRequestURI(meta.Path)
-	if err != nil || u.IsAbs() || u.Host != "" || u.RawPath != "" || strings.ContainsAny(u.Path, "\x00\r\n\\") {
+	if err != nil || u.IsAbs() || u.Host != "" || strings.ContainsAny(u.Path, "\x00\r\n\\") ||
+		strings.Contains(strings.ToLower(u.RawPath), "%2f") { // it would say another path once decoded
 		return nil, errChannelRequest
 	}
 	ctx := withRoomDevice(r.Context(), device)
@@ -259,38 +255,24 @@ func wrappedRequest(r *http.Request, host string, device, data []byte) (*http.Re
 	return q, nil
 }
 
+// alone is added to the policy of a page in a sandbox of its own. The worker
+// answers for pages of the app's origin alone, so what such a page asked its
+// address for would go to the page host, by the file's name. It has what it
+// holds itself.
+const alone = ", default-src 'unsafe-inline' 'wasm-unsafe-eval' data: blob:"
+
 // The first authenticated record is the response metadata. Subsequent
 // records stream binary bodies and server-sent events without buffering.
 type wrappedResponse struct {
 	header  http.Header
 	send    func([]byte) error
 	limit   func(time.Time) error // the connection's write deadline
-	own     bool                  // the handler set one
 	started bool
 	err     error
 }
 
 // SetWriteDeadline passes a handler's own time limit on to the connection.
-// Without one, each record has turnWait: a reader that went without a word
-// would otherwise keep one of the channel's places.
-func (w *wrappedResponse) SetWriteDeadline(t time.Time) error {
-	if w.own = !t.IsZero(); !w.own {
-		t = time.Now().Add(turnWait)
-	}
-	return w.limit(t)
-}
-
-func (w *wrappedResponse) pass(b []byte) error {
-	for record := range slices.Chunk(b, 64<<10) {
-		if !w.own {
-			_ = w.limit(time.Now().Add(turnWait))
-		}
-		if err := w.send(record); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+func (w *wrappedResponse) SetWriteDeadline(t time.Time) error { return w.limit(t) }
 
 func (w *wrappedResponse) Header() http.Header { return w.header }
 
@@ -305,6 +287,9 @@ func (w *wrappedResponse) WriteHeader(code int) {
 			headers[k] = v
 		}
 	}
+	if csp := "Content-Security-Policy"; strings.HasPrefix(headers[csp], "sandbox ") {
+		headers[csp] += alone
+	}
 	b, err := json.Marshal(struct {
 		Status  int               `json:"status"`
 		Headers map[string]string `json:"headers"`
@@ -313,7 +298,7 @@ func (w *wrappedResponse) WriteHeader(code int) {
 		w.err = io.ErrShortBuffer
 		return
 	}
-	w.err = w.pass(b)
+	w.err = w.send(b)
 }
 
 func (w *wrappedResponse) Write(b []byte) (int, error) {
@@ -323,7 +308,7 @@ func (w *wrappedResponse) Write(b []byte) (int, error) {
 	if err := w.FlushError(); err != nil {
 		return 0, err
 	}
-	w.err = w.pass(b)
+	w.err = w.send(b)
 	if w.err != nil {
 		return 0, w.err
 	}

@@ -2,14 +2,18 @@ package shell
 
 // A device that manages the computer. One that runs the shell and nothing
 // else may have no screen, so the first device that shows it has the
-// computer's password (setup.go) stands in for it: it adds and removes apps,
-// answers what waits for the person, pairs devices and AI chats, and changes
-// the settings. It still starts no turn and no program, and it adds no
-// connector.
+// computer's password (setup.go) stands in for it, for as long as it is used:
+// it adds and removes apps, answers what waits for the person, pairs devices
+// and AI chats, and changes the settings. Its home still starts no turn and no
+// program, and adds no connector.
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
+	"time"
 )
 
 // managing matches the person's routes that a device which manages the
@@ -40,29 +44,48 @@ func managed(method, p string) bool {
 	return pattern != "" && method != http.MethodHead
 }
 
-// managed says whether a device manages this computer.
-func (rm *remote) managed() bool {
+// managed says whether a device manages this computer: one that has a way in
+// now. out is whether the computer has a way to a hub.
+func (rm *remote) managed(out bool) bool {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	for _, d := range rm.devices {
-		if d.Manage && !gone(d) {
+		if d.Manage && !gone(d) && (d.Direct && rm.direct || !d.Direct && !rm.off && out) {
 			return true
 		}
 	}
 	return false
 }
 
-// forgetManagers forgets every device that manages this computer.
-func (rm *remote) forgetManagers() error {
+// renew gives a device that manages this computer its home's cookie again,
+// once a day, as it is a device for as long as it is used (ends).
+func (rm *remote) renew(w http.ResponseWriter, r *http.Request, d *Device, via deviceRoute) {
+	c, err := r.Cookie(via.cookie(deviceHome))
+	if err != nil || !d.Manage {
+		return
+	}
+	rm.mu.Lock()
+	kept := rm.devices[d.ID]
+	due := kept != nil && time.Since(kept.renewed) >= 24*time.Hour
+	if due {
+		kept.renewed = wallNow()
+	}
+	rm.mu.Unlock()
+	if id, secret, ok := strings.Cut(c.Value, "."); ok && due {
+		via.issueCookie(w, deviceHome, id, secret)
+	}
+}
+
+// forgetAll forgets every device and every AI chat.
+func (rm *remote) forgetAll() error {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	rm.closeLocked(func(d *Device) bool { return d.Manage })
-	for id, d := range rm.devices {
-		if d.Manage {
-			delete(rm.devices, id)
-			rm.cleanup = append(rm.cleanup, id)
-		}
-	}
+	rm.closeLocked(func(*Device) bool { return true })
+	rm.cleanup = slices.AppendSeq(rm.cleanup, maps.Keys(rm.devices))
+	clear(rm.devices)
+	clear(rm.assistants)
+	clear(rm.aiServers)
+	clear(rm.clients)
 	err := rm.saveLocked()
 	if err != nil {
 		rm.revokedLocked()
@@ -81,4 +104,11 @@ func (rm *remote) turnDirect() error {
 		return nil
 	}
 	return rm.setDirect(true)
+}
+
+// atHub is atHubLocked, for a caller without the lock.
+func (rm *remote) atHub() bool {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	return rm.atHubLocked()
 }

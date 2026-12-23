@@ -34,8 +34,9 @@ const request = (page, keys) => async (path, method = "GET", headers = {}, body 
   return {...meta,body:Buffer.concat(chunks).toString()}
 }
 const main = request(home,owner)
-const redeem = code => main("/.webapps/pair","POST",{"content-type":"application/x-www-form-urlencoded"},"name=private-marker&code="+code)
+const redeem = (code, name = "private-marker") => main("/.webapps/pair","POST",{"content-type":"application/x-www-form-urlencoded"},"name="+name+"&code="+code)
 assert.equal((await redeem(localCode)).status,403)
+assert.equal((await redeem(f.get("c"),"")).status,400) // the page asks for a name then
 assert.equal((await redeem(f.get("c"))).status,303)
 assert.equal((await redeem(f.get("c"))).status,403)
 assert.equal((await main("/shell/seat")).status,403)
@@ -67,6 +68,11 @@ assert.equal((await request(pass,owner)(launch)).status,401)
 assert.equal((await request(home,child)("/shell/seat")).status,401)
 const token = (await app(launch)).headers.Location.split("#token=")[1]
 assert.match(token,/^[a-f0-9]{64}$/)
+assert.equal((await app(new URL("/apps/demo/Photo (1).svg",pass).pathname)).status,200)
+// The worker answers for the app's own pages alone. One in a sandbox of its own would ask the page host for its files.
+const policy = async path => (await app(path)).headers["Content-Security-Policy"]
+assert.match(await policy("/apps/demo/game/"),/^sandbox allow-scripts .*, default-src 'unsafe-inline' 'wasm-unsafe-eval' data: blob:$/)
+assert.doesNotMatch(await policy("/apps/demo/"),/sandbox|,/)
 const auth = {authorization:"Bearer "+token}
 const path = "/shell/apps/demo/state"
 assert.equal((await app(path,"GET",{authorization:"Bearer "+seat.token})).status,401)

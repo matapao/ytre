@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func TestWrappedRequestBoundary(t *testing.T) {
 	for _, bad := range []string{
 		`{"method":"GET","path":"https://other.test/"}`, `{"method":"CONNECT","path":"/"}`,
 		`{"method":"GET","path":"//other"}`, `{"method":"GET","path":"/a/../shell/seat"}`,
-		`{"method":"GET","path":"/.webapps%2fopen/demo"}`, `{"method":"GET","path":"/%2e%2e/"}`,
+		`{"method":"GET","path":"/.webapps%2fopen/demo"}`, `{"method":"GET","path":"/apps/demo%2F(1)"}`, `{"method":"GET","path":"/%2e%2e/"}`,
 		`{"method":"GET","path":"/","path":"/apps/demo/"}`, `{"method":"GET","path":"/","host":"other"}`,
 		`{"method":"GET","path":"/","headers":{"accept":"oops\r\ncookie: secret"}}`,
 	} {
@@ -46,6 +47,11 @@ func TestWrappedRequestBoundary(t *testing.T) {
 	if err != nil || req.Host != "only.test" || req.Header.Get("Origin") != "https://only.test" || req.Header.Get("Cookie") != "" ||
 		req.Header.Get("Authorization") != "" || req.Header.Get("X-WebApps-Instance") != "cursor" || req.Header.Get("If-Match") != "rev" {
 		t.Fatalf("lost the request boundary: %v", err)
+	}
+	// What a browser leaves as it is in an address.
+	req, err = parse(`{"method":"GET","path":"/apps/demo/Photo%20(1)!'*[2]|3.svg"}`)
+	if err != nil || req.URL.Path != "/apps/demo/Photo (1)!'*[2]|3.svg" {
+		t.Fatalf("a file by its name: %v", err)
 	}
 }
 
@@ -71,6 +77,12 @@ func TestWrappedBrowserIdentity(t *testing.T) {
 func TestWrappedDevice(t *testing.T) {
 	r := newWrappedRemote(t)
 	installAnother(t, r.shellEnv, `{"id":"other","name":"Other"}`)
+	r.touch("demo", "Photo (1).svg", "<svg/>")
+	manifest, err := readAppFile(appDir(r.data, "demo"), "app.json")
+	checkHubOperation(t, err)
+	r.touch("demo", "app.json", strings.Replace(string(manifest), "{", `{"sandboxed":["game"],`, 1))
+	checkHubOperation(t, os.Mkdir(filepath.Join(appDir(r.data, "demo"), "game"), 0o700))
+	r.touch("demo", filepath.Join("game", "index.html"), "<script>play()</script>")
 	rm := r.s.remote
 	direct, link := r.code()
 	u, err := url.Parse(link)
@@ -209,6 +221,9 @@ func TestWrappedKeysByApproval(t *testing.T) {
 	}
 	rm.mu.Lock()
 	g := rm.wrapped.apps[app.proof]
+	if strings.Contains(g.until.String(), "m=") {
+		t.Error("its age doesn't count the time the computer sleeps")
+	}
 	g.until = time.Now().Add(-time.Second)
 	rm.wrapped.apps[app.proof] = g
 	rm.mu.Unlock()
@@ -216,10 +231,36 @@ func TestWrappedKeysByApproval(t *testing.T) {
 		t.Fatal("expiry affected the wrong approval")
 	}
 	enter(first, home, app, 303)
+	// An app that goes takes nothing of another's with it. What the person
+	// changes counts at once, for the device they changed.
+	checkHubOperation(t, rm.forgetApp("other"))
+	if rm.wrappedDevice("demo", app) == nil || rm.wrappedDevice("demo", otherApp) == nil {
+		t.Fatal("cut off as another app went")
+	}
 	rm.mu.Lock()
-	second.Revision++
+	second.All, second.Apps = false, []string{"other"}
+	first.Serve, first.Keep = []string{"demo"}, []string{"demo"}
 	rm.mu.Unlock()
 	if rm.wrappedDevice("demo", otherApp) != nil || rm.wrappedDevice("demo", app) == nil {
-		t.Fatal("revision affected the wrong approval")
+		t.Fatal("a change counted for the wrong device")
+	}
+	read := rm.wrappedDevice("demo", app)
+	checkHubOperation(t, rm.forgetApp("demo"))
+	if rm.wrappedDevice("demo", app) != nil {
+		t.Fatal("an app that went is still open")
+	}
+	if !read.serves("demo") || !read.keeps("demo") {
+		t.Fatal("the device a request read changed under it")
+	}
+
+	// The person approved this one as they made its code, so its page gives no name.
+	code := rm.newCode(scope{All: true, Approved: true, Label: "Box"}).wrapped
+	req := httptest.NewRequestWithContext(t.Context(), "POST", web.Pair, strings.NewReader(url.Values{"name": {""}, "code": {code}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	box := deviceRoute{origin: home.origin, proof: "key:box"}
+	rm.pair(w, req, box)
+	if d := rm.wrappedDevice(deviceHome, box); w.Code != 303 || d == nil || !d.Approved || d.Label != "Box" {
+		t.Fatalf("a device with no one at it: %d %+v", w.Code, d)
 	}
 }

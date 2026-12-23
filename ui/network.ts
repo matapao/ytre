@@ -1,10 +1,10 @@
 // The network of a computer that runs ytre and nothing else (setup.go), for the person: on its own screen the first
 // time, and in the settings. Any other computer's network is its system's to set.
 
-import { api, errorMessage, errorStatus } from "./api.js";
+import { api, errorStatus } from "./api.js";
 import { byId as $, h } from "./dom.js";
 import { qrImage } from "./qr.js";
-import { type Choice, heading, networkForm, problem, type Setup, zone } from "./setup.js";
+import { type Choice, heading, networkForm, problem, refused, type Setup, zone } from "./setup.js";
 import { product, w } from "./words.js";
 
 const path = "/shell/setup";
@@ -46,7 +46,7 @@ export function firstSetup(s: Setup): void {
       h("h2", { text: w("setupHere") }), networkForm(now, true, (choice) => {
         error.hidden = true;
         void send(choice).then(look, (err: unknown) => {
-          error.textContent = errorMessage(err);
+          error.textContent = refused(errorStatus(err), choice.wifi || now.hotspot);
           error.hidden = false;
         });
       }));
@@ -101,7 +101,7 @@ export function setupNetwork(s: Setup): () => Promise<void> {
           dialog.close();
           return look();
         }, (err: unknown) => {
-          error.textContent = errorMessage(err);
+          error.textContent = refused(errorStatus(err), choice.wifi || now.hotspot);
           error.hidden = false;
         });
       }), error,

@@ -593,7 +593,7 @@ function showStep(next: Step | null, changed = false): void {
         const c = await next.again();
         if (c && step === next) showCode(c, next.again);
       } catch (err) {
-        if (step === next) fail(errorMessage(err));
+        if (step === next) fail(refused(err));
       } finally {
         again.disabled = false;
       }
@@ -648,7 +648,7 @@ function showStep(next: Step | null, changed = false): void {
       try {
         if (editing) {
           if ("guestView" in scope) return fail(w("scopeChanged"));
-          await api("/shell/remote/devices/" + encodeURIComponent(editing.id), { method: "PUT", body: { ...scope, revision: editing.revision } });
+          await api("/shell/remote/devices/" + encodeURIComponent(editing.id), { method: "PUT", body: { ...among(apps, scope), revision: editing.revision } });
           if (step === next) showStep(null);
         } else {
           const again = () => requestCode(scope, apps);
@@ -656,7 +656,7 @@ function showStep(next: Step | null, changed = false): void {
           if (c && step === next) showCode(c, again);
         }
       } catch (err) {
-        if (step === next) fail(errorMessage(err));
+        if (step === next) fail(refused(err));
       } finally {
         save.disabled = false;
       }
@@ -681,11 +681,18 @@ function showStep(next: Step | null, changed = false): void {
   (dialog.querySelector<HTMLElement>("input.remote-confirm") ?? $("device-dialog-title")).focus();
 }
 
+const refused = (err: unknown): string => errorStatus(err) === 413 ? w("scopeKeepLarge") : errorMessage(err);
+
+/** What the person chose, with the installations they chose it among. */
+function among(apps: readonly AppIdentity[], scope: Exclude<Scope, { guestView: string }>): object {
+  return { ...scope, installations: installationsOf(apps, [...scope.apps, ...scope.serve, ...scope.keep]) };
+}
+
 async function requestCode(scope: Scope, apps: AppIdentity[]): Promise<Code | null> {
   const guest = "guestView" in scope;
   if (guest && (!scope.guestView || !scope.guestTitle)) throw new Error(w("guestUnavailable"));
   if (guest && !guestWay(last)) throw new Error(w("guestTLS"));
-  const body = guest ? { guestView: scope.guestView } : { ...scope, installations: installationsOf(apps, scope.apps) };
+  const body = guest ? { guestView: scope.guestView } : among(apps, scope);
   const got = objectOf<Code<string>>(await api("/shell/remote/code", { method: "POST", body }));
   if (!got) return null;
   const { directCert, ...code } = got;

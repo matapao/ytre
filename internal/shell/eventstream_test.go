@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -61,31 +60,12 @@ func TestEventStreamEnds(t *testing.T) {
 }
 
 // A time limit a handler sets reaches the connection through the encrypted
-// channel, and a handler that sets none gets one for each record.
+// channel.
 func TestWrappedResponseLimit(t *testing.T) {
-	var limits []time.Duration
-	var sent []int
-	out := &wrappedResponse{header: make(http.Header),
-		send:  func(b []byte) error { sent = append(sent, len(b)); return nil },
-		limit: func(at time.Time) error { limits = append(limits, time.Until(at).Round(time.Minute)); return nil }}
-	out.WriteHeader(200)
-	if _, err := out.Write(make([]byte, 100<<10)); err != nil || len(sent) != 3 || sent[1] != 64<<10 || sent[2] != 36<<10 {
-		t.Fatalf("records of %v: %v", sent, err)
-	}
-	if !slices.Equal(limits, []time.Duration{turnWait, turnWait, turnWait}) {
-		t.Fatalf("without a limit of its own: %v", limits)
-	}
-	limits = nil
-	c := http.NewResponseController(noStore{out}) // as a device's request is served
-	if err := c.SetWriteDeadline(time.Now().Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	_, _ = out.Write([]byte("x"))
-	if err := c.SetWriteDeadline(time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-	_, _ = out.Write([]byte("x"))
-	if !slices.Equal(limits, []time.Duration{time.Minute, turnWait, turnWait}) {
-		t.Fatalf("with a limit of its own, then without: %v", limits)
+	var limit time.Time
+	out := &wrappedResponse{limit: func(at time.Time) error { limit = at; return nil }}
+	at := time.Now()
+	if err := http.NewResponseController(noStore{out}).SetWriteDeadline(at); err != nil || limit != at {
+		t.Fatal(limit, err)
 	}
 }

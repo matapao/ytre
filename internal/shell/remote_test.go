@@ -2,6 +2,7 @@ package shell
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -11,6 +12,8 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"html"
 	"io"
 	"math/big"
@@ -23,12 +26,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/pairpage"
+	"github.com/matapao/ytre/internal/rooms"
 	"github.com/matapao/ytre/internal/web"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
@@ -97,7 +104,7 @@ func TestDeviceAppDispatch(t *testing.T) {
 			if q.URL.EscapedPath() != test.forwarded || q.Header.Get("Authorization") != auth || q.Header.Get("Cookie") != "" {
 				t.Errorf("%s: wrong path or credentials at the local handler", test.path)
 			}
-			if test.forwarded == web.Rooms && rm.live["phone"] != 1 {
+			if test.forwarded == web.Rooms && !rm.connectedLocked()["phone"] {
 				t.Error("room lost its device before the socket closed")
 			}
 			w.WriteHeader(204)
@@ -153,35 +160,40 @@ func TestDeviceAppLaunch(t *testing.T) {
 	}
 }
 
+// A browser that pairs again asks on the connection it has. Over HTTP/1 what
+// the device it was asked there is answered by then, so the connection is the
+// new one's. Over HTTP/2 the old one's may still be under way, so it ends when
+// either device is forgotten, and no request goes on after that.
 func TestRepairedBrowserConnection(t *testing.T) {
-	s := &shell{data: t.TempDir(), addr: "127.0.0.1:1", token: "fixture"}
-	rm, err := openRemote(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	via := grantDemoDevice(rm)
-	rm.names[deviceHome] = deviceName
-	d := rm.devices["phone"]
-	d.Keys[deviceHome] = d.Keys["demo"]
-	c, peer := net.Pipe()
-	defer func() { _ = c.Close(); _ = peer.Close() }()
-	rm.conns[c] = "previous"
-	ctx := context.WithValue(t.Context(), connKey{}, c)
-	for _, home := range []bool{true, false} {
-		target := via.origin + web.Launch
-		if home {
-			target = "https://" + deviceName + "/"
-		}
-		req := httptest.NewRequestWithContext(ctx, "GET", target, nil)
-		req.Header.Set("Cookie", deviceCookie+"=phone.fixture")
-		w := httptest.NewRecorder()
-		if home {
+	for proto, ends := range map[int]bool{1: false, 2: true} {
+		e := newShell(t)
+		rm := e.s.remote
+		rm.next = e.h
+		rm.names[deviceHome] = deviceName
+		c, peer := net.Pipe()
+		t.Cleanup(func() { _ = c.Close(); _ = peer.Close() })
+		for _, id := range []string{"old", "new"} {
+			rm.devices[id] = &Device{ID: id, Revision: 1, Approved: true, Apps: []string{"demo"}, Added: time.Now(), savedSeen: time.Now(),
+				Keys: map[string]string{deviceHome: hashOf("fixture")}}
+			req := httptest.NewRequestWithContext(context.WithValue(t.Context(), connKey{}, c), "GET", "https://"+deviceName+"/", nil)
+			req.ProtoMajor = proto
+			req.Header.Set("Cookie", deviceCookie+"="+id+".fixture")
+			w := httptest.NewRecorder()
 			rm.serveHome(w, req, deviceRoute{origin: "https://" + deviceName})
-		} else {
-			rm.serveApp(w, req, http.NotFoundHandler(), "demo", via)
+			if w.Code != 200 || !rm.connectedLocked()[id] {
+				t.Fatalf("HTTP/%d: the %s device: %d", proto, id, w.Code)
+			}
 		}
-		if w.Code != 421 || w.Header().Get("Location") != "" || rm.conns[c] != "previous" {
-			t.Fatal("a reused connection must not switch devices or start another sign-in")
+		if rm.connectedLocked()["old"] != ends {
+			t.Fatalf("HTTP/%d: whether the first device is connected", proto)
+		}
+		if res, _ := e.do("DELETE", "/shell/remote/devices/old", `{"revision":1}`, nil); res.StatusCode != 204 {
+			t.Fatalf("forgetting it: %d", res.StatusCode)
+		}
+		rm.work.Wait()
+		_ = peer.SetReadDeadline(time.Now())
+		if _, err := peer.Read(make([]byte, 1)); errors.Is(err, io.EOF) != ends {
+			t.Fatalf("HTTP/%d: the connection once the first device is forgotten: %v", proto, err)
 		}
 	}
 }
@@ -1053,6 +1065,67 @@ func TestPairCodeLife(t *testing.T) {
 	}
 }
 
+// A grant's age counts the time the computer sleeps, which a reading of the
+// monotonic clock doesn't.
+func TestAgesCountSleep(t *testing.T) {
+	r := newRemote(t)
+	rm := r.s.remote
+	code, _ := r.code()
+	made := rm.code.until
+	if r.pair(code) != 303 {
+		t.Fatal("pairing")
+	}
+	id := r.approve()
+	r.home("GET", "/shell/seat", "", nil)
+	rm.open(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), "GET", "/", nil), rm.devices[id].snapshot(), "demo", deviceRoute{origin: "https://" + deviceName})
+
+	answer := r.openConnect(`{}`)
+	window := rm.oauth.connect
+	_, client := r.register(t)
+	verifier, challenge := pkcePair()
+	_, page := r.browse(authURL(client, challenge, nil))
+	asked := rm.oauth.requests[requestID.FindStringSubmatch(page)[1]]
+	res, _ := r.answer(requestID.FindStringSubmatch(page)[1], answer, true)
+	back, err := url.Parse(res.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := r.tokenReq(t, url.Values{"grant_type": {"authorization_code"}, "code": {back.Query().Get("code")}, "redirect_uri": {chatCallback},
+		"client_id": {client}, "code_verifier": {verifier}}, nil); st != 200 {
+		t.Fatalf("signing a chat in: %d", st)
+	}
+
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	d := rm.devices[id]
+	ages := map[string][]time.Time{"a pairing code": {made}, "a device": {d.Added, d.Seen}, "a chat's connection": {window.until},
+		"a chat's request": {asked.until}, "a chat's registration": {rm.clients[client].Added}}
+	for _, v := range rm.entryTokens {
+		ages["an entry token"] = append(ages["an entry token"], v.until)
+	}
+	for _, v := range rm.oauth.codes {
+		ages["a chat's code"] = append(ages["a chat's code"], v.until)
+	}
+	for _, v := range rm.oauth.access {
+		ages["a chat's token"] = append(ages["a chat's token"], v.until)
+	}
+	for _, v := range rm.assistants {
+		ages["a chat"] = append(ages["a chat"], v.RefreshUntil)
+	}
+	for _, what := range []string{"an entry token", "a chat's code", "a chat's token", "a chat"} {
+		if len(ages[what]) == 0 {
+			t.Errorf("no %s", what)
+		}
+	}
+	for what, times := range ages {
+		for _, at := range times {
+			if at.IsZero() || strings.Contains(at.String(), "m=") {
+				t.Errorf("%s: %v", what, at)
+			}
+		}
+	}
+}
+
 // A device not approved within pendingLife is no longer one: it pairs again.
 func TestRemotePendingExpires(t *testing.T) {
 	r := newRemote(t)
@@ -1476,6 +1549,11 @@ func TestRemoteForgetInstallation(t *testing.T) {
 	if rm.codeLive(code.code) || len(rm.entryTokens) != 0 {
 		t.Fatal("old pairing or app pass still live")
 	}
+	// A request under way has the device as it was, with the app among its own.
+	was := &Device{ID: "selected", Revision: 1, Apps: []string{"demo", "other"}}
+	if apps, _, ok := rm.seatList(was, "", deviceRoute{}, false); !ok || slices.ContainsFunc(apps, func(a seatApp) bool { return a.ID == "demo" }) {
+		t.Fatal("a device's list has the app that took its own's place")
+	}
 	fresh, err := openRemote(e.s)
 	if err != nil {
 		t.Fatal(err)
@@ -1484,14 +1562,11 @@ func TestRemoteForgetInstallation(t *testing.T) {
 		actual.mu.Lock()
 		chat, all, selected := actual.assistants["chat"], actual.devices["all"], actual.devices["selected"]
 		if chat.Version <= 1 || !chat.Create || !slices.Equal(chat.Manage, []string{"other"}) ||
-			!all.All || all.Keys["demo"] != "" || selected.Revision <= 1 || !slices.Equal(selected.Apps, []string{"other"}) ||
+			!all.All || all.Keys["demo"] != "" || selected.Revision != 1 || !slices.Equal(selected.Apps, []string{"other"}) ||
 			actual.devices["pending"] != nil || actual.ports["demo"] != 0 || actual.names["demo"] != "" || !slices.Contains(actual.retired, 47888) {
 			t.Error("old access survived or unrelated access was lost")
 		}
 		actual.mu.Unlock()
-	}
-	if res, _ := e.do("PUT", "/shell/remote/devices/selected", `{"apps":["demo"],"revision":1}`, nil); res.StatusCode != 409 {
-		t.Fatalf("stale form after replacement: %d", res.StatusCode)
 	}
 }
 
@@ -1605,6 +1680,53 @@ func replaceFromFile(t *testing.T, e *shellEnv, id string) {
 	}
 }
 
+// Replacing one app ends what a device has open of it, and leaves the others.
+func TestReplacingAnAppLeavesTheOthers(t *testing.T) {
+	r := newRemote(t)
+	res, b := r.do("POST", "/shell/remote/code", `{"all":true}`, nil)
+	var made struct{ Code string }
+	if res.StatusCode != 200 || json.Unmarshal([]byte(b), &made) != nil || r.pair(made.Code) != 303 {
+		t.Fatalf("pairing: %d %s", res.StatusCode, b)
+	}
+	r.approve()
+	device := *r.device
+	device.Timeout = 0 // the socket's context ends it
+	open := func(app string) *websocket.Conn {
+		t.Helper()
+		name := r.open(app)
+		ws, st := roomsAt(t, &device, "wss://"+name+web.Rooms, "https://"+name)
+		if st != 101 {
+			t.Fatalf("%s: %d", app, st)
+		}
+		return ws
+	}
+	stays, goes := open("demo"), open("other")
+	replaceFromFile(t, r.shellEnv, "other")
+	requireRoomClosed(t, goes)
+	say(t, stays, rooms.TypeOpen, map[string]any{"listed": true}, rooms.TypeOpened)
+	// The person chose among the apps as they were: a choice of the one before is none of this one.
+	rm := r.s.remote
+	rm.mu.Lock()
+	var id string
+	for id = range rm.devices {
+	}
+	rev := rm.devices[id].Revision
+	rm.mu.Unlock()
+	choose := func(more string) int {
+		t.Helper()
+		res, _ := r.do("PUT", "/shell/remote/devices/"+id, fmt.Sprintf(`{"revision":%d%s}`, rev, more), nil)
+		return res.StatusCode
+	}
+	for _, more := range []string{`,"apps":["other"]`, `,"all":true,"serve":["other"]`, `,"all":true,"keep":["other"]`} {
+		if st := choose(more); st != 409 {
+			t.Fatalf("a choice of the app before, %s: %d", more, st)
+		}
+	}
+	if st := choose(`,"apps":["other"],"installations":{"other":"` + metaOf(r.data, "other").Installation + `"}`); st != 204 {
+		t.Fatalf("a choice of this one: %d", st)
+	}
+}
+
 func TestRemotePublicInstallation(t *testing.T) {
 	r := newRemote(t)
 	rm := r.s.remote
@@ -1628,5 +1750,146 @@ func TestRemotePublicInstallation(t *testing.T) {
 	current := metaOf(r.data, "other").Installation
 	if res, _ := r.do("POST", "/shell/remote/code", `{"apps":["other"],"installations":{"other":"`+current+`"}}`, nil); res.StatusCode != 200 {
 		t.Fatalf("new pairing code: %d", res.StatusCode)
+	}
+}
+
+// lost is a device's end of a connection whose gateway is gone: it reads
+// nothing until it closes.
+type lost struct {
+	net.Conn
+	closed context.Context
+}
+
+func (l lost) Read(b []byte) (int, error) {
+	<-l.closed.Done()
+	return l.Conn.Read(b)
+}
+
+// A device that stops in the middle of a request, or of reading its answer,
+// loses its connection, since a gateway that vanished can't say so. One that is
+// only slow keeps it, and so does one whose answer takes its time.
+func TestDeviceThatStops(t *testing.T) {
+	const slow, large = turnWait - time.Second, 8 << 20 // more than a protocol keeps for a reader
+	type ask func(body ...string) (answer io.Reader)    // each part of the body after the time slow, and no end after ""
+	send := func(n int) func(http.ResponseWriter, *http.Request) error {
+		return func(w http.ResponseWriter, _ *http.Request) error {
+			_, err := w.Write(make([]byte, n))
+			return err
+		}
+	}
+	receive := func(_ http.ResponseWriter, r *http.Request) error {
+		_, err := io.Copy(io.Discard, r.Body)
+		return err
+	}
+	get, half := func(_ *testing.T, ask ask) { ask() }, func(_ *testing.T, ask ask) { ask("ha", "") }
+	for _, test := range []struct {
+		name   string
+		answer func(http.ResponseWriter, *http.Request) error
+		device func(*testing.T, ask)
+		lost   bool          // the gateway is gone from the start
+		took   time.Duration // the answer, at least
+		cut    bool          // it is told of the device then
+	}{
+		{"half a request", receive, half, false, slow + turnWait, true},
+		{"half a request nobody reads", send(1), half, false, 0, false},
+		{"a slow request", receive, func(_ *testing.T, ask ask) { ask("s", "l", "o", "w") }, false, 4 * slow, false},
+		{"an answer that isn't read", send(large), get, false, turnWait, true},
+		{"an answer to nobody", send(large), get, true, turnWait, true},
+		{"a short answer to nobody", send(1), get, true, 0, false},
+		{"an answer with less time", func(w http.ResponseWriter, r *http.Request) error {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(eventWait))
+			return send(large)(w, r)
+		}, get, false, eventWait, true},
+		{"an answer read slowly", send(large), func(t *testing.T, ask ask) {
+			body := ask()
+			for range 4 {
+				time.Sleep(slow)
+				if _, err := io.CopyN(io.Discard, body, large/4); err != nil {
+					t.Error(err)
+				}
+			}
+		}, false, 2 * slow, false},
+		{"an answer that takes its time", func(w http.ResponseWriter, r *http.Request) error {
+			_, _ = io.Copy(w, r.Body)
+			_, _ = r.Body.Read(make([]byte, 1)) // its end again
+			_ = http.NewResponseController(w).Flush()
+			time.Sleep(24 * time.Hour)
+			_, err := io.WriteString(w, "ed")
+			return cmp.Or(err, r.Context().Err())
+		}, func(t *testing.T, ask ask) {
+			if b, err := io.ReadAll(ask("wait")); string(b) != "waited" || err != nil {
+				t.Errorf("answered %q %v", b, err)
+			}
+		}, false, slow + 24*time.Hour, false},
+	} {
+		for _, two := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/HTTP2=%v", test.name, two), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					start, answered := time.Now(), make(chan error, 1)
+					srv := (&remote{}).deviceServer(t.Context(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						answered <- test.answer(w, r)
+					}))
+					srv.Protocols = new(http.Protocols)
+					srv.Protocols.SetHTTP1(!two)
+					srv.Protocols.SetUnencryptedHTTP2(two)
+					ended, noted := context.WithCancel(t.Context())
+					state := srv.ConnState
+					srv.ConnState = func(c net.Conn, st http.ConnState) {
+						if state(c, st); st == http.StateClosed {
+							noted()
+						}
+					}
+					here, there := net.Pipe()
+					l := newConnQueue(here.LocalAddr())
+					var running sync.WaitGroup
+					running.Go(func() { _ = srv.Serve(l) })
+					l.put(here)
+					over, end := context.WithCancel(t.Context())
+					browser := &http.Transport{Protocols: srv.Protocols, DialContext: func(context.Context, string, string) (net.Conn, error) {
+						if test.lost {
+							return lost{there, over}, nil
+						}
+						return there, nil
+					}}
+					running.Go(func() {
+						test.device(t, func(body ...string) io.Reader {
+							r, _ := http.NewRequestWithContext(over, "GET", "http://x/", nil)
+							if body != nil {
+								out, in := io.Pipe()
+								r.Method, r.Body, r.ContentLength = "POST", out, 4
+								running.Go(func() {
+									for _, part := range body {
+										if part == "" {
+											<-over.Done()
+											break
+										}
+										time.Sleep(slow)
+										_, _ = io.WriteString(in, part)
+									}
+									_ = in.Close()
+								})
+							}
+							res, err := browser.RoundTrip(r) //nolint:bodyclose // a device that stops leaves its answer open until over ends it
+							if err != nil {
+								return strings.NewReader(err.Error())
+							}
+							return res.Body
+						})
+					})
+					err := <-answered
+					if took := time.Since(start); (err != nil) != test.cut || took < test.took || test.cut && took != test.took {
+						t.Errorf("%v after %v", err, took)
+					}
+					time.Sleep(turnWait + 3*time.Minute) // an idle one has two
+					if ended.Err() == nil {
+						t.Error("the connection is still there")
+					}
+					end()
+					_, _ = srv.Close(), there.Close()
+					running.Wait()
+					time.Sleep(time.Minute) // for what else ends with them
+				})
+			})
+		}
 	}
 }

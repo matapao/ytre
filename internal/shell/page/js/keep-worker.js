@@ -10,9 +10,12 @@ const DROP = "/.webapps/drop";
 const STORING = "X-WebApps-Keep"; // on what keeping.ts asks for, which only the computer answers
 /** How long the computer has to begin its answer. */
 const PATIENCE = 3000;
-/** For how long after a stored answer the next is stored too, without waiting: one page's files come together. */
+/** For how long after the computer was found away the stored files are answered without waiting: a page's come together. */
 const LULL = 10_000;
 let away = 0;
+/** The pages that came from the computer, known for as long as the browser keeps this worker running. Their files wait
+ *  for it too, however long it takes: one stored here may be of another build. */
+const fromComputer = new Set();
 /** One spelling of a path, however its page escaped it. */
 function plain(path) {
     try {
@@ -52,32 +55,43 @@ async function part(file, range) {
     headers.set("Content-Length", String(last - first + 1));
     return new Response(all.slice(first, last + 1), { status: 206, headers });
 }
-async function answer(request, path) {
+/** What the computer answers, or nothing when it is away: a gateway between it and the device says so, or it does as it stops. */
+function own(network) {
+    return network.then((res) => (res.status >= 502 && res.status <= 504 ? undefined : res), () => undefined);
+}
+/** The same, or nothing when it takes too long to begin. */
+function soon(network) {
+    return Promise.race([own(network), new Promise((late) => setTimeout(() => late(undefined), PATIENCE))]);
+}
+async function answer({ request, clientId, resultingClientId }, path) {
     const looking = stored(path);
     const range = request.headers.get("Range");
     const page = request.mode === "navigate";
-    if (!page && Date.now() < away) {
+    const waits = fromComputer.has(clientId);
+    if (!page && !waits && Date.now() < away) {
         const file = await looking;
-        if (file) {
+        if (file)
+            return part(file, range);
+    }
+    const network = fetch(request);
+    const reached = waits ? own(network) : soon(network);
+    const file = await looking;
+    if (file) {
+        if (!(await reached)) {
             away = Date.now() + LULL;
             return part(file, range);
         }
-    }
-    const network = fetch(request);
-    // Between the device and a computer that is away, a gateway may answer for it.
-    const reached = network.then((res) => (res.status >= 502 && res.status <= 504 ? undefined : res), () => undefined);
-    const file = await looking;
-    if (!file)
-        return network;
-    const got = await Promise.race([reached, new Promise((late) => setTimeout(() => late(undefined), PATIENCE))]);
-    if (got) {
         away = 0;
-        return got;
     }
-    away = Date.now() + LULL;
-    return part(file, range);
+    if (resultingClientId)
+        fromComputer.add(resultingClientId);
+    return network;
 }
+/** Drops all that is kept here, and the worker. Any page can open this address, so what the computer still lists here
+ *  stays, and the answer is the computer's own to it, which has nothing to drop. */
 async function drop() {
+    if ((await soon(fetch(LISTED, { cache: "no-store", redirect: "error" })))?.ok)
+        return new Response(null, { status: 204 });
     for (const name of await caches.keys())
         if (name.startsWith(STORED))
             await caches.delete(name);
@@ -93,6 +107,6 @@ scope.addEventListener("fetch", (event) => {
     if (pathname === DROP)
         event.respondWith(drop());
     else if (pathname === "/" || /^\/(apps|shell\/js|\.webapps\/icon)\//.test(pathname) || /^\/shell\/[^/]+\.\w+$|^\/\.webapps\/\w+\.js$/.test(pathname)) {
-        event.respondWith(answer(request, pathname));
+        event.respondWith(answer(event, pathname));
     }
 });

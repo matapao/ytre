@@ -162,7 +162,7 @@ func loadOwnRoot(dir, host, zone string) (*ownRoot, error) {
 
 func loadOwnRootWithClock(dir, host, zone string, clock func() time.Time) (*ownRoot, error) {
 	scope := strings.ToLower(host + "." + zone)
-	if !transport.ValidHost(host) || !transport.ValidName(scope) || strings.Contains(scope, "..") {
+	if !transport.ValidHost(host) || !transport.ValidName(scope) {
 		return nil, errors.New("invalid root scope")
 	}
 	return (&ownRoot{scope: scope, now: clock}).load(dir)
@@ -242,7 +242,7 @@ func (o *ownRoot) cert(name string) (*tls.Certificate, error) {
 				return nil, errors.New("not an address of this computer")
 			}
 		}
-	} else if !transport.ValidName(name) || strings.Contains(name, "..") || !strings.HasSuffix(name, "."+o.scope) {
+	} else if !transport.ValidName(name) || !strings.HasSuffix(name, "."+o.scope) {
 		return nil, errors.New("not a name of this shell's root")
 	}
 	o.mu.Lock()

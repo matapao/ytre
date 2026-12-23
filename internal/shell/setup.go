@@ -5,9 +5,10 @@ package shell
 // hotspot, and any phone on it finds the setup page. The page joins the
 // computer to a Wi-Fi network, or leaves it with its own hotspot alone.
 //
-// Afterwards the same address takes the hotspot's password from the first
-// device that is to manage the computer. The password itself is never sent:
-// what the page sends is sealed with it, to a key this run of the shell made.
+// Afterwards the same address lets the first device that has the hotspot's
+// password manage the computer. What the page sends is sealed to a key this run
+// of the shell made: the form with a new password in it, and later, instead of
+// the password itself, something sealed with it.
 
 import (
 	"context"
@@ -68,7 +69,8 @@ var setupWaits = setupTimes{answer: 2 * time.Second, look: 10 * time.Second, los
 const (
 	setupConnections = 64      // a few phones, each with a few at once
 	setupBytes       = 4 << 10 // a form is a few names and passwords
-	setupGuesses     = 5       // wrong passwords in a minute, from everyone together
+	setupGuesses     = 5       // wrong passwords in a minute from one address
+	setupAllGuesses  = 20      // and from everyone together
 	setupLabel       = "ytre setup v2"
 	setupRounds      = 100_000 // for one who posed as this computer, each guess at a password costs this much
 )
@@ -120,8 +122,14 @@ type setup struct {
 	retried time.Time
 	used    time.Time // when the page was last asked for
 	chats   time.Time // when the relay was last tried
-	wrong   []time.Time
+	wrong   []guess
 	opened  map[[32]byte]bool // what came sealed with the password, each by its hash
+}
+
+// guess is a password from an address that isn't known to be right.
+type guess struct {
+	from string
+	at   time.Time
 }
 
 func newSetup(s *shell, n hostNetwork) (*setup, error) {
@@ -237,10 +245,11 @@ func (u *setup) run(ctx context.Context) {
 	}
 }
 
-// startOver forgets the network, the password and the devices that manage the
-// computer, at the word of someone who had its card in their hand.
+// startOver forgets the network, the password, and every device and AI chat,
+// at the word of someone who had the card in their hand: the computer may
+// have another owner now. Its apps stay.
 func (u *setup) startOver(ctx context.Context) {
-	if err := errors.Join(u.net.Forget(ctx), u.net.Unshare(ctx), u.fresh(), u.s.remote.forgetManagers()); err != nil {
+	if err := errors.Join(u.net.Forget(ctx), u.net.Unshare(ctx), u.fresh(), u.s.remote.forgetAll()); err != nil {
 		slog.Warn("starting over", "err", err)
 		return
 	}
@@ -511,12 +520,12 @@ func (u *setup) view(zone string) setupView {
 	switch {
 	case !st.Done:
 		step = "setup"
-	case !u.s.remote.managed():
+	case !u.managed():
 		step = "claim"
 	}
+	countries, of := systemZones()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	countries, of := zones(zoneTab)
 	v := setupView{Step: step, Key: u.key.public(), Near: u.near, Wifi: st.Wifi, Alone: st.Alone, Hotspot: st.Hotspot,
 		Radio: u.now.Radio, Cable: u.now.Cable, Chats: u.s.enroll != nil, Joining: u.joining, Problem: u.problem, Tried: u.tried,
 		Address: localLabel() + ".local", Country: of[zone], Countries: append([]string{}, countries...)}
@@ -525,6 +534,17 @@ func (u *setup) view(zone string) setupView {
 	}
 	return v
 }
+
+// out says whether the computer has a way to the internet: on its own
+// hotspot alone, only by cable.
+func (u *setup) out() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return !u.st.Alone || u.now.Cable
+}
+
+// managed says whether a device manages the computer.
+func (u *setup) managed() bool { return u.s.remote.managed(u.out()) }
 
 // overHotspot is the hotspot r came over, or nil.
 func (u *setup) overHotspot(r *http.Request) *network.Hotspot {
@@ -836,15 +856,22 @@ func openSealed(key *setupKey, in sealed, secret string) ([]byte, cipher.AEAD, e
 // manages the computer.
 func (u *setup) claim(w http.ResponseWriter, r *http.Request) {
 	st, now := u.state(), time.Now()
-	if !st.Done || u.s.remote.managed() {
+	if !st.Done || u.managed() {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "a device manages this computer already"})
 		return
 	}
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
 	u.mu.Lock()
-	u.wrong = slices.DeleteFunc(u.wrong, func(at time.Time) bool { return now.Sub(at) > time.Minute })
-	many := len(u.wrong) >= setupGuesses
+	u.wrong = slices.DeleteFunc(u.wrong, func(g guess) bool { return now.Sub(g.at) > time.Minute })
+	own := 0
+	for _, g := range u.wrong {
+		if g.from == from {
+			own++
+		}
+	}
+	many := own >= setupGuesses || len(u.wrong) >= setupAllGuesses
 	if !many {
-		u.wrong = append(u.wrong, now) // taken back when it is right
+		u.wrong = append(u.wrong, guess{from, now}) // taken back when it is right
 	}
 	u.mu.Unlock()
 	if many {
@@ -862,18 +889,23 @@ func (u *setup) claim(w http.ResponseWriter, r *http.Request) {
 		u.tell(r.Context(), in.Now)
 	}
 	u.mu.Lock()
-	u.wrong = nil
+	u.wrong = slices.DeleteFunc(u.wrong, func(g guess) bool { return g.from == from })
 	u.mu.Unlock()
 	links, status, err := u.s.remote.pairing(scope{All: true, Edit: true, manage: true})
 	if err != nil {
 		writeJSON(w, status, map[string]any{"error": err.Error()})
 		return
 	}
+	// The hub's link is first, and is for a computer that is at the hub.
+	link := links.Links[0]
+	if i := slices.IndexFunc(links.Links, func(l pairLink) bool { return l.Way == "direct" }); i > 0 && (!u.out() || !u.s.remote.atHub()) {
+		link = links.Links[i]
+	}
 	out := struct {
 		Link string `json:"link"`
 		Root []byte `json:"root,omitempty"` // a certificate to install first, for a link on this network
-	}{Link: links.Links[0].Link}
-	if links.Links[0].Way == "direct" {
+	}{Link: link.Link}
+	if link.Way == "direct" {
 		out.Root = links.DirectCert
 	}
 	b, err := json.Marshal(out)

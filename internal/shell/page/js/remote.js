@@ -410,7 +410,7 @@ function showStep(next, changed = false) {
             }
             catch (err) {
                 if (step === next)
-                    fail(errorMessage(err));
+                    fail(refused(err));
             }
             finally {
                 again.disabled = false;
@@ -473,7 +473,7 @@ function showStep(next, changed = false) {
                 if (editing) {
                     if ("guestView" in scope)
                         return fail(w("scopeChanged"));
-                    await api("/shell/remote/devices/" + encodeURIComponent(editing.id), { method: "PUT", body: { ...scope, revision: editing.revision } });
+                    await api("/shell/remote/devices/" + encodeURIComponent(editing.id), { method: "PUT", body: { ...among(apps, scope), revision: editing.revision } });
                     if (step === next)
                         showStep(null);
                 }
@@ -486,7 +486,7 @@ function showStep(next, changed = false) {
             }
             catch (err) {
                 if (step === next)
-                    fail(errorMessage(err));
+                    fail(refused(err));
             }
             finally {
                 save.disabled = false;
@@ -510,13 +510,18 @@ function showStep(next, changed = false) {
     }
     (dialog.querySelector("input.remote-confirm") ?? $("device-dialog-title")).focus();
 }
+const refused = (err) => errorStatus(err) === 413 ? w("scopeKeepLarge") : errorMessage(err);
+/** What the person chose, with the installations they chose it among. */
+function among(apps, scope) {
+    return { ...scope, installations: installationsOf(apps, [...scope.apps, ...scope.serve, ...scope.keep]) };
+}
 async function requestCode(scope, apps) {
     const guest = "guestView" in scope;
     if (guest && (!scope.guestView || !scope.guestTitle))
         throw new Error(w("guestUnavailable"));
     if (guest && !guestWay(last))
         throw new Error(w("guestTLS"));
-    const body = guest ? { guestView: scope.guestView } : { ...scope, installations: installationsOf(apps, scope.apps) };
+    const body = guest ? { guestView: scope.guestView } : among(apps, scope);
     const got = objectOf(await api("/shell/remote/code", { method: "POST", body }));
     if (!got)
         return null;

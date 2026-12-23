@@ -85,12 +85,9 @@ func ValidZones(pages, gateway string) bool {
 		!strings.HasSuffix(pages, "."+gateway) && !strings.HasSuffix(gateway, "."+pages)
 }
 
-// Handler requires separate DNS zones for static pages and transport.
-func Handler(pages, gateway string) (http.Handler, error) {
-	return WithArchive(pages, gateway, nil)
-}
-
-// WithArchive also serves workers pinned by previously released shells.
+// WithArchive serves the page and its worker, and from dir, when there is one,
+// the workers pinned by previously released shells. Static pages and transport
+// need separate DNS zones.
 func WithArchive(pages, gateway string, dir fs.FS) (http.Handler, error) {
 	if !ValidZones(pages, gateway) {
 		return nil, errors.New("expected separate page and gateway zones")

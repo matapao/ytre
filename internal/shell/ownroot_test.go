@@ -58,9 +58,12 @@ func TestOwnRoot(t *testing.T) {
 			t.Fatalf("verified a relay certificate for %s", address)
 		}
 	}
-	if _, err := o.cert("abc.h2otherhost.d.example"); err == nil {
-		t.Fatal("issued for another host")
+	for _, name := range []string{"abc.h2otherhost.d.example", "abc..h1testhost.d.example"} {
+		if _, err := o.cert(name); err == nil {
+			t.Fatalf("a certificate for %s", name)
+		}
 	}
+
 	// Made by hand under the same root for another host: refused by the constraint.
 	o.scope = "d.example"
 	evil, err := o.cert("abcdefghijklmnopqrstuvwxyz.h2otherhost.d.example")
