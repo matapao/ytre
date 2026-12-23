@@ -11,7 +11,7 @@ import { nameChosen, setupInstall } from "./install.js";
 import { isKept, keepUp } from "./keep.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
-import { appLabel, byId as $, cardApp, h, icon } from "./dom.js";
+import { appLabel, byId as $, cardApp, h, holdPlace, icon } from "./dom.js";
 import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
@@ -24,7 +24,7 @@ import { endpoint, newView, showGuest, showWebView, viewPicture, webView, webVie
 import { SETTINGS, CREATOR, LAYOUTS, MAX_PANES, isWebView, viewKey, hashOf, makeKey, makeOf, sizesFor, viewOf, type Layout, type View } from "./layout.js";
 import { creatorMark, creatorStart } from "./creator.js";
 import { screen, phone } from "./steer.js";
-import { heldFrame, paneLabel, setupStage, standalone, type Stage } from "./stage.js";
+import { heldFrame, newerNotice, paneLabel, setupStage, standalone, type Stage } from "./stage.js";
 import { hold } from "./holding.js";
 import { makeEditor, editorKey, type Editor } from "./editor.js";
 import { setupTour, type Tour } from "./tour.js";
@@ -141,6 +141,8 @@ let apps: App[] = [];
 let byID = new Map<string, App>();
 const appOf = (id: string): App | undefined => byID.get(id);
 let appsLoaded = false;
+/** The last read of the list failed: the home says so, and the poll reads it again. */
+let appsFailed = false;
 /** Apps saved together, each a tile on the home after the apps'. */
 let saved: SavedView[] = [];
 const documents = new Map<string, WebView>();
@@ -184,11 +186,14 @@ function route(): void {
       return byID.has(made || k);
     });
     if (known.length < v.panes.length) {
-      if (!appsLoaded) return; // the list hasn't arrived yet
-      // An app that is no longer installed: the rest of the view, or the icons.
-      v = known.length ? { ...v, panes: known, sizes: [] } : { kind: "home" };
-      go(viewOf(hashOf(v)), true);
-      return;
+      if (appsLoaded) {
+        // An app that is no longer installed: the rest of the view, or the icons.
+        v = known.length ? { ...v, panes: known, sizes: [] } : { kind: "home" };
+        go(viewOf(hashOf(v)), true);
+        return;
+      }
+      if (!appsFailed) return; // the list hasn't arrived yet
+      v = { kind: "home" }; // the address waits for it
     }
   }
   // A public home has no chat, nor a device that changes nothing. Without an agent runtime the panel opens while something
@@ -287,11 +292,11 @@ async function loadName(): Promise<void> {
 async function putName(name: string, errorEl: HTMLElement): Promise<boolean> {
   errorEl.hidden = true;
   try {
-    const got = (await api("/shell/name", { method: "PUT", body: { name } })) as { name?: unknown; error?: unknown } | null;
+    const got = (await api("/shell/name", { method: "PUT", body: { name }, told: { 422: w("nameBad") } })) as { name?: unknown; error?: unknown } | null;
     if (typeof got?.name === "string") shellName = got.name;
     named = true;
     if (typeof got?.error === "string" && got.error) {
-      errorEl.textContent = w("renameFailed") + got.error;
+      errorEl.textContent = w("renameIcon");
       errorEl.hidden = false;
     }
     showName();
@@ -422,15 +427,16 @@ let statusBusy = false;
 async function pollStatus(): Promise<void> {
   clearTimeout(statusTimer);
   if (stopped || publicMode || statusBusy || document.visibilityState !== "visible") return;
-  if (view.kind !== "settings" && appsLoaded) {
+  if (view.kind !== "settings" || !appsLoaded) {
     statusBusy = true;
     try {
       const before = apps;
       const got = await api("/shell/apps?status");
       const now = indexApps(listIn<App>(got, "apps"));
+      pageChanged(got);
       if (before === apps) {
         previewUpdates(now);
-        if (editChanged(got) || partsChanged(got) || now.size !== apps.length || apps.some((a) => !sameInstallation(a, now.get(a.id)) || a.starter !== now.get(a.id)?.starter)) {
+        if (appsFailed || editChanged(got) || partsChanged(got) || now.size !== apps.length || apps.some((a) => !sameInstallation(a, now.get(a.id)) || a.starter !== now.get(a.id)?.starter)) {
           await loadApps();
         } else if (view.kind === "home") {
           for (const app of apps) {
@@ -573,7 +579,7 @@ const pickMark = (i: number) => i < 0 ? null : h("span", { class: "pick-mark", "
 
 function renderApps(): void {
   const grid = $("app-grid"), viewGrid = $("view-grid");
-  const focused = [grid, viewGrid].some((g) => g.contains(document.activeElement)) ? document.activeElement as HTMLElement : null;
+  const giveBack = holdPlace(grid, viewGrid, $("mode-bar"));
   grid.replaceChildren();
   viewGrid.replaceChildren();
   for (const app of apps) {
@@ -665,15 +671,13 @@ function renderApps(): void {
   $("views").hidden = !both;
   $("apps-title").classList.toggle("visually-hidden", !both);
   if (owns()) $("dock").hidden = mode === "split";
-  $("apps-empty").hidden = apps.length > 0;
+  $("apps-empty").hidden = !appsLoaded || apps.length > 0;
   // The owner can use Creator beside the first app.
   const split = $("to-split", HTMLButtonElement);
   split.disabled = apps.length + documents.size < (canMake() ? 1 : 2) || (publicMode && phoneScreen);
   if (publicMode) split.hidden = split.disabled;
   renderModeBar();
-  if (focused?.id) document.getElementById(focused.id)?.focus({ preventScroll: true });
-  else if (focused?.dataset.view) viewGrid.querySelector<HTMLElement>('[data-view="' + focused.dataset.view + '"]')?.focus({ preventScroll: true });
-  else if (focused?.dataset.app) grid.querySelector<HTMLElement>('[data-app="' + CSS.escape(focused.dataset.app) + '"]')?.focus({ preventScroll: true });
+  giveBack();
 }
 
 /** Confirm the exact installation and build shown, even if Home refreshes while the dialog is open. */
@@ -922,6 +926,18 @@ function partsChanged(got: unknown): boolean {
   return canEdit() && (now.creator !== parts.creator || now.agents !== parts.agents);
 }
 
+/** The build of the page the shell serves, as its list says. Once it is another, this window still runs the one it loaded. */
+let pageBuild = "";
+function pageChanged(got: unknown): void {
+  const now = isRecord(got) ? text(got.page) : "";
+  if (!now || now === pageBuild) return;
+  if (pageBuild) {
+    document.querySelector("body > .new-version")?.remove();
+    document.body.append(newerNotice(w("shellUpdated"), w("reload"), () => location.reload()));
+  }
+  pageBuild = now;
+}
+
 let loading = 0;
 async function loadApps(): Promise<void> {
   const request = ++loading;
@@ -932,6 +948,7 @@ async function loadApps(): Promise<void> {
       canEdit() ? api(endpoint).catch(() => null) : null,
     ]);
     if (request !== loading) return;
+    pageChanged(got);
     const next = listIn<App>(got, "apps");
     const indexed = indexApps(next);
     if (seat && editChanged(got)) {
@@ -968,10 +985,12 @@ async function loadApps(): Promise<void> {
       picked = picked.filter(key => !isWebView(key) || documents.has(key));
     }
     appsLoaded = true;
+    appsFailed = false;
     if (seat && isRecord(got)) void keepUp(apps, text(got.keep), renderApps);
     $("apps-error").hidden = true;
   } catch (err) {
     if (request !== loading || errorStatus(err) === 401) return;
+    appsFailed = true;
     $("apps-error").textContent = w("appsError") + errorMessage(err);
     $("apps-error").hidden = false;
   }
@@ -1082,7 +1101,7 @@ async function start(): Promise<void> {
     input.form?.closest("dialog")?.addEventListener("close", () => input.setCustomValidity(""));
   }
   $("make-title").textContent = w("make");
-  for (const [kind, key] of [["app", "appKind"], ["view", "viewKind"]] as const) {
+  for (const [kind, key] of [["app", "kindApp"], ["view", "viewKind"]] as const) {
     document.querySelector('label[for="make-kind-' + kind + '"]')?.replaceChildren(w(key));
     $("make-kind-" + kind).addEventListener("change", () => chooseKind(kind));
   }
@@ -1092,7 +1111,7 @@ async function start(): Promise<void> {
   $("make-cancel").addEventListener("click", () => $("make-dialog", HTMLDialogElement).close());
   $("view-title").textContent = w("viewTitle");
   $("view-help").textContent = w("viewHelp");
-  $("view-name-label").textContent = w("viewName");
+  $("view-name-label").textContent = w("nameTitle");
   $("view-save").textContent = w("save");
   $("view-cancel").textContent = w("cancel");
   $("view-cancel").addEventListener("click", () => $("view-dialog", HTMLDialogElement).close());

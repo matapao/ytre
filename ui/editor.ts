@@ -5,7 +5,7 @@
 // is and looks like is the person's and their runtime's.
 
 import { sourceEditor } from "./source.js";
-import type { App } from "./home.js";
+import { appFrame, type App } from "./home.js";
 import { w } from "./words.js";
 import { api, errorMessage, isRecord, listIn, profileKey, text } from "./api.js";
 import { h, icon, timeEl, refreshTimes, fullTime, reloadFrame, tellSize } from "./dom.js";
@@ -82,13 +82,16 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
-/** A version's line as the person reads it: the shell's own (revisions.go) in the page's words, theirs as written. */
+/** A version's line as the person reads it: the shell's own (revisions.go, assistants.go) in the page's words, theirs as written. */
 function said(message: string): string {
-  const m = /^(Made|Installed|A copy of|Back to:|From the folder:) (.+)$/s.exec(message);
-  if (message === "As it was") return w("vAsWas");
+  const m = /^(Made|Installed|A copy of|Back to:|From the folder:|Assistant:|Creator:) (.+)$/s.exec(message);
+  if (message === "As it was" || message === "Before deployment") return w("vAsWas");
   if (message === "Before going back") return w("vBeforeBack");
+  if (message === "Creator") return w("creator");
   if (!m) return message;
   const rest = m[2] ?? "";
+  if (m[1] === "Assistant:") return w("chat") + ": " + rest;
+  if (m[1] === "Creator:") return w("creator") + ": " + rest;
   if (m[1] === "Made") return w("vMade", rest);
   if (m[1] === "Installed") return w("vInstalled", rest);
   if (m[1] === "A copy of") return w("aCopy", rest);
@@ -147,6 +150,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   const uid = (part: string): string => `editor-${n}-${part}`;
   const app = (): App => o.app() ?? { id, name: id, url: "about:blank" };
   const installation = app().installation ?? "";
+  const told = { 409: w("makeBusy") };
   const locked = (): boolean => Boolean(app().locked);
   let historyRequest = 0;
   let changesRequest = 0;
@@ -156,7 +160,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
 
   // ------------------------------------------------------------ the app ---
 
-  let frame = h("iframe", { class: "editor-frame" });
+  let frame = appFrame("", { class: "editor-frame" });
   const frameBox = h("div", { class: "editor-frame-box" }, frame);
   let loads = 0;
   const reload = (): void => {
@@ -168,7 +172,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
     if (frame.hidden === !!app().starter) return;
     if (app().starter) {
       // An empty frame in its place: Chrome doesn't draw a page loaded as a frame that had one is shown again.
-      const empty = h("iframe", { class: "editor-frame", title: frame.title, hidden: true });
+      const empty = appFrame(frame.title, { class: "editor-frame", hidden: true });
       frame.replaceWith(empty);
       frame = empty;
       frameBox.append(starterPreview(app().name, undefined, o.ask()));
@@ -381,7 +385,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   async function back(v: Revision, button: HTMLButtonElement): Promise<void> {
     button.disabled = true;
     try {
-      await api(`/shell/apps/${encodeURIComponent(id)}/restore`, { method: "POST", installation, body: { hash: v.hash } });
+      await api(`/shell/apps/${encodeURIComponent(id)}/restore`, { method: "POST", installation, body: { hash: v.hash }, told });
       selected = "";
       await renew();
       await loadVersions();
@@ -449,7 +453,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   lockButton.addEventListener("click", () => {
     headError.hidden = true;
     lockButton.disabled = true;
-    api(`/shell/apps/${encodeURIComponent(id)}/lock`, { method: "PUT", installation, body: { locked: !locked() } })
+    api(`/shell/apps/${encodeURIComponent(id)}/lock`, { method: "PUT", installation, body: { locked: !locked() }, told })
       .then(() => o.appsChanged())
       .catch((err: unknown) => failed(w("lockError"), err))
       .finally(() => {
@@ -459,7 +463,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   copyButton.addEventListener("click", () => {
     headError.hidden = true;
     copyButton.disabled = true;
-    api(`/shell/apps/${encodeURIComponent(id)}/copy`, { method: "POST", installation, body: { name: w("copyName", app().name) } })
+    api(`/shell/apps/${encodeURIComponent(id)}/copy`, { method: "POST", installation, body: { name: w("copyName", app().name) }, told })
       .then(async (got) => {
         await o.appsChanged();
         const newId = isRecord(got) ? text(got.id) : "";

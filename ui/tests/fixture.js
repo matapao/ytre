@@ -19,6 +19,7 @@ if (role === "legacy") {
   document.adoptedStyleSheets = [open];
   for (const name of ["toSorted", "toReversed", "toSpliced", "with"]) delete Array.prototype[name];
   delete AbortSignal.timeout;
+  delete URLSearchParams.prototype.size;
 }
 Object.defineProperty(navigator, "languages", { value: [locale] });
 const { w, lang, product, program } = await import("/shell/js/words.js");
@@ -26,7 +27,7 @@ const { qrImage } = await import("/shell/js/qr.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
-const { appLabel, cardApp } = await import("/shell/js/dom.js");
+const { appLabel, cardApp, timeEl } = await import("/shell/js/dom.js");
 // An app's id shows only where its name alone could be another app's.
 for (const [name, id, want] of [["Steeper", "steeper", "Steeper"], ["Tea  timer", "tea-timer", "Tea  timer"], ["Steeper", "x", "Steeper (x)"],
   ["St\u0435eper", "steeper", "St\u0435eper (steeper)"], ["", "steeper", "steeper"]]) {
@@ -64,6 +65,13 @@ function nextTask() {
     port1.onmessage = () => { port1.close(); port2.close(); done(); };
     port2.postMessage(1);
   });
+}
+
+// The next frame, or a file that is read, comes in the browser's own time. Queued tasks keep the page busy until then, or its virtual clock would run out.
+async function browser(work) {
+  let done = false;
+  void work.then(() => { done = true; });
+  while (!done) await nextTask();
 }
 
 async function until(condition, why) {
@@ -104,6 +112,7 @@ window.BroadcastChannel = class extends BroadcastChannel {
   constructor(name) { super(name); channels.push(name); }
 };
 let edit = false;
+let pageBuild; // of the page the shell serves
 let offlineApp = role === "seat-pwa";
 let awayApp = false;
 const app = (id, installation) => ({ id, installation, build: "original", name: id.toUpperCase(), url: "/frame?" + installation });
@@ -115,6 +124,10 @@ if (fresh) apps = [];
 let parts = fresh ? { creator: false, agents: [] } : { creator: true, agents: ["claude-code", "codex"] };
 let refusing;
 let missing = false;
+let siteAway = false;
+let kept; // what the shell says of the folder an app is kept in
+let programs = {};
+let listAway = role === "desktop"; // the computer doesn't answer yet
 let views = [];
 const requests = [];
 const body = (path, method = "POST") => requests.find((r) => r.path === path && r.method === method)?.body;
@@ -129,6 +142,7 @@ let sources = [];
 let cards = [];
 let deciding;
 let savingDevice;
+let granting;
 let switchingHub;
 let directCert;
 let directLink;
@@ -141,7 +155,7 @@ const inFiveMinutes = () => new Date(Date.now() + 300000).toISOString();
 let reaches = ["fixture.invalid"];
 const storagePath = "/shell/apps/a/storage";
 window.fetch = async (path, { method, body, headers } = {}) => {
-  requests.push({ path, method, headers, body: body ? JSON.parse(body) : null });
+  requests.push({ path, method, headers, body: typeof body === "string" ? JSON.parse(body) : body });
   if (seat && method === "HEAD") {
     check(!headers?.Authorization && path.startsWith(location.origin + "/"), "unsafe app connection check");
     if (offlineApp) throw new TypeError("connection failed");
@@ -174,11 +188,13 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       return new Response(null, { status: 204, headers: { "X-WebApps-Profile": profile } });
     case "/shell/webviews": return json({ views: [] });
     case "/shell/apps":
-    case "/shell/apps?status": return json(seat ? { apps, edit } : { apps, parts });
+    case "/shell/apps?status": return listAway ? json({ error: "starting" }, 503) : json(seat ? { apps, edit, page: pageBuild } : { apps, parts, page: pageBuild });
     case "/shell/parts": {
       if (refusing) return json({ error: refusing }, 409);
       if (missing) return json({ error: "Codex wasn't found on this computer" }, 404);
-      const { creator = parts.creator, agents = {} } = JSON.parse(body);
+      const { creator = parts.creator, agents = {}, paths = {} } = JSON.parse(body);
+      if (Object.values(paths).some((p) => !p.startsWith("/"))) return json({ error: "give the full path of its program" }, 400);
+      programs = { ...programs, ...paths };
       parts = { creator, agents: [...parts.agents.filter((name) => !(name in agents)), ...Object.keys(agents).filter((name) => agents[name])] };
       return json(parts);
     }
@@ -191,7 +207,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/name": return method === "PUT" ? renaming?.promise ?? json({ name: "New", error: "icon failed" }) : json({ name: "Fixture", named: seat || fresh });
     case "/shell/runtimes": return json(fresh ? { runtimes: [
       { runtime: "claude-code", name: "Claude Code", program: "/opt/claude/claude", found: true, on: parts.agents.includes("claude-code") },
-      { runtime: "codex", name: "Codex", program: "", found: false, on: false },
+      { runtime: "codex", name: "Codex", program: programs.codex ?? "", found: !!programs.codex, on: parts.agents.includes("codex") },
     ], available: parts.agents.includes("claude-code") } : { runtimes: [
       { runtime: "codex", name: "Codex", program: "/opt/codex/missing", found: false, on: true },
     ], available: false });
@@ -200,16 +216,19 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       { at: "2026-01-01T12:00", kind: "decision", text: "declined", what: "requestDeclined", with: ["mail_send", "the turn (stopped)"] },
       { at: "2026-01-02", kind: "turn", text: "second" },
     ] });
-    case storagePath: return json({ folder: "/current", kept: [
+    case "/shell/apps/b/lock": return json({ error: "a turn of the app already works in that folder" }, 409);
+    case storagePath: if (method === "PUT" && JSON.parse(body).folder === "/gone") return json({ error: "there's no folder at /gone" }, 400);
+      return json({ folder: "/current", last: kept, kept: [
       { name: "legacy", here: true, foreign: true, appName: "Old app", at: "2026-01-01" },
       { name: "local", here: true, at: "2026-01-02" },
     ] });
     case storagePath + "/review": return json({ name: "Old app", reaches, digest: "reviewed" });
-    case storagePath + "/back": return json({ revision: "new", id: "copy" });
-    case "/shell/apps/b/source?path=index.html": return json({ fingerprint: "starter", paths: ["index.html", "app.json"], text: "<body></body>" });
+    case storagePath + "/back": return kept ? json({ error: "not all of it is in the folder yet" }, 409) : json({ revision: "new", id: "copy" });
+    case "/shell/apps/b/source?path=index.html": return json({ fingerprint: "starter", paths: ["index.html", "app.json"], text: "<body>\r\n</body>\r\n" });
     case "/shell/apps/b/source": return json({ error: "stale" }, 409);
     case "/shell/apps/a/revisions": return json({ revisions: [
-      { hash: "new", message: "latest" }, { hash: "old", message: "older" },
+      { hash: "new", message: "latest" }, { hash: "hand", message: "Creator" }, { hash: "asked", message: "Assistant: a chart" },
+      { hash: "outside", message: "Before deployment" }, { hash: "old", message: "older" },
     ] });
     case "/shell/apps/a/revisions/old": return older.promise;
     case "/shell/apps/a/revisions/new": return json({ files: [] });
@@ -232,6 +251,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
         directRoot: directCert && "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" });
     }
     case "/shell/remote/assistants": return json({ id: "fallback", url: "https://example.invalid/legacy" });
+    case "/shell/remote/assistants/kept/apps": return granting.promise;
     case "/shell/connectors/_you/cars/rename":
       sources = [{ ...sources[0], title: JSON.parse(body).title, revision: 2 }];
       return json(sources[0]);
@@ -255,7 +275,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       return json({ url: "https://fixture.invalid/signin" });
     case "/shell/offers": return offer.promise;
     case "/shell/offers/current": return json({ error: "conflict" }, 409);
-    case "/shell/catalogue": return json(null);
+    case "/shell/catalogue": return siteAway ? json({ error: "the catalogue could not be reached" }, 502) : json(null);
     case "/boxes": return cards ? json(cards) : json({ error: "offline" }, 503);
     case "/boxes/inbox/approve": return deciding.promise;
     default: {
@@ -438,7 +458,7 @@ async function pairing() {
 
   await showDeviceCode({ all: false, apps: ["a"] });
   push(state([asked], "demo"));
-  await until(() => !query('#remote-devices [data-row="phone:3"]'), "no second code");
+  await until(() => !query('#remote-devices [data-row="phone"]'), "no second code");
   push(state([asked], "another"));
   await until(() => dialog.textContent.includes(w("pairOver")), "a dead code stayed on screen");
   check(dialog.open && !dialog.querySelector(".remote-qr, .remote-letters"), "a dead code could be scanned");
@@ -582,7 +602,7 @@ async function guestPairing() {
     check([w("scopeGuest"), title, second.slice(0, 8)].every(s => query(where).textContent.includes(s)), "guest approval omitted its scope");
   }
   push({ ...state, devices: [{ ...guest, approved: true, revision: 2 }] });
-  await until(() => query('#remote-devices [data-row="guest:2"]'), "missing approved guest");
+  await until(() => query('#remote-devices [data-row="guest"]'), "missing approved guest");
   const buttons = document.querySelectorAll("#remote-devices button");
   check(buttons.length === 1 && buttons[0].textContent === w("remoteForget") && buttons[0].ariaLabel.includes(title),
     "guest could be upgraded or revoked without identifying the view");
@@ -617,10 +637,10 @@ async function chatSignIn() {
   const accepted = { url: connecting.url, until: connecting.until, signed: true };
   push({ ...state, connecting: accepted });
   await until(() => query("#remote-ai .ai-address strong")?.textContent === w("aiConnectSigned"), "missing code acknowledgement");
-  const firstGrant = () => query('#remote-ai [data-row="ai:first:2"] .conn-chips [aria-pressed=true]');
+  const firstGrant = () => query('#remote-ai [data-row="ai:first"] .conn-chips [aria-pressed=true]');
   check(firstGrant() && !query("#remote-ai .ai-code"), "code acceptance changed an existing chat or kept its code");
   push({ ...state, connecting: accepted, assistants: [first, { id: "second", label: "Second chat", version: 1, approved: true }] });
-  const row = () => query('#remote-ai [data-row="ai:second:1"]');
+  const row = () => query('#remote-ai [data-row="ai:second"]');
   await until(row, "new chat missing after sign-in");
   check(firstGrant() && row().querySelectorAll(".conn-chip[aria-pressed=false]").length === apps.length + 2,
     "new chat inherited app, creation or turn rights");
@@ -781,6 +801,33 @@ async function catalogue() {
   old.click();
   check(requests.filter((r) => r.path.endsWith("/current")).length === 1, "offer reused");
   query(".add-dialog").close();
+
+  // What a person meets is said in the page's words. What is wrong with a package is for its maker, as the shell says it.
+  const says = () => query(".add-dialog .error-line:not([hidden])")?.textContent;
+  const refused = (start, error) => {
+    offer = Promise.withResolvers();
+    offer.resolve(json({ error }, 400));
+    openAdd(options, start);
+  };
+  siteAway = true;
+  refused({ add: "http://example.invalid" }, "only https addresses (and http on this computer)");
+  await until(says, "a refused address went unseen");
+  check(says() === w("addError") + w("addBadAddress"), "wrong words for an address without an app: " + says());
+  check(query(".add-dialog .error-line").title === "only https addresses (and http on this computer)", "the shell's own reason is gone");
+  check(query("#add-address").value === "http://example.invalid", "a refused address has to be written again");
+  await until(() => query(".add-dialog").textContent.includes(w("addCatalogueOff") + w("addCatalogueAway")), "wrong words for a site that doesn't answer");
+  siteAway = false;
+  const chosen = async (text, error) => {
+    const file = new File([text], "chosen.webapp");
+    refused({ file }, error);
+    await browser(file.slice(0, 4).text()); // as the page reads it, before this
+    await until(says, "a refused file went unseen");
+  };
+  await chosen("a letter", "not a package");
+  check(says() === w("addError") + w("addNotApp"), "wrong words for a file that isn't an app: " + says());
+  await chosen("PK\x03\x04", "a package has its app.json at its root");
+  check(says() === w("addError") + "a package has its app.json at its root", "a package's maker isn't told what is wrong: " + says());
+  query(".add-dialog").close();
 }
 
 async function approvals() {
@@ -937,6 +984,20 @@ async function storage() {
   query('.storage-form input[value=""]').click();
   query(".storage-form").requestSubmit();
   check(body(storagePath, "PUT")?.folder === "", "explicit local-only choice lost");
+  // A folder that is gone, one it can't be kept in and one that is still being filled are told in the page's words.
+  const wrong = () => query(".storage-dialog[open] .error-line:not([hidden])");
+  kept = { at: "2026-01-02", error: "there's no folder at /current" };
+  await until(() => wrong(), "a folder that is gone went unseen");
+  check(wrong().textContent === w("storageFailed") + w("storageCheck") && wrong().title === kept.error, "wrong words for a folder that is gone: " + wrong().textContent);
+  query('.storage-form input[value="other"]').click();
+  query("#storage-path").value = "/gone";
+  query(".storage-form").requestSubmit();
+  await until(() => wrong()?.closest(".storage-form"), "a refused folder went unseen");
+  check(wrong().textContent === w("storageFailed") + w("storageCheck"), "wrong words for a refused folder: " + wrong().textContent);
+  query(".storage-kept-list li:last-child button").click();
+  await until(() => query(".restore-error"), "a refused restore went unseen");
+  check(query(".restore-error").textContent === w("storageError") + w("storageNotYet"), "wrong words for a folder that isn't filled: " + query(".restore-error").textContent);
+  kept = undefined;
   query(".storage-form").closest("dialog").close();
 }
 
@@ -1448,7 +1509,7 @@ async function dialogue(runtime) {
 async function welcome() {
   query("#welcome-keep").click();
   await until(() => query("#welcome").hidden, "name not saved");
-  check(!query("#welcome-error").closest("[hidden]") && query("#welcome-error").textContent.includes("icon failed"), "rename error hidden");
+  check(!query("#welcome-error").closest("[hidden]") && query("#welcome-error").textContent === w("renameIcon"), "wrong words for an icon that kept its name");
   check(query("#apps-how").textContent === w("makeFirst"), "the empty home doesn't say how to begin");
   query("#to-edit").click();
   query("#to-make").click();
@@ -1518,7 +1579,7 @@ async function viewsFromNew() {
   press("viewWrite");
   const fields = document.querySelectorAll("#view-make input");
   for (const [i, value] of ["Packing", markup, "Socks"].entries()) fields[i].value = value;
-  press("viewPreview");
+  press("preview");
   await until(() => query("#stage iframe.view-frame"), "the View did not open");
   const frame = query("#stage iframe.view-frame");
   check(frame.getAttribute("sandbox") === "" && !/<script|<img/.test(frame.srcdoc) && frame.srcdoc.includes("Socks"), "the View could run something");
@@ -1602,6 +1663,12 @@ async function settings() {
   renaming.resolve(json({ name: "First edit" }));
   await until(() => query("#home-title").textContent === "First edit", "name was not saved");
   check(input.value === "Next edit" && !query("#name-saved").textContent, "saved over a newer name");
+  renaming = Promise.withResolvers();
+  renaming.resolve(json({ error: "the name starts or ends with a dot" }, 422));
+  input.value = "Next.";
+  query("#name-form").requestSubmit();
+  await until(() => !query("#name-error").hidden, "a refused name went unseen");
+  check(query("#name-error").textContent === w("renameFailed") + w("nameBad"), "wrong words for a refused name: " + query("#name-error").textContent);
   location.hash = "";
   await until(() => !query("#home").hidden, "did not close settings");
 }
@@ -1620,11 +1687,13 @@ async function settingsPages() {
   const state = { apps, joined: true, on: true, connected: true, ai: true, direct: false };
   push({ ...state, on: false, devices: [device] });
   await open("settings", "overview");
-  await until(() => says(w("remoteTitle"))?.startsWith(w("connOff")), "devices that are off look on");
+  await until(() => shows("#overview-access") && says(w("remoteTitle"))?.startsWith(w("connOff")), "devices that are off look on");
   check(says(w("aiTitle")) === w("aiNeedsHub"), "AI chats are hidden without a reason");
+  line(w("remoteTitle")).focus();
   push({ ...state, devices: [device, { ...device, id: "y", label: "Guest", approved: false, connected: false }],
     assistants: [{ id: "c", label: "Chat", version: 1, approved: true }, { id: "n", label: "New chat", version: 1, asked: true }] });
   await until(() => says("Guest") === w("remoteEnterCode") && says("New chat") === w("aiEnterCode"), "requests missing from the first page");
+  check(document.activeElement === line(w("remoteTitle")), "a line lost the keyboard when its state changed");
   check(says(w("remoteTitle")) === [w("overviewOn"), w("overviewApproved", "1"), w("overviewLive", "Kitchen")].join(" · ") &&
     says(w("aiTitle")) === "Chat" && shows("#overview-waiting-block"), "wrong access on the first page");
   await until(() => says(w("connTitle")) === "demo" && says(w("overviewReach")) === w("overviewNone"), "wrong connectors on the first page");
@@ -1638,6 +1707,55 @@ async function settingsPages() {
   check(!query("#connectors .conn-app") && !query("#connectors").textContent.includes(w("connByApp")), "listed apps that use nothing");
   await open("settings", "overview");
   await until(() => !shows("#overview-waiting-block"), "an answered request stayed");
+  location.hash = "";
+  await until(() => !query("#home").hidden, "did not close settings");
+}
+
+/** The devices and AI chats are drawn anew each time something about them changes. What has the keyboard keeps it. */
+async function keptPlace() {
+  location.hash = "settings=devices";
+  await until(() => shows("#remote-devices"), "no devices");
+  const state = (revision, ids, more = []) => push({ apps, joined: true, on: true, connected: true, ai: true, direct: true, devices: [...more,
+    { id: "x", label: "Kitchen", revision, apps: ids, approved: true }],
+    assistants: [{ id: "kept", label: "Chat", version: revision, approved: true, manage: ids }] });
+  const kitchen = () => query("#remote-devices li:last-child"), change = () => kitchen().querySelector("button");
+  const drawn = async (...now) => {
+    const row = kitchen();
+    state(...now);
+    await until(() => !row.isConnected && kitchen().querySelector("button"), "the devices were not drawn anew");
+  };
+  const at = (el, why) => check(document.activeElement === el, why + ": " + document.activeElement?.outerHTML.slice(0, 200));
+  await drawn(1, ["a"]);
+  // A device's apps, changed and saved, with the news of it before the answer; then left as they were.
+  const phone = { id: "phone", label: "Phone", revision: 1, apps: ["a"], approved: true };
+  for (const [press, revision] of [[".primary", 2], [".button", 3]]) {
+    change().focus();
+    change().click();
+    check(query("#device-dialog").open, "a device's apps could not be changed");
+    await drawn(revision, ["b"], [phone]);
+    query("#device-dialog .dialog-actions " + press).click();
+    await until(() => !query("#device-dialog").open, "the dialog stayed open");
+    await browser(new Promise(requestAnimationFrame)); // which tells that it has closed
+    at(change(), "the keyboard left the device with its dialog");
+  }
+  // What a chat may do, turned on.
+  const chip = () => query("#remote-ai .conn-chip:nth-child(2)");
+  granting = Promise.withResolvers();
+  chip().focus();
+  check(chip().getAttribute("aria-pressed") === "true", "wrong apps for a chat");
+  chip().click();
+  chip().click();
+  at(chip(), "a choice lost the keyboard while it was saved");
+  check(requests.filter((r) => r.path === "/shell/remote/assistants/kept/apps").length === 1, "a second choice was sent before the first was saved");
+  await drawn(4, ["a"]);
+  granting.resolve(json({}));
+  await until(() => chip().getAttribute("aria-pressed") === "false" && !chip().ariaDisabled, "a choice wasn't shown as saved");
+  at(chip(), "a choice lost the keyboard once it was saved");
+  // A device forgotten elsewhere leaves the keyboard by the list.
+  change().focus();
+  push({ apps, joined: true, on: true, connected: true, ai: true, direct: true, devices: [], assistants: [] });
+  await until(() => query("#remote-devices .remote-none"), "a forgotten device stayed");
+  at(query("#remote-add"), "a forgotten device took the keyboard with it");
   location.hash = "";
   await until(() => !query("#home").hidden, "did not close settings");
 }
@@ -1876,8 +1994,8 @@ async function blankStarter() {
     !query(".app-editor .messages").textContent.includes("current") && query("#messages").textContent.includes("current"), "mixed chat histories");
   query('.editor-tab[id$="-files"]').click();
   const editor = query(".panel-files textarea");
-  await until(() => editor.value === "<body></body>", "no starter file");
-  const bodyText = "<h1>Hello</h1>" + " ".repeat(20000);
+  await until(() => editor.value === "<body>\n</body>\n", "no starter file");
+  const bodyText = "<h1>Hello</h1>\n" + " ".repeat(20000);
   editor.value = bodyText;
   editor.dispatchEvent(new Event("input"));
   query('.editor-tab[id$="-chat"]').click();
@@ -1887,7 +2005,8 @@ async function blankStarter() {
   await until(() => query(".panel-files [role=status]").textContent === w("fileConflict"), "stale save not reported");
   const sent = requests.find((r) => r.path === "/shell/apps/b/source");
   check(sent.headers["X-WebApps-Installation"] === "second" && sent.body.fingerprint === "starter" &&
-    sent.body.edits.files[0].text === bodyText && editor.value === bodyText, "stale save lost text or identity");
+    editor.value === bodyText, "stale save lost text or identity");
+  check(sent.body.edits.files[0].text === bodyText.replace("\n", "\r\n"), "a save changed how the file ends its lines");
   query('.editor-tab[id$="-chat"]').click();
   delete apps[1].starter;
   window.dispatchEvent(new Event("focus"));
@@ -1910,6 +2029,11 @@ async function creatorSplit() {
   query("button#to-creator").click();
   await until(() => location.hash === "#create" && query("#stage .creator-start"), "home did not open Creator");
   check(!query("#stage iframe") && document.activeElement === query(".creator-new"), "standalone Creator opened an app or lost focus");
+  const listed = query('.creator-edit[data-edit="b"]');
+  listed.focus();
+  window.dispatchEvent(new Event("focus"));
+  await until(() => !listed.isConnected, "Creator's list was not drawn anew");
+  check(document.activeElement === query('.creator-edit[data-edit="b"]'), "Creator's list lost the keyboard");
   // Even a single installation can run beside its own editor.
   const installed = apps;
   apps = [installed[1]];
@@ -1939,6 +2063,10 @@ async function creatorSplit() {
   await until(() => query("#stage .app-editor .editor-frame"), "Creator did not open the editor");
   check(panes() === ":make=b,b" && !query(".creator-start") && new URL(query(".editor-frame").src).searchParams.has("second") &&
     query("#stage .app-frame") === game && game.contentDocument === page, "editing replaced or reloaded the running app");
+  check(game.allow.includes("fullscreen") && query(".editor-frame").allow === game.allow, "the preview may do less than the app");
+  query('.editor-actions [aria-pressed]').click();
+  await until(() => !query(".editor-head .error-line").hidden, "a refused lock went unseen");
+  check(query(".editor-head .error-line").textContent === w("lockError") + w("makeBusy"), "wrong words while the app is worked on: " + query(".editor-head .error-line").textContent);
   apps = installed;
   location.hash = "";
   await until(() => !query("#home").hidden && query('#app-grid [data-app="a"]'), "apps not restored after Creator");
@@ -1957,8 +2085,8 @@ async function freshHome() {
     steps.push(query("#tour-title").textContent + ": " + query("#tour-text").textContent);
     next.click();
   }
-  check(steps.join("\n") === [w("addTitle") + ": " + w("addFirst"), w("tourEditTitle") + ": " + w("deleteHint"),
-    w("tourSettingsTitle") + ": " + w("tourSettingsMore")].join("\n"), "tour: " + steps.join("\n"));
+  check(steps.join("\n") === [w("addTitle") + ": " + w("addFirst"), w("edit") + ": " + w("deleteHint"),
+    w("settings") + ": " + w("tourSettingsMore")].join("\n"), "tour: " + steps.join("\n"));
   for (const hash of ["create", "chat"]) {
     location.hash = hash;
     await nextTask();
@@ -1990,13 +2118,17 @@ async function freshHome() {
   check(!query("#part-creator").checked && !query("#part-claude-code").checked && !query("#part-claude-code").disabled, "wrong switches");
   check(!query("#part-codex").disabled && query("#part-codex-about").textContent === w("partNoPath", "Codex"), "wrong words for an agent without a path");
   missing = true;
+  query("#part-codex").focus();
   query("#part-codex").click();
   await until(() => !query("#parts-error").hidden && !query("#part-codex").checked, "an agent that isn't here shows as on");
+  check(document.activeElement === query("#part-codex"), "a switch lost the keyboard when it was used");
   check(query("#parts-error").textContent === w("partNotFound", "Codex"), "wrong words for a program that wasn't found");
   missing = false;
-  query("#part-creator").click();
-  await until(() => query("#part-creator").checked && !query("#part-creator").disabled, "Creator stayed off");
+  let used = query("#part-creator");
+  used.click();
+  await until(() => !used.isConnected && query("#part-creator").checked, "Creator stayed off");
   check(JSON.stringify(requests.findLast((r) => r.path === "/shell/parts" && r.method === "PUT")?.body) === '{"creator":true}', "another part was changed");
+  await heldPress();
   apps = [app("a", "first")];
   await back("", "#to-creator");
   check(shows("#to-make") && !shows("#to-chat"), "Creator did not show by itself");
@@ -2010,13 +2142,14 @@ async function freshHome() {
   // The agent the person has. The other one isn't offered.
   await back("settings", "#part-claude-code");
   await until(() => !query("#part-claude-code").disabled, "agent unavailable");
-  refusing = "Claude Code is working";
+  refusing = "Claude Code is working. Let it finish or stop it first";
   query("#part-claude-code").click();
-  await until(() => !query("#parts-error").hidden, "a refusal went unseen");
-  check(query("#parts-error").textContent === refusing && !query("#part-claude-code").checked && !parts.agents.length, "a refused change shows as made");
+  await until(() => !query("#parts-error").hidden && !query("#part-claude-code").checked, "a refusal went unseen, or shows as made");
+  check(query("#parts-error").textContent === w("partWorking", "Claude Code") && !parts.agents.length, "wrong words for a refusal: " + query("#parts-error").textContent);
   refusing = "";
-  query("#part-claude-code").click();
-  await until(() => parts.agents.length && query("#part-claude-code").checked && !query("#part-claude-code").disabled, "agent stayed off");
+  used = query("#part-claude-code");
+  used.click();
+  await until(() => !used.isConnected && query("#part-claude-code").checked && parts.agents.length, "agent stayed off");
   check(query("#parts-error").hidden, "an old error stayed");
   await back("make=a", ".editor-tabs");
   check(shows("#" + tab("chat").id), "the conversation stayed hidden with an agent on");
@@ -2033,6 +2166,50 @@ async function freshHome() {
   query("#to-edit").click();
   check(query('[data-app="a"]').getAttribute("href") === "#app=a" && query("#delete-tile-a") && !query(".edit-mark") &&
     query("#mode-bar").textContent.includes(w("deleteHint")), "Edit offers a change without Creator");
+}
+
+/** Leaving a program's path by pressing a switch sends the path. The switch is still there when the press ends, and what it says is sent next. */
+async function heldPress() {
+  const read = () => requests.filter((r) => r.path === "/shell/runtimes").length;
+  const sent = () => requests.filter((r) => r.path === "/shell/parts" && r.method === "PUT").map((r) => JSON.stringify(r.body));
+  const path = query("#part-codex-program"), creator = query("#part-creator");
+  const press = (type) => creator.dispatchEvent(new PointerEvent(type, { bubbles: true }));
+  const reads = read(), sends = sent().length;
+  path.focus();
+  path.value = "/opt/codex";
+  press("pointerdown");
+  path.dispatchEvent(new Event("change"));
+  creator.focus();
+  await until(() => read() > reads, "the path was not saved");
+  await nextTask();
+  press("pointerup");
+  creator.click();
+  await until(() => query("#part-codex-program").value === "/opt/codex" && !query("#part-codex-program").isSameNode(path), "the saved path was not shown");
+  check(sent().slice(sends).join() === '{"paths":{"codex":"/opt/codex"}},{"creator":false}', "a press while a path was saved was lost: " + sent().slice(sends));
+  check(!query("#part-creator").checked && document.activeElement === query("#part-creator"), "the pressed switch lost its state or the keyboard");
+  // A path pasted from the menu of a right click: on a Mac nothing says that the button was let go.
+  const pasted = query("#part-codex-program");
+  pasted.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+  pasted.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2 }));
+  pasted.value = "/opt/pasted";
+  pasted.dispatchEvent(new Event("change"));
+  await until(() => !pasted.isConnected && query("#part-codex-program").value === "/opt/pasted", "a pasted path was not shown as saved");
+  // What is typed in a field stays when the list is read again, as when the window is shown again.
+  query("#part-codex-program").focus();
+  query("#part-codex-program").value = "/opt/co";
+  const again = read(), field = query("#part-codex-program");
+  window.dispatchEvent(new Event("focus"));
+  await until(() => read() > again && !field.isConnected, "the parts were not read again");
+  check(query("#part-codex-program").value === "/opt/co" && document.activeElement === query("#part-codex-program"), "a path being typed was lost");
+  query("#part-codex-program").dispatchEvent(new Event("change"));
+  await until(() => query("#part-codex-program").value === "/opt/co", "the path was not saved again");
+  const last = query("#part-creator");
+  last.click();
+  await until(() => !last.isConnected && query("#part-creator").checked, "Creator stayed off after the presses");
+  query("#part-codex-program").value = "codex";
+  query("#part-codex-program").dispatchEvent(new Event("change"));
+  await until(() => !query("#parts-error").hidden, "a refused path went unseen");
+  check(query("#parts-error").textContent === w("partBadPath"), "wrong words for a refused path: " + query("#parts-error").textContent);
 }
 
 async function noCreator() {
@@ -2117,6 +2294,11 @@ async function layoutOrReplacement() {
     query("#view-name").value = "Together";
     query("#view-save").click();
     await until(() => query(".view-tile + button"), "no removal beside saved layout");
+    const tile = query(".view-tile");
+    tile.focus();
+    window.dispatchEvent(new Event("focus"));
+    await until(() => !tile.isConnected, "the home was not drawn anew");
+    check(document.activeElement === query(".view-tile"), "a saved layout lost the keyboard");
     query(".view-tile + button").click();
     await until(() => !query(".view-tile") && !views.length, "could not remove layout");
     edit = true;
@@ -2143,6 +2325,8 @@ async function layoutOrReplacement() {
     await until(() => query(".app-editor .messages")?.textContent.includes("old message"), "editor not loaded");
     query('.editor-tab[id$="-history"]').click();
     await until(() => query(".version"), "no versions");
+    const named = [...document.querySelectorAll(".version-text strong")].map((el) => el.textContent).join("|");
+    check(named === ["latest", w("creator"), w("chat") + ": a chart", w("vAsWas"), "older"].join("|"), "a version has the shell's words: " + named);
     query(".version:last-child button").click();
     query('.editor-tab[id$="-history"]').click();
     query(".version:first-child button").click();
@@ -2162,6 +2346,55 @@ async function layoutOrReplacement() {
     window.dispatchEvent(new Event("focus"));
     await until(() => query(".editor-frame")?.src.includes("new-origin"), "frame retained previous origin");
   }
+}
+
+/** The page opened by an app's address before the list of apps can be read, and a later read that fails. */
+async function lateList() {
+  const poll = () => document.dispatchEvent(new Event("visibilitychange"));
+  await until(() => shows("#apps-error"), "a list that couldn't be read left the page empty");
+  check(shows("#home") && !shows("#apps-empty") && location.hash === "#app=a", "no apps claimed, or the address lost");
+  await until(() => requests.some((r) => r.path === "/shell/apps?status"), "the list was not asked for again");
+  await nextTask(); // that one failed too
+  listAway = false;
+  poll();
+  await loadedApp("the app did not open once the list could be read");
+  listAway = true;
+  location.hash = "";
+  await until(() => shows("#apps-error") && query('[data-app="a"]'), "a failed read went unseen, or took the apps with it");
+  listAway = false;
+  poll();
+  await until(() => !shows("#apps-error"), "the error stayed after the list was read");
+}
+
+/** The shell updated while this window is open: a window that loaded again by itself would end the test. */
+async function updatedShell() {
+  location.hash = "";
+  await until(() => shows("#home"), "home not restored");
+  const told = () => query("body > .new-version");
+  const lists = () => requests.filter((r) => r.path === "/shell/apps?status").length;
+  const answered = async () => {
+    const before = lists();
+    await until(() => {
+      document.dispatchEvent(new Event("visibilitychange")); // unheard while an answer is awaited
+      return lists() > before;
+    }, "the list was not asked for again");
+    for (let i = 0; i < 5; i++) await nextTask();
+  };
+  pageBuild = "first";
+  await answered();
+  check(!told(), "an update told of before there was one");
+  pageBuild = "second";
+  await answered();
+  check(told()?.textContent.includes(w("shellUpdated")), "a window left open over an update said nothing of it");
+  const [again, later] = told().querySelectorAll("button");
+  check(again.textContent === w("reload"), "no way to load the window again");
+  later.click();
+  await answered();
+  check(!told(), "Not now did not last");
+  pageBuild = "third";
+  await answered();
+  check(document.querySelectorAll("body > .new-version").length === 1, "the next update went unsaid");
+  told().querySelectorAll("button")[1].click();
 }
 
 async function pairedWindow() {
@@ -2241,10 +2474,20 @@ async function installedWindow() {
   edge.click();
   location.hash = "";
   await until(() => !query("#home").hidden && !menu.open, "navigation menu stranded");
+  query("#to-edit").click();
+  // As wide as on the narrowest phone: Chrome's window stops at 500 px.
+  query("#app-grid").style.width = "284px";
+  const word = document.createRange();
+  check([...document.querySelectorAll(".edit-mark")].every((mark) => {
+    word.selectNodeContents(mark.lastChild);
+    return word.getClientRects().length === 1;
+  }), "a word under an app was broken in two");
 }
 
 async function exercise() {
   check(lang === (locale === "nn" ? "nb" : locale), "wrong language");
+  check(timeEl(new Date(Date.now() - 125000).toISOString()).textContent === new Intl.RelativeTimeFormat(lang).format(-2, "minute"),
+    "a time told in another language than the page's");
   if (role === "display" || role === "steer" || role === "mobile") {
     const { exerciseSteering } = await import("/steer-fixture.js");
     await exerciseSteering(role === "steer", { query, check, until });
@@ -2274,7 +2517,9 @@ async function exercise() {
   if (role === "work") {
     for (const a of apps) a.url = `http://${a.id}.localhost:${location.port}/work-app`;
   }
+  if (listAway) location.hash = "app=a";
   await import("/shell/js/shell.js");
+  if (listAway) await lateList();
   if (role === "offline") {
     await until(() => !query("#no-token").hidden, "used stored credentials without identifying the profile");
     check(requests.length === 1 && !channels.length, "replayed a session during a connection failure");
@@ -2360,7 +2605,9 @@ async function exercise() {
     await viewsFromNew();
     await settings();
     await settingsPages();
+    await keptPlace();
   }
+  await updatedShell();
   await menus();
   await resize();
   await layoutOrReplacement();

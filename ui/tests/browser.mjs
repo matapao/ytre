@@ -57,6 +57,33 @@ test("a malformed error object never exposes unrelated response fields", async (
   await assert.rejects(api("/local"), { message: "Try again" });
 });
 
+test("no contact is told in the page's words, whatever the browser or a gateway says of it", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Failed to fetch"); });
+  const refused = (err) => err.message === w("noContact") && !err.message.includes("fetch");
+  await assert.rejects(api("/local"), (err) => refused(err) && errorStatus(err) === 0);
+  await assert.rejects(stream("/local", { onEvent() {} }), refused);
+  fetch.mock.mockImplementation(async () => new Response(new ReadableStream({
+    start(c) { c.enqueue(new TextEncoder().encode("data: 1\n\n")); },
+    pull() { throw new TypeError("network error"); },
+  })));
+  const heard = [];
+  await assert.rejects(stream("/local", { onEvent: ({ data }) => heard.push(data) }), refused, "a stream that broke while it was read");
+  assert.deepEqual(heard, [1]);
+  const page = (status, statusText, body, type) => () => new Response(body, { status, statusText, headers: { "Content-Type": type } });
+  for (const answer of [page(503, "Service Unavailable", "Service Unavailable\n", "text/plain; charset=utf-8"),
+    page(502, "Bad Gateway", "<html><h1>Bad gateway</h1></html>", "text/html"), page(504, "Gateway Timeout", "", "text/plain")]) {
+    fetch.mock.mockImplementation(answer);
+    await assert.rejects(api("/local"), (err) => refused(err) && errorStatus(err) >= 502);
+  }
+  fetch.mock.mockImplementation(page(404, "Not Found", "<html>nothing here</html>", "text/html"));
+  await assert.rejects(api("/local"), { message: "404 Not Found" });
+  // What the shell says is its own, and a call that was given up is not one that failed.
+  fetch.mock.mockImplementation(async () => Response.json({ error: "no driver is on" }, { status: 503 }));
+  await assert.rejects(api("/local"), { message: "no driver is on" });
+  fetch.mock.mockImplementation(async (_path, { signal }) => { throw signal.reason; });
+  await assert.rejects(api("/local", { signal: AbortSignal.abort() }), { name: "AbortError" });
+});
+
 class Socket {
   static all = [];
   constructor() {

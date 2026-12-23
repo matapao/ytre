@@ -21,6 +21,8 @@ export const MAX_PANES = 4;
 /** The least share of the stage a pane keeps, in percent. */
 export const MIN_SHARE = 10;
 const validID = (id) => id !== "shell" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(id);
+/** How many fields an address has. Older browsers have no size for them. */
+const count = (params) => [...params].length;
 /** A room invitation names a page in one installation. The app must also
  * be available to the paired device. Check its exact origin at launch. */
 export function roomPage(hash) {
@@ -43,7 +45,7 @@ export function roomPage(hash) {
         return;
     params.delete("webapps.open");
     const fragment = params.get("webapps.fragment");
-    if (fragment && params.size === 1) {
+    if (fragment && count(params) === 1) {
         const fields = new URLSearchParams(fragment);
         if (fields.has("token") || fields.has("launch") || fields.has("webapps.room"))
             return;
@@ -69,7 +71,7 @@ export function viewOf(hash) {
     if (fragment.length > 1006 || /^[?&]|&&|&$/.test(fragment))
         return home;
     const params = new URLSearchParams(fragment);
-    if (params.size === 1) {
+    if (count(params) === 1) {
         if (params.get("create") === "")
             return { kind: "panes", layout: "cols", panes: [CREATOR], sizes: [100] };
         const doc = viewKey(params.get("view") ?? "");
@@ -86,7 +88,7 @@ export function viewOf(hash) {
     // Creator is local to this tab. Other panes match saved views (views.go).
     const layout = params.get("split");
     const raw = params.get("s");
-    if (!isLayout(layout) || !params.has("p") || params.size !== (raw === null ? 2 : 3))
+    if (!isLayout(layout) || !params.has("p") || count(params) !== (raw === null ? 2 : 3))
         return home;
     const panes = (params.get("p") ?? "").split(",");
     if (panes.length < 2 || panes.length > MAX_PANES || new Set(panes).size !== panes.length ||

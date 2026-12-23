@@ -824,7 +824,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   color: var(--text);
 }
 
-/* Over an app the person has used: its code changed, and they choose when it loads again. */
+/* What is shown has a newer version, an app the person has used or the page itself: they choose when it loads. */
 .new-version {
   position: absolute;
   z-index: 1;
@@ -1877,10 +1877,6 @@ body.resizing .app-frame {
   margin: 8px 20px 0;
   font-size: 13px;
   color: var(--muted);
-}
-
-.runtime-pick[hidden] {
-  display: none;
 }
 
 .runtime-pick button {
@@ -4389,10 +4385,6 @@ body.resizing .editor-frame { pointer-events: none; }
   background: var(--bg);
 }
 
-.kept-app[hidden] {
-  display: none;
-}
-
 .kept-app > header {
   display: flex;
   align-items: center;
@@ -4951,6 +4943,15 @@ body.setup-page {
     font-size: 12px;
   }
 
+  /* The word alone: beside its icon it would be broken in two. */
+  .edit-mark {
+    padding-inline: 5px;
+  }
+
+  .edit-mark .icon {
+    display: none;
+  }
+
   body:not(.public) .home .bar-nav {
     gap: 2px;
   }
@@ -5285,7 +5286,6 @@ body.setup-page {
 /* In its flow: what scrolls would cut off a menu laid over it. */
 .conv-held .menu[open] { flex-basis: 100%; }
 .conv-held .menu-list { position: static; width: auto; margin-top: 6px; box-shadow: none; }
-.conv-held[hidden] { display: none; }
 
 /* The sources to pick from in New, and one to add (sources.ts). */
 .source-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -5329,7 +5329,6 @@ body.setup-page {
 .setup-form fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .setup-form legend { padding: 0 6px; font-weight: 600; }
 .setup-field { display: grid; gap: 6px; }
-.setup-field[hidden] { display: none; }
 .setup-field :is(input, select) { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
 .setup-networks { display: grid; }
 .setup-network { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 6px 4px; cursor: pointer; overflow-wrap: anywhere; }

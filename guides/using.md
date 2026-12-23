@@ -30,7 +30,8 @@ To remove ytre, drag it to the Trash on a Mac, uninstall it in the settings of W
   Check the source and network access before installing. Choose **Keep both** to preserve an existing
   app when the new one comes from another source. Replacing it clears its data, history and grants.
 - **Side by side** opens two to four apps. **Save together** keeps the layout as one tile.
-  **Back** follows the current history. **All web apps** returns home. On small screens, tap the edge handle.
+  **Back** follows the current history. **All web apps** returns home. In an installed window on a small screen, and
+  in a tab in full screen, both are behind the handle at the left edge.
 - **Creator** edits HTML, CSS and JavaScript. Save to preview and restore earlier versions in **History**.
   Use **Edit** to copy, lock or share an app. **Delete web app** permanently removes its data and history.
 - **Assistant** can arrange the screen. In a split, choose one pane to use that app’s registered
@@ -66,9 +67,9 @@ an app starts goes to the first one that is on and has its program, in the order
 an app can delegate a task.
 
 Codex can also work in its maker's cloud, on the account Codex is signed in to. Turn on **Codex Cloud**; the Codex
-program on the computer starts it, from version 0.175. To use your apps and files it needs an AI chat from the same account, connected under
-**Other devices** with **Take part in ytre's turns** on. The computer has to be on, as the conversation, the apps and
-their data stay there. What a turn is given is read in that cloud.
+program on the computer starts it, and you are told if it is too old. To use your apps and files it needs an AI chat from the same account, connected under
+**Other devices** with **Take part in ytre's tasks** on. The computer has to be on, as the conversation, the apps and
+their data stay there. What a task is given is read in that cloud.
 
 Claude Code can do the same. At claude.ai/code/routines, save a task with ytre's connector and no other, with a text such
 as: "ytre starts this task for a conversation. The messages come next. Until the first one, answer only: ready." Turn its
@@ -129,14 +130,16 @@ turn on.
 | --- | --- |
 | Source you added | Assistant and Creator read the address and those under it without asking, as many times as they need. Each read is logged. A question sent to it waits for approval, which you can give for good. |
 | Any other address, for Assistant and Creator | Your agent runtime’s own web access and permissions apply. |
-| Connector you share with an app | The outbox holds each request for approval unless a rule covers it. The inbox checks the reply and holds it when review is needed. |
+| Connector you share with an app | The outbox holds each request for approval. The inbox checks the reply and holds it when review is needed. |
 | Connector of the app’s own | The app can send without asking. The same rules and checks of replies apply. |
 | Page network access | Review the method and host before saving or installing. Calls to an approved URL bypass the outbox. |
 | External chat over MCP | Choose which apps the chat can edit. Permission to create apps is separate. The editing tools expose code and history. Changed code runs with the app’s existing access. |
 
 An app’s rules apply only to its own tools. The owner controls access to shared connectors.
+**Always allow** keeps your answer as a rule, in `rules.json` in the data folder. The interface doesn't list rules or
+take one back. An app's own rules go when you delete the app.
 A call on a shared connector waits under **Waiting for you** on the computer. The app’s page can stop it, never approve it.
-Stopping a turn cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
+Stopping a task cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
 and how the call ended. It leaves out what a call carried.
 Sharing a connector separates requests and approvals by installation. The service still sees the
 same account. Use separate accounts to keep records apart at that service.
@@ -144,7 +147,9 @@ Enter keys in **Settings**. Sign in to a service on the computer ytre runs on, n
 sends you back to that computer.
 Keep the local data folder and backups private. They contain credentials.
 Only install code you trust. Browser restrictions leave some ways to send data, including navigation
-and WebRTC.
+and WebRTC. Once you have clicked in an app, most browsers also let its page fill the screen, open windows, or
+replace the whole window with a page that looks like ytre. Such a page has none of your access and can approve
+nothing, but it gets what you type in it.
 
 ## Connect another device
 

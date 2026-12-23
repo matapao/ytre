@@ -26,6 +26,10 @@ export interface App extends AppIdentity {
  *  a tab of its own. */
 export const APP_ALLOW = "fullscreen; gamepad; autoplay; screen-wake-lock; clipboard-write; web-share";
 
+/** The frame an app's page shows in, wherever that is. */
+export const appFrame = (title: string, attrs: { class?: string; src?: string; hidden?: boolean; dataset?: Record<string, string> } = {}): HTMLIFrameElement =>
+  h("iframe", { class: "app-frame", title, allow: APP_ALLOW, ...attrs });
+
 interface AppStatus {
   waiting?: number;
   working?: number;
