@@ -147,15 +147,18 @@ type Device struct {
 	GuestView  string `json:"guestView,omitempty"`
 	GuestTitle string `json:"guestTitle,omitempty"`
 	// Keys: the hash of its secret at each address it has (its home's,
-	// deviceHome, and each app's it opened); the secrets are the device's alone.
-	Keys      map[string]string `json:"keys,omitempty"`
-	Added     time.Time         `json:"added"`
-	Seen      time.Time         `json:"seen,omitzero"`
-	savedSeen time.Time         // last value successfully written to state.json
-	renewed   time.Time         // when a managing device was last given its cookie again
-	Approved  bool              `json:"approved"`
-	Direct    bool              `json:"direct,omitempty"`    // paired directly, not through the relay, and reaches it that way alone
-	Live      bool              `json:"connected,omitempty"` // connected now: the person's view only, never kept
+	// deviceHome, and each app's it opened), and those of its home on its home
+	// screen (homescreen.go); the secrets are the device's alone.
+	Keys      map[string]string    `json:"keys,omitempty"`
+	Added     time.Time            `json:"added"`
+	Seen      time.Time            `json:"seen,omitzero"`
+	savedSeen time.Time            // last value successfully written to state.json
+	from      string               // on a snapshot: where the key it was read by is from (homescreen.go)
+	renewed   map[string]time.Time // when a managing device was last given its cookie again, by where its key is from
+	Approved  bool                 `json:"approved"`
+	Direct    bool                 `json:"direct,omitempty"`     // paired directly, not through the relay, and reaches it that way alone
+	Live      bool                 `json:"connected,omitempty"`  // connected now: the person's view only, never kept
+	OnScreen  bool                 `json:"homeScreen,omitempty"` // its home is on its home screen too: the person's view only
 	// App and Hash: a device of one app, as one was before devices reached
 	// the computer: read as one that reaches that app, never written.
 	App  string `json:"app,omitempty"`
@@ -215,7 +218,8 @@ type pairCode struct {
 // entryTokenLife, at the app's own address, as the URL parameter pass.
 type entryToken struct {
 	device, app string
-	keep        bool // to the page that keeps the app's files, not to the app
+	from        string // where the key it was asked with is from (homescreen.go)
+	keep        bool   // to the page that keeps the app's files, not to the app
 	until       time.Time
 }
 
@@ -698,7 +702,7 @@ func (rm *remote) forgetApp(id string) error {
 		for _, list := range []*[]string{&d.Apps, &d.Serve, &d.Keep} {
 			*list = slices.DeleteFunc(*list, func(app string) bool { return app == id })
 		}
-		delete(d.Keys, id)
+		d.dropKeys(func(app string) bool { return app == id })
 	}
 	for _, a := range rm.assistants {
 		a.Manage = slices.DeleteFunc(a.Manage, func(app string) bool { return app == id })
@@ -1050,7 +1054,15 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 		if via.canKeep() && r.Method == http.MethodGet {
 			script = dropScript
 		}
-		devicePage(w, http.StatusUnauthorized, words.scan, "", script)
+		form := ""
+		if via.proof == "" {
+			if code := pairingCode(r.URL.Query().Get(web.Start)); len(code) == startLen && r.URL.Path == "/" {
+				http.Redirect(w, r, web.Pair+"?code="+code, http.StatusSeeOther) // from its home screen
+				return
+			}
+			form = pairForm(words, "") // a page on a home screen can't be opened with a camera
+		}
+		devicePage(w, http.StatusUnauthorized, words.scan, form, script)
 		return
 	case !d.Approved:
 		devicePage(w, http.StatusForbidden, rm.fill(words.waiting, d.Label),
@@ -1146,7 +1158,7 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 			}
 		}
 		p := randID() + randID()
-		rm.entryTokens[p] = entryToken{device: d.ID, app: app, keep: r.URL.RawQuery == "keep" && via.canKeep() && d.keeps(app),
+		rm.entryTokens[p] = entryToken{device: d.ID, app: app, from: d.from, keep: r.URL.RawQuery == "keep" && via.canKeep() && d.keeps(app),
 			until: now.Add(entryTokenLife)}
 		if via.proof != "" {
 			target = rm.wrapped.fragment(rm.conn, url.Values{"p": {p}, "o": {via.origin}, "b": {hashOf(d.ID + "\x00" + origin)}})
@@ -1229,7 +1241,7 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 	}
 	secret := randID() + randID()
 	old := maps.Clone(d.Keys)
-	d.Keys[app] = hashOf(secret)
+	d.Keys[ps.from+app] = hashOf(secret)
 	id := d.ID
 	err := rm.saveLocked()
 	if err != nil {
@@ -1506,10 +1518,13 @@ func (rm *remote) deviceOf(r *http.Request, key string, via deviceRoute) *Device
 	if d == nil || d.Direct != via.direct || gone(d) || (d.GuestView != "" && !via.secure()) || (key != deviceHome && !d.reaches(key)) {
 		return nil
 	}
-	if want := d.Keys[key]; want == "" || subtle.ConstantTimeCompare([]byte(hash), []byte(want)) != 1 {
+	from, ok := d.keyed(key, hash)
+	if !ok {
 		return nil
 	}
-	return d.snapshot()
+	cp := d.snapshot()
+	cp.from = from
+	return cp
 }
 
 func (rm *remote) saw(d *Device) {
@@ -1523,6 +1538,10 @@ func (rm *remote) saw(d *Device) {
 	// Kept on disk the first time, and hourly: not on every request.
 	save := kept.savedSeen.IsZero() || now.Sub(kept.savedSeen) >= time.Hour
 	kept.Seen = now
+	if d.from == homeScreenNew {
+		kept.arrived()
+		d.from, save = homeScreen, true
+	}
 	if save {
 		if err := rm.saveLocked(); err != nil {
 			slog.Warn("remote devices", "err", err)
@@ -1543,6 +1562,10 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		rm.mu.Lock()
 		live := rm.code.accepts(code, via)
 		ready, label := live && rm.code.Approved, rm.code.Label
+		starts := rm.startsLocked(code, via)
+		if starts != nil {
+			ready, label = true, starts.Label
+		}
 		rm.mu.Unlock()
 		if d := rm.deviceOf(r, deviceHome, via); !live && d != nil && d.Approved {
 			// Paired already, as a device with no one at it that opens its
@@ -1576,7 +1599,11 @@ func (rm *remote) pair(w http.ResponseWriter, r *http.Request, via deviceRoute) 
 		}
 		id, secret, err := rm.redeem(code, label, via)
 		if err != nil {
-			devicePage(w, http.StatusForbidden, words.badCode, "", "")
+			form := ""
+			if via.proof == "" {
+				form = pairForm(words, "")
+			}
+			devicePage(w, http.StatusForbidden, words.badCode, form, "")
 			return
 		}
 		via.issueCookie(w, deviceHome, id, secret)
@@ -1614,8 +1641,14 @@ func (rm *remote) newCode(sc scope) pairCode {
 func freshCode() string {
 	b := make([]byte, codeLen)
 	_, _ = rand.Read(b)
+	return codeOf(b)
+}
+
+// codeOf is random as a code: a letter for each byte.
+func codeOf(random []byte) string {
+	b := make([]byte, len(random))
 	for i := range b {
-		b[i] = codeLetters[int(b[i])%len(codeLetters)]
+		b[i] = codeLetters[int(random[i])%len(codeLetters)]
 	}
 	return string(b)
 }
@@ -1630,15 +1663,15 @@ func (pc pairCode) accepts(code string, via deviceRoute) bool {
 		subtle.ConstantTimeCompare([]byte(code), []byte(want)) == 1
 }
 
-// pairingCode is s as a one-time code, made of the code's own letters, or ""
+// pairingCode is s as a one-time code, or that of a home screen, made of the code's own letters, or ""
 // if it isn't one. Built from codeLetters rather than returning s, so gosec's
 // taint check (G705) sees nothing of the request reach the page.
 func pairingCode(s string) string {
 	s = strings.ToUpper(strings.TrimSpace(s))
-	if len(s) != codeLen {
+	if len(s) != codeLen && len(s) != startLen {
 		return ""
 	}
-	b := make([]byte, 0, codeLen)
+	b := make([]byte, 0, startLen)
 	for i := range len(s) {
 		at := strings.IndexByte(codeLetters, s[i])
 		if at < 0 {
@@ -1672,23 +1705,41 @@ func readyForm(words deviceWords, code string) string {
 // pairForm is the form a device pairs with: its name, as the person gives it,
 // and the code.
 func pairForm(words deviceWords, code string) string {
+	if len(code) != codeLen {
+		code = "" // of a home screen, and used
+	}
 	return `<form method="post" action="` + web.Pair + `">` +
 		`<label>` + words.label + ` <input name="name" maxlength="40" autocomplete="off" required></label>` +
 		`<label>` + words.codeLabel + ` <input name="code" class="code" autocomplete="one-time-code" autocapitalize="characters" maxlength="8" value="` + html.EscapeString(code) + `"></label>` +
 		`<button>` + words.pairButton + `</button></form>`
 }
 
-// redeem uses the code: a new device by the name the person gave it,
+// redeem uses the code. One a home screen starts with gives that device keys
+// there. Any other gives a new device by the name the person gave it,
 // reaching what the code said, waiting unless the person approved it as they
 // made the code, and its secret at its home. Nothing the browser says of
 // itself is kept.
 func (rm *remote) redeem(code, label string, via deviceRoute) (id, secret string, err error) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	pc := rm.code
-	if via.direct && (!rm.direct || rm.directTLS != via.secure()) || !pc.accepts(code, via) ||
+	pc, starts := rm.code, rm.startsLocked(code, via)
+	if via.direct && (!rm.direct || rm.directTLS != via.secure()) || starts == nil && !pc.accepts(code, via) ||
 		via.proof != "" && rm.homeProofLocked(via.proof) != nil {
 		return "", "", errors.New("no such code")
+	}
+	id, secret = randID(), randID()+randID()
+	credential := hashOf(secret)
+	if via.proof != "" {
+		credential = via.proof
+	}
+	if starts != nil {
+		old := maps.Clone(starts.Keys)
+		starts.Keys[homeScreenNew+deviceHome] = credential
+		if err := rm.saveLocked(); err != nil {
+			starts.Keys = old
+			return "", "", err
+		}
+		return starts.ID, secret, nil
 	}
 	if pc.GuestView != "" {
 		if _, err := rm.s.webViewByID(pc.GuestView); err != nil {
@@ -1696,11 +1747,6 @@ func (rm *remote) redeem(code, label string, via deviceRoute) (id, secret string
 		}
 	}
 	rm.code = pairCode{}
-	id, secret = randID(), randID()+randID()
-	credential := hashOf(secret)
-	if via.proof != "" {
-		credential = via.proof
-	}
 	if pc.Approved {
 		label = pc.Label // the person named it as they approved it
 	}
@@ -1746,6 +1792,7 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 		}
 		cp := d.snapshot()
 		cp.Live = on[d.ID]
+		cp.OnScreen = d.Keys[homeScreen+deviceHome] != ""
 		devices = append(devices, cp)
 	}
 	sort.Slice(devices, func(i, j int) bool { return devices[i].Added.Before(devices[j].Added) })
@@ -2143,11 +2190,7 @@ func (s *shell) remoteRoutes(mux *http.ServeMux) {
 				return errors.New("a device that manages this computer reaches every app")
 			}
 			d.All, d.Apps, d.Edit, d.Serve, d.Keep = sc.All, sc.Apps, sc.Edit, sc.Serve, sc.Keep
-			for app := range d.Keys {
-				if app != deviceHome && !d.reaches(app) {
-					delete(d.Keys, app)
-				}
-			}
+			d.dropKeys(func(app string) bool { return !d.reaches(app) })
 			rm.closeLocked(func(o *Device) bool { return o.ID == d.ID })
 			return nil
 		}
@@ -2300,10 +2343,11 @@ func pageWords(r *http.Request) deviceWords {
 }
 
 // The device's pages' scripts, at most one a page: waitScript asks again
-// the moment the person decides (web.Wait); submitScript sends the page's
+// the moment the person decides (web.Wait), at the home's own address, which
+// is what a home screen would open; submitScript sends the page's
 // form once it is read.
 const (
-	waitScript   = `new EventSource("` + web.Wait + `").onmessage = () => location.reload();`
+	waitScript   = `history.replaceState(null, "", "/"); new EventSource("` + web.Wait + `").onmessage = () => location.reload();`
 	submitScript = `addEventListener("DOMContentLoaded", () => document.forms[0].submit());`
 )
 

@@ -786,7 +786,7 @@ func TestManagingWhileUsed(t *testing.T) {
 	}
 	for _, app := range []string{"", "demo"} { // the home, or an app alone
 		rm.mu.Lock()
-		rm.devices["used"].renewed = time.Now().Add(-day)
+		rm.devices["used"].renewed[""] = time.Now().Add(-day)
 		rm.mu.Unlock()
 		if !renewed(app) {
 			t.Fatalf("its cookie isn't renewed the next day, by %q", app)

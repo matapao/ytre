@@ -23,6 +23,7 @@ const (
 	Channel          = "/.webapps/channel" // a paired browser's channel through the hub
 	Worker           = "/.webapps/worker"  // which worker the page host installs, by its digest
 	Pair             = "/.webapps/pair"
+	Start            = "start"            // the home's query with the code it starts with from a home screen
 	Wait             = "/.webapps/wait"   // a waiting device hears here the moment it is decided
 	Open             = "/.webapps/open/"  // + an app: its home gives a device a pass to it
 	Icon             = "/.webapps/icon/"  // + an app: its icon, on its home

@@ -88,11 +88,22 @@ const link = { n: "c".repeat(34) + ".gateway.example.test", k: "A".repeat(87), h
   const device = open(home), other = open(home)
   const code = { ...link, c: "ABCDEFGH" }
   device.answer = ({ path, body }) => ({ status: path !== "/.webapps/pair" ? 404 : new URLSearchParams(body).get("name") ? 303 : 400, headers: { location: "/" } })
-  assert.equal(await device.ask({ link: code, label: "" }), false)
+  assert.equal(await device.ask({ link: code, label: "" }), "name")
   assert.equal(await device.ask({ link: code, label: "Phone" }), true)
   assert.deepEqual(device.sent.map(r => r.body), ["name=&code=ABCDEFGH", "name=Phone&code=ABCDEFGH"])
   device.answer = other.answer = () => ({ status: 403 })
-  assert.deepEqual([await device.ask({ link: code, label: "" }), await other.ask({ link: code, label: "" })], [true, false])
+  assert.deepEqual([await device.ask({ link: code, label: "" }), await other.ask({ link: code, label: "" })], [true, "used"])
+  assert.equal(device.sent.length, 2) // it knows its own code, and doesn't ask with it again
+  assert.equal(await device.ask({ link: { ...link, c: "ABCDEFGJ" }, label: "" }), true) // another used one: its home says the rest
+  other.answer = () => { throw new TypeError("no network") }
+  assert.equal(await other.ask({ link: code, label: "" }), "away")
   other.answer = () => ({ status: 303, headers: { location: "/" } })
-  assert.equal(await other.ask({ link: code, label: "" }), true)
+  for (const c of ["ABCDEFGHJ", "abcdefgh"]) assert.equal(await other.ask({ link: { ...link, c }, label: "" }), false)
+  assert.equal(await other.ask({ link: { ...link, c: "ABCDEFGH".repeat(4).slice(0, 26) }, label: "" }), true) // a home screen's
+
+  // A device the shell doesn't know, once its earlier key is no use either, is sent to connect again.
+  const visit = () => other.fetch({ url: home + "/.webapps/home", method: "GET", mode: "navigate", headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) })
+  other.answer = () => ({ status: 401 })
+  const answer = await visit()
+  assert.deepEqual([answer.status, answer.headers.get("location")], [303, home + "/#connect"])
 }

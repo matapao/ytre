@@ -1,0 +1,6 @@
+{
+  "//": "The QR code reader, for the page a phone meets first: the Go package that carries the page embeds its own files only.",
+  "extends": "./tsconfig.rooms.json",
+  "compilerOptions": { "outDir": "../internal/pagehost" },
+  "include": ["scan.ts", "qr.ts"]
+}

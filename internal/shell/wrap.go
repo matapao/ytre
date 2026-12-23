@@ -108,7 +108,7 @@ func (rm *remote) bindAppLocked(proof string, grant entryToken) bool {
 		rm.wrapped.apps = make(map[string]entryToken)
 	}
 	for k, v := range rm.wrapped.apps {
-		if !now.Before(v.until) || v.device == grant.device && v.app == grant.app {
+		if !now.Before(v.until) || v.device == grant.device && v.app == grant.app && v.from == grant.from {
 			delete(rm.wrapped.apps, k)
 		}
 	}
@@ -117,10 +117,16 @@ func (rm *remote) bindAppLocked(proof string, grant entryToken) bool {
 	return true
 }
 
+// homeProofLocked is a snapshot of the device whose Home key proof is.
 func (rm *remote) homeProofLocked(proof string) *Device {
 	for _, d := range rm.devices {
-		if !d.Direct && !gone(d) && d.Keys[deviceHome] == proof {
-			return d
+		if d.Direct || gone(d) {
+			continue
+		}
+		if from, ok := d.keyed(deviceHome, proof); ok {
+			cp := d.snapshot()
+			cp.from = from
+			return cp
 		}
 	}
 	return nil
@@ -132,19 +138,14 @@ func (rm *remote) wrappedDevice(key string, via deviceRoute) *Device {
 	if via.proof == "" || rm.off || rm.conf.Wrap == "" || via.origin != "https://"+rm.names[key] {
 		return nil
 	}
-	var d *Device
 	if key == deviceHome {
-		d = rm.homeProofLocked(via.proof)
-		if d == nil {
-			return nil
-		}
-	} else {
-		p, ok := rm.wrapped.apps[via.proof]
-		d = rm.devices[p.device]
-		if !ok || p.app != key || !time.Now().Before(p.until) || d == nil || d.Direct ||
-			gone(d) || !d.Approved || !d.reaches(key) {
-			return nil
-		}
+		return rm.homeProofLocked(via.proof)
+	}
+	p, ok := rm.wrapped.apps[via.proof]
+	d := rm.devices[p.device]
+	if !ok || p.app != key || !time.Now().Before(p.until) || d == nil || d.Direct ||
+		gone(d) || !d.Approved || !d.reaches(key) {
+		return nil
 	}
 	return d.snapshot()
 }

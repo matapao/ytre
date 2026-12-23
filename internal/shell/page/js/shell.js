@@ -1011,9 +1011,16 @@ async function loadApps() {
     route();
 }
 // ----------------------------------------------------------------- start ---
+/** The manifest the page is added to a home screen or installed with. Apple's browsers give what is added a storage of its
+ *  own, where the device isn't known, so there it starts with a code that lets it in (homescreen.go). Every other browser
+ *  shares its own, and is never given one. A browser reads the first manifest of a page alone, so index.html links none. */
+function linkManifest(device) {
+    const own = device && !standalone && navigator.vendor.startsWith("Apple");
+    document.head.append(h("link", { rel: "manifest", crossorigin: "use-credentials", href: "/shell/manifest.json" + (own ? "?start" : "") }));
+}
 async function start() {
     document.documentElement.lang = lang;
-    if (location.pathname === "/.webapps/home" && wrappedHome()) {
+    if (location.pathname === "/.webapps/home" && wrappedHome() || new URLSearchParams(location.search).has("start")) {
         history.replaceState(history.state, "", "/" + location.hash);
     }
     onUnauthorised(() => {
@@ -1023,6 +1030,7 @@ async function start() {
     });
     // A device at its home is given its token there, by its page alone.
     const current = await deviceSeat();
+    linkManifest(!!current);
     if (current === undefined) {
         showNoToken();
         return;

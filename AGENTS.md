@@ -25,7 +25,7 @@ golangci-lint run                  # v2
 go test -race -shuffle=on -count=1 ./...
 go mod tidy -diff
 pnpm install --frozen-lockfile --ignore-scripts && pnpm run check && pnpm run build && pnpm test
-git diff --exit-code -- internal/shell/page/js internal/channel/mlkem.js
+git diff --exit-code -- internal/shell/page/js internal/channel/mlkem.js internal/pagehost/{qr,scan}.js
 ```
 
 - Tests use only 127.0.0.1, temporary data and fixtures they create. Never call a model or sleep to wait for a result.
@@ -46,8 +46,8 @@ go build -o "$work/ytre" .
 
 ## While you work
 
-- Edit TypeScript in `ui/`, then rebuild and commit `internal/shell/page/js/` and `internal/channel/mlkem.js`. Never edit
-  generated files by hand, `notices.txt` among them.
+- Edit TypeScript in `ui/`, then rebuild and commit `internal/shell/page/js/`, `internal/channel/mlkem.js` and
+  `internal/pagehost/{qr,scan}.js`. Never edit generated files by hand, `notices.txt` among them.
 - Every word of the interface is in `ui/words.ts`, plain, in English and Bokmål. A page the server writes itself, such as
   pairing, has its own beside its code, in both. The shell's refusals are in English: for one that a person meets in
   ordinary use, give the request the page's words (`told` in `ui/api.ts`).

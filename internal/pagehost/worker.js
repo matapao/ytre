@@ -9,7 +9,7 @@ const fields = ["content-type", "accept", "accept-language", "authorization", "i
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()))
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()))
 
-// Do not cache grants or keep the browser's pairing ticket in storage.
+// Do not cache grants. The code kept is one already used here.
 function identity(value, attempt) {
   requireOK(home)
   return new Promise((resolve, reject) => {
@@ -66,29 +66,39 @@ async function drain(stream) {
 
 // Authenticate the complete pair/enter response before committing a new
 // identity. A bad link or unauthenticated reply cannot replace a saved pin.
+// The answer is true, or what a Home lacks: "name", a code not "used", or a
+// computer that isn't "away".
 let active, renewal
 
 async function start({link, label}) {
   const saved = home ? await identity() : active
   if (!Object.keys(link).length) {
     requireOK(home && saved)
-    return
+    return true
   }
   requireOK(location.pathname === "/sw-" + link.h + ".js")
   requireOK(/^[a-z0-9]{34,58}\.[a-z0-9.-]+$/.test(link.n) && /^[A-Za-z0-9_-]{87}$/.test(link.k))
   requireOK(!saved || saved.pin === link.k && saved.name === link.n)
-  requireOK(home ? /^[A-Z2-9]{8}$/.test(link.c) : /^[a-f0-9]{64}$/.test(link.p))
+  requireOK(home ? /^([A-Z2-9]{8}|[A-Z2-9]{26})$/.test(link.c) : /^[a-f0-9]{64}$/.test(link.p))
   if (!home) requireOK(/^[a-f0-9]{64}$/.test(link.b))
+  // One on a home screen, and one with no one at it, opens the link it paired with each time it starts.
+  if (home && saved?.code === link.c) return true
   const keys = !home && saved?.binding === link.b ? saved.keys : await crypto.subtle.generateKey(
     {name:"ECDSA", namedCurve:"P-256"}, false, ["sign","verify"])
-  const profile = {name:link.n, pin:link.k, binding:link.b, keys}
-  const response = home
-    ? await request(profile, "/.webapps/pair", "POST", {"content-type":"application/x-www-form-urlencoded"},
-        utf8.encode(new URLSearchParams({name:label, code:link.c}).toString()))
-    : await request(profile, "/.webapps/enter?pass=" + encodeURIComponent(link.p), "GET", {}, new Uint8Array())
-  await drain(response.stream)
-  // A device with no one at it opens the link it paired with each time it starts.
-  if (home && saved && response.status === 403) return
+  const profile = {name:link.n, pin:link.k, binding:link.b, code:link.c, keys}
+  let response
+  try {
+    response = home
+      ? await request(profile, "/.webapps/pair", "POST", {"content-type":"application/x-www-form-urlencoded"},
+          utf8.encode(new URLSearchParams({name:label, code:link.c}).toString()))
+      : await request(profile, "/.webapps/enter?pass=" + encodeURIComponent(link.p), "GET", {}, new Uint8Array())
+    await drain(response.stream)
+  } catch (error) {
+    if (home) return "away"
+    throw error
+  }
+  if (home && response.status === 403) return saved ? true : "used"
+  if (home && response.status === 400) return "name"
   requireOK(response.status === 303 && response.headers.get("location") === (home ? "/" : "/.webapps/launch"))
   if (home) {
     // Retain the previously approved identity until the owner accepts
@@ -99,6 +109,7 @@ async function start({link, label}) {
     active = {...profile, parent:link.o, renewAt:Date.now() + 4 * 60 * 1000}
     renewal?.resolve(active)
   }
+  return true
 }
 
 // A suspended worker loses its private key. Its fixed launch page can
@@ -151,8 +162,7 @@ self.addEventListener("message", event => {
       requireOK(reply.status === 302)
       return reply.headers.get("location")
     }
-    await start(event.data)
-    return true
+    return start(event.data)
   }).then(result => port.postMessage(result), () => port.postMessage(false))
   event.waitUntil(opening)
 })
@@ -217,6 +227,11 @@ async function forward(event, url) {
       await identity(profile.previous, profile.attempt)
       return Response.redirect(location.origin + "/", 303)
     }
+  }
+  // Forgotten, or past its time: the start page has the ways to connect again.
+  if (home && navigation && path === "/" && status === 401) {
+    await drain(stream)
+    return Response.redirect(location.origin + "/#connect", 303)
   }
   headers.set("Cache-Control","no-store")
   if ([301,302,303,307,308].includes(status)) {

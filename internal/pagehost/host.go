@@ -21,9 +21,23 @@ import (
 //go:embed index.html
 var page string
 
+// Compiled from ui/qr.ts and ui/scan.ts.
+//
+//go:embed qr.js
+var qrJS string
+
+//go:embed scan.js
+var scanJS string
+
+// The reader of QR codes as one value in the page's own script, the only one
+// its policy lets run.
+var reader = "(() => {\n" + strings.ReplaceAll(qrJS, "\nexport ", "\n") +
+	strings.ReplaceAll(strings.Replace(scanJS, "import { blank, MASKS, times, version } from \"./qr.js\";\n", "", 1), "\nexport ", "\n") +
+	"return scan;\n})()"
+
 // The page has the build's name, so its worker has too. A page host and the
 // shells that use it are built with one identity.
-var index = strings.ReplaceAll(page, "@NAME@", identity.This.Name)
+var index = strings.NewReplacer("@NAME@", identity.This.Name, "@SCAN@", reader).Replace(page)
 
 //go:embed worker.js
 var script string

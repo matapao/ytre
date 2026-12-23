@@ -8,9 +8,9 @@ const BLOCKS = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16
 /** The clear modules around a code. */
 const CLEAR = 4;
 
-interface Version { size: number; align: number[]; words: number; check: number; blocks: number }
+export interface Version { size: number; align: number[]; words: number; check: number; blocks: number }
 
-function version(v: number): Version {
+export function version(v: number): Version {
   const size = 17 + 4 * v, align: number[] = [];
   let modules = (16 * v + 128) * v + 64;
   if (v > 1) {
@@ -23,7 +23,7 @@ function version(v: number): Version {
 }
 
 /** The product in the field of 256 elements, modulo x⁸+x⁴+x³+x²+1. */
-function times(a: number, b: number): number {
+export function times(a: number, b: number): number {
   let product = 0;
   for (let bit = 7; bit >= 0; bit--) {
     product = (product << 1) ^ (product >> 7) * 0x11d;
@@ -88,7 +88,7 @@ function checked(value: number, generator: number, degree: number): number {
   return value << degree | rest;
 }
 
-const MASKS: readonly ((x: number, y: number) => number)[] = [
+export const MASKS: readonly ((x: number, y: number) => number)[] = [
   (x, y) => (x + y) % 2, (_, y) => y % 2, x => x % 3, (x, y) => (x + y) % 3,
   (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2, (x, y) => x * y % 2 + x * y % 3,
   (x, y) => (x * y % 2 + x * y % 3) % 2, (x, y) => ((x + y) % 2 + x * y % 3) % 2,
@@ -115,9 +115,10 @@ function penalty(dark: Uint8Array, size: number): number {
   return score + 10 * Math.floor(Math.abs(ink * 20 - all * 10) / all);
 }
 
-/** The modules of a code row by row, 1 where it is dark. */
-export function qrModules(text: string): { size: number; dark: Uint8Array } {
-  const { v, of: { size, align }, words } = encode(text);
+/** What every code of a version has, row by row: the modules that aren't words, set in fixed, and the places of the words'
+ *  bits in the order they are drawn. format draws the mask a code is drawn with. */
+export function blank(v: number): { drawn: Uint8Array; fixed: Uint8Array; places: number[]; format: (mask: number) => void } {
+  const { size, align } = version(v);
   const drawn = new Uint8Array(size * size), fixed = new Uint8Array(size * size);
   const set = (x: number, y: number, on: boolean | number): void => {
     if (x < 0 || y < 0 || x >= size || y >= size) return;
@@ -172,7 +173,13 @@ export function qrModules(text: string): { size: number; dark: Uint8Array } {
       if (!fixed[at]) places.push(at);
     }
   }
+  return { drawn, fixed, places, format };
+}
 
+/** The modules of a code row by row, 1 where it is dark. */
+export function qrModules(text: string): { size: number; dark: Uint8Array } {
+  const { v, of: { size }, words } = encode(text);
+  const { drawn, places, format } = blank(v);
   let best = new Uint8Array(), least = Infinity;
   MASKS.forEach((mask, n) => {
     places.forEach((at, i) => {
