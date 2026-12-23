@@ -37,6 +37,7 @@ read only as far as you need.
 - [Using ytre](guides/using.md): install it, decide what an app may reach, connect a phone, integrate AI
 - [Building an app](guides/building-an-app.md)
 - [Making a distribution](guides/making-a-distribution.md)
+- [Making a release](guides/making-a-release.md)
 - [Running a hub](guides/running-a-hub.md)
 
 ## Run from source
