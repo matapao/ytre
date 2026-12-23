@@ -10,7 +10,7 @@ import (
 )
 
 func TestFixedPages(t *testing.T) {
-	h, err := Handler("p.example.test", "c.example.test")
+	h, err := WithArchive("p.example.test", "c.example.test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestFixedPages(t *testing.T) {
 		get(home, method, "/", http.StatusMethodNotAllowed)
 	}
 	for _, zone := range []string{"p.example.test", "example.test", "x.p.example.test", "*.test", "c.test\n", "127.0.0.1"} {
-		if _, err := Handler("p.example.test", zone); err == nil {
+		if _, err := WithArchive("p.example.test", zone, nil); err == nil {
 			t.Errorf("allowed zone %q", zone)
 		}
 	}
