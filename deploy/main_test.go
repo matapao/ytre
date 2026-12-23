@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -277,6 +278,41 @@ func TestGuideSetsUpServices(t *testing.T) {
 	for _, m := range regexp.MustCompile(`role=(\S+); group=(\S+)`).FindAllStringSubmatch(string(hook), -1) {
 		if accounts[m[1]] != m[2] {
 			t.Errorf("renew-edge.sh gives %s to %s, and the guide to %q", m[1], m[2], accounts[m[1]])
+		}
+	}
+}
+
+// Whichever way a hub is made, the guide starts the services whose folders the tool made, and no other.
+func TestGuideStartsServices(t *testing.T) {
+	guide, err := os.ReadFile("../guides/running-a-hub.md")
+	check(t, err)
+	for _, wrap := range []string{"", "p.product.example"} {
+		out, private := filepath.Join(t.TempDir(), "new"), "10.25.0.7"
+		if wrap != "" {
+			private = ""
+		}
+		check(t, issue(out, "infra.example", "", wrap, private, false, false))
+		started := map[string]bool{"installer": true, "offline": true} // for no server
+		for _, m := range regexp.MustCompile(`(?m)^systemctl enable --now ([^#\n]+)(.*)$`).FindAllStringSubmatch(string(guide), -1) {
+			if wrap != "" && strings.Contains(m[2], "without -wrap") {
+				continue
+			}
+			for unit := range strings.FieldsSeq(m[1]) {
+				b, err := os.ReadFile(unit + ".service") //nolint:gosec // a service of this folder
+				check(t, err)
+				for _, of := range regexp.MustCompile(`/etc/webapps/([a-z-]+)/`).FindAllStringSubmatch(string(b), -1) {
+					started[of[1]] = true
+				}
+			}
+		}
+		folders, err := os.ReadDir(out)
+		check(t, err)
+		made := map[string]bool{}
+		for _, f := range folders {
+			made[f.Name()] = true
+		}
+		if !maps.Equal(made, started) {
+			t.Errorf("with pages at %q the tool makes %v, and the guide starts %v", wrap, made, started)
 		}
 	}
 }

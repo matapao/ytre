@@ -75,7 +75,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/nats-server git
 ```
 
 The first prints where the distribution’s program is. On a server it is `webapps-shell`, whatever the distribution
-calls it. Copy to each server the programs, services and folders it is to have. There, as root:
+calls it. Copy to each server the programs, services and folders it is to have, and `deploy/renew-edge.sh` to one with a
+gateway. There, as root:
 
 ```sh
 role() { # a folder, and the account its service runs as
@@ -91,10 +92,12 @@ install -m 0755 webapps-shell /usr/local/bin/
 install -m 0755 nats-server /usr/local/bin/
 role nats webapps-nats
 role enroll-service webapps-enroll
-role gateway webapps-gw # without -wrap
+role gateway webapps-gw                         # without -wrap
+install -m 0755 renew-edge.sh /usr/local/sbin/ # without -wrap
 
 # The gateway's server:
 role control-gateway webapps-control
+install -m 0755 renew-edge.sh /usr/local/sbin/
 ```
 
 Then delete what you copied.
@@ -106,7 +109,6 @@ has a new certificate, and knows the gateway by the certificate’s name, `webap
 with a gateway, as root, with certbot and openssl:
 
 ```sh
-install -m 0755 renew-edge.sh /usr/local/sbin/
 certbot register
 certbot show_account # the account's address, which the CAA records need first
 
@@ -126,8 +128,13 @@ give `--manual --preferred-challenges dns` in its place, and run the same comman
 
 ```sh
 systemctl daemon-reload
-systemctl enable --now nats-server webapps-enroll-service webapps-gateway # the hub's server
-systemctl enable --now webapps-control-gateway                            # the gateway's server
+
+# The hub's server:
+systemctl enable --now nats-server webapps-enroll-service
+systemctl enable --now webapps-gateway # without -wrap
+
+# The gateway's server:
+systemctl enable --now webapps-control-gateway
 ```
 
 On the hub’s server, `curl -s http://127.0.0.1:8222/connz` then lists `enroll`, `control-gateway` and, without `-wrap`,
