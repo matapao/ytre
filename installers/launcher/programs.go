@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"os/exec"
 	"os/user"
@@ -71,7 +72,10 @@ func (p programs) browse(platform, page string) error {
 	cmd.Env = env
 	err := cmd.Run()
 	opened(err)
-	return err
+	if err != nil {
+		return fmt.Errorf("no browser opened: %w", err)
+	}
+	return nil
 }
 
 type windowBrowser struct{ name, path string }
@@ -109,7 +113,7 @@ var windowBrowsers = map[string][]windowBrowser{
 // browser's arguments. On a Mac the window is the browser's own app and has
 // its icon, but for the app installed from home, which that opens instead.
 func (p programs) Window(data, page, home string) bool {
-	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+	if runtime.GOOS == "linux" && !hasDisplay() {
 		return false
 	}
 	return tryWindow(runtime.GOOS, page, func(browser windowBrowser, page string) bool {
@@ -133,6 +137,9 @@ func (p programs) Window(data, page, home string) bool {
 		return startWindow(windowCommand(p.ctx, browser, dir, page, app, os.Environ()))
 	})
 }
+
+// hasDisplay says whether a Linux desktop is there to show something on.
+func hasDisplay() bool { return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" }
 
 func tryWindow(platform, page string, start func(windowBrowser, string) bool) bool {
 	if !strings.HasPrefix(page, "file:///") || strings.ContainsAny(page, " \"#\r\n") {

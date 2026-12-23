@@ -246,6 +246,48 @@ func TestNoWindowOfASnap(t *testing.T) {
 	}
 }
 
+// Why it didn't open is said on the desktop, by the first program there is
+// for that, in a sentence and without credentials. A person who closes it
+// gets no second one.
+func TestMessage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fakes are shell scripts")
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("DISPLAY", ":5")
+	t.Setenv("OPENAI_API_KEY", "not-for-a-message")
+	for _, name := range []string{"second", "third"} {
+		fake := "#!/bin/sh\necho \"$DISPLAY$OPENAI_API_KEY ${0##*/} $*\" >>\"$HOME/shown\"\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(fake), 0o700); err != nil { //nolint:gosec // G306: a fake that runs
+			t.Fatal(err)
+		}
+	}
+	before := messengers
+	t.Cleanup(func() { messengers = before })
+	messengers = [][]string{{filepath.Join(dir, "first")}, {filepath.Join(dir, "second"), "--error"}, {filepath.Join(dir, "third")}}
+	message(t.Context(), errors.New("the address is in use"))
+	if b, err := os.ReadFile(filepath.Join(dir, "shown")); err != nil || string(b) != ":5 second --error the address is in use.\n" { //nolint:gosec // G304: the test's own folder
+		t.Fatalf("shown: %q %v", b, err)
+	}
+}
+
+// A terminal has the error already. What a menu entry's program writes goes elsewhere.
+func TestTerminal(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "2")
+	for to, want := range map[string]bool{"/dev/pts/3": true, "/dev/tty2": true, "/dev/null": false, "socket:[4711]": false, "/home/person/.xsession-errors": false} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Skip("no links here:", err)
+		}
+		if got := isTerminal(link); got != want {
+			t.Errorf("%s: %v", to, got)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // What links of earlier versions say still opens, and what can't be opened is said.
 func TestArguments(t *testing.T) {
 	for _, args := range [][]string{{"open", "a.webapp", "b.webapp"}, {"-unknown"}, {"open", "-app"}} {

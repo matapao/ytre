@@ -26,8 +26,9 @@ import (
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err := open(context.Background(), os.Args[1:]); err != nil {
+		slog.Error("open failed", "err", err) // on a Mac, the droplet shows it
 		shell.ShowError(err)
-		slog.Error("open failed", "err", err)
+		showError(context.Background(), err)
 		os.Exit(1)
 	}
 }

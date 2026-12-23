@@ -12,10 +12,11 @@ The shell decides what to start and open ([shell.Open](../../internal/shell/serv
 - No secret is on a command line: the window and the opener get the open page's address alone.
 - A window or opener gets the desktop's settings, and none of the shell's, connectors' or agent runtimes' credentials.
 - The shell it starts outlives it. On Windows it opens no terminal.
+- Why it didn't open is shown, also without a terminal: by the droplet on a Mac, in a message on Windows, and on a Linux desktop with the first of zenity, kdialog and notify-send that is there.
 - A link of an earlier version, with `open` before what it opens, still opens.
 
 **Relies on** the shell for the token check, the handover to a newer program and the open page, and on the system's opener for the default browser.
 
 **Doesn't** start a shell for an address other than loopback, or keep a window's profile outside the data folder.
 
-**Proved by** `launcher_test.go` (the browsers, the window's command, no window without a display, the opener, the arguments, and browsers from the snap store with stand-ins for the opener and the browser), [window_test.go](../../internal/shell/window_test.go) in the shell (what opens, and starting the shell), and [open.ps1](../windows/open.ps1) on Windows.
+**Proved by** `launcher_test.go` (the browsers, the window's command, no window without a display, the opener, the arguments, and with stand-ins the browsers from the snap store and the message on Linux), [window_test.go](../../internal/shell/window_test.go) in the shell (what opens, and starting the shell), and [open.ps1](../windows/open.ps1) on Windows.
