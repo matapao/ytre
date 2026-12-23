@@ -35,8 +35,9 @@ func (h Headless) runCloud(ctx context.Context, once func(Headless) (Result, *la
 			told(id)
 		}
 	}
+	asked, began := h.Prompt, false
 	for failed := 0; ; {
-		before, pause := h.Session, cloudPause
+		pause := cloudPause
 		res, said := once(h)
 		switch {
 		case res.lost && bytes.Contains(said.b, cloudTooOld):
@@ -51,11 +52,9 @@ func (h Headless) runCloud(ctx context.Context, once func(Headless) (Result, *la
 				return res
 			}
 			pause <<= failed - 1
-			switch {
-			case res.began:
-				h.Prompt = goOn
-			case before == "": // it may not have been given the message
-				h.Prompt = goOn + "\n\nWhat was asked:\n\n" + h.Prompt
+			h.Prompt = goOn
+			if began = began || res.began; !began { // it may or may not have been given the message
+				h.Prompt += "\n\nWhat was asked:\n\n" + asked
 			}
 		}
 		select {
