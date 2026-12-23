@@ -285,6 +285,23 @@ func TestFailedBackupIsToldAndTriedAgain(t *testing.T) {
 	}
 }
 
+// An app that changes again and again is backed up as well, 10 minutes after
+// the first change.
+func TestBackupOfAnAppThatKeepsChanging(t *testing.T) {
+	e, _ := backupFixture(t)
+	st, now := e.s.storage, time.Now()
+	st.now = func() time.Time { return now }
+	for range 3 {
+		st.changed("demo")
+		if !st.status("demo").At.IsZero() {
+			t.Fatal("backed up too early")
+		}
+		now = now.Add(4 * time.Minute)
+	}
+	st.changed("demo")
+	waitUntil(t, "it is never backed up", func() bool { return !st.status("demo").At.IsZero() })
+}
+
 func TestBackupSafetyFolderDeletion(t *testing.T) {
 	e, p := backupFixture(t)
 	st := e.s.storage

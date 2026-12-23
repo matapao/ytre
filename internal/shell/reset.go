@@ -278,7 +278,7 @@ func (s *shell) appNodes(app string) map[string]bool {
 func (st *storage) forget(id string) {
 	st.tmu.Lock()
 	defer st.tmu.Unlock()
-	if t := st.timers[id]; t != nil {
+	if t, waits := st.timers[id]; waits {
 		t.Stop()
 	}
 	delete(st.timers, id)
