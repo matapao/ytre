@@ -11,7 +11,8 @@ import (
 // prepareRuntime starts the runtime as a process group of its own, which a
 // signal reaches as one: npm's codex is node starting the codex program.
 // Stopping it asks the group to end, as Claude Code starts its commands in
-// groups of their own and ends them only if it may. After WaitDelay, endLeft.
+// groups of their own and ends them only if it may. Once it has ended, WaitDelay
+// later at most, endLeft ends the rest.
 func prepareRuntime(_ context.Context, cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
