@@ -36,9 +36,11 @@ function worker(t, caches, fetch) {
   vm.runInNewContext(readFileSync(new URL("keep-worker.js", js), "utf8"),
     { self, caches, fetch, URL, Response, Headers, Date, setTimeout, Promise, Number, Math, String });
   return {
-    ask(path, { mode = "no-cors", headers = {}, method = "GET" } = {}) {
+    /** by is the page that asks, and opens the page that the answer becomes. */
+    ask(path, { mode = "no-cors", headers = {}, method = "GET", by = "", opens = "" } = {}) {
       let answer;
-      on.fetch({ request: { url: HOME + path, method, mode, headers: new Headers(headers) }, respondWith: (r) => { answer = r; } });
+      on.fetch({ request: { url: HOME + path, method, mode, headers: new Headers(headers) }, clientId: by, resultingClientId: opens,
+        respondWith: (r) => { answer = r; } });
       return answer;
     },
     gone: () => gone,
@@ -128,6 +130,28 @@ test("a page kept here that asks again and again hears from the computer within 
     heard.push(await (await w.ask("/apps/a/s.mp3")).text());
   }
   assert.deepEqual(heard, ["0123456789", "new", "new"]);
+});
+
+test("a page from the computer has its files from there too, and one stored here only when that fails", async (t) => {
+  let answer = async () => new Response("new");
+  const w = worker(t, await filled(), () => answer());
+  for (const [path, page] of [["/apps/a/", "a"], ["/apps/a/new.html", "b"]]) {
+    answer = async () => new Response("new");
+    assert.equal(await (await w.ask(path, { mode: "navigate", opens: page })).text(), "new");
+    // Another page, kept here, finds the computer away for a moment.
+    answer = async () => { throw new TypeError("offline"); };
+    assert.equal(await (await w.ask("/apps/a/", { mode: "navigate", opens: "kept" })).text(), "page");
+    assert.equal(await (await w.ask("/apps/a/s.mp3", { by: "kept" })).text(), "0123456789");
+    let send;
+    answer = () => new Promise((resolve) => { send = resolve; });
+    const got = w.ask("/apps/a/s.mp3", { by: page });
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    t.mock.timers.tick(5000);
+    send?.(new Response("new too"));
+    assert.equal(await (await got).text(), "new too");
+    answer = async () => { throw new TypeError("offline"); };
+    assert.equal(await (await w.ask("/apps/a/s.mp3", { by: page })).text(), "0123456789");
+  }
 });
 
 test("asked to drop, the worker drops all of it and itself, once the computer keeps none of it here or can't be reached", async (t) => {
