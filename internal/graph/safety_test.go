@@ -312,6 +312,35 @@ func TestBasicAuthAndProse(t *testing.T) {
 	}
 }
 
+// A call may name a whole address of its service. It is shown whole then, and
+// only the path of the service's own address is hidden.
+func TestAddressIsShown(t *testing.T) {
+	for path, want := range map[string]string{
+		"/orders?paid=no": "https://service.invalid/…/orders?paid=no",
+		"https://service.invalid/key-in-path/orders":        "https://service.invalid/…/orders",
+		"https://service.invalid/account/close?confirm=yes": "https://service.invalid/account/close?confirm=yes",
+		"https://service.invalid/key-in-paths":              "https://service.invalid/key-in-paths",
+		"https://service.invalid/of/{password}":             "https://service.invalid/of/[redacted]",
+	} {
+		g, err := Load("", []byte(fmt.Sprintf(`{"clients":{"api":{"kind":"http","base_url":"https://service.invalid/key-in-path"}},"nodes":{"save":{"behind":{"client":"api","call":{"path":%q}}}}}`, path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(g.Close)
+		args := map[string]any{}
+		if strings.Contains(path, "{") {
+			args["password"] = "correct"
+		}
+		r, err := g.Plan(g.Node("save"), args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Line != "POST "+want || r.Payload["url"] != want {
+			t.Errorf("%s is shown as %s", path, r.Line)
+		}
+	}
+}
+
 // Whoever approves a request sees all that is sent, whatever its text looks
 // like. Only the value of a field named as a secret is left out, and said to be.
 func TestShownAsItIsSent(t *testing.T) {

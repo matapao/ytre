@@ -190,13 +190,17 @@ func (h *httpConn) abs(path string) (string, error) {
 	return address, nil
 }
 
+// display is a call's address as it is shown: without the path of the service's
+// own address, which can be a key, and whole where the call names another.
 func (h *httpConn) display(address string) string {
 	base := strings.TrimRight(h.base, "/")
-	path, ok := strings.CutPrefix(address, base)
-	if !ok || strings.Contains(base, "?") {
-		return DisplayEndpoint(address)
+	if path, ok := strings.CutPrefix(address, base); ok && (path == "" || path[0] == '/' || path[0] == '?') {
+		if strings.Contains(base, "?") { // what follows is in the query, where the key can be
+			return DisplayEndpoint(address)
+		}
+		address = DisplayEndpoint(base) + path
 	}
-	return DisplayEndpoint(base) + strings.ReplaceAll(path, url.QueryEscape(hidden), hidden)
+	return strings.ReplaceAll(address, url.QueryEscape(hidden), hidden)
 }
 
 // paramText is an argument as a URL's path or query carries it: a string,
