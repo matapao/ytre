@@ -112,7 +112,7 @@ func main() {
 	}
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	var o shell.Options
-	fs.StringVar(&o.Graph, "graph", "", "graph JSON file; without one the graph starts empty, and apps and their connections add to it")
+	fs.StringVar(&o.Graph, "graph", "", "graph JSON file, as internal/graph/README.md describes it; without one the graph starts empty, and apps and their connections add to it")
 	fs.StringVar(&o.Addr, "addr", identity.This.Address, "HTTP address: the shell at /, Streamable HTTP MCP at /mcp, the approvals API at /boxes and /rules")
 	fs.StringVar(&o.Data, "data", shell.DefaultData(), "the shell's data folder: its token, apps, their state, folders and connections, rules and log")
 	fs.BoolVar(&o.Stdio, "stdio", false, "serve MCP over stdio, for clients that start the server themselves")

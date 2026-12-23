@@ -8,7 +8,8 @@ with a dot, are left out.
 ```
 
 Use a lowercase ID with letters, digits and dashes. Reserve `shell` for ytre.
-Bundle the assets the page needs offline. Add `graph` for tools, `https` for exact network grants and
+Bundle the assets the page needs offline. Add `graph` for tools, as the
+[graph file](../internal/graph/README.md) has them, `https` for exact network grants and
 `operations` for what the app’s pages can do, as MCP tools. An app’s turn calls one that changes something only
 once the person approves it, unless it is marked `destructiveHint: false` and `openWorldHint: false`. One marked
 `readOnlyHint` waits for the person only when it is also marked `openWorldHint`.
