@@ -1128,6 +1128,7 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 			if of.Site != "" {
 				where = of.Site
 			}
+			s.keepOpen(r) // it may replace an app from elsewhere
 			app, err := s.installWithSource(of.dir, where, src)
 			if err != nil {
 				return 500, err

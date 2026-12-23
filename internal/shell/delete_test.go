@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,6 +80,40 @@ func TestDeleteAppOwner(t *testing.T) {
 	revMu.Unlock()
 	if res, _ := e.do("DELETE", path, body, headers); res.StatusCode != 409 || !e.s.activeApp("demo") {
 		t.Fatal("a stale confirmation could remove the new build")
+	}
+}
+
+// A device that manages the computer deletes an app, or replaces it with one
+// from elsewhere, and is told that it did. One that may only change apps
+// deletes none.
+func TestDeleteAppManagingDevice(t *testing.T) {
+	r := newRemote(t)
+	code, _ := r.code()
+	if st := r.pair(code); st != http.StatusSeeOther {
+		t.Fatalf("pairing: %d", st)
+	}
+	d := r.s.remote.devices[r.approve()]
+	remove := func(manages bool) int {
+		r.s.remote.mu.Lock()
+		d.All, d.Edit, d.Manage = true, true, manages
+		r.s.remote.mu.Unlock()
+		body, headers := r.deleteRequest("demo")
+		maps.Copy(headers, r.seat())
+		st, _, _ := r.home("DELETE", "/shell/apps/demo", body, headers)
+		return st
+	}
+	if st := remove(false); st != http.StatusNotFound || !r.s.activeApp("demo") {
+		t.Fatalf("a device that may only change apps: %d", st)
+	}
+	if st := remove(true); st != http.StatusNoContent || r.s.activeApp("demo") {
+		t.Fatalf("one that manages the computer: %d", st)
+	}
+	o, err := r.s.stage(found{pkg: zipOf(t, map[string]string{"app.json": `{"id":"other","name":"Incoming"}`, "index.html": "new"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, b, _ := r.home("POST", "/shell/offers/"+o.ID, `{"keep":false,"confirmReplace":true}`, r.seat()); st != http.StatusOK {
+		t.Fatalf("replacing an app: %d %s", st, b)
 	}
 }
 

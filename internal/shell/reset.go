@@ -13,6 +13,7 @@ package shell
 import (
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -22,11 +23,13 @@ import (
 	"github.com/matapao/ytre/internal/jsonutil"
 )
 
-// Delete is an owner operation. Permission to edit on another device never
-// includes deleting an installation. Read the whole confirmation before locking.
+// An app is deleted here, or on a device that manages the computer
+// (managing.go). Permission to change apps on another device never includes
+// it. Read the whole confirmation before locking.
 func (s *shell) deleteInstalled(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if r.Context().Value(deviceKey{}) != nil || id == "shell" || !appID.MatchString(id) {
+	d, _ := r.Context().Value(deviceKey{}).(*Device)
+	if d != nil && !d.Manage || id == "shell" || !appID.MatchString(id) {
 		http.NotFound(w, r)
 		return
 	}
@@ -40,6 +43,11 @@ func (s *shell) deleteInstalled(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "confirm the app and version to delete", http.StatusBadRequest)
 		return
 	}
+	if !s.deviceCurrent(r, id) {
+		http.NotFound(w, r)
+		return
+	}
+	s.keepOpen(r)
 	err = s.deleteApp(id, versions[0], body.Build)
 	switch {
 	case err == nil:
@@ -50,6 +58,15 @@ func (s *shell) deleteInstalled(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the app changed or is busy", http.StatusConflict)
 	default:
 		http.Error(w, "could not delete the app", http.StatusInternalServerError)
+	}
+}
+
+// keepOpen leaves the connection a device asks on out of those that close as
+// the app it removes is forgotten: the answer goes there. It counts as the
+// device's again from the next request on it.
+func (s *shell) keepOpen(r *http.Request) {
+	if c, _ := r.Context().Value(connKey{}).(net.Conn); c != nil {
+		s.remote.detach(c)
 	}
 }
 
