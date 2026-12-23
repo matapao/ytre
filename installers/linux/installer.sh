@@ -117,7 +117,13 @@ check_menu() {
 
 # Installer-owned destinations only. Never follow a launcher to choose the root.
 check_root() {
-	case "$DIR" in /*) ;; *) DIR="$PWD/$DIR" ;; esac
+	# A path that was typed here, or given as --dir=~/..., has been read by no shell.
+	case "$DIR" in
+	/*) ;;
+	\~/*) DIR="$HOME/${DIR#??}" ;;
+	\~*) fail "Write the folder's whole path in place of $DIR." ;;
+	*) DIR="$PWD/$DIR" ;;
+	esac
 	case "$DIR" in *'
 '*) fail "Pick a folder without line breaks." ;; esac
 	[ ! -L "$DIR" ] || fail "The installation folder is a link."

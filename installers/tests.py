@@ -600,6 +600,47 @@ esac
             self.assertFalse(root.exists())
             self.assertEqual(mime.read_text(), custom)
 
+    def linux_setup(self, home):
+        """The Linux installer with a tiny payload, in a home folder that is also first on PATH."""
+        script = home / "setup.run"
+        arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
+        script.write_text(linux_installer(ARCH=arch))
+        with script.open("ab") as output, tarfile.open(mode="w:gz", fileobj=output) as archive:
+            for name in ("webapps-shell", "WebApps", "icon.png"):
+                archive.addfile(tarfile.TarInfo(name))
+        for name in ("xdg-mime", "update-mime-database", "update-desktop-database"):
+            (home / name).symlink_to(shutil.which("true"))
+        return script
+
+    def linux_run(self, home):
+        """Runs that installer from home, on any system: what other systems' tools don't take of GNU's is stood in for."""
+        script = self.linux_setup(home)
+        if not sys.platform.startswith("linux"):
+            for name, does in {"flock": "", "mv": '[ "$1" != -T ] || shift; exec /bin/mv "$@"',
+                               "ln": '[ "$1" = -sT ] && shift && exec /bin/ln -s "$@"'}.items():
+                (home / name).write_text(f"#!/bin/sh\n{does}\n")
+                (home / name).chmod(0o700)
+
+        def run(expect, *args, answers=None):
+            done = subprocess.run(["sh", script, *(() if answers else ("--yes",)), *args], cwd=home, input=answers, text=True,
+                                  capture_output=True, env=dict(HOME=str(home), PATH=f"{home}:/usr/bin:/bin"), timeout=15)
+            self.assertEqual(done.returncode, expect, done.stderr)
+            return done.stdout + done.stderr
+
+        return run
+
+    # A folder named ~ would be deleted by someone who tidies up, with their home folder.
+    @unittest.skipIf(os.name == "nt", "POSIX installer script")
+    def test_linux_reads_the_sign_of_the_home_folder(self):
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            run, chosen = self.linux_run(home), home / "tools/webapps"
+            self.assertIn(f"  {chosen}/ ", run(1, answers="~/tools/webapps\nn\n"))
+            run(1, "--dir=~someone/webapps")
+            run(0, "--dir=~/tools/webapps")
+            self.assertTrue((chosen / "webapps-shell").exists())
+            self.assertEqual(list(home.glob("~*")), [])
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux self-extracting installer")
     def test_linux_publication_failure(self):
         # A tiny local payload, an isolated home, and a failed last rename.
@@ -610,14 +651,7 @@ esac
             desktop = home / ".local/share/applications/webapps-shell.desktop"
             mime = home / ".local/share/mime/packages/webapps-shell.xml"
             link = home / ".local/bin/webapps-shell"
-            script = home / "setup.run"
-            arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
-            script.write_text(linux_installer(ARCH=arch))
-            with script.open("ab") as output, tarfile.open(mode="w:gz", fileobj=output) as archive:
-                for name in ("webapps-shell", "WebApps", "icon.png"):
-                    archive.addfile(tarfile.TarInfo(name))
-            for name in ("xdg-mime", "update-mime-database", "update-desktop-database"):
-                (home / name).symlink_to("/bin/true")
+            script = self.linux_setup(home)
             move = home / "mv"
             move.write_text("""#!/bin/sh
 case "$2" in
