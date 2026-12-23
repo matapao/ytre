@@ -159,6 +159,8 @@ export interface AppIdentity {
   id: string;
   name: string;
   installation?: string;
+  /** Its pages can answer requests: app.json declares operations. In the settings of other devices. */
+  answers?: boolean;
 }
 
 const asId = (name: string): string => name.trim().toLowerCase().replace(/\s+/g, "-");

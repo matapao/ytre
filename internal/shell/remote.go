@@ -1832,6 +1832,7 @@ type remoteApp struct {
 	Installation string `json:"installation"`
 	ID           string `json:"id"`
 	Name         string `json:"name"`
+	Answers      bool   `json:"answers,omitempty"` // it declares operations a device could serve
 }
 
 // remoteView is what the person's page shows, and the ring that rings when it
@@ -1846,7 +1847,7 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 	revMu.RLock()
 	apps := []remoteApp{}
 	for _, a := range s.Apps() {
-		apps = append(apps, remoteApp{ID: a.ID, Name: a.Name, Installation: metaOf(s.data, a.ID).Installation})
+		apps = append(apps, remoteApp{ID: a.ID, Name: a.Name, Installation: metaOf(s.data, a.ID).Installation, Answers: len(a.operations) != 0})
 	}
 	rm.mu.Lock()
 	on := rm.connectedLocked()

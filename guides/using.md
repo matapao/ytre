@@ -191,7 +191,7 @@ app can, so choose apps you would hand to a visitor. Each one is listed under **
   anywhere, and encrypts what it sends as a paired one does. Both need the internet.
 - Otherwise it leads directly, over HTTPS, and the device must be on your network and trust this computer’s certificate.
 
-**Keep on this device** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
+**Works offline** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
 off until you choose an app, suits apps that don't need the computer, and works with **Direct** and **Hub**. Once a mark shows on the app's icon, its files
 are there. An app of more than 100 MB or 2,000 files can't be kept, and one that grows past that no longer is.
 **Forget** removes them when the device next reaches your computer, and can't remove them from one that is

@@ -217,6 +217,17 @@ func TestDeviceWithoutAPerson(t *testing.T) {
 		t.Fatalf("its home keeps %v open", serve)
 	}
 
+	// The settings offer the choice for the apps that declare operations alone.
+	view, _ := r.s.remoteView()
+	apps, _ := view["apps"].([]remoteApp)
+	answers := map[string]bool{}
+	for _, a := range apps {
+		answers[a.ID] = a.Answers
+	}
+	if !answers["notes"] || len(answers) < 2 || answers["demo"] {
+		t.Fatalf("the apps that can answer: %v", answers)
+	}
+
 	// Two devices that may serve notes: each call runs once, on one of them.
 	box := r.another()
 	code2, _ := box.readyCode("Hall box", `["notes"]`)
