@@ -40,7 +40,7 @@ var __asyncValues = (this && this.__asyncValues) || function (o) {
 };
 var _a;
 var _b, _c;
-var _Link_instances, _Link_token, _Link_WS, _Link_ws, _Link_session, _Link_sent, _Link_got, _Link_acked, _Link_out, _Link_outSize, _Link_open, _Link_ackTimer, _Link_retry, _Link_tries, _Link_write, _Link_connect, _Link_heard, _Link_ack, _Link_drop, _Link_lost, _Credit_wake, _Incoming_chunks, _Incoming_ended, _Incoming_wake, _Incoming_read, _Incoming_told, _Seal_instances, _Seal_key, _Seal_n, _Seal_algorithm;
+var _Link_instances, _Link_token, _Link_WS, _Link_ws, _Link_session, _Link_sent, _Link_got, _Link_acked, _Link_out, _Link_outSize, _Link_open, _Link_ackTimer, _Link_retry, _Link_tries, _Link_write, _Link_fault, _Link_connect, _Link_heard, _Link_ack, _Link_drop, _Link_lost, _Credit_wake, _Incoming_chunks, _Incoming_ended, _Incoming_wake, _Incoming_read, _Incoming_told, _Seal_instances, _Seal_key, _Seal_n, _Seal_algorithm;
 import { encapsulate, PUBLIC, pair } from "./mlkem.js";
 import { PageStream, wrappedPage } from "./rooms.js";
 const wrapped = wrappedPage();
@@ -59,6 +59,7 @@ const MAX_CALLS = 64; // calls it makes open at once
 const MAX_RUNS = 4 * MAX_CALLS; // and calls it answers: more than one caller can have
 const MEMO = 256; // results remembered by their idempotency key
 const KEY = "idempotencyKey";
+const CLOSED = 4000; // the code it closes a failed connection with: a browser takes 1000, and 3000 to 4999
 /** Why something failed: a code and words. Codes: invalid, unavailable,
  * nobody, refused, busy, timeout, cancelled, lost, failed. */
 export class OperationError extends Error {
@@ -543,8 +544,11 @@ _Link_token = new WeakMap(), _Link_WS = new WeakMap(), _Link_ws = new WeakMap(),
         (_a = __classPrivateFieldGet(this, _Link_ws, "f")) === null || _a === void 0 ? void 0 : _a.send(b);
     }
     catch (_c) {
-        (_b = __classPrivateFieldGet(this, _Link_ws, "f")) === null || _b === void 0 ? void 0 : _b.close(1006);
+        (_b = __classPrivateFieldGet(this, _Link_ws, "f")) === null || _b === void 0 ? void 0 : _b.close(CLOSED);
     }
+}, _Link_fault = function _Link_fault(ws) {
+    __classPrivateFieldSet(this, _Link_session, "", "f");
+    ws.close(CLOSED);
 }, _Link_connect = function _Link_connect() {
     __classPrivateFieldSet(this, _Link_open, false, "f");
     let ws;
@@ -569,7 +573,7 @@ _Link_token = new WeakMap(), _Link_WS = new WeakMap(), _Link_ws = new WeakMap(),
             return;
         const m = ev.data instanceof ArrayBuffer ? unframe(new Uint8Array(ev.data)) : null;
         if (!m)
-            return ws.close(1002);
+            return __classPrivateFieldGet(this, _Link_instances, "m", _Link_fault).call(this, ws);
         __classPrivateFieldGet(this, _Link_instances, "m", _Link_heard).call(this, ws, m[0], m[1]);
     };
     ws.onclose = (ev) => {
@@ -582,9 +586,8 @@ _Link_token = new WeakMap(), _Link_WS = new WeakMap(), _Link_ws = new WeakMap(),
     var _a;
     if (!__classPrivateFieldGet(this, _Link_open, "f")) {
         if (h.op !== "welcome" || typeof h.session !== "string" || typeof h.got !== "number")
-            return ws.close(1002);
+            return __classPrivateFieldGet(this, _Link_instances, "m", _Link_fault).call(this, ws);
         __classPrivateFieldSet(this, _Link_open, true, "f");
-        __classPrivateFieldSet(this, _Link_tries, 0, "f");
         const fresh = h.session !== __classPrivateFieldGet(this, _Link_session, "f");
         if (fresh) {
             __classPrivateFieldSet(this, _Link_session, h.session, "f");
@@ -593,6 +596,7 @@ _Link_token = new WeakMap(), _Link_WS = new WeakMap(), _Link_ws = new WeakMap(),
             __classPrivateFieldSet(this, _Link_outSize, 0, "f");
         }
         else {
+            __classPrivateFieldSet(this, _Link_tries, 0, "f");
             __classPrivateFieldGet(this, _Link_instances, "m", _Link_drop).call(this, h.got);
             for (const k of __classPrivateFieldGet(this, _Link_out, "f"))
                 __classPrivateFieldGet(this, _Link_instances, "m", _Link_write).call(this, k.b);
@@ -608,8 +612,9 @@ _Link_token = new WeakMap(), _Link_WS = new WeakMap(), _Link_ws = new WeakMap(),
     if (typeof h.n !== "number" || h.n <= __classPrivateFieldGet(this, _Link_got, "f"))
         return;
     if (h.n !== __classPrivateFieldGet(this, _Link_got, "f") + 1)
-        return ws.close(1002);
+        return __classPrivateFieldGet(this, _Link_instances, "m", _Link_fault).call(this, ws);
     __classPrivateFieldSet(this, _Link_got, h.n, "f");
+    __classPrivateFieldSet(this, _Link_tries, 0, "f");
     if (__classPrivateFieldGet(this, _Link_got, "f") - __classPrivateFieldGet(this, _Link_acked, "f") >= 32)
         __classPrivateFieldGet(this, _Link_instances, "m", _Link_ack).call(this);
     else

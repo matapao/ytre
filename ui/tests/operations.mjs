@@ -49,7 +49,13 @@ class Host {
     this.sent.push(m);
     this.#waiter?.();
   }
+  // close is the page's, which a browser lets use these codes only.
   close(code = 1000, reason = "") {
+    if (code !== 1000 && !(code >= 3000 && code <= 4999)) throw new DOMException(`close(${code})`, "InvalidAccessError");
+    this.gone(code, reason);
+  }
+  // gone ends the connection from the other side, or between the two.
+  gone(code = 1006, reason = "") {
     if (this.closed) return;
     this.closed = { code, reason };
     queueMicrotask(() => this.onclose?.({ code, reason }));
@@ -349,7 +355,7 @@ test("a lost connection resumes its session, and a new session loses its calls",
   const first = call("demo.copy", {});
   const m = await took(host, 2);
   const again = nextSocket();
-  host.close(1006);
+  host.gone();
   const second = await again;
   const hello = await second.next("hello");
   assert.deepEqual(hello.h, { op: "hello", token: "t0k3n", session: "s1", got: 2 });
@@ -363,11 +369,37 @@ test("a lost connection resumes its session, and a new session loses its calls",
   const lost = call("demo.copy", {});
   await second.next("call");
   const third = nextSocket();
-  second.close(1006);
+  second.gone();
   const s3 = await third;
   await s3.next("hello");
   s3.deliver({ op: "welcome", session: "s2", got: 0 });
   await assert.rejects(lost, e => e.code === "lost");
+});
+
+test("what a page can't read ends its session, and it waits longer each time", async t => {
+  t.after(end);
+  const host = await connect();
+  const pending = call("demo.copy", {});
+  await host.next("call");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const settled = () => new Promise(resolve => setImmediate(resolve));
+  const tooLarge = new Uint8Array((1 << 20) + 17);
+  host.deliver({ n: 2, op: "declared" }, tooLarge);
+  assert.equal(host.closed?.code, 4000);
+  await settled();
+  const again = nextSocket();
+  t.mock.timers.tick(320);
+  const second = await again;
+  assert.equal((await second.next("hello")).h.session, "");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  await assert.rejects(pending, e => e.code === "lost");
+  second.deliver({ n: 1, op: "declared" }, tooLarge);
+  await settled();
+  const opened = sockets.length;
+  t.mock.timers.tick(320);
+  assert.equal(sockets.length, opened, "the page tried as soon as the first time");
+  t.mock.timers.tick(320);
+  assert.equal(sockets.length, opened + 1);
 });
 
 test("a page takes the calls of several callers at once, up to its limit", async t => {
@@ -414,7 +446,7 @@ test("an answer still being sealed as its session ends never answers the next se
   });
 
   const again = nextSocket();
-  host.close(1006);
+  host.gone();
   const second = await again;
   await second.next("hello");
   second.deliver({ op: "welcome", session: "s2", got: 0 });
@@ -433,7 +465,7 @@ test("a page that may not use them is told so", async t => {
   const host = await connect();
   const pending = call("demo.copy", {});
   await host.next("call");
-  host.close(1008, "not allowed");
+  host.gone(1008, "not allowed");
   await assert.rejects(pending, e => e.code === "refused");
 });
 

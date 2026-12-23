@@ -28,6 +28,7 @@ const MAX_CALLS = 64; // calls it makes open at once
 const MAX_RUNS = 4 * MAX_CALLS; // and calls it answers: more than one caller can have
 const MEMO = 256; // results remembered by their idempotency key
 const KEY = "idempotencyKey";
+const CLOSED = 4000; // the code it closes a failed connection with: a browser takes 1000, and 3000 to 4999
 
 /** Why something failed: a code and words. Codes: invalid, unavailable,
  * nobody, refused, busy, timeout, cancelled, lost, failed. */
@@ -513,8 +514,14 @@ class Link {
     try {
       this.#ws?.send(b);
     } catch {
-      this.#ws?.close(1006);
+      this.#ws?.close(CLOSED);
     }
+  }
+
+  // What can't be read, or comes out of its turn, would only come again: the next session starts anew.
+  #fault(ws: WebSocket | PageStream): void {
+    this.#session = "";
+    ws.close(CLOSED);
   }
 
   #connect(): void {
@@ -537,7 +544,7 @@ class Link {
     ws.onmessage = (ev: MessageEvent) => {
       if (this.#ws !== ws) return;
       const m = ev.data instanceof ArrayBuffer ? unframe(new Uint8Array(ev.data)) : null;
-      if (!m) return ws.close(1002);
+      if (!m) return this.#fault(ws);
       this.#heard(ws, m[0], m[1]);
     };
     ws.onclose = (ev: CloseEvent) => {
@@ -549,9 +556,8 @@ class Link {
 
   #heard(ws: WebSocket | PageStream, h: Head, body: Uint8Array): void {
     if (!this.#open) {
-      if (h.op !== "welcome" || typeof h.session !== "string" || typeof h.got !== "number") return ws.close(1002);
+      if (h.op !== "welcome" || typeof h.session !== "string" || typeof h.got !== "number") return this.#fault(ws);
       this.#open = true;
-      this.#tries = 0;
       const fresh = h.session !== this.#session;
       if (fresh) {
         this.#session = h.session;
@@ -559,6 +565,7 @@ class Link {
         this.#out = [];
         this.#outSize = 0;
       } else {
+        this.#tries = 0;
         this.#drop(h.got);
         for (const k of this.#out) this.#write(k.b);
       }
@@ -570,8 +577,9 @@ class Link {
       return;
     }
     if (typeof h.n !== "number" || h.n <= this.#got) return;
-    if (h.n !== this.#got + 1) return ws.close(1002);
+    if (h.n !== this.#got + 1) return this.#fault(ws);
     this.#got = h.n;
+    this.#tries = 0;
     if (this.#got - this.#acked >= 32) this.#ack();
     else this.#ackTimer ??= setTimeout(() => this.#ack(), 100);
     this.heard(h, body);
