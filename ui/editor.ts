@@ -147,6 +147,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   const uid = (part: string): string => `editor-${n}-${part}`;
   const app = (): App => o.app() ?? { id, name: id, url: "about:blank" };
   const installation = app().installation ?? "";
+  const told = { 409: w("makeBusy") };
   const locked = (): boolean => Boolean(app().locked);
   let historyRequest = 0;
   let changesRequest = 0;
@@ -381,7 +382,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   async function back(v: Revision, button: HTMLButtonElement): Promise<void> {
     button.disabled = true;
     try {
-      await api(`/shell/apps/${encodeURIComponent(id)}/restore`, { method: "POST", installation, body: { hash: v.hash } });
+      await api(`/shell/apps/${encodeURIComponent(id)}/restore`, { method: "POST", installation, body: { hash: v.hash }, told });
       selected = "";
       await renew();
       await loadVersions();
@@ -449,7 +450,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   lockButton.addEventListener("click", () => {
     headError.hidden = true;
     lockButton.disabled = true;
-    api(`/shell/apps/${encodeURIComponent(id)}/lock`, { method: "PUT", installation, body: { locked: !locked() } })
+    api(`/shell/apps/${encodeURIComponent(id)}/lock`, { method: "PUT", installation, body: { locked: !locked() }, told })
       .then(() => o.appsChanged())
       .catch((err: unknown) => failed(w("lockError"), err))
       .finally(() => {
@@ -459,7 +460,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   copyButton.addEventListener("click", () => {
     headError.hidden = true;
     copyButton.disabled = true;
-    api(`/shell/apps/${encodeURIComponent(id)}/copy`, { method: "POST", installation, body: { name: w("copyName", app().name) } })
+    api(`/shell/apps/${encodeURIComponent(id)}/copy`, { method: "POST", installation, body: { name: w("copyName", app().name) }, told })
       .then(async (got) => {
         await o.appsChanged();
         const newId = isRecord(got) ? text(got.id) : "";

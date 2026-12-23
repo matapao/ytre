@@ -61,11 +61,11 @@ function nextTask() {
   });
 }
 
-// A frame comes in the browser's own time. Queued tasks keep the page busy until then, or its virtual clock would run out.
-async function nextFrame() {
-  let came = false;
-  requestAnimationFrame(() => { came = true; });
-  while (!came) await nextTask();
+// The next frame, or a file that is read, comes in the browser's own time. Queued tasks keep the page busy until then, or its virtual clock would run out.
+async function browser(work) {
+  let done = false;
+  void work.then(() => { done = true; });
+  while (!done) await nextTask();
 }
 
 async function until(condition, why) {
@@ -117,6 +117,8 @@ if (fresh) apps = [];
 let parts = fresh ? { creator: false, agents: [] } : { creator: true, agents: ["claude-code", "codex"] };
 let refusing;
 let missing = false;
+let siteAway = false;
+let kept; // what the shell says of the folder an app is kept in
 let programs = {};
 let listAway = role === "desktop"; // the computer doesn't answer yet
 let views = [];
@@ -146,7 +148,7 @@ const inFiveMinutes = () => new Date(Date.now() + 300000).toISOString();
 let reaches = ["fixture.invalid"];
 const storagePath = "/shell/apps/a/storage";
 window.fetch = async (path, { method, body, headers } = {}) => {
-  requests.push({ path, method, headers, body: body ? JSON.parse(body) : null });
+  requests.push({ path, method, headers, body: typeof body === "string" ? JSON.parse(body) : body });
   if (seat && method === "HEAD") {
     check(!headers?.Authorization && path.startsWith(location.origin + "/"), "unsafe app connection check");
     if (offlineApp) throw new TypeError("connection failed");
@@ -183,7 +185,8 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/parts": {
       if (refusing) return json({ error: refusing }, 409);
       if (missing) return json({ error: "Codex wasn't found on this computer" }, 404);
-      const { creator = parts.creator, agents = {}, paths } = JSON.parse(body);
+      const { creator = parts.creator, agents = {}, paths = {} } = JSON.parse(body);
+      if (Object.values(paths).some((p) => !p.startsWith("/"))) return json({ error: "give the full path of its program" }, 400);
       programs = { ...programs, ...paths };
       parts = { creator, agents: [...parts.agents.filter((name) => !(name in agents)), ...Object.keys(agents).filter((name) => agents[name])] };
       return json(parts);
@@ -205,12 +208,14 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       { at: "2026-01-01", kind: "app", text: "first", what: "installed", with: ["Notes 1.0", "a file"] },
       { at: "2026-01-02", kind: "turn", text: "second" },
     ] });
-    case storagePath: return json({ folder: "/current", kept: [
+    case "/shell/apps/b/lock": return json({ error: "a turn of the app already works in that folder" }, 409);
+    case storagePath: if (method === "PUT" && JSON.parse(body).folder === "/gone") return json({ error: "there's no folder at /gone" }, 400);
+      return json({ folder: "/current", last: kept, kept: [
       { name: "legacy", here: true, foreign: true, appName: "Old app", at: "2026-01-01" },
       { name: "local", here: true, at: "2026-01-02" },
     ] });
     case storagePath + "/review": return json({ name: "Old app", reaches, digest: "reviewed" });
-    case storagePath + "/back": return json({ revision: "new", id: "copy" });
+    case storagePath + "/back": return kept ? json({ error: "not all of it is in the folder yet" }, 409) : json({ revision: "new", id: "copy" });
     case "/shell/apps/b/source?path=index.html": return json({ fingerprint: "starter", paths: ["index.html", "app.json"], text: "<body>\r\n</body>\r\n" });
     case "/shell/apps/b/source": return json({ error: "stale" }, 409);
     case "/shell/apps/a/revisions": return json({ revisions: [
@@ -258,7 +263,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/connectors/_you/demo/signin": return json({ url: "https://fixture.invalid/signin" });
     case "/shell/offers": return offer.promise;
     case "/shell/offers/current": return json({ error: "conflict" }, 409);
-    case "/shell/catalogue": return json(null);
+    case "/shell/catalogue": return siteAway ? json({ error: "the catalogue could not be reached" }, 502) : json(null);
     case "/boxes": return cards ? json(cards) : json({ error: "offline" }, 503);
     case "/boxes/inbox/approve": return deciding.promise;
     default: return json({});
@@ -693,6 +698,32 @@ async function catalogue() {
   old.click();
   check(requests.filter((r) => r.path.endsWith("/current")).length === 1, "offer reused");
   query(".add-dialog").close();
+
+  // What a person meets is said in the page's words. What is wrong with a package is for its maker, as the shell says it.
+  const says = () => query(".add-dialog .error-line:not([hidden])")?.textContent;
+  const refused = (start, error) => {
+    offer = Promise.withResolvers();
+    offer.resolve(json({ error }, 400));
+    openAdd(options, start);
+  };
+  siteAway = true;
+  refused({ add: "http://example.invalid" }, "only https addresses (and http on this computer)");
+  await until(says, "a refused address went unseen");
+  check(says() === w("addError") + w("addBadAddress"), "wrong words for an address without an app: " + says());
+  check(query(".add-dialog .error-line").title === "only https addresses (and http on this computer)", "the shell's own reason is gone");
+  await until(() => query(".add-dialog").textContent.includes(w("addCatalogueOff") + w("addCatalogueAway")), "wrong words for a site that doesn't answer");
+  siteAway = false;
+  const chosen = async (text, error) => {
+    const file = new File([text], "chosen.webapp");
+    refused({ file }, error);
+    await browser(file.slice(0, 4).text()); // as the page reads it, before this
+    await until(says, "a refused file went unseen");
+  };
+  await chosen("a letter", "not a package");
+  check(says() === w("addError") + w("addNotApp"), "wrong words for a file that isn't an app: " + says());
+  await chosen("PK\x03\x04", "a package has its app.json at its root");
+  check(says() === w("addError") + "a package has its app.json at its root", "a package's maker isn't told what is wrong: " + says());
+  query(".add-dialog").close();
 }
 
 async function approvals() {
@@ -798,6 +829,20 @@ async function storage() {
   query('.storage-form input[value=""]').click();
   query(".storage-form").requestSubmit();
   check(body(storagePath, "PUT")?.folder === "", "explicit local-only choice lost");
+  // A folder that is gone, one it can't be kept in and one that is still being filled are told in the page's words.
+  const wrong = () => query(".storage-dialog[open] .error-line:not([hidden])");
+  kept = { at: "2026-01-02", error: "there's no folder at /current" };
+  await until(() => wrong(), "a folder that is gone went unseen");
+  check(wrong().textContent === w("storageFailed") + w("storageCheck") && wrong().title === kept.error, "wrong words for a folder that is gone: " + wrong().textContent);
+  query('.storage-form input[value="other"]').click();
+  query("#storage-path").value = "/gone";
+  query(".storage-form").requestSubmit();
+  await until(() => wrong()?.closest(".storage-form"), "a refused folder went unseen");
+  check(wrong().textContent === w("storageFailed") + w("storageCheck"), "wrong words for a refused folder: " + wrong().textContent);
+  query(".storage-kept-list li:last-child button").click();
+  await until(() => query(".restore-error"), "a refused restore went unseen");
+  check(query(".restore-error").textContent === w("storageError") + w("storageNotYet"), "wrong words for a folder that isn't filled: " + query(".restore-error").textContent);
+  kept = undefined;
   query(".storage-form").closest("dialog").close();
 }
 
@@ -1304,7 +1349,7 @@ async function dialogue(runtime) {
 async function welcome() {
   query("#welcome-keep").click();
   await until(() => query("#welcome").hidden, "name not saved");
-  check(!query("#welcome-error").closest("[hidden]") && query("#welcome-error").textContent.includes("icon failed"), "rename error hidden");
+  check(!query("#welcome-error").closest("[hidden]") && query("#welcome-error").textContent === w("renameIcon"), "wrong words for an icon that kept its name");
   check(query("#apps-how").textContent === w("makeFirst"), "the empty home doesn't say how to begin");
   query("#to-edit").click();
   query("#to-make").click();
@@ -1456,6 +1501,12 @@ async function settings() {
   renaming.resolve(json({ name: "First edit" }));
   await until(() => query("#home-title").textContent === "First edit", "name was not saved");
   check(input.value === "Next edit" && !query("#name-saved").textContent, "saved over a newer name");
+  renaming = Promise.withResolvers();
+  renaming.resolve(json({ error: "the name starts or ends with a dot" }, 422));
+  input.value = "Next.";
+  query("#name-form").requestSubmit();
+  await until(() => !query("#name-error").hidden, "a refused name went unseen");
+  check(query("#name-error").textContent === w("renameFailed") + w("nameBad"), "wrong words for a refused name: " + query("#name-error").textContent);
   location.hash = "";
   await until(() => !query("#home").hidden, "did not close settings");
 }
@@ -1522,7 +1573,7 @@ async function keptPlace() {
     await drawn(revision, ["b"], [phone]);
     query("#device-dialog .dialog-actions " + press).click();
     await until(() => !query("#device-dialog").open, "the dialog stayed open");
-    await nextFrame(); // which tells that it has closed
+    await browser(new Promise(requestAnimationFrame)); // which tells that it has closed
     at(change(), "the keyboard left the device with its dialog");
   }
   // What a chat may do, turned on.
@@ -1851,6 +1902,9 @@ async function creatorSplit() {
   check(panes() === ":make=b,b" && !query(".creator-start") && new URL(query(".editor-frame").src).searchParams.has("second") &&
     query("#stage .app-frame") === game && game.contentDocument === page, "editing replaced or reloaded the running app");
   check(game.allow.includes("fullscreen") && query(".editor-frame").allow === game.allow, "the preview may do less than the app");
+  query('.editor-actions [aria-pressed]').click();
+  await until(() => !query(".editor-head .error-line").hidden, "a refused lock went unseen");
+  check(query(".editor-head .error-line").textContent === w("lockError") + w("makeBusy"), "wrong words while the app is worked on: " + query(".editor-head .error-line").textContent);
   apps = installed;
   location.hash = "";
   await until(() => !query("#home").hidden && query('#app-grid [data-app="a"]'), "apps not restored after Creator");
@@ -1926,10 +1980,10 @@ async function freshHome() {
   // The agent the person has. The other one isn't offered.
   await back("settings", "#part-claude-code");
   await until(() => !query("#part-claude-code").disabled, "agent unavailable");
-  refusing = "Claude Code is working";
+  refusing = "Claude Code is working. Let it finish or stop it first";
   query("#part-claude-code").click();
   await until(() => !query("#parts-error").hidden && !query("#part-claude-code").checked, "a refusal went unseen, or shows as made");
-  check(query("#parts-error").textContent === refusing && !parts.agents.length, "wrong words for a refusal");
+  check(query("#parts-error").textContent === w("partWorking", "Claude Code") && !parts.agents.length, "wrong words for a refusal: " + query("#parts-error").textContent);
   refusing = "";
   used = query("#part-claude-code");
   used.click();
@@ -1978,9 +2032,15 @@ async function heldPress() {
   window.dispatchEvent(new Event("focus"));
   await until(() => read() > again && !field.isConnected, "the parts were not read again");
   check(query("#part-codex-program").value === "/opt/co" && document.activeElement === query("#part-codex-program"), "a path being typed was lost");
+  query("#part-codex-program").dispatchEvent(new Event("change"));
+  await until(() => query("#part-codex-program").value === "/opt/co", "the path was not saved again");
   const last = query("#part-creator");
   last.click();
   await until(() => !last.isConnected && query("#part-creator").checked, "Creator stayed off after the presses");
+  query("#part-codex-program").value = "codex";
+  query("#part-codex-program").dispatchEvent(new Event("change"));
+  await until(() => !query("#parts-error").hidden, "a refused path went unseen");
+  check(query("#parts-error").textContent === w("partBadPath"), "wrong words for a refused path: " + query("#parts-error").textContent);
 }
 
 async function noCreator() {

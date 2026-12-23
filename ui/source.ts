@@ -1,6 +1,6 @@
 // Creator uses the same deployment transaction as a reviewed edit. These
 // operations stay on the owner page and are never offered to app frames.
-import { api, errorMessage, errorStatus, isRecord, text } from "./api.js";
+import { api, errorMessage, isRecord, text } from "./api.js";
 import { h } from "./dom.js";
 import { networkCard } from "./permissions.js";
 import { w } from "./words.js";
@@ -13,6 +13,7 @@ function lineEnd(file: string): string {
 
 export function sourceEditor(panel: HTMLElement, id: string, installation: string, blocked: () => string, changed: () => Promise<void>) {
   const url = "/shell/apps/" + encodeURIComponent(id) + "/source";
+  const told = { 409: w("fileConflict") };
   const path = h("input", { "aria-label": w("projectPath"), placeholder: w("projectPath"), spellcheck: "false", autocomplete: "off" });
   const picker = h("select", { "aria-label": w("projectFiles") });
   const input = h("textarea", { "aria-label": w("projectText"), spellcheck: "false", autocapitalize: "off", autocomplete: "off", dir: "ltr" });
@@ -49,7 +50,7 @@ export function sourceEditor(panel: HTMLElement, id: string, installation: strin
   }
 
   function problem(err: unknown) {
-    status.textContent = errorStatus(err) === 409 ? w("fileConflict") : errorMessage(err);
+    status.textContent = errorMessage(err);
   }
 
   async function read(next: string, saved = false) {
@@ -57,7 +58,7 @@ export function sourceEditor(panel: HTMLElement, id: string, installation: strin
     busy = true;
     update();
     try {
-      const got = await api(url + "?path=" + encodeURIComponent(next), { installation });
+      const got = await api(url + "?path=" + encodeURIComponent(next), { installation, told });
       if (!isRecord(got) || !Array.isArray(got.paths) || !text(got.fingerprint)) throw new Error(w("fileConflict"));
       fingerprint = text(got.fingerprint);
       paths = got.paths.filter((v): v is string => typeof v === "string");
@@ -89,7 +90,7 @@ export function sourceEditor(panel: HTMLElement, id: string, installation: strin
     const file = current || path.value;
     try {
       const edits = deleting ? { remove: [file] } : { files: [{ path: file, text: input.value.replaceAll("\n", ending) }] };
-      const got = await api(url, { method: "POST", installation, body: { fingerprint, approved, edits } });
+      const got = await api(url, { method: "POST", installation, body: { fingerprint, approved, edits }, told });
       if (!isRecord(got)) throw new Error(w("fileConflict"));
       if (got.review && text(got.digest)) {
         const card = networkCard(got.review, (allow) => {

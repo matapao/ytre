@@ -310,12 +310,12 @@ async function loadName() {
 async function putName(name, errorEl) {
     errorEl.hidden = true;
     try {
-        const got = (await api("/shell/name", { method: "PUT", body: { name } }));
+        const got = (await api("/shell/name", { method: "PUT", body: { name }, told: { 422: w("nameBad") } }));
         if (typeof got?.name === "string")
             shellName = got.name;
         named = true;
         if (typeof got?.error === "string" && got.error) {
-            errorEl.textContent = w("renameFailed") + got.error;
+            errorEl.textContent = w("renameIcon");
             errorEl.hidden = false;
         }
         showName();

@@ -3,7 +3,7 @@
 // back from. The dialog lists the folders found here by the cloud that keeps them, or takes any other folder's path.
 
 import { w } from "./words.js";
-import { api, errorMessage, isRecord, listIn, objectOf, text } from "./api.js";
+import { api, errorMessage, isRecord, listIn, objectOf, shellReason, text } from "./api.js";
 import { fullTime, h, timeEl } from "./dom.js";
 import { declaredServices } from "./catalogue.js";
 
@@ -141,10 +141,11 @@ export function openStorage(id: string, name: string, installation: string, onBa
       body.inert = true;
       error.hidden = true;
       try {
-        await api(path, { method: "PUT", installation, body: { folder } });
+        await api(path, { method: "PUT", installation, body: { folder }, told: { 400: w("storageCheck"), 409: w("makeBusy") } });
         await load(w("storageSaved"));
       } catch (err) {
         error.textContent = w("storageFailed") + errorMessage(err);
+        error.title = shellReason(err);
         error.hidden = false;
       } finally {
         finishAction();
@@ -154,19 +155,20 @@ export function openStorage(id: string, name: string, installation: string, onBa
 
     const status = h("p", { class: "note storage-result", role: "status" });
     if (note) status.append(note, " ");
-    if (v.last?.error) status.append(h("span", { class: "error-line", text: w("storageFailed") + v.last.error }));
-    if (v.error) status.append(h("span", { class: "error-line", text: w("storageFailed") + v.error }));
+    const reason = v.last?.error || v.error; // for those who look
+    if (reason) status.append(h("span", { class: "error-line", title: reason, text: w("storageFailed") + w("storageCheck") }));
     body.append(status);
     if (v.folder) body.append(keptList(listIn<Kept>(v.kept)));
   }
 
   async function restore(k: Kept, button: HTMLButtonElement, copy?: string): Promise<void> {
     if (body.inert || !d.open || !button.isConnected) return;
+    const told = { 409: w("storageNotYet") };
     body.inert = true;
     body.querySelector(".restore-error")?.remove();
     try {
       if (k.foreign && !copy) {
-        const got = await api(path + "/review", { method: "POST", installation, body: { name: k.name } });
+        const got = await api(path + "/review", { method: "POST", installation, body: { name: k.name }, told });
         if (!d.open || !button.isConnected) return;
         if (!isRecord(got) || !text(got.digest) || !Array.isArray(got.reaches) || !got.reaches.every((r) => typeof r === "string")) {
           throw new Error(w("storageReviewFailed"));
@@ -184,7 +186,7 @@ export function openStorage(id: string, name: string, installation: string, onBa
           declaredServices(got.reaches), h("div", { class: "dialog-actions" }, cancel, confirm)));
         return;
       }
-      await api(path + "/back", { method: "POST", installation, body: { name: k.name, copy } });
+      await api(path + "/back", { method: "POST", installation, body: { name: k.name, copy }, told });
       onBack(Boolean(copy));
       await load(w(copy ? "storageCopied" : "storageBackDone"));
     } catch (err) {

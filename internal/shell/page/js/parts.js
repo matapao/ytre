@@ -2,7 +2,7 @@
 // from the program at its path, and those in the cloud, which the same programs start. ytre installs none. Turned on
 // without a path, a driver gets the program the shell finds in the usual places, and the person can give another.
 // Work goes to the first one that is on and has its program; the person puts one first.
-import { api, errorMessage, errorStatus, isRecord, listIn } from "./api.js";
+import { api, errorMessage, isRecord, listIn } from "./api.js";
 import { byId as $, h, holdPlace } from "./dom.js";
 import { w } from "./words.js";
 /** The parts as the shell told them, or none. */
@@ -28,20 +28,19 @@ export function setupParts(now, changed, fixed) {
     }
     const asked = [];
     let saving = false;
-    /** Makes the changes asked for, one after another, then draws the rows. missing: the program to name when the shell
-     *  found none for what is turned on. */
-    const change = async (body, missing = "") => {
-        asked.push({ body, missing });
+    /** Makes the changes asked for, one after another, then draws the rows. told: what a refusal means, by its status. */
+    const change = async (body, told = {}) => {
+        asked.push({ body, told });
         if (saving)
             return;
         saving = true;
         error.hidden = true;
         for (let next = asked.shift(); next; next = asked.shift()) {
             try {
-                changed(partsIn({ parts: await api("/shell/parts", { method: "PUT", body: next.body }) }));
+                changed(partsIn({ parts: await api("/shell/parts", { method: "PUT", ...next }) }));
             }
             catch (err) {
-                error.textContent = next.missing && errorStatus(err) === 404 ? w("partNotFound", next.missing) : errorMessage(err);
+                error.textContent = errorMessage(err);
                 error.hidden = false;
             }
             await pressing; // it may ask for more
@@ -53,7 +52,7 @@ export function setupParts(now, changed, fixed) {
     };
     const row = (id, on, usable, name, about, body, program = "") => {
         const input = h("input", { type: "checkbox", role: "switch", id, checked: on, disabled: !usable, "aria-describedby": id + "-about" });
-        input.onchange = () => void change(body(input.checked), input.checked ? program : "");
+        input.onchange = () => void change(body(input.checked), { 404: w("partNotFound", program), 409: w("partWorking", name) });
         return h("label", { class: "switch-row" + (usable ? "" : " disabled") }, input, h("span", {}, h("strong", { text: name }), h("span", { class: "muted", id: id + "-about" }, about)));
     };
     const driver = (a, first) => {
@@ -65,7 +64,7 @@ export function setupParts(now, changed, fixed) {
         if (a.saved && !fixed) {
             const id = "part-" + a.runtime + "-task";
             const link = h("input", { type: "url", id, value: a.task ?? "", dir: "ltr", spellcheck: false, autocomplete: "off", "aria-describedby": id + "-about" });
-            link.onchange = () => void change({ tasks: { [a.runtime]: link.value.trim() } });
+            link.onchange = () => void change({ tasks: { [a.runtime]: link.value.trim() } }, { 400: w("partBadTask") });
             const field = h("div", { class: "name-field" }, h("label", { for: id, text: w("partTask") }), link, h("p", { class: "muted", id: id + "-about", text: w("partTaskAbout") }));
             if (a.on && !first)
                 field.append(goFirst());
@@ -78,7 +77,7 @@ export function setupParts(now, changed, fixed) {
         const id = "part-" + a.runtime + "-program";
         const path = h("input", { type: "text", id, value: a.program, dir: "ltr", spellcheck: false, autocomplete: "off",
             "aria-describedby": "part-" + a.runtime + "-about" });
-        path.onchange = () => void change({ paths: { [a.runtime]: path.value.trim() } });
+        path.onchange = () => void change({ paths: { [a.runtime]: path.value.trim() } }, { 400: w("partBadPath") });
         const field = h("div", { class: "name-field" }, h("label", { for: id, text: w("partProgram") }), path);
         if (a.on && !first)
             field.append(goFirst());

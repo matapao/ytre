@@ -4,7 +4,7 @@
 // installed only when the person says so. And an app shared: its package, as a file to send.
 
 import { w } from "./words.js";
-import { api, apiResponse, errorMessage, errorStatus, isRecord, listIn, objectOf, text } from "./api.js";
+import { api, apiResponse, errorMessage, errorStatus, isRecord, listIn, objectOf, shellReason, text } from "./api.js";
 import { download, h, hostOf, initial } from "./dom.js";
 
 interface Listing {
@@ -115,8 +115,9 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
   document.body.append(d);
   d.showModal();
 
-  const say = (msg: string): void => {
+  const say = (msg: string, reason = ""): void => {
     error.textContent = msg;
+    error.title = reason; // for those who look
     error.hidden = !msg;
   };
 
@@ -143,14 +144,18 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
     } catch (err) {
       if (!d.open || request !== sequence) return;
       void showStart();
-      say(w("addError") + errorMessage(err));
+      say(w("addError") + errorMessage(err), shellReason(err));
     }
   }
 
-  const fromFile = (file: File): Promise<void> =>
-    offerFrom(() => api("/shell/offers", { method: "POST", body: file }));
+  // What is wrong with a package itself is for its maker, as the shell says it.
+  const fromFile = (file: File): Promise<void> => offerFrom(async () => {
+    const start = await file.slice(0, 4).text().catch(() => ""); // a folder has none
+    if (start !== "PK\x03\x04") throw new Error(w("addNotApp"));
+    return api("/shell/offers", { method: "POST", body: file });
+  });
   const fromAddress = (from: string, id = ""): Promise<void> =>
-    offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from } }));
+    offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 400: w("addBadAddress") } }));
 
   /** A catalogue's apps, each to add, or update where it came from here. */
   function listOf(c: Catalogue): HTMLElement {
@@ -212,7 +217,7 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
     let cat = c;
     if (!cat) {
       try {
-        cat = objectOf<Catalogue>(await api("/shell/catalogue")) ?? undefined;
+        cat = objectOf<Catalogue>(await api("/shell/catalogue", { told: { 502: w("addCatalogueAway") } })) ?? undefined;
       } catch (err) {
         listed.replaceChildren();
         listed.append(h("h3", { text: w("addCatalogue") }), h("p", { class: "muted small", text: w("addCatalogueOff") + errorMessage(err) }));

@@ -3,7 +3,7 @@
 // where it came from. Whatever brought it, the app is shown with where it came from and what it may reach, and
 // installed only when the person says so. And an app shared: its package, as a file to send.
 import { w } from "./words.js";
-import { api, apiResponse, errorMessage, errorStatus, isRecord, listIn, objectOf, text } from "./api.js";
+import { api, apiResponse, errorMessage, errorStatus, isRecord, listIn, objectOf, shellReason, text } from "./api.js";
 import { download, h, hostOf, initial } from "./dom.js";
 let dismiss;
 function release(of) {
@@ -58,8 +58,9 @@ export function openAdd(o, start = {}) {
     });
     document.body.append(d);
     d.showModal();
-    const say = (msg) => {
+    const say = (msg, reason = "") => {
         error.textContent = msg;
+        error.title = reason; // for those who look
         error.hidden = !msg;
     };
     /** Asks the shell for an offer, and shows it, or the catalogue it led to. */
@@ -92,11 +93,17 @@ export function openAdd(o, start = {}) {
             if (!d.open || request !== sequence)
                 return;
             void showStart();
-            say(w("addError") + errorMessage(err));
+            say(w("addError") + errorMessage(err), shellReason(err));
         }
     }
-    const fromFile = (file) => offerFrom(() => api("/shell/offers", { method: "POST", body: file }));
-    const fromAddress = (from, id = "") => offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from } }));
+    // What is wrong with a package itself is for its maker, as the shell says it.
+    const fromFile = (file) => offerFrom(async () => {
+        const start = await file.slice(0, 4).text().catch(() => ""); // a folder has none
+        if (start !== "PK\x03\x04")
+            throw new Error(w("addNotApp"));
+        return api("/shell/offers", { method: "POST", body: file });
+    });
+    const fromAddress = (from, id = "") => offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 400: w("addBadAddress") } }));
     /** A catalogue's apps, each to add, or update where it came from here. */
     function listOf(c) {
         if (!c.apps.length)
@@ -143,7 +150,7 @@ export function openAdd(o, start = {}) {
         let cat = c;
         if (!cat) {
             try {
-                cat = objectOf(await api("/shell/catalogue")) ?? undefined;
+                cat = objectOf(await api("/shell/catalogue", { told: { 502: w("addCatalogueAway") } })) ?? undefined;
             }
             catch (err) {
                 listed.replaceChildren();

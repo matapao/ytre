@@ -79,6 +79,7 @@ export function makeEditor(id, o) {
     const uid = (part) => `editor-${n}-${part}`;
     const app = () => o.app() ?? { id, name: id, url: "about:blank" };
     const installation = app().installation ?? "";
+    const told = { 409: w("makeBusy") };
     const locked = () => Boolean(app().locked);
     let historyRequest = 0;
     let changesRequest = 0;
@@ -291,7 +292,7 @@ export function makeEditor(id, o) {
     async function back(v, button) {
         button.disabled = true;
         try {
-            await api(`/shell/apps/${encodeURIComponent(id)}/restore`, { method: "POST", installation, body: { hash: v.hash } });
+            await api(`/shell/apps/${encodeURIComponent(id)}/restore`, { method: "POST", installation, body: { hash: v.hash }, told });
             selected = "";
             await renew();
             await loadVersions();
@@ -358,7 +359,7 @@ export function makeEditor(id, o) {
     lockButton.addEventListener("click", () => {
         headError.hidden = true;
         lockButton.disabled = true;
-        api(`/shell/apps/${encodeURIComponent(id)}/lock`, { method: "PUT", installation, body: { locked: !locked() } })
+        api(`/shell/apps/${encodeURIComponent(id)}/lock`, { method: "PUT", installation, body: { locked: !locked() }, told })
             .then(() => o.appsChanged())
             .catch((err) => failed(w("lockError"), err))
             .finally(() => {
@@ -368,7 +369,7 @@ export function makeEditor(id, o) {
     copyButton.addEventListener("click", () => {
         headError.hidden = true;
         copyButton.disabled = true;
-        api(`/shell/apps/${encodeURIComponent(id)}/copy`, { method: "POST", installation, body: { name: w("copyName", app().name) } })
+        api(`/shell/apps/${encodeURIComponent(id)}/copy`, { method: "POST", installation, body: { name: w("copyName", app().name) }, told })
             .then(async (got) => {
             await o.appsChanged();
             const newId = isRecord(got) ? text(got.id) : "";
