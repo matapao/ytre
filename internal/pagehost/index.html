@@ -23,26 +23,33 @@
   const fragment = location.hash.slice(1)
   history.replaceState(null, "", "/")
   const lang = navigator.language.split("-")[0]
-  const text = (en, nb, nn) => lang === "nn" ? nn : ["nb","no"].includes(lang) ? nb : en
-  document.documentElement.lang = text("en","nb","nn")
+  const text = (en, nb) => ["nb","nn","no"].includes(lang) ? nb : en
+  document.documentElement.lang = text("en","nb")
   const status = document.querySelector("#status")
   const form = document.querySelector("form")
   const name = document.querySelector("#name")
   const app = location.hostname.startsWith("a")
-  const retry = text("Open a fresh pairing link from @NAME@ on the computer.", "Åpne en ny koblingslenke fra @NAME@ på datamaskinen.", "Opne ei ny koplingslenkje frå @NAME@ på datamaskina.")
-  const unavailable = text("Open the link in a browser with site storage enabled.", "Åpne lenken i en nettleser som tillater lagring.", "Opne lenkja i ein nettlesar som tillèt lagring.")
+  const retry = text("Open a fresh pairing link from @NAME@ on the computer.", "Åpne en ny koblingslenke fra @NAME@ på datamaskinen.")
+  const unavailable = text("Open the link in a browser with site storage enabled.", "Åpne lenken i en nettleser som tillater lagring.")
+  // A paired device whose computer is asleep has nothing to pair again.
+  let away = false
   const fail = () => {
     if (app) {
       form.hidden = true
-      status.textContent = text("Open this app again from @NAME@.", "Åpne appen igjen fra @NAME@.", "Opne appen på nytt frå @NAME@.")
+      status.textContent = text("Open this app again from @NAME@.", "Åpne appen igjen fra @NAME@.")
+      return
+    }
+    if (away) {
+      form.hidden = true
+      status.textContent = text("@NAME@ on the computer doesn't answer. Check that the computer is awake and online and that @NAME@ is running, then reload this page.", "@NAME@ på datamaskinen svarer ikke. Sjekk at datamaskinen er våken og på nett og at @NAME@ kjører, og last siden på nytt.")
       return
     }
     status.textContent = retry
     form.hidden = false
     name.value = ""
     name.maxLength = 1024
-    form.querySelector("span").textContent = text("Paste pairing link", "Lim inn koblingslenke", "Lim inn koplingslenkje")
-    form.querySelector("button").textContent = text("Continue", "Fortsett", "Hald fram")
+    form.querySelector("span").textContent = text("Paste pairing link", "Lim inn koblingslenke")
+    form.querySelector("button").textContent = text("Continue", "Fortsett")
     form.onsubmit = event => {
       event.preventDefault()
       try {
@@ -144,7 +151,9 @@
     // The shell can authorize a rollback through the same pinned channel.
     let target = link.h
     if (!app && sw.controller) {
+      away = true
       const version = await ask(sw.controller, {version:true})
+      away = false
       if (version !== true) {
         check(!target || target === version)
         target = version
@@ -153,7 +162,7 @@
     if (target) await activate(target)
     const start = async label => {
       form.hidden = true
-      status.textContent = text("Connecting…", "Kobler til…", "Koplar til…")
+      status.textContent = text("Connecting…", "Kobler til…")
       await ask(sw.controller, {link, label})
       if (!app) return location.replace("/.webapps/home" + (resume ? "#" + fragment : ""))
       const origin = link.o
@@ -163,9 +172,9 @@
       parent.postMessage("webapps:opened", origin)
     }
     if (!app && link.c) {
-      status.textContent = text("Choose a name to recognise this device on the computer.", "Velg et navn for å kjenne igjen enheten på datamaskinen.", "Vel eit namn for å kjenne att eininga på datamaskina.")
-      form.querySelector("span").textContent = text("Device name","Enhetsnavn","Namn på eininga")
-      form.querySelector("button").textContent = text("Connect","Koble til","Kople til")
+      status.textContent = text("Choose a name to recognise this device on the computer.", "Velg et navn for å kjenne igjen enheten på datamaskinen.")
+      form.querySelector("span").textContent = text("Device name","Enhetsnavn")
+      form.querySelector("button").textContent = text("Connect","Koble til")
       form.hidden = false
       form.onsubmit = event => { event.preventDefault(); void start(name.value.trim()).catch(fail) }
     } else await start("")
