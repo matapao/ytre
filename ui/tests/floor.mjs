@@ -24,7 +24,7 @@ const SCRIPT = {
   "a regular expression that looks behind": /\(\?<[=!]/,
   "a class's static block": /^\s*static \{/m,
   "Ed25519 or X25519": /\bX?(Ed)?25519\b/,
-  "a time limit without ?.": /AbortSignal\.(timeout|any)\(/,
+  "a time limit of the browser's own": /\bAbortSignal\.(timeout|any)\b/,
   "how many a link's values are": /\b(\w+) = new URLSearchParams\([^]*?\b\1\.size\b/,
 };
 const STYLE = {

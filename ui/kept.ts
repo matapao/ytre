@@ -36,10 +36,10 @@ function route(): void {
 /** Any answer of the computer's own is its home's to handle, also one that says this device is no longer known. */
 async function look(): Promise<void> {
   if (open || document.hidden) return;
+  const limit = new AbortController();
+  setTimeout(() => limit.abort(), 10_000); // it is asked again after 15
   try {
-    const res = await fetch("/shell/seat", {
-      cache: "no-store", credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout?.(10_000), // it is asked again after 15
-    });
+    const res = await fetch("/shell/seat", { cache: "no-store", credentials: "same-origin", redirect: "error", signal: limit.signal });
     if ((res.status < 502 || res.status > 504) && !open) location.reload();
   } catch { /* still away */ }
 }
