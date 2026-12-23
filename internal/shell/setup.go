@@ -519,7 +519,7 @@ func (u *setup) view(zone string) setupView {
 	switch {
 	case !st.Done:
 		step = "setup"
-	case !u.s.remote.managed():
+	case !u.managed():
 		step = "claim"
 	}
 	u.mu.Lock()
@@ -533,6 +533,17 @@ func (u *setup) view(zone string) setupView {
 	}
 	return v
 }
+
+// out says whether the computer has a way to the internet: on its own
+// hotspot alone, only by cable.
+func (u *setup) out() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return !u.st.Alone || u.now.Cable
+}
+
+// managed says whether a device manages the computer.
+func (u *setup) managed() bool { return u.s.remote.managed(u.out()) }
 
 // overHotspot is the hotspot r came over, or nil.
 func (u *setup) overHotspot(r *http.Request) *network.Hotspot {
@@ -844,7 +855,7 @@ func openSealed(key *setupKey, in sealed, secret string) ([]byte, cipher.AEAD, e
 // manages the computer.
 func (u *setup) claim(w http.ResponseWriter, r *http.Request) {
 	st, now := u.state(), time.Now()
-	if !st.Done || u.s.remote.managed() {
+	if !st.Done || u.managed() {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "a device manages this computer already"})
 		return
 	}

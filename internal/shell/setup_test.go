@@ -448,6 +448,72 @@ func TestSetup(t *testing.T) {
 	}
 }
 
+// A device that came by the hub manages the computer only while the hub is a
+// way in. Otherwise the password gives the next one its own.
+func TestManagingThroughTheHub(t *testing.T) {
+	r := newRemote(t)
+	rm := r.s.remote
+	localDirect(t, rm)
+	e := &setupEnv{directEnv: &directEnv{shellEnv: r.shellEnv}, net: &homeNet{on: network.Status{Radio: true}}}
+	e.again()
+	e.u.look(t.Context())
+	if got := e.choose(atHome); got != 202 {
+		t.Fatal(got)
+	}
+	e.u.look(t.Context())
+	claim := func() (link *url.URL, root []byte) {
+		t.Helper()
+		body, open := sealFor(t, e.u.key.public(), struct{}{}, atHome.Password)
+		w := e.ask("POST", "127.0.0.1", "/setup/claim", body, "192.168.1.20")
+		if w.Code != 200 {
+			t.Fatalf("a claim: %d %s", w.Code, w.Body)
+		}
+		var answer struct {
+			Link string
+			Root []byte
+		}
+		if err := json.Unmarshal(open(w.Body.Bytes()), &answer); err != nil {
+			t.Fatal(err)
+		}
+		link, err := url.Parse(answer.Link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return link, answer.Root
+	}
+	step := func(want string) {
+		t.Helper()
+		if v := e.seen("192.168.1.20"); v.Step != want {
+			t.Fatalf("it is at %s, not %s", v.Step, want)
+		}
+	}
+	relay := func(on bool) {
+		t.Helper()
+		if _, err := rm.setRelay(t.Context(), on, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitUntil(t, "not at the hub", rm.atHub)
+	link, root := claim()
+	if link.Host != deviceName || root != nil {
+		t.Fatalf("at the hub: %s", link)
+	}
+	if _, _, err := rm.redeem(link.Query().Get("code"), "Telefon", deviceRoute{origin: "https://" + deviceName}); err != nil {
+		t.Fatal(err)
+	}
+	step("done")
+	relay(false)
+	step("claim")
+	relay(true)
+	step("done")
+	// Its own hotspot alone, with nothing but the switch to say it is at the hub.
+	e.u.apply(t.Context(), setupForm{Alone: true})
+	step("claim")
+	e.net.on.Cable = true
+	e.u.look(t.Context())
+	step("done")
+}
+
 // takeLink uses a pairing link as the device's browser does.
 func (e *setupEnv) takeLink(link *url.URL) *Device {
 	e.t.Helper()
@@ -676,7 +742,7 @@ func TestManagingWhileUsed(t *testing.T) {
 	renewed := func() bool {
 		t.Helper()
 		res := open("used")
-		if res.StatusCode != 200 || !rm.managed() {
+		if res.StatusCode != 200 || !e.u.managed() {
 			t.Fatalf("a device that is used no longer manages the computer: %d", res.StatusCode)
 		}
 		cookies := res.Cookies()

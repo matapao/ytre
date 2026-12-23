@@ -44,12 +44,13 @@ func managed(method, p string) bool {
 	return pattern != "" && method != http.MethodHead
 }
 
-// managed says whether a device manages this computer.
-func (rm *remote) managed() bool {
+// managed says whether a device manages this computer: one that has a way in
+// now. out is whether the computer has a way to a hub.
+func (rm *remote) managed(out bool) bool {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	for _, d := range rm.devices {
-		if d.Manage && !gone(d) {
+		if d.Manage && !gone(d) && (d.Direct && rm.direct || !d.Direct && !rm.off && out) {
 			return true
 		}
 	}
@@ -103,4 +104,10 @@ func (rm *remote) turnDirect() error {
 		return nil
 	}
 	return rm.setDirect(true)
+}
+
+func (rm *remote) atHub() bool {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	return rm.atHubLocked()
 }
