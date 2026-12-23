@@ -40,6 +40,58 @@ func TestInvalidReplacementPreservesApp(t *testing.T) {
 	}
 }
 
+// An app's operations are those its app.json declares as soon as it is
+// installed, replaced, saved, taken back to a version or copied, and a page
+// that is open hears of them.
+func TestInstalledOperations(t *testing.T) {
+	e := newShell(t)
+	manifest := func(operation string) string {
+		return `{"id":"notes","operations":[{"name":"` + operation + `","description":"Reads.","inputSchema":{"type":"object"},
+			"outputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}`
+	}
+	install := func(operation string) {
+		t.Helper()
+		pkg := zipOf(t, map[string]string{"app.json": manifest(operation), "index.html": "<p>" + operation + "</p>"})
+		st, got := e.offer(t, string(pkg), map[string]string{"Content-Type": "application/octet-stream"})
+		if got.Offer == nil {
+			t.Fatalf("no offer: %d %+v", st, got)
+		}
+		if res, b := e.do("POST", "/shell/offers/"+got.Offer.ID, `{"keep":false,"confirmReplace":true}`, asJSON); res.StatusCode != 200 {
+			t.Fatalf("installing: %d %s", res.StatusCode, b)
+		}
+	}
+	declares := func(app, operation, declared string) {
+		t.Helper()
+		if strings.Count(declared, `"name"`) != 1 || !strings.Contains(declared, `"name":"`+app+`.`+operation+`"`) {
+			t.Fatalf("%s declares %s, want %s", app, declared, operation)
+		}
+	}
+	install("add")
+	page, declared := opOpen(t, e, "notes")
+	declares("notes", "add", declared)
+	_ = page.ws.CloseNow()
+	install("list") // a file says nothing of where it is from: another app
+	page, declared = opOpen(t, e, "notes")
+	declares("notes", "list", declared)
+	listed := e.revisions("notes")[0].Hash
+
+	edit, _ := json.Marshal(map[string]any{"fingerprint": e.s.installedFingerprint("notes"),
+		"edits": map[string]any{"files": []deployFile{{Path: "app.json", Text: manifest("find")}}}})
+	if res, b := e.do("POST", "/shell/apps/notes/source", string(edit), map[string]string{"X-WebApps-Installation": metaOf(e.data, "notes").Installation}); res.StatusCode != 200 {
+		t.Fatalf("saving: %d %s", res.StatusCode, b)
+	}
+	declares("notes", "find", string(page.expect("declared").body))
+	if res, b := e.do("POST", "/shell/apps/notes/restore", `{"hash":"`+listed+`"}`, nil); res.StatusCode != 200 {
+		t.Fatalf("going back: %d %s", res.StatusCode, b)
+	}
+	declares("notes", "list", string(page.expect("declared").body))
+	if res, b := e.do("POST", "/shell/apps/notes/copy", `{}`, nil); res.StatusCode != 200 {
+		t.Fatalf("copying: %d %s", res.StatusCode, b)
+	}
+	_, declared = opOpen(t, e, "notes-copy")
+	declares("notes-copy", "list", declared)
+}
+
 func TestBusyReplacementPreservesApp(t *testing.T) {
 	e := newShell(t)
 	e.save("demo", `{"before":true}`)

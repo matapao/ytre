@@ -884,6 +884,7 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 		s.retirePageChannels(after)
 	}
 	s.published(id, rev, nil)
+	s.declareOperations(after)
 	if local != nil && rev != "" {
 		local.savedApp, local.savedBuild = id, s.appAccess(id).build
 		delete(local.seen, id)

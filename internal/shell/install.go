@@ -296,6 +296,7 @@ func (p installation) publish(data, tmp string, app AppInfo, m appMeta, mode ins
 	p.live.published(id, rev, err)
 	if err == nil && old != nil {
 		p.live.clearInstallation(id, oldHost, old)
+		p.live.declareOperations(app) // the old one's went with it
 	}
 	return err
 }
@@ -333,6 +334,7 @@ func publishApp(data string, app AppInfo, live *shell, files []string, finish, r
 		return errors.Join(err, live.g.Replace("app:"+app.ID, nil, nil))
 	}
 	live.discoverApp(app)
+	live.declareOperations(app)
 	return nil
 }
 
