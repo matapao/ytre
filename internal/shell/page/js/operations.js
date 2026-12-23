@@ -1258,8 +1258,9 @@ export async function call(name, args = {}, o = {}) {
         const send = () => link().send(Object.assign(Object.assign(Object.assign({ op: "call", id, name: k.tool.name, version: VERSION }, (deadline ? { deadline } : {})), (streams.length ? { streams } : {})), (mine ? { key: mine.key } : {})), mine ? undefined : body);
         let sent = send();
         p.again = () => {
+            // A sealed call's request goes once a page took it, another's with the call, and its input right after.
             if (mine ? !p.taken : sent.went || o.input)
-                return false; // its request goes once a page took it, or with it
+                return false;
             sent = send();
             return true;
         };

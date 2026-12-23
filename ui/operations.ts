@@ -1201,7 +1201,8 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
       ...(streams.length ? { streams } : {}), ...(mine ? { key: mine.key } : {}) }, mine ? undefined : body);
     let sent = send();
     p.again = () => {
-      if (mine ? !p.taken : sent.went || o.input) return false; // its request goes once a page took it, or with it
+      // A sealed call's request goes once a page took it, another's with the call, and its input right after.
+      if (mine ? !p.taken : sent.went || o.input) return false;
       sent = send();
       return true;
     };
