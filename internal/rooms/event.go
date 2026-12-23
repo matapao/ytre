@@ -14,7 +14,7 @@ import (
 )
 
 // Pages exchange CloudEvents 1.0 in JSON. The rooms inspect these extensions
-// and pass the app's own message data through unchanged.
+// and pass the app's own message data on as the same value.
 const (
 	extTo      = "to"        // where a message goes: all, leader, or a member's number
 	extFrom    = "from"      // the member who sent it

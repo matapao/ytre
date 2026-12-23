@@ -180,10 +180,11 @@ func pairs(fs *flag.FlagSet, flag, usage string, m map[string]string) {
 // gateway serves remote devices on a public address. With -control it ends the
 // TLS of the names under the connector zone, each of which is made from the key
 // of one shell, and goes on in a second TLS to the shell with that key. Without
-// it, a fixed name's TLS goes, unread, to the host it routes to, and a random
-// name under the zone has its TLS ended here, with the zone's certificate, and
-// goes on as it came to the host the name says. All of it passes over the hub's
-// subjects. Nothing of a connection is logged.
+// it, the TLS of a fixed name goes, unread, to the host it routes to, and that of
+// a sealed name to the host the name says. Any other random name under the zone
+// has its TLS ended here, with the zone's certificate, and what was sent goes on
+// as it came. All of it passes over the hub's subjects. Nothing of a connection
+// is logged.
 func gateway(args []string) error {
 	fs := flag.NewFlagSet("gateway", flag.ExitOnError)
 	listen := fs.String("listen", ":443", "the public address devices connect to")
@@ -195,7 +196,7 @@ func gateway(args []string) error {
 	conf.Edge = map[string]string{}
 	pairs(fs, "edge", "NAME=HOST: a fixed name whose TLS ends here, with -cert, for pages anyone opens (again for more)", conf.Edge)
 	pair := fs.String("pair", "", "a name this gateway serves the pairing page on, with -cert")
-	fs.StringVar(&conf.Zone, "zone", "", "the domain random names are under, whose TLS ends here")
+	fs.StringVar(&conf.Zone, "zone", "", "the domain random names are under: the TLS of all but the sealed ones ends here")
 	fs.StringVar(&conf.ConnZone, "connector-zone", "", "the domain AI chats' connectors are named under, whose TLS ends here with -cert: a public certificate, as chats in browsers reach them from their providers' servers (with a sealed -zone, its parent)")
 	fs.BoolVar(&conf.Control, "control", false, "serve the pinned control endpoint for MCP and, with gateway credentials, encrypted device traffic")
 	clientCert := fs.String("client-cert", "", "gateway identity certificate for the shell (PEM, with -control)")

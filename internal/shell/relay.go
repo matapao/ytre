@@ -1,15 +1,22 @@
 package shell
 
-// The relay: another device's browser reaches an app of this shell from
-// anywhere, through a public gateway and the hub's subjects (indre/transport),
-// once `remote join` ran. The devices' home, and each app as a device first
-// opens it, gets a random name under the gateway's zone, which says nothing of the app, the shell or the person: the
-// gateway ends the device's TLS with the zone's certificate and passes what
-// the device sent here, as it came, with the name and nothing else. The AI
-// chats' connector has a random name the same way. Public names (the home,
-// public apps) are fixed, and their TLS passes the gateway unread, to end here
-// with a certificate of this shell's own. Nothing of a device's connection is
-// logged. This is the one part of the shell that knows of the hub.
+// The relay: how devices, AI chats and, for what is public, anyone reach this
+// shell from anywhere, through a public gateway and the hub's subjects (indre's
+// transport). It opens no port for this: it goes to the hub itself, as enroll.go
+// or `remote join` set it up.
+//
+// With -wrap, everything comes on the control channel (control.go): the gateway
+// ends the TLS and starts another to this shell's own key. What a device sends
+// there was encrypted in its browser (wrap.go).
+//
+// An older profile has that channel for AI chats alone, and data streams for
+// the rest. The TLS of a sealed name ends here, under the shell's own root
+// (ownroot.go), and so does a public name's (the home, public apps), unless the
+// gateway is set to end it. The TLS of a random name under the gateway's zone
+// ends in the gateway, which passes on what was sent, as it came, with the name.
+//
+// Every name but a public one is random, and says nothing of the app, the shell
+// or the person. Nothing of a connection is logged.
 
 import (
 	"context"

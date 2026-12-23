@@ -9,7 +9,7 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 **Promises**
 
 - The room stamps who sent a message. A page can't speak as another member.
-- A message is read strictly, and the app's data passes on unchanged. An address that is null, empty or not what it says is refused, and never becomes everyone.
+- A message is read strictly, and the app's data passes on as the same JSON value. Its text may be written another way, without spaces and with `<`, `>` and `&` escaped. An address that is null, empty or not what it says is refused, and never becomes everyone.
 - Joining or resuming gives the whole room: its members, their states and who leads. A change in membership is sent as the whole list, so a page that missed one is right again after the next.
 - A reader that is 32 messages behind misses droppable ones. One that is 512 behind, or takes nothing for 10 seconds, is closed, and can resume within its grace.
 - A limit that passes closes a page with 1013, and the client connects again and takes the page's place back. It doesn't after 4001 (the same member connected elsewhere), 4002 (the room ended) or 1008 (a message that breaks the protocol).
