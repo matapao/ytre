@@ -177,6 +177,37 @@ func TestLockThatFails(t *testing.T) {
 	}
 }
 
+// A stop between the two steps of locking or unlocking an app leaves the seal
+// alone, which closes the app until ytre starts again. A seal without a record of
+// its app is no such one.
+func TestStartOpensAnAppHalfLocked(t *testing.T) {
+	e := newShell(t)
+	if err := seal(e.data, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if e.s.activeApp("demo") {
+		t.Fatal("a seal without a lock doesn't close the app")
+	}
+	mendApps(e.data)
+	if !e.s.activeApp("demo") || metaOf(e.data, "demo").Locked {
+		t.Fatal("the app stays closed")
+	}
+	if res, b := e.do("PUT", "/shell/apps/demo/lock", `{"locked":true}`, nil); res.StatusCode != 200 {
+		t.Fatalf("lock: %d %s", res.StatusCode, b)
+	}
+	mendApps(e.data)
+	if !e.s.activeApp("demo") || !metaOf(e.data, "demo").Locked {
+		t.Fatal("the start unlocked an app")
+	}
+	if err := os.Remove(metaFile(e.data)); err != nil {
+		t.Fatal(err)
+	}
+	mendApps(e.data)
+	if e.s.activeApp("demo") || !exists(sealFile(e.data, "demo")) {
+		t.Fatal("the start opened an app without its record")
+	}
+}
+
 func TestServedPath(t *testing.T) {
 	for p, want := range map[string]string{"/apps/a/": "", "/apps/a/x.js": "x.js", "/apps/a/sub/": "sub/", "/apps/a/sub/../x.js": "x.js",
 		"/apps/a/../../etc/hosts": "etc/hosts"} {

@@ -232,7 +232,7 @@ func mend(data, id string) error {
 // mendApps mends, as ytre starts, each app without an app.json it may have, as
 // a turn that was cut off can leave it: the person couldn't go back from it. One
 // that can be read stays in an app that is locked, where no turn worked, and in
-// one without a record of what it may have.
+// one without a record of what it may have. It opens an app left half locked too.
 func mendApps(data string) {
 	revMu.Lock()
 	defer revMu.Unlock()
@@ -242,8 +242,14 @@ func mendApps(data string) {
 		if !e.IsDir() || !appID.MatchString(id) {
 			continue
 		}
+		m := recordOf(data, id)
+		if !m.Locked { // a seal is from locking or unlocking that was cut off
+			if err := unseal(data, id); err != nil {
+				slog.Warn("a seal without a lock closes an app", "app", id, "err", err)
+			}
+		}
 		app, err := readApp(appDir(data, id))
-		if m := recordOf(data, id); err == nil && app.ID == id && (m.Locked || m.Reach == "" || mayHave(app, m)) {
+		if err == nil && app.ID == id && (m.Locked || m.Reach == "" || mayHave(app, m)) {
 			continue
 		}
 		if err := mend(data, id); err != nil {
