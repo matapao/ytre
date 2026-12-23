@@ -1120,6 +1120,7 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
   }
   if (o.signal?.aborted) throw fail("cancelled", "The call was cancelled.");
   const l = link();
+  const over = new AbortController(); // the caller's signal may outlive many calls
   return new Promise((resolve, reject) => {
     const p: Pending = { known: k, resolve, reject };
     if (o.input) p.credit = new Credit();
@@ -1148,7 +1149,7 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
       }
       reject(fail("cancelled", "The call was cancelled."));
     };
-    o.signal?.addEventListener("abort", cancel, { once: true });
+    o.signal?.addEventListener("abort", cancel, { signal: over.signal });
     if (mine && kem) {
       const { own, key: sent } = mine, { open } = kem;
       p.taken = async key => {
@@ -1177,7 +1178,7 @@ export async function call(name: string, args: Record<string, unknown> = {}, o: 
       return;
     }
     if (!mine) begin();
-  });
+  }).finally(() => over.abort());
 }
 
 function sendServe(): void {

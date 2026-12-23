@@ -1171,6 +1171,7 @@ export async function call(name, args = {}, o = {}) {
     if ((_b = o.signal) === null || _b === void 0 ? void 0 : _b.aborted)
         throw fail("cancelled", "The call was cancelled.");
     const l = link();
+    const over = new AbortController(); // the caller's signal may outlive many calls
     return new Promise((resolve, reject) => {
         var _a;
         const p = { known: k, resolve, reject };
@@ -1221,7 +1222,7 @@ export async function call(name, args = {}, o = {}) {
             }
             reject(fail("cancelled", "The call was cancelled."));
         };
-        (_a = o.signal) === null || _a === void 0 ? void 0 : _a.addEventListener("abort", cancel, { once: true });
+        (_a = o.signal) === null || _a === void 0 ? void 0 : _a.addEventListener("abort", cancel, { signal: over.signal });
         if (mine && kem) {
             const { own, key: sent } = mine, { open } = kem;
             p.taken = async (key) => {
@@ -1253,7 +1254,7 @@ export async function call(name, args = {}, o = {}) {
         }
         if (!mine)
             begin();
-    });
+    }).finally(() => over.abort());
 }
 function sendServe() {
     if (servePending)

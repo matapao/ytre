@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -180,9 +181,11 @@ test("a call is checked, sent as one tools/call request, and its result checked"
   const host = await connect();
   await assert.rejects(call("add", { title: "" }), e => e instanceof OperationError && e.code === "invalid");
 
-  const result = call("add", { title: "milk" });
+  const { signal } = new AbortController();
+  const result = call("add", { title: "milk" }, { signal });
   const m = await took(host, 2);
   assert.equal(m.h.n, 1);
+  assert.equal(getEventListeners(signal, "abort").length, 1);
   assert.ok(!dec.decode(m.sealed).includes("milk"));
   assert.equal(m.h.name, "demo.add");
   assert.equal(m.h.version, "2026-07-28");
@@ -195,6 +198,7 @@ test("a call is checked, sent as one tools/call request, and its result checked"
   assert.equal(req.params._meta["io.modelcontextprotocol/protocolVersion"], "2026-07-28");
   host.deliver({ n: 3, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({ count: 2 })));
   assert.deepEqual(await result, { count: 2 });
+  assert.equal(getEventListeners(signal, "abort").length, 0, "a signal that outlives the call keeps it");
 
   // A result that doesn't match the output schema, a failure and an error.
   const bad = call("add", { title: "x", idempotencyKey: "k" });
@@ -227,6 +231,18 @@ test("a call to a page that can't seal goes as it is, and one that was sealed ta
   host.deliver({ n: 6, op: "taken", id: (await host.next("call")).h.id, key: "A".repeat(1538) });
   await assert.rejects(wrong, e => e instanceof Error);
   assert.equal((await host.next()).h.op, "cancel", "a request was sent under a key that is none");
+});
+
+test("a call its caller stops waiting for is cancelled", async t => {
+  t.after(end);
+  const host = await connect();
+  const stop = new AbortController();
+  const given = call("add", { title: "milk" }, { signal: stop.signal });
+  const { h } = await took(host, 2);
+  stop.abort();
+  await assert.rejects(given, e => e.code === "cancelled");
+  assert.equal((await host.next("cancel")).h.id, h.id);
+  await assert.rejects(call("add", { title: "milk" }, { signal: stop.signal }), e => e.code === "cancelled");
 });
 
 test("a page opens a sealed call and seals its answer and its streams", async t => {
