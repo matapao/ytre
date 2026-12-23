@@ -16,6 +16,7 @@ import (
 	"html"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,13 +49,6 @@ func revDir(data, id string) string { return filepath.Join(data, "revisions", id
 // nothing changed. revMu is held.
 func commitLocked(data, id, message string) (string, error) {
 	return commitTo(data, data, id, message)
-}
-
-// commitApp keeps the app's folder as it is now as a version.
-func commitApp(data, id, message string) (string, error) {
-	revMu.Lock()
-	defer revMu.Unlock()
-	return commitLocked(data, id, message)
 }
 
 // head is the app's newest version, "" before its first.
@@ -180,7 +174,12 @@ func headManifestSum(data, id string) (string, bool) {
 	if err != nil || newest == "" {
 		return "", false
 	}
-	entries, err := readManifest(data, newest)
+	return manifestSumOf(data, newest)
+}
+
+// manifestSumOf is the SHA-256 of app.json in a version.
+func manifestSumOf(data, version string) (string, bool) {
+	entries, err := readManifest(data, version)
 	if err != nil {
 		return "", false
 	}
@@ -189,6 +188,56 @@ func headManifestSum(data, id string) (string, bool) {
 		return "", false
 	}
 	return entries[i].SHA256, true
+}
+
+// mend puts the app.json of the app's newest version that has one the app may
+// have, with the reach the person approved, in place of the one in its folder,
+// which is set aside with its history. revMu is held.
+func mend(data, id string) error {
+	lines, err := logOf(data, id)
+	if err != nil {
+		return err
+	}
+	m, dir := metaOf(data, id), appDir(data, id)
+	for _, l := range slices.Backward(lines) {
+		sum, ok := manifestSumOf(data, l.Version)
+		if !ok {
+			continue
+		}
+		b, err := readBlob(data, sum, maxManifest)
+		if err != nil {
+			continue
+		}
+		if app, err := appFrom(b); err != nil || app.ID != id || !approvedReach(app, m) {
+			continue
+		}
+		if err := moveAside(data, id, dir, []string{"app.json"}); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		return writeAtomic(filepath.Join(dir, "app.json"), b)
+	}
+	return errors.New("none of its versions has one it may have")
+}
+
+// mendApps mends, as ytre starts, each app without an app.json it may have, as
+// a turn that was cut off can leave it: no list shows such an app, so the
+// person couldn't go back from it.
+func mendApps(data string) {
+	revMu.Lock()
+	defer revMu.Unlock()
+	entries, _ := os.ReadDir(filepath.Join(data, "apps"))
+	for _, e := range entries {
+		id := e.Name()
+		if app, err := readApp(appDir(data, id)); !e.IsDir() || !appID.MatchString(id) || err == nil && app.ID == id {
+			continue
+		}
+		if err := mend(data, id); err != nil {
+			slog.Warn("an app has no app.json it may have", "app", id, "err", err)
+		}
+	}
 }
 
 // copyApp copies an app, its history and all, to a new id with name, and says what it is.

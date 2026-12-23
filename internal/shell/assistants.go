@@ -620,16 +620,7 @@ func (s *shell) deployTool(editor appEditor, who string, args map[string]any) *m
 		said.What = "changedOnly"
 	}
 	save := func() (AppInfo, string, error) {
-		message := who + ": " + note
-		app, rev, err := s.deploy(editor, id, made, files, remove, message)
-		// Wait outside the turn and revision locks, then repeat all identity,
-		// installation, fingerprint and permission checks before publishing.
-		var change *networkChange
-		if errors.As(err, &change) && editor.local != nil && editor.local.review != nil && editor.local.review(change) {
-			editor.approved = change
-			return s.deploy(editor, id, made, files, remove, message)
-		}
-		return app, rev, err
+		return s.deployReviewed(editor, id, made, files, remove, who+": "+note)
 	}
 	if local := editor.local; local != nil {
 		if made && !slices.ContainsFunc(files, func(f deployFile) bool { return f.Path == "index.html" && strings.TrimSpace(f.Text) != "" }) {
@@ -694,6 +685,20 @@ func editAppFiles(tmp string, files []deployFile, remove []string) error {
 		}
 	}
 	return nil
+}
+
+// deployReviewed is deploy, and once more when all it lacked was the person's
+// word for new addresses and they gave it in the turn's conversation.
+func (s *shell) deployReviewed(editor appEditor, id string, made bool, files []deployFile, remove []string, message string) (AppInfo, string, error) {
+	app, rev, err := s.deploy(editor, id, made, files, remove, message)
+	// Wait outside the turn and revision locks, then repeat all identity,
+	// installation, fingerprint and permission checks before publishing.
+	var change *networkChange
+	if errors.As(err, &change) && editor.local != nil && editor.local.review != nil && editor.local.review(change) {
+		editor.approved = change
+		return s.deploy(editor, id, made, files, remove, message)
+	}
+	return app, rev, err
 }
 
 // deploy writes files to app id and removes remove, as one new revision:

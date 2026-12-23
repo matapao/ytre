@@ -3,6 +3,7 @@ package shell
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -241,7 +242,7 @@ func TestLocalEditsRespectReachAndLock(t *testing.T) {
 }
 
 func TestLocalEditsMaker(t *testing.T) {
-	for _, result := range []string{"success", "failure", "conflict"} {
+	for _, result := range []string{"success", "failure", "written"} {
 		t.Run(result, func(t *testing.T) {
 			e := newShell(t)
 			installAnother(t, e, `{"id":"other","name":"Other"}`)
@@ -269,14 +270,9 @@ func TestLocalEditsMaker(t *testing.T) {
 			if page() != "<p>demo</p>" || head(e.data, "demo") != before {
 				t.Fatal("published while the maker was still working")
 			}
-			if result != "success" {
-				answer, want := `"`, "<p>demo</p>" // malformed completion event from the fake
-				if result == "conflict" {
-					answer, want = "Made", "a direct edit"
-					backupWrite(t, filepath.Join(appDir(e.data, "demo"), "index.html"), want)
-				}
-				done := finish(answer)
-				if done["ok"] != false || done["revision"] != nil || done["savedApp"] != nil || page() != want || head(e.data, "demo") != before {
+			if result == "failure" {
+				done := finish(`"`) // malformed completion event from the fake
+				if done["ok"] != false || done["revision"] != nil || done["savedApp"] != nil || page() != "<p>demo</p>" || head(e.data, "demo") != before {
 					t.Fatalf("failed maker published its files: %v", done)
 				}
 				if _, log := e.do("GET", "/shell/activity", "", nil); !strings.Contains(log, "Creator could not finish.") {
@@ -284,11 +280,23 @@ func TestLocalEditsMaker(t *testing.T) {
 				}
 				return
 			}
+			want := []string{"Creator: changed it", "Installed Demo 1.0.0"}
+			if result == "written" { // the runtime also writes files itself: a version before the change it sent
+				backupWrite(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "written")
+				backupWrite(t, filepath.Join(appDir(e.data, "demo"), "more.js"), "more()")
+				want = slices.Insert(want, 1, "Edit demo")
+			}
 			done := finish("Made")
 			revs := e.revisions("demo")
-			if done["ok"] != true || page() != "made" || len(revs) != 2 || revs[0].Hash != done["revision"] ||
-				revs[1].Hash != before || !strings.HasPrefix(revs[0].Message, "Creator: ") {
+			var got []string
+			for _, r := range revs {
+				got = append(got, r.Message)
+			}
+			if done["ok"] != true || page() != "made" || !slices.Equal(got, want) || revs[0].Hash != done["revision"] || revs[len(revs)-1].Hash != before {
 				t.Fatalf("maker should publish once: %v %+v", done, revs)
+			}
+			if result == "written" {
+				backupCheck(t, filepath.Join(appDir(e.data, "demo"), "more.js"), "more()")
 			}
 		})
 	}

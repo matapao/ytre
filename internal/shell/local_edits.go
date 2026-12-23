@@ -1,7 +1,9 @@
 package shell
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 
@@ -106,6 +108,63 @@ func (e *turnEdits) queue(s *shell, id string, made bool, save func() (AppInfo, 
 	e.seen[id] = fingerprint
 	e.pending = save
 	return textResult(identity.Say("Changes queued for {product}. They will be saved when this turn finishes successfully."))
+}
+
+// finish keeps what a turn in Creator left in the app's folder, as a version
+// with the person's words, and then saves the change it sent, over it. before
+// is the version the turn began with. An app.json the turn wrote there itself
+// that the app can't have, or that reaches what the person hasn't approved, is
+// saved like one it sent, after the same checks and their review. Until then,
+// and when it is refused, the app has the one from before.
+func (e *turnEdits) finish(s *shell, before, words string, succeeded bool) (revision string, err error) {
+	id := e.turn.spec.Make
+	if !succeeded {
+		e.review = nil // nobody is asked after a turn that failed
+	}
+	var failed []error
+	check := func(what string, err error) {
+		if err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", what, err))
+		}
+	}
+	revMu.Lock()
+	written, readErr := readAppFile(appDir(s.data, id), "app.json")
+	mended := false
+	if app, ok := s.installed(id); !ok || !approvedReach(app, metaOf(s.data, id)) {
+		err = mend(s.data, id)
+		mended = err == nil
+		check("The app.json from before could not be put back", err)
+	}
+	revision, err = commitLocked(s.data, id, words)
+	check("Its changes couldn't be kept as a revision", err)
+	if now, _ := newestOf(s.data, id); revision == "" && now != before {
+		revision = now // the runtime installed it itself (install_app): its revision is the turn's
+	}
+	revMu.Unlock()
+	if revision != "" || err != nil {
+		check("The app's tools could not be loaded", s.reloadApp(id))
+	}
+	save := func(deploy func() (AppInfo, string, error)) error {
+		revMu.RLock()
+		e.seen[id] = s.installedFingerprint(id)
+		revMu.RUnlock()
+		_, saved, err := deploy()
+		revision = cmp.Or(saved, revision)
+		return err
+	}
+	if mended {
+		err := readErr
+		if err == nil {
+			err = save(func() (AppInfo, string, error) {
+				return s.deployReviewed(appEditor{local: e}, id, false, []deployFile{{Path: "app.json", Text: string(written)}}, nil, words)
+			})
+		}
+		check("Its change to app.json was left out", err)
+	}
+	if e.pending != nil && succeeded {
+		check(identity.Say("{product} could not save the app"), save(e.pending))
+	}
+	return revision, errors.Join(failed...)
 }
 
 // Called with the turn and revision locks held, immediately before staging.

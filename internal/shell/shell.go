@@ -376,13 +376,17 @@ func parseOperations(manifest [32]byte, raw json.RawMessage) ([]operations.Opera
 }
 
 func readApp(dir string) (AppInfo, error) {
-	var app AppInfo
 	b, err := readAppFile(dir, "app.json")
-	app.manifestSum = sha256.Sum256(b)
 	if err != nil {
-		return app, err
+		return AppInfo{}, err
 	}
-	if err := jsonutil.DecodeObject(b, &app, "id", "version"); err != nil {
+	return appFrom(b)
+}
+
+// appFrom is the app that manifest, an app.json, describes.
+func appFrom(manifest []byte) (AppInfo, error) {
+	app := AppInfo{manifestSum: sha256.Sum256(manifest)}
+	if err := jsonutil.DecodeObject(manifest, &app, "id", "version"); err != nil {
 		return app, fmt.Errorf("app.json: %w", err)
 	}
 	if !appID.MatchString(app.ID) {
@@ -394,6 +398,7 @@ func readApp(dir string) (AppInfo, error) {
 	if app.Name == "" {
 		app.Name = app.ID
 	}
+	var err error
 	if app.operations, err = parseOperations(app.manifestSum, app.Operations); err != nil {
 		return app, fmt.Errorf("app.json: %w", err)
 	}

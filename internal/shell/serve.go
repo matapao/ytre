@@ -93,6 +93,7 @@ func Serve(ctx context.Context, o Options) error {
 	if err := recoverUpdates(o.Data); err != nil {
 		return err
 	}
+	mendApps(o.Data)
 	if err := startParts(o.Data, drivers.Look); err != nil {
 		return err
 	}

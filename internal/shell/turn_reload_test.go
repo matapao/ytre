@@ -33,7 +33,7 @@ func TestTurnKeepsOriginalToolGeneration(t *testing.T) {
 	}
 }
 
-func TestMakerInvalidGraphWithdrawsOnlyLiveTools(t *testing.T) {
+func TestMakerInvalidGraphLeavesTheLiveTools(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a fake shell script")
 	}
@@ -54,8 +54,8 @@ func TestMakerInvalidGraphWithdrawsOnlyLiveTools(t *testing.T) {
 	}
 	e.drive(drivers.Driver{Kind: "claude-code", Program: filepath.Join(bin, "claude")})
 	done := next(t, e.startTurn(`{"app":"shell","prompt":"Update demo","make":"demo","keep":true}`), "done")
-	if done.data["ok"] != false || done.data["error"] == nil || e.s.g.Node("demo_send") != nil {
-		t.Fatalf("invalid live graph left tools or reported success: %+v", done.data)
+	if done.data["ok"] != false || done.data["error"] == nil || e.s.g.Node("demo_send") == nil {
+		t.Fatalf("an invalid graph took the tools or was reported as saved: %+v", done.data)
 	}
 }
 

@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -296,6 +297,100 @@ func TestMakerTurn(t *testing.T) {
 	if revs := e.revisions("demo"); done.data["revision"] != revs[0].Hash || revs[0].Message != "Installed Demo 1.0.0" {
 		t.Fatalf("done: %v, revisions: %+v", done.data, revs)
 	}
+}
+
+// An app.json that a turn in Creator wrote, and that the app can't run with
+// unasked, leaves the app the one from before the turn. The rest of the turn's
+// work stays, and the person goes back from it as from any other.
+func TestMakerLeavesAnAppThatRuns(t *testing.T) {
+	for name, test := range map[string]struct {
+		left string // app.json as the turn leaves it, "" for none
+		stop bool   // the person stops the turn then
+		gone bool   // the turn removes the app's folder, and all in it
+	}{
+		"cut short":     {left: `{"id":"demo",`},
+		"another app's": {left: `{"id":"other","name":"Demo"}`},
+		"none":          {},
+		"no folder":     {gone: true},
+		"a bad service": {left: `{"id":"demo","name":"Demo","graph":{"clients":{"api":{"kind":"http","base_url":"http://example.invalid"}}}}`},
+		"an address":    {left: `{"id":"demo","name":"Demo",` + reviewGrant + `}`},
+		"stopped":       {left: `{"id":"demo",`, stop: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newShell(t)
+			out := fakeDriver(t, e)
+			dir := appDir(e.data, "demo")
+			manifest, err := readAppFile(dir, "app.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := head(e.data, "demo")
+			ch := e.startTurn(demoMaker)
+			turn := next(t, ch, "turn").data["turn"]
+			waitFile(t, filepath.Join(out, "ready"))
+			backupWrite(t, filepath.Join(dir, "index.html"), "made")
+			if err := os.Remove(filepath.Join(dir, "app.json")); err != nil {
+				t.Fatal(err)
+			}
+			page, files := "made", 1
+			if test.gone {
+				page, files = "404 page not found\n", 2
+				if err := os.RemoveAll(dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.left != "" {
+				backupWrite(t, filepath.Join(dir, "app.json"), test.left)
+			}
+			if test.stop {
+				if res, b := e.do("POST", "/shell/turns/stop", fmt.Sprintf(`{"turn":%q}`, turn), nil); res.StatusCode != 204 {
+					t.Fatalf("stop: %d %s", res.StatusCode, b)
+				}
+			} else if err := os.WriteFile(filepath.Join(out, "go"), []byte("Made\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			done := next(t, ch, "done").data
+			if why, _ := done["error"].(string); done["ok"] != false || !strings.Contains(why, "app.json") {
+				t.Errorf("the person wasn't told: %v", done)
+			}
+			if app, ok := e.s.verifiedApp("demo"); !ok || len(app.HTTPS) != 0 || e.s.g.Node("demo_send") == nil {
+				t.Fatal("the app doesn't run")
+			}
+			backupCheck(t, filepath.Join(dir, "app.json"), string(manifest))
+			if _, b := e.do("GET", "/apps/demo/", "", e.as("demo", nil)); b != page {
+				t.Errorf("the page after the turn: %q", b)
+			}
+			revs := e.revisions("demo")
+			if len(revs) != 2 || revs[0].Hash != done["revision"] || revs[0].Message != "Edit demo" || revs[0].Files != files || revs[1].Hash != before {
+				t.Fatalf("revisions: %+v, done: %v", revs, done)
+			}
+			if res, b := e.do("POST", "/shell/apps/demo/restore", `{"hash":"`+before+`"}`, nil); res.StatusCode != 200 {
+				t.Fatalf("going back: %d %s", res.StatusCode, b)
+			}
+			backupCheck(t, filepath.Join(dir, "index.html"), "<p>demo</p>")
+		})
+	}
+}
+
+// An app that a turn cut off left without an app.json it may have gets the one
+// of its newest version as ytre starts.
+func TestStartMendsAnApp(t *testing.T) {
+	e := newShell(t)
+	dir := appDir(e.data, "demo")
+	manifest, err := readAppFile(dir, "app.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backupWrite(t, filepath.Join(dir, "app.json"), `{"id":"demo",`)
+	if _, ok := e.s.installed("demo"); ok {
+		t.Fatal("the app.json is one it may have")
+	}
+	mendApps(e.data)
+	if _, ok := e.s.verifiedApp("demo"); !ok {
+		t.Fatal("the app is gone")
+	}
+	backupCheck(t, filepath.Join(dir, "app.json"), string(manifest))
+	backupCheck(t, filepath.Join(revDir(e.data, "demo"), "aside", "app.json"), `{"id":"demo",`)
 }
 
 // What a name that starts with a dot holds in an app's folder, as one

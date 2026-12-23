@@ -15,6 +15,13 @@ import (
 	"time"
 )
 
+// commitApp keeps the app's folder as it is now as a version.
+func commitApp(data, id, message string) (string, error) {
+	revMu.Lock()
+	defer revMu.Unlock()
+	return commitLocked(data, id, message)
+}
+
 // blobs are the names in the profile's blobs.
 func blobs(t *testing.T, data string) []string {
 	t.Helper()

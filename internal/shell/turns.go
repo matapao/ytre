@@ -596,6 +596,9 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		if err = setAside(ts.s.data, spec.Make, dir); err == nil {
 			err = driverMayStart(dir)
 		}
+		if err == nil { // what the person goes back to from the turn
+			_, err = commitLocked(ts.s.data, spec.Make, "As it was")
+		}
 		revMu.Unlock()
 	case spec.Folder == "none" || spec.ownerChat:
 		dir, err = os.MkdirTemp(ts.s.runs(), "turn-")
@@ -721,31 +724,11 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 		ts.s.srv.CancelTurn(t.ID)
 	}
 	ts.s.srv.ForgetTurnResults(t.ID)
-	if edits != nil && edits.pending != nil {
-		// deploy commits and publishes its own revision. A rejected change
-		// must never commit an intervening writer's files as the maker's.
-		if res.OK && ctx.Err() == nil {
-			_, revision, err = edits.pending()
-			if err != nil {
-				res.OK = false
-				res.Err = identity.Say("{product} could not save the app: ") + err.Error()
-			}
-		}
-	} else if spec.Make != "" {
-		// What the turn changed in the app, kept as a revision with the person's words.
-		var err error
-		if revision, err = commitApp(ts.s.data, spec.Make, textutil.Clip(textutil.FirstLine(spec.Prompt), 72)); err != nil {
+	if spec.Make != "" {
+		revision, err = edits.finish(ts.s, before, textutil.Clip(textutil.FirstLine(spec.Prompt), 72), res.OK && ctx.Err() == nil)
+		if err != nil {
 			res.OK = false
-			res.Err = strings.TrimSpace(res.Err + " Its changes couldn't be kept as a revision: " + err.Error())
-		}
-		if now := head(ts.s.data, spec.Make); revision == "" && now != before {
-			revision = now // the runtime installed it itself (install_app): its revision is the turn's
-		}
-		if revision != "" || err != nil {
-			if reloadErr := ts.s.reloadApp(spec.Make); reloadErr != nil {
-				res.OK = false
-				res.Err = strings.TrimSpace(res.Err + " The app's tools could not be loaded: " + reloadErr.Error())
-			}
+			res.Err = strings.TrimSpace(res.Err + " " + err.Error())
 		}
 	}
 	// What the turn wrote in the app's folders, or in the app it made, is kept where the app is kept.
