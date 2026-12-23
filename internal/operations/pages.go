@@ -960,10 +960,10 @@ func (s *session) offer(ctx context.Context, app, name string, r *delivery) ([]b
 		}
 		select {
 		case <-copied:
+			return b, nil
 		case <-ctx.Done():
-		case <-s.done:
+			return nil, ctx.Err()
 		}
-		return b, nil
 	case <-s.done:
 		return nil, &failure{"lost", "the page that held it went away; whether it was carried out is unknown"}
 	case <-ctx.Done():
@@ -1051,7 +1051,7 @@ func (s *session) pageCalls(h head, body []byte) bool {
 			res, err = s.p.offer(ctx, app, op, r)
 		}
 		if out != nil {
-			out.close(nil)
+			out.close(err)
 		}
 		s.release(in, out)
 		if err != nil {

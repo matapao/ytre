@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -588,6 +589,61 @@ func TestStreamsEndWithTheCall(t *testing.T) {
 		if m.h.Op == "end" && m.h.Stream == "in" {
 			break
 		}
+	}
+}
+
+// A page's output reaches a slow caller whole, though the page went away once
+// it had answered. A call that is over before then fails: its caller never
+// takes a part for all of it.
+func TestOutputWholeOrFailed(t *testing.T) {
+	h := newHost(t)
+	caller := h.open(t, "notes/b")
+	const pieces = window/chunk + 2 // more than goes to a caller that hasn't read
+	answered := func(call, by string) *session {
+		holder := h.open(t, by)
+		holder.serve("copy")
+		caller.send(head{Op: "call", ID: call, Name: "notes.copy", Version: version, Streams: []string{"out"}}, request("notes.copy", "k"))
+		o := holder.expect("offer")
+		holder.send(head{Op: "take", ID: o.h.ID}, nil)
+		holder.expect("run")
+		for range pieces {
+			holder.send(head{Op: "data", ID: o.h.ID, Stream: "out"}, make([]byte, chunk))
+		}
+		holder.send(head{Op: "result", ID: o.h.ID}, []byte(`{"copied":true}`))
+		h.pages.mu.Lock()
+		s := h.pages.byID[holder.session]
+		h.pages.mu.Unlock()
+		for here := false; !here; runtime.Gosched() {
+			s.mu.Lock()
+			out := s.streams[o.h.ID+".out"]
+			s.mu.Unlock()
+			out.mu.Lock()
+			here = out.err != nil // the answer ends the output
+			out.mu.Unlock()
+		}
+		return s
+	}
+
+	answered("p1", "notes/a")
+	caller.send(head{Op: "cancel", ID: "p1"}, nil)
+	for m := caller.next(); m.h.Op != "failed"; m = caller.next() {
+		if m.h.Op == "result" || m.h.Op == "end" && m.h.Text == "" {
+			t.Fatalf("a part passed for the whole: %+v", m.h)
+		}
+	}
+
+	answered("p2", "notes/c").end()
+	var read int64
+	for m := caller.next(); m.h.Op != "result"; m = caller.next() {
+		if m.h.Op == "failed" {
+			t.Fatalf("%+v", m.h)
+		}
+		if read += int64(len(m.body)); m.h.Op == "data" {
+			caller.send(head{Op: "read", ID: "p2", Stream: "out", Bytes: read}, nil)
+		}
+	}
+	if read != pieces*chunk {
+		t.Fatalf("the caller got %d of %d bytes", read, pieces*chunk)
 	}
 }
 
