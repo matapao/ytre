@@ -33,3 +33,6 @@ answers its requests, so show what the page can without them.
 Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root.
 A site can publish a [catalogue](../internal/shell/catalogue.go) at `/.well-known/webapps.json`.
 Include each package’s SHA-256. Users can paste the site address into **Add a web app**.
+
+An app can have [installers](../installers/README.md) of its own for macOS, Windows and Linux, which
+`APP=./counter installers/build.sh` makes. Each installs ytre, or updates the one that is there, and adds the app to it.

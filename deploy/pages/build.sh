@@ -39,7 +39,10 @@ fi
 python3 -I installers/identity.py overlay "$work/overlay.json" "$distribution"
 mkdir -p "$context/workers"
 for worker in "$@"; do
-  test -f "$worker" && test ! -L "$worker" || exit 1
+  if [ ! -f "$worker" ] || [ -L "$worker" ]; then
+    echo "$worker is not a file." >&2
+    exit 1
+  fi
   cp -- "$worker" "$context/workers/"
 done
 build_go build -overlay "$work/overlay.json" -mod=readonly -buildvcs=false -trimpath -o "$work/check" ./cmd/pagehost

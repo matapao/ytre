@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,9 +11,12 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +167,120 @@ func TestWrappedGatewayUsesHubDNS(t *testing.T) {
 	}
 }
 
+// hubOptions are the settings of a lab's hub, on a free port.
+func hubOptions(t *testing.T, out string) *server.Options {
+	t.Helper()
+	opts, err := server.ProcessConfigFile(filepath.Join(out, "nats", "nats.conf"))
+	check(t, err)
+	opts.Port, opts.HTTPPort, opts.NoSigs = -1, 0, true
+	return opts
+}
+
+func startHub(t *testing.T, opts *server.Options, log server.Logger) *server.Server {
+	t.Helper()
+	ns, err := server.NewServer(opts)
+	check(t, err)
+	if log != nil {
+		ns.SetLoggerV2(log, false, false, false)
+	}
+	t.Cleanup(ns.Shutdown)
+	go ns.Start()
+	if !ns.ReadyForConnections(5 * time.Second) {
+		t.Fatal("hub did not start")
+	}
+	return ns
+}
+
+// The guide's own commands renew the hub's certificate with the key it has, and a hub that runs takes it.
+func TestRenewHubCertificate(t *testing.T) {
+	if _, err := exec.LookPath("openssl"); err != nil || runtime.GOOS == "windows" {
+		t.Skip("the commands are for sh, with openssl")
+	}
+	guide, err := os.ReadFile("../guides/running-a-hub.md")
+	check(t, err)
+	commands := regexp.MustCompile("(?s)```sh\n(openssl x509 .+?)```").FindSubmatch(guide)
+	if commands == nil {
+		t.Fatal("the guide has no commands that renew the hub's certificate")
+	}
+	out := filepath.Join(t.TempDir(), "lab")
+	check(t, issue(out, "infra.example", "", "", "", true, false))
+	opts := hubOptions(t, out)
+	ns := startHub(t, opts, nil)
+	connect := func() (*nats.Conn, *x509.Certificate) {
+		t.Helper()
+		nc, err := transport.ConnectHub(strings.Replace(ns.ClientURL(), "nats:", "tls:", 1), nats.NoReconnect(),
+			nats.UserCredentials(filepath.Join(out, "gateway", "gateway.creds")), nats.CustomInboxPrefix("_INBOX.gateway"),
+			nats.RootCAs(filepath.Join(out, "offline", "hub-ca.pem")))
+		check(t, err)
+		t.Cleanup(nc.Close)
+		state, err := nc.TLSConnectionState()
+		check(t, err)
+		return nc, state.PeerCertificates[0]
+	}
+	before, old := connect()
+
+	run := exec.CommandContext(t.Context(), "sh", "-euc", string(commands[1])) //nolint:gosec // the guide's own commands, in a folder made for the test
+	run.Dir = out
+	if said, err := run.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, said)
+	}
+	again := hubOptions(t, out)
+	again.AccountResolver.Close()
+	again.AccountResolver = opts.AccountResolver // the server compares another one while it runs, which is a race of its own
+	check(t, ns.ReloadOptions(again))
+	_, renewed := connect()
+	if renewed.Equal(old) || !bytes.Equal(renewed.RawSubjectPublicKeyInfo, old.RawSubjectPublicKeyInfo) ||
+		!slices.Equal(renewed.DNSNames, old.DNSNames) || !reflect.DeepEqual(renewed.IPAddresses, old.IPAddresses) ||
+		!slices.Equal(renewed.ExtKeyUsage, old.ExtKeyUsage) || renewed.SignatureAlgorithm != x509.ECDSAWithSHA256 {
+		t.Error("the renewed certificate has another key, name or use")
+	}
+	if left := time.Until(renewed.NotAfter); left < 363*24*time.Hour || left > 364*24*time.Hour {
+		t.Error("the renewed certificate lasts", left)
+	}
+	check(t, before.FlushTimeout(5*time.Second)) // still connected
+}
+
+// The guide gives each folder to the account whose service reads it, and the tool makes what the service reads there.
+func TestGuideSetsUpServices(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "new")
+	check(t, issue(out, "infra.example", "", "", "10.25.0.7", false, false))
+	made, err := os.OpenRoot(out)
+	check(t, err)
+	defer func() { _ = made.Close() }()
+	guide, err := os.ReadFile("../guides/running-a-hub.md")
+	check(t, err)
+	accounts := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^role (\S+) (\S+)`).FindAllStringSubmatch(string(guide), -1) {
+		accounts[m[1]] = m[2]
+	}
+	units, err := filepath.Glob("*.service")
+	check(t, err)
+	if len(units) != len(accounts) {
+		t.Errorf("%d services, and the guide sets up %d", len(units), len(accounts))
+	}
+	for _, unit := range units {
+		b, err := os.ReadFile(unit) //nolint:gosec // a service of this folder
+		check(t, err)
+		text := string(b)
+		for _, m := range regexp.MustCompile(`/etc/webapps/([a-z-]+)/([\w.-]+)`).FindAllStringSubmatch(text, -1) {
+			folder, file := m[1], m[2]
+			if !strings.Contains(text, "\nUser="+accounts[folder]+"\nGroup="+accounts[folder]+"\n") {
+				t.Errorf("%s doesn't run as %q, whom the guide gives %s", unit, accounts[folder], folder)
+			}
+			if _, err := made.Stat(folder + "/" + file); err != nil && file != "edge-bundle.pem" {
+				t.Errorf("%s reads what the tool doesn't make: %v", unit, err)
+			}
+		}
+	}
+	hook, err := os.ReadFile("renew-edge.sh")
+	check(t, err)
+	for _, m := range regexp.MustCompile(`role=(\S+); group=(\S+)`).FindAllStringSubmatch(string(hook), -1) {
+		if accounts[m[1]] != m[2] {
+			t.Errorf("renew-edge.sh gives %s to %s, and the guide to %q", m[1], m[2], accounts[m[1]])
+		}
+	}
+}
+
 // Run the generated NATS configuration with the real enrollment service. The
 // public enrollment credential can get a host signed by the delegated key,
 // and that host can take both edges' streams.
@@ -235,19 +353,11 @@ func checkAuthority(t *testing.T, root *os.Root, ec *shell.EnrollConf, account s
 func testLabHub(t *testing.T, wrap string) {
 	out := filepath.Join(t.TempDir(), "lab")
 	check(t, issue(out, "infra.example", "", wrap, "", true, false))
-	opts, err := server.ProcessConfigFile(filepath.Join(out, "nats", "nats.conf"))
-	check(t, err)
+	opts := hubOptions(t, out)
 	if opts.Host != "127.0.0.1" || opts.HTTPHost != "127.0.0.1" || opts.TLSConfig == nil || len(opts.TrustedOperators) != 1 {
 		t.Fatal("expected an isolated TLS operator hub")
 	}
-	opts.Port, opts.HTTPPort, opts.NoSigs, opts.NoLog = -1, 0, true, true
-	ns, err := server.NewServer(opts)
-	check(t, err)
-	t.Cleanup(ns.Shutdown)
-	go ns.Start()
-	if !ns.ReadyForConnections(5 * time.Second) {
-		t.Fatal("hub did not start")
-	}
+	ns := startHub(t, opts, nil)
 	ec, err := shell.ReadEnroll(filepath.Join(out, "installer", "enroll.json"))
 	check(t, err)
 	if ec.Hub != "tls://127.0.0.1:4222" {

@@ -1,6 +1,7 @@
 """Make a Windows app package (MSIX) of a distribution, on any system.
 
     python3 -I installers/msix/pack.py OUT ARCH VERSION PROGRAM WINDOW FOLDER [ARGUMENTS]
+    python3 -I installers/msix/pack.py VERSION            only checks the version, before anything is compiled
 
 ARCH is x64 or arm64, and VERSION has three parts, the first never 0, as the Microsoft Store has them. PROGRAM is the
 program for the command line, and WINDOW the launcher, without a console, which the Start menu, links and files open.
@@ -78,11 +79,15 @@ def package(files):
     return bytes(out + index + end)
 
 
+def check(version):
+    if not re.fullmatch(r"[1-9]\d{0,4}(\.(0|[1-9]\d{0,4})){2}", version) or max(map(int, version.split("."))) > 65535:
+        raise SystemExit(f"a package's version has three parts, and the first is never 0: VERSION can't be {version}")
+
+
 def files(arch, version, program, window, folder="", arguments=""):
     if arch not in ("x64", "arm64"):
         raise SystemExit("the package is for x64 or arm64")
-    if not re.fullmatch(r"[1-9]\d{0,4}(\.(0|[1-9]\d{0,4})){2}", version) or max(map(int, version.split("."))) > 65535:
-        raise SystemExit("a package's version has three parts, and the first is never 0")
+    check(version)
     id = identity.read(folder)
     icons = (Path(folder) if folder else HERE.parent) / "icon"
     manifest = identity.fill((HERE / "AppxManifest.xml").read_text(encoding="utf-8"), id, VERSION=version + ".0", ARCH=arch,
@@ -97,6 +102,9 @@ def files(arch, version, program, window, folder="", arguments=""):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 2:
+        check(sys.argv[1])
+        raise SystemExit
     if not 7 <= len(sys.argv) <= 8:
         raise SystemExit(__doc__)
     Path(sys.argv[1]).write_bytes(package(files(*sys.argv[2:])))

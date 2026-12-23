@@ -1,8 +1,8 @@
 name: Installers
 # The Windows and Linux installers of webapps.sh's distribution, WebApps, and those of a demo app that carry it, built, then installed and run on
 # each system they are for: WebApps' own, then the app's over it, which updates that WebApps and adds the app to it. A v* tag makes a draft
-# release of them with build provenance; the macOS package is built on a Mac (installers/build.sh macos) and added to
-# the draft before it is published.
+# release of them with build provenance. They have no hub to join: a hub's settings (ENROLL_FILE) are in no workflow.
+# guides/making-a-release.md says what completes the draft.
 on:
   push:
     branches: [main]
@@ -199,6 +199,20 @@ jobs:
           if (Test-Path (Join-Path $env:dir 'apps')) { throw 'what it carries is still there' }
           $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
           if (Test-Path (Join-Path $programs 'Mitt kontor.lnk')) { throw 'its named entry is still there' }
+      - name: An update goes where the earlier one is
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $setup = Get-ChildItem dist -Filter "*-windows-$env:ARCH-setup.exe" | Select-Object -First 1
+          $elsewhere = Join-Path $env:RUNNER_TEMP 'Another folder'
+          ./installers/windows/silent.ps1 $setup.FullName -Dir $elsewhere
+          Remove-Item (Join-Path $elsewhere 'WebApps.exe')
+          ./installers/windows/silent.ps1 $setup.FullName
+          if (-not (Test-Path (Join-Path $elsewhere 'WebApps.exe'))) { throw 'the earlier one is not updated' }
+          if (Test-Path (Join-Path $env:dir 'WebApps.exe')) { throw 'a second WebApps' }
+          ./installers/windows/silent.ps1 (Join-Path $elsewhere 'unins000.exe')
+          if (Test-Path (Join-Path $elsewhere 'WebApps.exe')) { throw 'still installed' }
 
   linux:
     name: Linux ${{ matrix.arch }}, installed and run

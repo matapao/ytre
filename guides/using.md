@@ -16,8 +16,13 @@ Use separate accounts on a shared computer. Any other browser shows a code: open
 Pair a browser** in an existing window and enter the code within five minutes. Only enter a code from your own
 browser.
 
-To update, finish active tasks and replace the Mac app or rerun the installer. Keep the data
-folder. Browser storage stays with the profile that created it.
+To update, finish active tasks and run the new installer. On a Mac, drag the new app to Applications and open it there:
+if you named the one you have, the new one takes its place and name. The setup for Windows stops if ytre still runs, also
+without a window: restart Windows, and run it before you open ytre. The Microsoft Store updates what it installed. Keep
+the data folder. Browser storage stays with the profile that created it.
+
+To remove ytre, drag it to the Trash on a Mac, uninstall it in the settings of Windows, or run its Linux installer with
+`--uninstall`. The data folder stays, with your web apps in it, until you delete it.
 
 ## The home screen
 
@@ -81,16 +86,19 @@ before what needs approval elsewhere. Codex asks nothing, and does what its own 
 An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
 [drivers](../internal/drivers/README.md) says what ytre asks of each runtime.
 
+An agent runtime you start yourself can use ytre’s tools as well. On the command line, `ytre runtimes` prints the command
+that adds them to each one, and says where its key is.
+
 ## Use a Raspberry Pi
 
 The card is for a Raspberry Pi 3, 4, 400, 5 or 500, which then runs ytre and nothing else. Use a memory card of 8 GB or more.
-Everything on it is replaced.
+Everything on it is replaced. A newer version comes the same way, without the web apps and data of the old card.
 
 1. In Raspberry Pi Imager, choose the model, then **Use custom** and the downloaded `.img.xz` file, then the card. Its
    other settings have no effect.
-2. Put the card in the Raspberry Pi and turn it on. With a screen connected, scan the code it shows, or fill in the form
-   there. Without one, join the open hotspot that has the program's name. The setup page opens, or you open
-   `10.42.0.1`.
+2. Put the card in the Raspberry Pi and turn it on, with no earlier card connected: either could start. With a screen,
+   scan the code it shows, or fill in the form there. Without one, join the open hotspot that has the program's name.
+   The setup page opens, or you open `10.42.0.1`.
 3. Choose your Wi-Fi network, the network cable or **Only its own hotspot**. Write down the computer's password. It is
    for managing the computer and for its hotspot. Choose whether online AI chats may reach it, and choose **Next**.
 4. Do what the page says next. The address it gives asks for the computer's password, and makes the device that has
@@ -98,6 +106,7 @@ Everything on it is replaced.
 
 That device adds web apps, answers requests, pairs other devices and has the settings. Creator, Assistant and connectors
 are on the Raspberry Pi's own screen alone. After 30 days, the device gives the password again.
+The screen asks for no password: anyone who is at it can do all this.
 
 **Settings → Network** changes the network and the password. If the network is gone for a minute, the hotspot opens with the
 computer's password, and the same page takes another network. The old one is tried again every five minutes while no
@@ -106,6 +115,7 @@ device that sets it up gives it the time.
 
 To start over, put an empty file named `start-over` on the card from another computer. The network, the password and the
 managing device are forgotten, and your apps are kept. What was saved in the last ten seconds is lost if the power is cut.
+If the data on the card can't be read, the Raspberry Pi restarts again and again. Starting over then removes your apps too.
 
 ## Decide what an app may reach
 

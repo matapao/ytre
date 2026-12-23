@@ -253,6 +253,19 @@ func awaitProfile(ctx context.Context, data string) error {
 	}
 }
 
+// askToStepDown has the shell that runs on data step down, and waits until it
+// has let the folder go. One that has work to finish goes on.
+func askToStepDown(ctx context.Context, addr, data string) error {
+	if tok, err := storedToken(data); err == nil {
+		client := launcherClient()
+		defer client.CloseIdleConnections()
+		if err := reachShell(ctx, client, addr, tok, data, launcher{update: true}); errors.Is(err, errHandedOver) {
+			return awaitProfile(ctx, data)
+		}
+	}
+	return nil
+}
+
 var (
 	errWrongShell  = errors.New(identity.Say("the address is in use by a different program or {product} profile"))
 	errHandedOver  = errors.New(identity.Say("the {product} that was running steps down for this one"))

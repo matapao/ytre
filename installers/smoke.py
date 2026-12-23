@@ -91,6 +91,9 @@ test -z "$ANTHROPIC_API_KEY" && test "$BROWSER" = preferred || exit 1
 printf '%s\n' "$1" > "$0.url"
 ''')
         opener.chmod(0o700)
+        # None of the browsers here is a snap, which would get a copy of the page (launcher_test.go).
+        (work / "xdg-mime").write_text("#!/bin/sh\n")
+        (work / "xdg-mime").chmod(0o700)
         env = dict(os.environ, PATH=str(work) + ":" + os.environ["PATH"], DISPLAY="", WAYLAND_DISPLAY="",
                    BROWSER="preferred", ANTHROPIC_API_KEY="not-for-browser")
         open_page = Path(os.path.abspath(data)) / "open.html"

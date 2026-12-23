@@ -16,7 +16,8 @@
 #   installers/build.sh                    all three
 #   installers/build.sh macos linux        only those
 #   installers/build.sh program            the program alone, for GOOS and GOARCH or this computer: a server's
-#   installers/build.sh msix               the Windows packages, unsigned: the Microsoft Store signs what it distributes
+#   installers/build.sh msix               the Windows packages, unsigned: the Microsoft Store signs what it distributes.
+#                                          It needs VERSION, of three parts and the first not 0
 #   installers/build.sh raspberrypi        the card of a 64-bit Raspberry Pi (Docker on an arm64 computer)
 #   installers/build.sh icons              icon.ico and the PNG icons into ICONS, from its icon.svg (macOS)
 # Environment:
@@ -45,13 +46,13 @@ TARGETS=("$@")
 [ ${#TARGETS[@]} -gt 0 ] || TARGETS=(macos windows linux)
 
 # What is installed is the distribution, whichever installer it is: its name, its bundle, its folder and its menu entries
-# are the same, so an installer updates the one already there. Its icon opens it (OPEN); an app's installer
-# opens the app in it once installed (FIRST). CARRIES says in the installers' words what it carries.
+# are the same, so an installer updates the one already there. Its icon opens it; an app's installer opens the app in
+# it once installed (FIRST). CARRIES says in the installers' words what it carries.
 DISTRIBUTION="${DISTRIBUTION:-}"
 if [ -n "$DISTRIBUTION" ]; then DISTRIBUTION="$(cd "$DISTRIBUTION" && pwd)"; fi
 identity() { python3 -I "$HERE/identity.py" "$@" "$DISTRIBUTION"; }
 NAME="$(identity get name)" PROGRAM="$(identity get program)" WINDOW="$(identity get window)" BUNDLE="$(identity get bundle)"
-OPEN=open VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.0}"
 FILE="$(identity get stem)" FILE_VERSION="$VERSION" FIRST=open CARRIES="" APP_NAME="$NAME"
 ICONS="${ICONS:-${DISTRIBUTION:-$HERE}/icon}"
 SVG="$ICONS/icon.svg"
@@ -77,6 +78,7 @@ if [ -n "${ENROLL_FILE:-}" ]; then
 	REPLACED=("internal/shell/enroll.empty=$WORK/enroll.json")
 fi
 python3 -I "$HERE/identity.py" overlay "$WORK/overlay.json" "$DISTRIBUTION" ${REPLACED[@]+"${REPLACED[@]}"}
+if [ -n "$DISTRIBUTION" ]; then (cd "$SRC" && GOOS= GOARCH= go run ./installers/identity.go "$DISTRIBUTION/identity.json"); fi
 if [ -n "$APP" ]; then
 	# Only the checked id and version enter filenames or executable templates. The display name stays in app.json.
 	python3 "$HERE/stage.py" "$APP" "$WORK" >"$WORK/metadata"
@@ -164,8 +166,8 @@ mac_package() {
 	local subs=("$@" "FILE=$FILE")
 	say "macOS: package"
 	pkgbuild --analyze --root "$root" "$WORK/component.plist" >/dev/null
-	# An update goes where it is, by its bundle id, whatever the person named it (its folder's name).
-	plutil -replace 0.BundleIsRelocatable -bool true "$WORK/component.plist"
+	# Always in Applications, never where a search for its bundle id finds one: any account can put one somewhere.
+	plutil -replace 0.BundleIsRelocatable -bool false "$WORK/component.plist"
 	# The installer puts its own in place, with what it carries, even over a newer one.
 	plutil -replace 0.BundleIsVersionChecked -bool false "$WORK/component.plist"
 	mkdir -p "$WORK/mac-pkgs" "$WORK/mac-res"
@@ -205,7 +207,7 @@ build_macos() {
 	local root="$WORK/mac-root" app="$WORK/mac-root/$NAME.app"
 	mkdir -p "$root"
 	# The droplet hands .webapp files and its links to the launcher.
-	fill "$HERE/macos/launcher.applescript" "$WORK/launcher.applescript" "OPEN=$OPEN"
+	fill "$HERE/macos/launcher.applescript" "$WORK/launcher.applescript"
 	osacompile -o "$app" "$WORK/launcher.applescript"
 	rm -rf "$app/Contents/_CodeSignature" "$app/Contents/Resources/droplet.icns" "$app/Contents/Resources/Assets.car"
 	mkdir -p "$app/Contents/Helpers"
@@ -304,6 +306,7 @@ build_windows() {
 build_msix() {
 	local arch goarch out
 	[ -z "$APP" ] || { echo "The Windows package carries no app" >&2; exit 2; }
+	python3 -I "$HERE/msix/pack.py" "$VERSION"
 	for arch in x64 arm64; do
 		goarch=$([ "$arch" = x64 ] && echo amd64 || echo arm64)
 		say "Windows $arch: the package of $NAME"
@@ -327,7 +330,7 @@ build_linux() {
 		cp "$WORK/icon-256.png" "$payload/icon.png"
 		ship "$payload"
 		fill "$HERE/linux/installer.sh" "$run" "VERSION=$VERSION" "ARCH=$arch" "FILE=$FILE" \
-			"FILE_VERSION=$FILE_VERSION" "OPEN=$OPEN" "CARRIES=$CARRIES"
+			"FILE_VERSION=$FILE_VERSION" "CARRIES=$CARRIES"
 		(cd "$payload" && COPYFILE_DISABLE=1 tar -czf - --no-xattrs "${ROOT_OWNED[@]}" ./*) >>"$run"
 		chmod 755 "$run"
 		echo "$run"
@@ -338,8 +341,8 @@ build_linux() {
 build_raspberrypi() {
 	[ -z "$APP" ] || { echo "The Raspberry Pi's card carries no app" >&2; exit 2; }
 	local src="$HERE/raspberrypi" stage="$WORK/raspberrypi" out="$WORK/raspberrypi-out" name="$FILE-$VERSION-raspberrypi" f
-	local host # its name on the network, <host>.local
-	host="$(tr 'A-Z' 'a-z' <<<"$NAME")"
+	local host # its name on the network, <host>.local, of letters, digits and dashes
+	host="$(tr 'A-Z' 'a-z' <<<"${NAME//[ ._]/-}")"
 	say "Raspberry Pi: the card with $NAME"
 	mkdir -p "$stage" "$out"
 	cp -R "$src/config.yaml" "$src/layer" "$stage/"

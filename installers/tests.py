@@ -4,6 +4,7 @@ import base64
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 from io import BytesIO, StringIO
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -59,7 +60,7 @@ WEBAPPS_NAMES = {
 def linux_installer(**values):
     """The Linux installer as build.sh fills it in for webapps.sh, without its payload."""
     template = (ROOT / "installers/linux/installer.sh").read_text(encoding="utf-8")
-    return identity.fill(template, identity.read(WEBAPPS), OPEN="open", CARRIES="", VERSION="1", **values)
+    return identity.fill(template, identity.read(WEBAPPS), CARRIES="", VERSION="1", **values)
 
 
 def names(distribution):
@@ -175,6 +176,53 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(json.loads(identity.overlay()), {"Replace": {}})
 
 
+    def test_the_raspberry_pi_has_a_name_for_its_network(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp, "distribution")
+            shutil.copytree(WEBAPPS, folder)
+            names = json.loads((folder / "identity.json").read_text())
+            for tool, does in {
+                "sips": "", "go": """while [ $# -gt 0 ]; do if [ "$1" = -o ]; then echo program >"$2"; fi; shift; done""",
+                "docker": """for arg do case "$arg" in
+*:/src:ro) cp "${arg%:/src:ro}/config.yaml" "$TMPDIR/config" ;;
+*:/out) echo image >"${arg%:/out}/image" ;;
+esac; done""",
+            }.items():
+                Path(tmp, tool).write_text(f"#!/bin/sh\n{does}\n")
+                Path(tmp, tool).chmod(0o700)
+            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", TMPDIR=tmp, SRC=tmp, DIST=f"{tmp}/out", DISTRIBUTION=str(folder))
+            for name, host in {"WebApps": "webapps", "My web_apps 2.0": "my-web-apps-2-0"}.items():
+                (folder / "identity.json").write_text(json.dumps({**names, "name": name}))
+                built = subprocess.run(["bash", ROOT / "installers/build.sh", "raspberrypi"], env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(built.returncode, 0, built.stderr)
+                self.assertIn(f"\n  hostname: {host}\n", Path(tmp, "config").read_text())
+
+    @unittest.skipUnless(shutil.which("go"), "needs Go")
+    def test_a_name_the_program_would_refuse_stops_the_build(self):
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            folder, tools = home / "distribution", home / "bin"
+            shutil.copytree(WEBAPPS, folder)
+            tools.mkdir()
+            (tools / "sips").symlink_to(shutil.which("true"))
+            compiler = tools / "go"
+            compiler.write_text(f"""#!/bin/sh
+if [ "$1" = run ]; then exec "{shutil.which("go")}" "$@"; fi
+echo "$*" >>"{home}/built"
+""")
+            compiler.chmod(0o700)
+            names = json.loads((folder / "identity.json").read_text())
+            env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", TMPDIR=tmp, SRC=f"{ROOT}/.", DIST=f"{tmp}/out", DISTRIBUTION=str(folder))
+            for change in ({}, {"rank": "First"}, {"address": "0.0.0.0:8099"}, {"data": "../x"}, {"name": "Web/Apps"}):
+                with self.subTest(change=change):
+                    (folder / "identity.json").write_text(json.dumps({**names, **change}))
+                    (home / "built").unlink(missing_ok=True)
+                    built = subprocess.run(["bash", ROOT / "installers/build.sh", "program"], env=env, capture_output=True, text=True, timeout=120)
+                    self.assertEqual((built.returncode, (home / "built").exists()), (1, False) if change else (0, True), built.stderr)
+                    for field in change:
+                        self.assertIn(f"{field.capitalize()} can't be", built.stderr)
+
+
 class PackageTests(unittest.TestCase):
     """The Windows package (msix/pack.py). Windows installs it in the Windows package workflow."""
 
@@ -219,6 +267,129 @@ class PackageTests(unittest.TestCase):
         for version in ("0.1.0", "1.0", "1.0.0.1", "1.0.70000", "1.00.0"):
             made, data = self.make("", version)
             self.assertTrue(made.returncode and not data, version)
+
+    @unittest.skipIf(os.name == "nt", "POSIX build script")
+    def test_a_version_the_store_refuses_is_said_before_anything_is_compiled(self):
+        with TemporaryDirectory() as tmp:
+            for name in ("go", "sips"):
+                Path(tmp, name).write_text('#!/bin/sh\necho "$0 $*" >>"$TMPDIR/log"\n')
+                Path(tmp, name).chmod(0o700)
+            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", TMPDIR=tmp, SRC=tmp, DIST=f"{tmp}/out")
+            built = subprocess.run(["bash", ROOT / "installers/build.sh", "msix"], env=env, capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(built.returncode, 0)
+            self.assertIn("three parts", built.stderr)
+            self.assertNotIn("go build", Path(tmp, "log").read_text())
+
+
+@unittest.skipIf(os.name == "nt", "POSIX script")
+class CardTests(unittest.TestCase):
+    """The Raspberry Pi's start (raspberrypi, 96ytre-card), with a folder for each partition and stand-ins for what
+    works on disks."""
+
+    LAYER = ROOT / "installers/raspberrypi/layer"
+    NAMES = "etc/NetworkManager/dnsmasq-shared.d/ytre.conf"
+    HOST = "add"  # begins another word in NAMES too: address
+    TOOL = r"""#!/bin/sh
+set -eu
+echo "${0##*/} $*" >>"$ROOT/log"
+from= at=
+for word do from=$at at=$word; done
+case "${0##*/} $*" in
+"mount -t vfat"* | "mount -t ext4"*) [ ! -e "$from/broken" ] && rmdir "$at" && ln -s "$from" "$at" ;;
+umount*) rm "$at" && mkdir "$at" ;;
+e2fsck*) [ ! -e "$at/broken" ] || exit 8 ;;
+mkfs.ext4*) rm -r "$at" && mkdir "$at" ;;
+sfdisk*) cat >>"$ROOT/log" ;;
+esac
+"""
+
+    def filled(self, file):
+        return identity.fill(file.read_text(encoding="utf-8"), identity.read(WEBAPPS), HOST=self.HOST)
+
+    def connect(self, root, disk, major, files):
+        """Connects a card, as the kernel lists it. files are what its partitions hold."""
+        for n in range(1, 5):
+            part = f"{disk}{'p' if disk[-1].isdigit() else ''}{n}"
+            listed = root / "sys/devices" / disk / part
+            listed.mkdir(parents=True)
+            (listed / "partition").write_text(f"{n}\n")
+            (listed / "start").write_text(f"{8192 * n}\n")
+            for link in (root / f"sys/dev/block/{major}:{n}", root / "sys/class/block" / part):
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(listed)
+            (root / "dev" / part).mkdir(parents=True)
+        (root / "sys/devices" / disk / "size").write_text(f"{major << 20}\n")
+        for file, text in files.items():
+            (root / "dev" / file).parent.mkdir(parents=True, exist_ok=True)
+            (root / "dev" / file).write_text(text)
+
+    def start(self, root, system, links):
+        """Starts the script with /sysroot from the partition system, and returns its result and what the tools did.
+        links are the partitions that have a name by the signature, which is the same on every card."""
+        for folder in ("sysroot/data", "sysroot/home/ytre", "sysroot/var/lib/systemd", "sysroot/etc/NetworkManager/dnsmasq-shared.d",
+                       "bin", "dev/disk/by-partuuid", "proc/self", "proc/sys/kernel/random"):
+            (root / folder).mkdir(parents=True)
+        (root / "sysroot/etc/hostname").write_text(self.HOST + "\n")
+        (root / "sysroot" / self.NAMES).write_text(self.filled(self.LAYER / "ytre-host.d/customize.overlay" / self.NAMES))
+        (root / "proc/sys/kernel/random/uuid").write_text("0f1e2d3c-4b5a-4678-8796-a5b4c3d2e1f0\n")
+        (root / "proc/cmdline").write_text("console=tty1 root=PARTUUID=79747265-02 rootfstype=erofs ro\n")
+        (root / "proc/self/mountinfo").write_text(
+            f"22 1 0:2 / {root} rw - rootfs none rw\n36 22 {system} / {root}/sysroot ro,relatime - erofs /dev/root ro\n")
+        for part in links:
+            (root / f"dev/disk/by-partuuid/79747265-0{part[-1]}").symlink_to(root / "dev" / part)
+        tool = root / "bin/tool"
+        tool.write_text(self.TOOL)
+        tool.chmod(0o700)
+        for name in "mount umount udevadm sfdisk partx mkfs.ext4 e2fsck".split():
+            (root / "bin" / name).symlink_to(tool)
+        script = self.filled(next(self.LAYER.rglob("ytre-card.sh")))
+        (root / "card.sh").write_text(re.sub(r"(?<![\w}])/(dev|proc|run|sysroot|sys)\b", rf"{root}/\1", script))
+        done = subprocess.run(["sh", root / "card.sh"], env={"PATH": f"{root}/bin:/usr/bin:/bin", "ROOT": str(root)},
+                              capture_output=True, text=True, timeout=30)
+        return done, (root / "log").read_text().replace(str(root), "").splitlines()
+
+    def test_only_the_card_it_runs_from_is_written(self):
+        # A new card in the slot, and one with a person's web apps in a reader.
+        for runs, *names in product(("mmcblk0p", "sda"), repeat=3):
+            with self.subTest(runs=runs, names=names), TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                self.connect(root, "mmcblk0", 179, {"mmcblk0p1/first-start": ""})
+                self.connect(root, "sda", 8, {"sda4/home/ytre/app.webapp": "kept", "sda4/system/machine-id": "old\n"})
+                done, log = self.start(root, {"mmcblk0p": "179:2", "sda": "8:2"}[runs], [names[0] + "1", names[1] + "4"])
+                self.assertEqual(done.returncode, 0, done.stderr)
+                new = runs == "mmcblk0p"
+                self.assertEqual([line.split()[-1] for line in log if line.startswith("mkfs")], ["/dev/mmcblk0p4"] if new else [])
+                self.assertEqual([line.split()[-1] for line in log if line.startswith("sfdisk")], ["/dev/mmcblk0"] if new else [])
+                self.assertEqual((root / "dev/sda4/home/ytre/app.webapp").read_text(), "kept")
+                self.assertEqual((root / "dev/sda4/system/machine-id").read_text(), "old\n")
+                self.assertEqual((root / "dev/mmcblk0p1/first-start").exists(), not new)
+                self.assertEqual((root / "dev/mmcblk0p4/system").exists(), new)
+
+    def test_data_that_cant_be_read_is_made_anew_only_when_asked(self):
+        for asked in (False, True):
+            with self.subTest(asked=asked), TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                self.connect(root, "sda", 8, {"sda4/broken": "", **({"sda1/start-over.txt": ""} if asked else {})})
+                done, log = self.start(root, "8:2", ["sda1", "sda4"])
+                self.assertEqual(done.returncode == 0, asked, done.stderr)
+                self.assertEqual([line.split()[-1] for line in log if line.startswith("mkfs")], ["/dev/sda4"] if asked else [])
+                self.assertEqual((root / "run/ytre/start-over").exists(), asked)
+                self.assertFalse((root / "dev/sda1/start-over.txt").exists())
+
+    def test_each_new_computer_has_a_name_of_its_own_and_keeps_it(self):
+        for files, name in (
+            ({"sda1/first-start": ""}, "add-0f1e"),
+            ({"sda4/system/machine-id": "a1b2\n", "sda4/system/hostname": "add-a1b2\n"}, "add-a1b2"),
+            ({"sda4/system/machine-id": "a1b2\n"}, self.HOST),  # set up when every card had one name
+        ):
+            with self.subTest(name), TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                self.connect(root, "sda", 8, files)
+                done, _ = self.start(root, "8:2", ["sda1", "sda4"])
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual((root / "sysroot/etc/hostname").read_text(), name + "\n")
+                self.assertEqual(re.findall("^address=.*", (root / "sysroot" / self.NAMES).read_text(), re.M),
+                                 [f"address=/{name}.local/10.42.0.1", f"address=/{name}/10.42.0.1"])
 
 
 class InstallerTests(unittest.TestCase):
@@ -306,6 +477,12 @@ class InstallerTests(unittest.TestCase):
                 ]
                 with self.assertRaisesRegex(SystemExit, "menu entry"):
                     smoke.check("fixture", root, root, "demo", Mock(**{"poll.return_value": None}), "127.0.0.1:4721")
+
+    # An update goes where the earlier one is, unless UsePreviousAppDir says no. The workflow installs one elsewhere.
+    def test_windows_asks_for_no_folder(self):
+        setup = (Path(__file__).with_name("windows") / "setup.iss").read_text(encoding="utf-8")
+        self.assertIn("\nDisableDirPage=yes\n", setup)
+        self.assertNotIn("UsePreviousAppDir=", setup)
 
     # The other is a command-line program: opened by the desktop, it shows a terminal.
     def test_windows_uses_one_launcher(self):
@@ -406,6 +583,7 @@ esac
             self.assertTrue((dist / "demo-1-macos-universal.pkg").is_file())
             self.assertIn("--sign Installer ID --timestamp", log)
             self.assertIn("spctl --assess --type install", log)
+            self.assertIn("BundleIsRelocatable -bool false", log)
             self.assertNotIn("hdiutil", log)
 
     @unittest.skipIf(os.name == "nt", "POSIX installer script")
@@ -429,6 +607,68 @@ esac
             self.assertFalse(root.exists())
             self.assertEqual(mime.read_text(), custom)
 
+    def linux_setup(self, home):
+        """The Linux installer with a tiny payload, in a home folder that is also first on PATH."""
+        script = home / "setup.run"
+        arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
+        script.write_text(linux_installer(ARCH=arch))
+        with script.open("ab") as output, tarfile.open(mode="w:gz", fileobj=output) as archive:
+            for name in ("webapps-shell", "WebApps", "icon.png"):
+                archive.addfile(tarfile.TarInfo(name))
+        for name in ("xdg-mime", "update-mime-database", "update-desktop-database"):
+            (home / name).symlink_to(shutil.which("true"))
+        return script
+
+    def linux_run(self, home):
+        """Runs that installer from home, on any system: what other systems' tools don't take of GNU's is stood in for."""
+        script = self.linux_setup(home)
+        if not sys.platform.startswith("linux"):
+            for name, does in {"flock": "", "mv": '[ "$1" != -T ] || shift; exec /bin/mv "$@"',
+                               "ln": '[ "$1" = -sT ] && shift && exec /bin/ln -s "$@"'}.items():
+                (home / name).write_text(f"#!/bin/sh\n{does}\n")
+                (home / name).chmod(0o700)
+
+        def run(expect, *args, answers=None):
+            done = subprocess.run(["sh", script, *(() if answers else ("--yes",)), *args], cwd=home, input=answers, text=True,
+                                  capture_output=True, env=dict(HOME=str(home), PATH=f"{home}:/usr/bin:/bin"), timeout=15)
+            self.assertEqual(done.returncode, expect, done.stderr)
+            return done.stdout + done.stderr
+
+        return run
+
+    # A folder named ~ would be deleted by someone who tidies up, with their home folder.
+    @unittest.skipIf(os.name == "nt", "POSIX installer script")
+    def test_linux_reads_the_sign_of_the_home_folder(self):
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            run, chosen = self.linux_run(home), home / "tools/webapps"
+            self.assertIn(f"  {chosen}/ ", run(1, answers="~/tools/webapps\nn\n"))
+            run(1, "--dir=~someone/webapps")
+            run(0, "--dir=~/tools/webapps")
+            self.assertTrue((chosen / "webapps-shell").exists())
+            self.assertEqual(list(home.glob("~*")), [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX installer script")
+    def test_linux_finds_the_one_that_is_installed(self):
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            run, chosen, usual = self.linux_run(home), home / "tools/webapps", home / ".local/opt/webapps-shell"
+            link, receipt = home / ".local/bin/webapps-shell", chosen / ".webapps-install"
+            run(0, "--dir", str(chosen))
+            (chosen / "webapps-shell").write_text("an earlier version")
+            self.assertIn(f"[{chosen}]", run(1, answers="\nn\n"))
+            run(0)
+            self.assertEqual((chosen / "webapps-shell").read_text(), "")
+            self.assertIn(f"installed in {chosen}", run(1, "--dir", str(usual)))
+            self.assertFalse(usual.exists())
+            # Where the link leads is an installation only when the folder's own receipt says so.
+            receipt.write_text(f"{usual}\n")
+            self.assertIn("Another program", run(1))
+            self.assertIn("isn't installed", run(0, "--uninstall"))
+            receipt.write_text(f"{chosen}\n")
+            run(0, "--uninstall")
+            self.assertFalse(chosen.exists() or os.path.lexists(link))
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux self-extracting installer")
     def test_linux_publication_failure(self):
         # A tiny local payload, an isolated home, and a failed last rename.
@@ -439,14 +679,7 @@ esac
             desktop = home / ".local/share/applications/webapps-shell.desktop"
             mime = home / ".local/share/mime/packages/webapps-shell.xml"
             link = home / ".local/bin/webapps-shell"
-            script = home / "setup.run"
-            arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
-            script.write_text(linux_installer(ARCH=arch))
-            with script.open("ab") as output, tarfile.open(mode="w:gz", fileobj=output) as archive:
-                for name in ("webapps-shell", "WebApps", "icon.png"):
-                    archive.addfile(tarfile.TarInfo(name))
-            for name in ("xdg-mime", "update-mime-database", "update-desktop-database"):
-                (home / name).symlink_to("/bin/true")
+            script = self.linux_setup(home)
             move = home / "mv"
             move.write_text("""#!/bin/sh
 case "$2" in

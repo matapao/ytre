@@ -2,10 +2,7 @@ package main
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
-	"path"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -22,46 +19,18 @@ func TestStartsFewPrograms(t *testing.T) {
 	}
 	starts := map[string][]string{"os": {"StartProcess"}, "syscall": {"Exec", "ForkExec", "StartProcess"}, "golang.org/x/sys/unix": {"Exec", "Fork"}}
 	commands := 0 // in internal/drivers
-	eachFile(t, func(repo fs.FS, file string) {
-		if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
-			return
-		}
-		src, err := fs.ReadFile(repo, file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		set := token.NewFileSet()
-		tree, err := parser.ParseFile(set, file, src, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatal(err)
-		}
-		from := map[string]string{}
-		for _, i := range tree.Imports {
-			p := strings.Trim(i.Path.Value, `"`)
-			name := path.Base(p)
-			if i.Name != nil {
-				name = i.Name.Name
-			}
-			from[name] = p
-			if p == "os/exec" && !allowed(file) {
-				t.Errorf("%s imports os/exec", file)
+	eachSource(t, func(s source) {
+		for _, i := range s.tree.Imports {
+			if i.Path.Value == `"os/exec"` && !allowed(s.file) {
+				t.Errorf("%s imports os/exec", s.file)
 			}
 		}
-		ast.Inspect(tree, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
-				return true
+		ast.Inspect(s.tree, func(n ast.Node) bool {
+			pkg, name := s.of(n)
+			if slices.Contains(starts[pkg], name) && !strings.HasPrefix(s.file, "installers/") {
+				t.Errorf("%s: %s.%s starts a program", s.at(n), pkg, name)
 			}
-			pkg, ok := sel.X.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			for _, name := range starts[from[pkg.Name]] {
-				if sel.Sel.Name == name && !strings.HasPrefix(file, "installers/") {
-					t.Errorf("%s: %s.%s starts a program", set.Position(sel.Pos()), pkg.Name, name)
-				}
-			}
-			if from[pkg.Name] == "os/exec" && strings.HasPrefix(sel.Sel.Name, "Command") && strings.HasPrefix(file, "internal/drivers/") {
+			if pkg == "os/exec" && strings.HasPrefix(name, "Command") && strings.HasPrefix(s.file, "internal/drivers/") {
 				commands++
 			}
 			return true

@@ -38,6 +38,62 @@ func eachFile(t *testing.T, do func(repo fs.FS, file string)) {
 	}
 }
 
+// source is a Go file of ytre's own that isn't a test.
+type source struct {
+	file string
+	set  *token.FileSet
+	tree *ast.File
+	from map[string]string // a package's name in the file -> its path
+}
+
+var sources []source // what eachSource has read, for every check
+
+// eachSource calls do with every source, each read once.
+func eachSource(t *testing.T, do func(s source)) {
+	t.Helper()
+	if sources == nil {
+		var all []source
+		eachFile(t, func(repo fs.FS, file string) {
+			if path.Ext(file) != ".go" || strings.HasSuffix(file, "_test.go") {
+				return
+			}
+			src, err := fs.ReadFile(repo, file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := source{file: file, set: token.NewFileSet(), from: map[string]string{}}
+			if s.tree, err = parser.ParseFile(s.set, file, src, parser.SkipObjectResolution); err != nil {
+				t.Fatal(err)
+			}
+			for _, i := range s.tree.Imports {
+				p := strings.Trim(i.Path.Value, `"`)
+				name := strings.TrimSuffix(path.Base(p), ".go")
+				if i.Name != nil {
+					name = i.Name.Name
+				}
+				s.from[name] = p
+			}
+			all = append(all, s)
+		})
+		sources = all
+	}
+	for _, s := range sources {
+		do(s)
+	}
+}
+
+func (s source) at(n ast.Node) token.Position { return s.set.Position(n.Pos()) }
+
+// of takes pkg.Name apart: the path of the package, and the name.
+func (s source) of(n ast.Node) (pkg, name string) {
+	if sel, ok := n.(*ast.SelectorExpr); ok {
+		if x, ok := sel.X.(*ast.Ident); ok {
+			return s.from[x.Name], sel.Sel.Name
+		}
+	}
+	return "", ""
+}
+
 // Documentation links only to what is in the repository (D13).
 func TestNothingLinksOutside(t *testing.T) {
 	outside := regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s)]*|\]\(//|\bwww\.|\bmailto:`)
@@ -69,50 +125,19 @@ func TestConnectionsHaveGuards(t *testing.T) {
 		"golang.org/x/crypto/acme/autocert": {"NewListener"},
 	}
 	made := map[string][]string{"net/http": {"Client", "Server", "Transport"}} // by a literal, not named as a type
-	eachFile(t, func(repo fs.FS, file string) {
-		// The tools that test the Windows package are never installed.
-		if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") || strings.HasPrefix(file, "installers/msix/") {
+	eachSource(t, func(s source) {
+		if strings.HasPrefix(s.file, "installers/msix/") { // tools that test the Windows package, never installed
 			return
 		}
-		src, err := fs.ReadFile(repo, file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		set := token.NewFileSet()
-		tree, err := parser.ParseFile(set, file, src, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatal(err)
-		}
-		from := map[string]string{} // a package's name in this file -> its path
-		for _, i := range tree.Imports {
-			p := strings.Trim(i.Path.Value, `"`)
-			name := strings.TrimSuffix(path.Base(p), ".go")
-			if i.Name != nil {
-				name = i.Name.Name
-			}
-			from[name] = p
-		}
-		check := func(e ast.Expr, names map[string][]string) {
-			sel, ok := e.(*ast.SelectorExpr)
-			if !ok {
-				return
-			}
-			pkg, ok := sel.X.(*ast.Ident)
-			if !ok {
-				return
-			}
-			for _, name := range names[from[pkg.Name]] {
-				if sel.Sel.Name == name {
-					t.Errorf("%s: %s.%s opens a connection past indre's guards", set.Position(sel.Pos()), pkg.Name, name)
-				}
+		check := func(n ast.Node, names map[string][]string) {
+			if pkg, name := s.of(n); slices.Contains(names[pkg], name) {
+				t.Errorf("%s: %s.%s opens a connection past indre's guards", s.at(n), pkg, name)
 			}
 		}
-		ast.Inspect(tree, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.SelectorExpr:
-				check(n, opens)
-			case *ast.CompositeLit:
-				check(n.Type, made)
+		ast.Inspect(s.tree, func(n ast.Node) bool {
+			check(n, opens)
+			if lit, ok := n.(*ast.CompositeLit); ok {
+				check(lit.Type, made)
 			}
 			return true
 		})
@@ -121,7 +146,7 @@ func TestConnectionsHaveGuards(t *testing.T) {
 
 var (
 	link  = regexp.MustCompile(`\]\(([^)\s]+)\)`)
-	named = regexp.MustCompile("`([A-Za-z0-9_.-]+(?:_test\\.go|\\.test\\.mjs|-test\\.mjs))`")
+	named = regexp.MustCompile("`([A-Za-z0-9_./-]+(?:_test\\.go|\\.test\\.mjs|-test\\.mjs))`")
 )
 
 // Each part has one description (D3, S7), whose links lead somewhere and
@@ -158,7 +183,9 @@ func TestDescriptions(t *testing.T) {
 				}
 			}
 			for _, m := range named.FindAllStringSubmatch(string(b), -1) {
-				to = append(to, m[1])
+				if p := m[1]; !strings.Contains(p, "/") || !there(p) { // one with a folder may begin at the root
+					to = append(to, p)
+				}
 			}
 			for _, p := range to {
 				if !there(path.Join(dir, p)) {

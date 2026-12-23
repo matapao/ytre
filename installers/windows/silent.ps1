@@ -2,10 +2,13 @@
 # including on upgrades where the previous files can still be present.
 param(
     [Parameter(Mandatory)][string]$Program,
+    [string]$Dir,
     [switch]$ExpectFailure
 )
 
-$process = Start-Process -Wait -PassThru -FilePath $Program -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+$arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+if ($Dir) { $arguments += "/DIR=`"$Dir`"" }
+$process = Start-Process -Wait -PassThru -FilePath $Program -ArgumentList $arguments
 if (($process.ExitCode -ne 0) -ne $ExpectFailure.IsPresent) {
     throw "$Program exited with $($process.ExitCode)"
 }

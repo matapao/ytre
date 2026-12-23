@@ -5,15 +5,19 @@ package shell
 // data folder and given to what the person finds the shell by, where its installer put
 // it: the macOS app (its folder's name, which Finder, Spotlight and Launchpad
 // show), the Windows Start menu entry and the Linux menu entry. Whatever it is
-// called, an installer finds the shell by what never changes: its bundle id,
-// its AppId, its folder and its menu entry's file. As an installer puts back
-// its own entry, by its own name, each start gives it the person's again.
+// called, an installer finds the shell by what never changes: its AppId on
+// Windows, its link and its menu entry's file on Linux. As an installer puts
+// back its own entry, by its own name, each start gives it the person's again.
+// On a Mac an update is an app of its own beside the one the person named, and
+// takes its place as it opens (TakePlace).
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +25,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/matapao/ytre/internal/identity"
@@ -170,7 +175,8 @@ func renameApp(app, name string) (string, error) {
 	if to == app {
 		return app, nil
 	}
-	if _, err := os.Lstat(to); err == nil {
+	// A Mac's folder finds the app itself by a name in other letters' case.
+	if _, err := os.Lstat(to); err == nil && !same(app, to) {
 		return app, fmt.Errorf("%s is already there: name it otherwise", to)
 	}
 	if err := os.Rename(app, to); err != nil {
@@ -180,6 +186,57 @@ func renameApp(app, name string) (string, error) {
 		return app, err
 	}
 	return to, nil
+}
+
+// TakePlace puts an update of the macOS app where the app the person named
+// is. An installer leaves it beside that one, by the distribution's own name,
+// and the old version would stay. program is the one that serves, in the app
+// that was opened, and the result is where it is from then on. The shell that
+// runs steps down for it, unless it has work to finish.
+func TakePlace(ctx context.Context, addr, data, program string) (string, error) {
+	update := appBundleOf(program)
+	named := filepath.Join(filepath.Dir(update), (&namer{data: data}).Name()+".app")
+	if filepath.Base(update) != DefaultName+".app" || same(update, named) || !ownApp(named) {
+		return program, nil
+	}
+	if err := replaceApp(named, update); err != nil {
+		slog.Warn("the update isn't put in the app's place", "app", named, "err", err)
+		return program, nil
+	}
+	return filepath.Join(named, "Contents", "Helpers", filepath.Base(program)), askToStepDown(ctx, addr, data)
+}
+
+// bundleID is a macOS app's id in its Info.plist, as an installer's build
+// writes it.
+var bundleID = regexp.MustCompile(`<key>CFBundleIdentifier</key>\s*<string>([^<]*)</string>`)
+
+// ownApp says whether app is a macOS app of this distribution: the folder
+// itself, never a link to one, with the distribution's bundle id.
+func ownApp(app string) bool {
+	if st, err := os.Lstat(app); err != nil || !st.IsDir() {
+		return false
+	}
+	info, err := os.ReadFile(filepath.Join(app, "Contents", "Info.plist")) //nolint:gosec // an app beside this one, read for its id alone
+	id := bundleID.FindSubmatch(info)
+	return err == nil && id != nil && string(id[1]) == identity.This.Bundle
+}
+
+// replaceApp puts the macOS app update where app is. The old one is set aside
+// by a name that is no app's, comes back when the update can't take its place,
+// and is removed once it has. An app that only an administrator removes is
+// left there, where it opens nothing.
+func replaceApp(app, update string) error {
+	aside := fmt.Sprintf("%s (replaced %s)", strings.TrimSuffix(app, ".app"), time.Now().Format("2006-01-02 15.04.05"))
+	if err := os.Rename(app, aside); err != nil {
+		return err
+	}
+	if err := os.Rename(update, app); err != nil {
+		return errors.Join(err, os.Rename(aside, app))
+	}
+	if err := os.RemoveAll(aside); err != nil {
+		slog.Warn("the replaced app is left", "folder", aside, "err", err)
+	}
+	return nil
 }
 
 // renameShortcut names the Start menu entry the installer made (DefaultName.lnk)
