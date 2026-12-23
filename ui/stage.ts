@@ -78,7 +78,7 @@ function navigation(stage: HTMLElement, home: () => void, appAction: HTMLButtonE
   const menu: HTMLDialogElement = h("dialog", { class: "stage-nav", "aria-label": label });
   const title = h("span", { class: "stage-title", dir: "auto" });
   const controls = h("nav", { class: "stage-controls", "aria-label": label },
-    h("button", { type: "button", class: "stage-back", text: w("stageBack"),
+    h("button", { type: "button", class: "stage-back", text: w("back"),
       onclick: () => { menu.close(); history.back(); } }),
     h("button", { type: "button", class: "stage-home",
       onclick: () => { menu.close(); home(); } }, icon(icons.grid), w("stageHome")),

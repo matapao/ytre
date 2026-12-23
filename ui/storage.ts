@@ -61,7 +61,7 @@ export function openStorage(id: string, name: string, installation: string, onBa
   const d = h("dialog", { class: "make-dialog storage-dialog", "aria-labelledby": "storage-title" });
   dialog = d;
   const title = h("h2", { id: "storage-title", text: w("storageOf", name), tabindex: -1, autofocus: true });
-  const body = h("div", { class: "storage-body" }, h("p", { class: "note", role: "status", text: w("storageLoading") }));
+  const body = h("div", { class: "storage-body" }, h("p", { class: "note", role: "status", text: w("looking") }));
   const close = h("button", { type: "button", class: "button", text: w("close"), onclick: () => d.close() });
   d.append(
     h("div", { class: "storage-frame" }, title, body, h("div", { class: "dialog-actions" }, close)),
@@ -113,7 +113,7 @@ export function openStorage(id: string, name: string, installation: string, onBa
     const otherRow = h("div", { class: "storage-other" }, h("label", { for: "storage-path", text: w("storagePath") }), other);
     const warning = h("p", { class: "note storage-warning", id: "storage-warning", role: "status" });
     const error = h("p", { class: "error-line", role: "alert", hidden: true });
-    const save = h("button", { type: "submit", class: "button primary", text: w("storageSave"), "aria-describedby": "storage-warning" });
+    const save = h("button", { type: "submit", class: "button primary", text: w("save"), "aria-describedby": "storage-warning" });
     const form = h("form", { class: "storage-form" }, group, otherRow, warning, error, h("div", { class: "dialog-actions" }, save));
 
     const choiceValue = (): string | undefined => group.querySelector<HTMLInputElement>(":checked")?.value;
@@ -142,7 +142,7 @@ export function openStorage(id: string, name: string, installation: string, onBa
       error.hidden = true;
       try {
         await api(path, { method: "PUT", installation, body: { folder }, told: { 400: w("storageCheck"), 409: w("makeBusy") } });
-        await load(w("storageSaved"));
+        await load(w("saved"));
       } catch (err) {
         error.textContent = w("storageFailed") + errorMessage(err);
         error.title = shellReason(err);

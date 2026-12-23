@@ -149,7 +149,7 @@ export function newView(form, { close, show, ask }) {
     const write = () => {
         const input = h("input", { required: true, maxlength: 80 });
         const { rows, more } = several(w("viewAddRow"), 64, () => h("fieldset", {}, h("label", {}, w("viewHeading"), h("input", { required: true, maxlength: 100 })), h("label", {}, w("viewDetail"), h("input", { required: true, maxlength: 600 }))));
-        form.replaceChildren(h("label", {}, w("viewDocTitle"), input), rows, more, error, actions(h("button", { type: "submit", class: "button primary", text: w("viewPreview") })));
+        form.replaceChildren(h("label", {}, w("viewDocTitle"), input), rows, more, error, actions(h("button", { type: "submit", class: "button primary", text: w("preview") })));
         form.onsubmit = e => {
             e.preventDefault();
             const items = Array.from(rows.children, row => {

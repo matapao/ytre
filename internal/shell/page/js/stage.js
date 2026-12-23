@@ -40,7 +40,7 @@ function navigation(stage, home, appAction) {
     const close = h("button", { type: "button", "aria-label": w("close"), onclick: () => menu.close() }, icon(icons.cross));
     const menu = h("dialog", { class: "stage-nav", "aria-label": label });
     const title = h("span", { class: "stage-title", dir: "auto" });
-    const controls = h("nav", { class: "stage-controls", "aria-label": label }, h("button", { type: "button", class: "stage-back", text: w("stageBack"),
+    const controls = h("nav", { class: "stage-controls", "aria-label": label }, h("button", { type: "button", class: "stage-back", text: w("back"),
         onclick: () => { menu.close(); history.back(); } }), h("button", { type: "button", class: "stage-home",
         onclick: () => { menu.close(); home(); } }, icon(icons.grid), w("stageHome")), title, appAction, close);
     menu.onclick = (e) => { if (e.target === menu)

@@ -1419,7 +1419,7 @@ async function viewsFromNew() {
   press("viewWrite");
   const fields = document.querySelectorAll("#view-make input");
   for (const [i, value] of ["Packing", markup, "Socks"].entries()) fields[i].value = value;
-  press("viewPreview");
+  press("preview");
   await until(() => query("#stage iframe.view-frame"), "the View did not open");
   const frame = query("#stage iframe.view-frame");
   check(frame.getAttribute("sandbox") === "" && !/<script|<img/.test(frame.srcdoc) && frame.srcdoc.includes("Socks"), "the View could run something");
@@ -1923,8 +1923,8 @@ async function freshHome() {
     steps.push(query("#tour-title").textContent + ": " + query("#tour-text").textContent);
     next.click();
   }
-  check(steps.join("\n") === [w("addTitle") + ": " + w("addFirst"), w("tourEditTitle") + ": " + w("deleteHint"),
-    w("tourSettingsTitle") + ": " + w("tourSettingsMore")].join("\n"), "tour: " + steps.join("\n"));
+  check(steps.join("\n") === [w("addTitle") + ": " + w("addFirst"), w("edit") + ": " + w("deleteHint"),
+    w("settings") + ": " + w("tourSettingsMore")].join("\n"), "tour: " + steps.join("\n"));
   for (const hash of ["create", "chat"]) {
     location.hash = hash;
     await nextTask();

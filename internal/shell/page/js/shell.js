@@ -1100,7 +1100,7 @@ async function start() {
         input.form?.closest("dialog")?.addEventListener("close", () => input.setCustomValidity(""));
     }
     $("make-title").textContent = w("make");
-    for (const [kind, key] of [["app", "appKind"], ["view", "viewKind"]]) {
+    for (const [kind, key] of [["app", "kindApp"], ["view", "viewKind"]]) {
         document.querySelector('label[for="make-kind-' + kind + '"]')?.replaceChildren(w(key));
         $("make-kind-" + kind).addEventListener("change", () => chooseKind(kind));
     }
@@ -1110,7 +1110,7 @@ async function start() {
     $("make-cancel").addEventListener("click", () => $("make-dialog", HTMLDialogElement).close());
     $("view-title").textContent = w("viewTitle");
     $("view-help").textContent = w("viewHelp");
-    $("view-name-label").textContent = w("viewName");
+    $("view-name-label").textContent = w("nameTitle");
     $("view-save").textContent = w("save");
     $("view-cancel").textContent = w("cancel");
     $("view-cancel").addEventListener("click", () => $("view-dialog", HTMLDialogElement).close());

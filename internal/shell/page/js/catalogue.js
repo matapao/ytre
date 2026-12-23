@@ -71,7 +71,7 @@ export function openAdd(o, start = {}) {
         const request = sequence;
         say(message);
         close.hidden = false;
-        body.replaceChildren(h("p", { class: "note", role: "status", text: w("addLooking") }));
+        body.replaceChildren(h("p", { class: "note", role: "status", text: w("looking") }));
         title.focus();
         try {
             const got = await ask();
@@ -122,7 +122,7 @@ export function openAdd(o, start = {}) {
         close.hidden = false;
         body.replaceChildren();
         const updates = h("section", { class: "add-section", hidden: true });
-        const listed = h("section", { class: "add-section" }, h("p", { class: "note", text: w("addLooking") }));
+        const listed = h("section", { class: "add-section" }, h("p", { class: "note", text: w("looking") }));
         const address = h("input", { type: "text", id: "add-address", autocomplete: "off", spellcheck: "false", placeholder: w("addAddressHint") });
         const look = h("form", { class: "add-address" }, h("label", { for: "add-address", class: "add-label", text: w("addAddress") }), h("span", { class: "add-address-row" }, address, h("button", { type: "submit", class: "button", text: w("addLook") })));
         look.addEventListener("submit", (e) => {
@@ -165,7 +165,7 @@ export function openAdd(o, start = {}) {
         listed.replaceChildren();
         listed.append(h("h3", { text: c ? w("addFrom", hostOf(cat.from)) : w("addCatalogue") }), listOf(cat));
         if (c)
-            listed.append(h("button", { type: "button", class: "button add-back", text: w("addBack"), onclick: () => void showStart() }));
+            listed.append(h("button", { type: "button", class: "button add-back", text: w("back"), onclick: () => void showStart() }));
     }
     /** An app to install: what it is, where from, what it may reach, and what it replaces. */
     function showOffer(of, refresh) {
@@ -182,7 +182,7 @@ export function openAdd(o, start = {}) {
         const blocked = Boolean(has?.same && has.locked);
         const again = Boolean(has?.same && has.version === a.version);
         const install = h("button", { type: "button", class: "button primary", disabled: blocked,
-            text: w(blocked ? "addLocked" : has?.update ? "addUpdate" : again ? "addReinstall" : "addInstall") });
+            text: w(blocked ? "locked" : has?.update ? "addUpdate" : again ? "addReinstall" : "install") });
         const cancel = h("button", { type: "button", class: "button", text: w("cancel"), onclick: () => {
                 if (!installing && shown === of)
                     void showStart();
@@ -226,7 +226,7 @@ export function openAdd(o, start = {}) {
                 }
             })();
         });
-        body.replaceChildren(h("div", { class: "storage-body" }, h("div", { class: "add-offer" }, art, h("div", { class: "add-names" }, heading, a.description ? h("span", { class: "muted small", text: a.description }) : null, h("span", { class: "muted small", text: of.site ? w("addFrom", of.site) : w("addFromFile") }))), declaredServices(of.reaches), a.editable === false ? h("p", { class: "note", text: w("addFixed") }) : null, has?.same ? h("p", { class: "note",
+        body.replaceChildren(h("div", { class: "storage-body" }, h("div", { class: "add-offer" }, art, h("div", { class: "add-names" }, heading, a.description ? h("span", { class: "muted small", text: a.description }) : null, h("span", { class: "muted small", text: of.site ? w("addFrom", of.site) : w("addFile") }))), declaredServices(of.reaches), a.editable === false ? h("p", { class: "note", text: w("addFixed") }) : null, has?.same ? h("p", { class: "note",
             text: w(blocked ? "addLockedNote" : has.update ? "addSame" : again ? "addAgain" : "addOtherVersion", has.version ? `${has.name} ${has.version}` : has.name) }) : null, choice, h("div", { class: "dialog-actions" }, cancel, install)));
         heading.focus();
     }
