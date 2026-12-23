@@ -353,7 +353,8 @@ type Events = {
   leader: { leader: number };
   state: { from: number; data: unknown };
   closed: { reason: string };
-  /** A message, a state or bytes that weren't taken, too large or over a limit: nothing answers one that was. */
+  /** A message, a state or bytes that weren't taken: too large or over a limit (limit), unreadable (invalid), or from
+   * a page in no room (not-joined). Nothing answers one that was. */
   refused: RoomsError;
   /** The socket is up, with this page's place in the room if it had one, or went: its close code and reason
    * (4001: this member connected again elsewhere). */

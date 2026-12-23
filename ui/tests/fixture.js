@@ -123,6 +123,8 @@ const fresh = role === "fresh";
 if (fresh) apps = [];
 let parts = fresh ? { creator: false, agents: [] } : { creator: true, agents: ["claude-code", "codex"] };
 let refusing;
+let replaced = false;
+const working = { error: "a turn of the app already works in that folder" };
 let missing = false;
 let siteAway = false;
 let kept; // what the shell says of the folder an app is kept in
@@ -220,8 +222,10 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
       { at: "2026-01-01T11:00", kind: "decision", text: "approved", what: "requestApproved", with: ["mail_read", "rule r-3"] },
       { at: "2026-01-02", kind: "turn", text: "second" },
     ] });
-    case "/shell/apps/b/lock": return json({ error: "a turn of the app already works in that folder" }, 409);
+    case "/shell/apps/b/lock": return replaced ? json({ error: "the app was replaced, reload it" }, 409) : json(working, 423);
+    case "/shell/apps/b/package": return new Response(new ReadableStream({ pull(c) { c.error(new TypeError("network error")); } })); // cut off
     case storagePath: if (method === "PUT" && JSON.parse(body).folder === "/gone") return json({ error: "there's no folder at /gone" }, 400);
+      if (method === "PUT" && JSON.parse(body).folder === "/busy") return json(working, 423);
       return json({ folder: "/current", last: kept, kept: [
       { name: "legacy", here: true, foreign: true, appName: "Old app", at: "2026-01-01" },
       { name: "local", here: true, at: "2026-01-02" },
@@ -279,6 +283,7 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
       return json({ url: "https://fixture.invalid/signin" });
     case "/shell/offers": return offer.promise;
     case "/shell/offers/current": return json({ error: "conflict" }, 409);
+    case "/shell/offers/busy": return json(working, 423);
     case "/shell/catalogue": return siteAway ? json({ error: "the catalogue could not be reached" }, 502) : json(null);
     case "/boxes": return cards ? json(cards) : json({ error: "offline" }, 503);
     case "/boxes/inbox/approve": return deciding.promise;
@@ -804,23 +809,34 @@ async function catalogue() {
   await until(go, "fresh preview missing");
   old.click();
   check(requests.filter((r) => r.path.endsWith("/current")).length === 1, "offer reused");
+  const says = () => query(".add-dialog .error-line:not([hidden])")?.textContent;
+  ask()("busy", { same: true, update: true, version: "1" });
+  await until(() => go()?.textContent === w("addUpdate"), "missing update of an app that is worked on");
+  offer = Promise.withResolvers();
+  go().click();
+  await until(says, "an app that is worked on went unseen");
+  check(says() === w("addError") + w("makeBusy"), "wrong words for an app that is worked on: " + says());
+  offer.resolve(json({ offer: { id: "later", reaches: [], app: app("a", "new") } }));
+  await until(go, "an app that was worked on can't be tried again");
   query(".add-dialog").close();
 
   // What a person meets is said in the page's words. What is wrong with a package is for its maker, as the shell says it.
-  const says = () => query(".add-dialog .error-line:not([hidden])")?.textContent;
-  const refused = (start, error) => {
+  const refused = (start, error, status = 400) => {
     offer = Promise.withResolvers();
-    offer.resolve(json({ error }, 400));
+    offer.resolve(json({ error }, status));
     openAdd(options, start);
   };
   siteAway = true;
-  refused({ add: "http://example.invalid" }, "only https addresses (and http on this computer)");
+  refused({ add: "http://example.invalid" }, "only https addresses (and http on this computer)", 502);
   await until(says, "a refused address went unseen");
   check(says() === w("addError") + w("addBadAddress"), "wrong words for an address without an app: " + says());
   check(query(".add-dialog .error-line").title === "only https addresses (and http on this computer)", "the shell's own reason is gone");
   check(query("#add-address").value === "http://example.invalid", "a refused address has to be written again");
   await until(() => query(".add-dialog").textContent.includes(w("addCatalogueOff") + w("addCatalogueAway")), "wrong words for a site that doesn't answer");
   siteAway = false;
+  refused({ add: "https://example.invalid" }, "the package isn't the one its catalogue lists");
+  await until(says, "a refused package went unseen");
+  check(says() === w("addError") + "the package isn't the one its catalogue lists", "a package from an address is told as a bad address: " + says());
   const chosen = async (text, error) => {
     const file = new File([text], "chosen.webapp");
     refused({ file }, error);
@@ -998,6 +1014,9 @@ async function storage() {
   query(".storage-form").requestSubmit();
   await until(() => wrong()?.closest(".storage-form"), "a refused folder went unseen");
   check(wrong().textContent === w("storageFailed") + w("storageCheck"), "wrong words for a refused folder: " + wrong().textContent);
+  query("#storage-path").value = "/busy";
+  query(".storage-form").requestSubmit();
+  await until(() => wrong()?.textContent === w("storageFailed") + w("makeBusy"), "wrong words while the app is worked on");
   query(".storage-kept-list li:last-child button").click();
   await until(() => query(".restore-error"), "a refused restore went unseen");
   check(query(".restore-error").textContent === w("storageError") + w("storageNotYet"), "wrong words for a folder that isn't filled: " + query(".restore-error").textContent);
@@ -2072,6 +2091,13 @@ async function creatorSplit() {
   query('.editor-actions [aria-pressed]').click();
   await until(() => !query(".editor-head .error-line").hidden, "a refused lock went unseen");
   check(query(".editor-head .error-line").textContent === w("lockError") + w("makeBusy"), "wrong words while the app is worked on: " + query(".editor-head .error-line").textContent);
+  replaced = true;
+  await until(() => !query('.editor-actions [aria-pressed]').disabled, "the lock can't be tried again");
+  query('.editor-actions [aria-pressed]').click();
+  await until(() => !query(".editor-head .error-line").hidden, "a lock refused again went unseen");
+  check(query(".editor-head .error-line").textContent === w("lockError") + "the app was replaced, reload it", "an app that was replaced is told as worked on: " + query(".editor-head .error-line").textContent);
+  query(`.editor-actions [aria-label="${w("share")}"]`).click();
+  await until(() => query(".editor-head .error-line").textContent === w("noContact"), "wrong words for a package that was cut off");
   apps = installed;
   location.hash = "";
   await until(() => !query("#home").hidden && query('#app-grid [data-app="a"]'), "apps not restored after Creator");

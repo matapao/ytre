@@ -858,7 +858,7 @@ export type Handler = (args: Record<string, unknown>, context: Context) => unkno
 /** How a call is made. */
 export interface CallOptions {
   signal?: AbortSignal;
-  /** Milliseconds the call may take, at most an hour. */
+  /** Milliseconds the answer may take to come, at most an hour. */
   timeout?: number;
   /** Bytes for the operation to read. */
   input?: AsyncIterable<Uint8Array> | Uint8Array;
@@ -997,17 +997,18 @@ function stopped(e: OperationError): void {
   declared = waiting<void>();
 }
 
-// started: a connection is open. A new session knows nothing of the old
-// one's calls: those whose request no page can have are made again, the others
-// are lost. The page says again what it serves and follows.
+// started: a connection is open. A new session knows nothing of the old one:
+// the page says again what it serves and follows, first, as it may serve what
+// it calls. Calls whose request no page can have are made again, the others
+// are lost.
 function started(fresh: boolean): void {
   if (!fresh) return;
+  asking = unserved();
+  if (handlers.size) sayServed();
+  if (following) current?.send({ op: "follow" });
   const lost = fail("lost", "The connection was lost: whether the call was carried out is unknown.");
   for (const [id, p] of calls) if (p.again && !p.again()) giveUp(id, lost);
   for (const id of [...runs.keys()]) drop(id, lost);
-  asking = unserved();
-  if (handlers.size) sendServe();
-  if (following) current?.send({ op: "follow" });
 }
 
 function heard(h: Head, body: Uint8Array): void {
@@ -1231,21 +1232,26 @@ function unserved(): Served[] {
   return all;
 }
 
+function sayServed(): void {
+  const asked = asking;
+  asking = [];
+  let sent: Kept | undefined;
+  try {
+    sent = current?.send({ op: "serve", names: [...handlers.keys()] });
+  } catch {
+    // Said again with the next session.
+  }
+  if (sent) serving.push(asked);
+  else for (const f of asked) f([]);
+}
+
+// sendServe says it once for all that changes at the same time.
 function sendServe(): void {
   if (servePending) return;
   servePending = true;
   void Promise.resolve().then(() => {
     servePending = false;
-    const asked = asking;
-    asking = [];
-    let sent: Kept | undefined;
-    try {
-      sent = current?.send({ op: "serve", names: [...handlers.keys()] });
-    } catch {
-      // Said again with the next session.
-    }
-    if (sent) serving.push(asked);
-    else for (const f of asked) f([]);
+    sayServed();
   });
 }
 

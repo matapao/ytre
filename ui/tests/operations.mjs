@@ -292,6 +292,18 @@ test("a call ends in its time or when its caller says so, connected or not", asy
   await assert.rejects(sent, e => e.code === "timeout");
   assert.equal((await host.next("cancel")).h.id, h.id);
   assert.deepEqual(host.sent.filter(m => m.h.op !== "ack"), [], "a call that was over was sent");
+
+  // Once it is answered, neither ends it: its output is taken first.
+  const quit = new AbortController(), asked = Promise.withResolvers(), taken = Promise.withResolvers();
+  const slow = call("demo.copy", {}, { timeout: 1000, signal: quit.signal, output() { asked.resolve(); return taken.promise; } });
+  const m = await took(host, 4);
+  host.deliver({ n: 5, op: "data", id: m.h.id, stream: "out" }, new Uint8Array(await m.peer.record("out", enc.encode("one"), true)));
+  await asked.promise;
+  host.deliver({ n: 6, op: "result", id: m.h.id }, await m.peer.seal("answer", answered({})));
+  t.mock.timers.tick(1000);
+  quit.abort();
+  taken.resolve();
+  assert.deepEqual(await slow, {});
 });
 
 test("a page that ended its connection opens none for what was under way", async t => {
@@ -588,6 +600,31 @@ test("each serve waits for its own answer, on a new session too", async t => {
   assert.deepEqual((await second.next("serve")).h.names, ["copy", "add"]);
   second.deliver({ n: 1, op: "serving", names: ["copy", "add"] });
   await asked;
+});
+
+test("on a new session a page serves before it calls again, so it can answer itself", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", () => ({ done: true }));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  follow(() => {});
+  await host.next("follow");
+  const opened = nextSocket();
+  host.gone();
+  const answer = call("demo.copy", {});
+  const second = await opened;
+  await second.next("hello");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  assert.deepEqual((await second.next("serve")).h.names, ["copy"]);
+  await second.next("follow");
+  const m = await second.next("call");
+  second.deliver({ n: 1, op: "offer", id: "h1", name: "copy", key: m.h.key });
+  second.deliver({ n: 2, op: "taken", id: m.h.id, key: (await second.next("take")).h.key });
+  second.deliver({ n: 3, op: "run", id: "h1", name: "demo.copy" }, (await second.next("request")).body);
+  second.deliver({ n: 4, op: "result", id: m.h.id }, (await second.next("result")).body);
+  assert.deepEqual(await answer, { done: true });
 });
 
 test("a page takes the calls of several callers at once, up to its limit", async t => {

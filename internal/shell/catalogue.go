@@ -501,6 +501,8 @@ func (f found) origin(have *source) *source {
 	return f.src
 }
 
+var errUnlisted = errors.New("isn't the one its catalogue lists (its SHA-256 differs)")
+
 // find follows what the person gave (an address, a webapps: link) to a
 // package; or, when it is a catalogue of several apps and names none, to the
 // catalogue. A package is from the address given, which may lead to another
@@ -544,7 +546,7 @@ func find(ctx context.Context, from, id string) (found, error) {
 	if pick.SHA256 != "" {
 		sum := sha256.Sum256(pkg)
 		if !strings.EqualFold(hex.EncodeToString(sum[:]), pick.SHA256) {
-			return found{}, fmt.Errorf("the package at %s isn't the one its catalogue lists (its SHA-256 differs)", pick.Package)
+			return found{}, fmt.Errorf("the package at %s %w", pick.Package, errUnlisted)
 		}
 	}
 	return found{pkg: pkg, src: &source{From: c.From, ID: pick.ID}, site: sites(c.From, final)}, nil
@@ -1045,7 +1047,12 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 			}
 			var err error
 			if f, err = find(r.Context(), body.From, body.ID); err != nil {
-				writeJSON(w, 400, map[string]any{"error": err.Error()})
+				// Nothing was read at the address, unless the package itself is at fault.
+				code := http.StatusBadGateway
+				if errors.Is(err, errUnlisted) || errors.Is(err, errFileTooLarge) {
+					code = http.StatusBadRequest
+				}
+				writeJSON(w, code, map[string]any{"error": err.Error()})
 				return
 			}
 		} else {
@@ -1127,6 +1134,9 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 				where = of.Site
 			}
 			app, err := s.installWithSource(of.dir, where, src)
+			if errors.Is(err, errBusy) {
+				return http.StatusLocked, err
+			}
 			if err != nil {
 				return 500, err
 			}

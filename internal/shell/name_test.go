@@ -2,6 +2,7 @@ package shell
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -375,6 +376,26 @@ func TestShellName(t *testing.T) {
 	}
 	if e.s.namer.Name() != "Kontoret" {
 		t.Fatal("an app named it")
+	}
+	if runtime.GOOS != "windows" { // where it is installed, something else has the name, or is the menu entry
+		dir := t.TempDir()
+		t.Setenv("XDG_DATA_HOME", dir)
+		e.s.namer.exe, e.s.namer.app = filepath.Join(dir, "x"), filepath.Join(dir, "x.app")
+		for _, taken := range []string{"Stua.app", filepath.Join("applications", identity.This.Program+".desktop")} {
+			if err := os.MkdirAll(filepath.Join(dir, taken), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if res, b := e.do("PUT", "/shell/name", `{"name":"Stua"}`, nil); res.StatusCode != 200 || !strings.Contains(b, `"error"`) || e.s.namer.Name() != "Stua" {
+			t.Fatalf("a name the icon doesn't take: %d %s", res.StatusCode, b)
+		}
+	}
+	file := filepath.Join(e.data, "name")
+	if err := errors.Join(os.Remove(file), os.Mkdir(file, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if res, b := e.do("PUT", "/shell/name", `{"name":"Boden"}`, nil); res.StatusCode != 500 || !strings.Contains(b, `"error"`) {
+		t.Fatalf("a name that can't be kept: %d %s", res.StatusCode, b)
 	}
 }
 

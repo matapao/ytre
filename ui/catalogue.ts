@@ -157,7 +157,7 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
   });
   const fromAddress = (from: string, id = ""): Promise<void> => {
     if (!id) given = from;
-    return offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 400: w("addBadAddress") } }));
+    return offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 502: w("addBadAddress") } }));
   };
 
   /** A catalogue's apps, each to add, or update where it came from here. */
@@ -270,20 +270,21 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
       cancel.disabled = install.disabled = true;
       void (async () => {
         try {
-          const got = await api("/shell/offers/" + encodeURIComponent(of.id), { method: "POST", body: { keep, confirmReplace } });
+          const got = await api("/shell/offers/" + encodeURIComponent(of.id), { method: "POST", body: { keep, confirmReplace }, told: { 423: w("makeBusy") } });
           const id = isRecord(got) ? text(got.id) : "";
           await o.appsChanged();
           if (!d.open) return;
           finish();
           if (id) o.open(id);
         } catch (err) {
-          if (!errorStatus(err)) release(of);
+          const status = errorStatus(err), wrong = w("addError") + errorMessage(err);
+          if (!status) release(of);
           if (!d.open) return;
-          if (refresh && [404, 409].includes(errorStatus(err))) {
-            void offerFrom(refresh, true, w("addReviewAgain"));
+          if (refresh && [404, 409, 423].includes(status)) {
+            void offerFrom(refresh, true, status === 423 ? wrong : w("addReviewAgain"));
           } else {
             void showStart();
-            say(w("addError") + errorMessage(err) + " " + w("addReviewAgain"));
+            say(wrong + " " + w("addReviewAgain"));
           }
         } finally {
           installing = false;
@@ -316,5 +317,6 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
 export async function sharePackage(id: string): Promise<void> {
   const res = await apiResponse("/shell/apps/" + encodeURIComponent(id) + "/package");
   const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? id + ".webapp";
-  download(await res.blob(), name);
+  // The computer may go while it is sent.
+  download(await res.blob().catch(() => { throw new Error(w("noContact")); }), name);
 }

@@ -16,7 +16,7 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 - A link joins one page, once, within 5 minutes, or up to 24 hours if the page that makes it asks.
 - A member who is away keeps the place for the room's grace: 90 seconds, or up to 24 hours if the page that opens the room asks. A leader who is away for 2.5 seconds hands the lead on.
 - Rooms, members and sockets have limits for each app and for all apps together, tickets for each room, and wrong codes for each socket and each app. A message is at most 128 KiB, a state 8 KiB, a room's meta 4 KiB and a frame of bytes 5 MiB, and traffic has limits too ([rooms.go](rooms.go)).
-- A request over a limit is answered with the code `limit`. Nothing answers a message or a state that is taken, so the client tells the page of one that isn't with the event `refused`, and doesn't send what is too large.
+- A request over a limit is answered with the code `limit`, or `full` when the room has no place left. After too many wrong codes the answer is `rate`, and the page is closed with 1013. Nothing answers a message or a state that is taken, so the client tells the page of one that isn't with the event `refused`, and doesn't send what is too large.
 - A room ends when nobody has been connected to it for 20 minutes, or for 2 minutes once it has no members, as when nobody joined it. It ends too when its opener closes it and when its app is removed or replaced, and its members hear why. Nothing ends a room for its age.
 - Nothing is written to disk, and nothing is kept past the room.
 

@@ -85,7 +85,7 @@ export function makeEditor(id, o) {
     const uid = (part) => `editor-${n}-${part}`;
     const app = () => o.app() ?? { id, name: id, url: "about:blank" };
     const installation = app().installation ?? "";
-    const told = { 409: w("makeBusy") };
+    const told = { 423: w("makeBusy") };
     const locked = () => Boolean(app().locked);
     let historyRequest = 0;
     let changesRequest = 0;

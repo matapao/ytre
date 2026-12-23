@@ -996,23 +996,24 @@ function stopped(e) {
     declared.reject(e);
     declared = waiting();
 }
-// started: a connection is open. A new session knows nothing of the old
-// one's calls: those whose request no page can have are made again, the others
-// are lost. The page says again what it serves and follows.
+// started: a connection is open. A new session knows nothing of the old one:
+// the page says again what it serves and follows, first, as it may serve what
+// it calls. Calls whose request no page can have are made again, the others
+// are lost.
 function started(fresh) {
     if (!fresh)
         return;
+    asking = unserved();
+    if (handlers.size)
+        sayServed();
+    if (following)
+        current === null || current === void 0 ? void 0 : current.send({ op: "follow" });
     const lost = fail("lost", "The connection was lost: whether the call was carried out is unknown.");
     for (const [id, p] of calls)
         if (p.again && !p.again())
             giveUp(id, lost);
     for (const id of [...runs.keys()])
         drop(id, lost);
-    asking = unserved();
-    if (handlers.size)
-        sendServe();
-    if (following)
-        current === null || current === void 0 ? void 0 : current.send({ op: "follow" });
 }
 function heard(h, body) {
     var _a, _b;
@@ -1288,26 +1289,30 @@ function unserved() {
     asking = [];
     return all;
 }
+function sayServed() {
+    const asked = asking;
+    asking = [];
+    let sent;
+    try {
+        sent = current === null || current === void 0 ? void 0 : current.send({ op: "serve", names: [...handlers.keys()] });
+    }
+    catch (_a) {
+        // Said again with the next session.
+    }
+    if (sent)
+        serving.push(asked);
+    else
+        for (const f of asked)
+            f([]);
+}
+// sendServe says it once for all that changes at the same time.
 function sendServe() {
     if (servePending)
         return;
     servePending = true;
     void Promise.resolve().then(() => {
         servePending = false;
-        const asked = asking;
-        asking = [];
-        let sent;
-        try {
-            sent = current === null || current === void 0 ? void 0 : current.send({ op: "serve", names: [...handlers.keys()] });
-        }
-        catch (_a) {
-            // Said again with the next session.
-        }
-        if (sent)
-            serving.push(asked);
-        else
-            for (const f of asked)
-                f([]);
+        sayServed();
     });
 }
 /** Serves an operation of this app, by its name, with handler: resolves
