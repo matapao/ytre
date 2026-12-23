@@ -90,7 +90,7 @@ func (rm *remote) seat(w http.ResponseWriter, r *http.Request, d *Device, via de
 		// Always read the immutable ID again. A deleted View cannot
 		// be recovered by keeping a home tab or its token open.
 		v, err := rm.s.webViewByID(d.GuestView)
-		if err != nil || !rm.attach(r, d, deviceHome) {
+		if err != nil || !rm.stillReaches(d, deviceHome) {
 			http.NotFound(w, r)
 			return
 		}
@@ -266,7 +266,7 @@ func (rm *remote) seatEdit(w http.ResponseWriter, r *http.Request, d *Device, p 
 	}
 	// The forwarded route runs with the owner's token. Check before dispatch
 	// and again in checkEditor while replacement is excluded.
-	if !d.Edit || !rm.attach(r, d, app) {
+	if !d.Edit || !rm.stillReaches(d, app) {
 		http.NotFound(w, r)
 		return
 	}

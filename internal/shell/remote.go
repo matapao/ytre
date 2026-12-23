@@ -211,6 +211,10 @@ type entryToken struct {
 	until       time.Time
 }
 
+// use is what a connection carries: a device's requests to an app, or to its
+// home (key).
+type use struct{ device, key string }
+
 type remote struct {
 	wrapped     wrappedRelay
 	s           *shell
@@ -247,8 +251,7 @@ type remote struct {
 	entryTokens map[string]entryToken // entry tokens given and not used yet
 	relayConn                         // the hub's connection, while there is one
 	expire      *time.Timer           // at the next device's end: it goes, and the person sees it go
-	conns       map[net.Conn]string   // a device's open connections -> the device
-	live        map[string]int        // device -> its open connections
+	conns       map[net.Conn][]use    // devices' open connections, and what each carries
 	ring        chan struct{}         // closed, and made anew, as anything the person sees changes
 
 	cleanup       []string // saved views left to remove, including those of expired devices
@@ -319,8 +322,8 @@ func closeDeviceConns(cs []net.Conn) {
 
 func (rm *remote) deviceConnsLocked(which func(*Device) bool) []net.Conn {
 	var cs []net.Conn
-	for c, id := range rm.conns {
-		if d := rm.devices[id]; d == nil || which(d) {
+	for c, uses := range rm.conns {
+		if slices.ContainsFunc(uses, func(u use) bool { d := rm.devices[u.device]; return d == nil || which(d) }) {
 			cs = append(cs, c)
 		}
 	}
@@ -392,7 +395,7 @@ func remoteDir(data string) string { return filepath.Join(data, "remote") }
 func openRemote(s *shell) (*remote, error) {
 	dir := remoteDir(s.data)
 	rm := &remote{s: s, dir: dir, done: make(chan struct{}), names: map[string]string{}, devices: map[string]*Device{}, entryTokens: map[string]entryToken{},
-		ports: map[string]int{}, listeners: map[string]*directListener{}, conns: map[net.Conn]string{}, live: map[string]int{}, ring: make(chan struct{}),
+		ports: map[string]int{}, listeners: map[string]*directListener{}, conns: map[net.Conn][]use{}, ring: make(chan struct{}),
 		assistants: map[string]*Assistant{}, aiServers: map[string]*mcp.Server{}}
 	rm.clients = map[string]*oauthClient{}
 	rm.oauth = oauthState{requests: map[string]*authRequest{}, codes: map[string]*authCode{}, access: map[string]accessToken{},
@@ -802,40 +805,54 @@ type deviceKey struct{}
 // Check the original device grant again after reading a potentially slow body.
 func (s *shell) deviceCurrent(r *http.Request, app string) bool {
 	d, _ := r.Context().Value(deviceKey{}).(*Device)
-	return d == nil || s.remote != nil && r.Context().Err() == nil && s.remote.attach(r, d, app)
+	return d == nil || s.remote != nil && r.Context().Err() == nil && s.remote.stillReaches(d, app)
 }
 
-// attach counts the request's connection as the device's: it is connected.
-// False when the device was forgotten, or no longer reaches key (an app, or
-// deviceHome), since it was read: the request goes no further.
+// attach counts the request's connection as the device's, for key (an app, or
+// deviceHome): it is connected, and closed when either goes. False when the
+// device was forgotten, or no longer reaches key, since it was read: the
+// request goes no further.
 func (rm *remote) attach(r *http.Request, device *Device, key string) bool {
-	return rm.attachStatus(r, device, key) == http.StatusOK
-}
-
-// A browser can reuse a connection after pairing again. Keep that
-// connection bound to its original device and ask for a fresh one.
-func (rm *remote) attachStatus(r *http.Request, device *Device, key string) int {
-	id := device.ID
 	c, _ := r.Context().Value(connKey{}).(net.Conn)
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	if !rm.reachesLocked(device, key) {
-		return http.StatusUnauthorized
+		return false
 	}
-	if c == nil {
-		return http.StatusOK
+	now, uses := use{device.ID, key}, rm.conns[c]
+	if c == nil || slices.Contains(uses, now) {
+		return true
 	}
-	if owner, ok := rm.conns[c]; ok {
-		if owner != id {
-			return http.StatusMisdirectedRequest
-		}
-		return http.StatusOK
+	if r.ProtoMajor < 2 {
+		uses = nil // it carries one request at a time, so those before this are answered
 	}
-	rm.conns[c] = id
-	if rm.live[id]++; rm.live[id] == 1 {
+	rm.carriesLocked(c, append(uses, now))
+	return true
+}
+
+// carriesLocked notes what c carries, nothing once it is closed, and tells
+// the person's page when a device is connected by it, or no longer is.
+func (rm *remote) carriesLocked(c net.Conn, uses []use) {
+	before := rm.connectedLocked()
+	if len(uses) == 0 {
+		delete(rm.conns, c)
+	} else {
+		rm.conns[c] = uses
+	}
+	if !maps.Equal(before, rm.connectedLocked()) {
 		rm.changedLocked()
 	}
-	return http.StatusOK
+}
+
+// connectedLocked are the devices with an open connection.
+func (rm *remote) connectedLocked() map[string]bool {
+	on := map[string]bool{}
+	for _, uses := range rm.conns {
+		for _, u := range uses {
+			on[u.device] = true
+		}
+	}
+	return on
 }
 
 // reachesLocked says whether device, as it was read, is still one, and still
@@ -846,8 +863,8 @@ func (rm *remote) reachesLocked(device *Device, key string) bool {
 		(!d.Direct || rm.direct) && (d.Direct || !rm.off) && (rm.ctx == nil || rm.ctx.Err() == nil)
 }
 
-// stillReaches is reachesLocked for a connection that outlives the request
-// that opened it.
+// stillReaches is reachesLocked for what outlives the check its request
+// began with: one whose body came slowly, or a live connection.
 func (rm *remote) stillReaches(device *Device, key string) bool {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
@@ -857,14 +874,8 @@ func (rm *remote) stillReaches(device *Device, key string) bool {
 func (rm *remote) detach(c net.Conn) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	id, ok := rm.conns[c]
-	if !ok {
-		return
-	}
-	delete(rm.conns, c)
-	if rm.live[id]--; rm.live[id] <= 0 {
-		delete(rm.live, id)
-		rm.changedLocked()
+	if len(rm.conns[c]) != 0 {
+		rm.carriesLocked(c, nil)
 	}
 }
 
@@ -961,8 +972,8 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 			`<p class="confirm">`+rm.confirmCode(d.ID)+`</p>`, waitScript)
 		return
 	}
-	if status := rm.attachStatus(r, d, deviceHome); status != http.StatusOK {
-		rm.cantOpen(w, r, status, via)
+	if !rm.attach(r, d, deviceHome) {
+		devicePage(w, http.StatusUnauthorized, words.cantOpen, "", "")
 		return
 	}
 	rm.saw(d)
@@ -980,18 +991,6 @@ func (rm *remote) serveHome(w http.ResponseWriter, r *http.Request, via deviceRo
 		return
 	}
 	rm.seat(w, r, d, via)
-}
-
-// cantOpen says so. A browser paired again may still use the connection of the
-// device it was: that connection ends here, and the page asks again on another.
-// A wrapped reply can't end the connection that carries it.
-func (rm *remote) cantOpen(w http.ResponseWriter, r *http.Request, status int, via deviceRoute) {
-	script := ""
-	if status == http.StatusMisdirectedRequest && via.proof == "" {
-		w.Header().Set("Connection", "close")
-		script = againScript
-	}
-	devicePage(w, status, pageWords(r).cantOpen, "", script)
 }
 
 // appOrigin is app's own address for a device that reached this computer at
@@ -1088,7 +1087,7 @@ var iconTypes = map[string]bool{".svg": true, ".png": true, ".jpg": true, ".jpeg
 func (rm *remote) icon(w http.ResponseWriter, r *http.Request, d *Device, app string) {
 	revMu.RLock()
 	a, ok := rm.s.verifiedApp(app)
-	if !ok || !d.reaches(app) || a.Icon == "" || r.Method != http.MethodGet || !iconTypes[lowerExt(a.Icon)] || !rm.attach(r, d, app) {
+	if !ok || !d.reaches(app) || a.Icon == "" || r.Method != http.MethodGet || !iconTypes[lowerExt(a.Icon)] || !rm.stillReaches(d, app) {
 		revMu.RUnlock()
 		http.NotFound(w, r)
 		return
@@ -1252,9 +1251,9 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		http.Redirect(w, r, again, http.StatusSeeOther)
 		return
 	}
-	if status := rm.attachStatus(r, d, app); status != http.StatusOK {
+	if !rm.attach(r, d, app) {
 		lease.RUnlock()
-		rm.cantOpen(w, r, status, via)
+		devicePage(w, http.StatusUnauthorized, pageWords(r).cantOpen, "", "")
 		return
 	}
 	token := rm.deviceToken(d.ID, app, via.direct)
@@ -1658,13 +1657,14 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 		apps = append(apps, remoteApp{ID: a.ID, Name: a.Name, Installation: metaOf(s.data, a.ID).Installation})
 	}
 	rm.mu.Lock()
+	on := rm.connectedLocked()
 	devices := []*Device{}
 	for _, d := range rm.devices {
 		if gone(d) {
 			continue
 		}
 		cp := *d
-		cp.Keys, cp.Live = nil, rm.live[d.ID] > 0
+		cp.Keys, cp.Live = nil, on[d.ID]
 		cp.Apps, cp.Serve, cp.Keep = slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
 		devices = append(devices, &cp)
 	}
@@ -2188,11 +2188,10 @@ func pageWords(r *http.Request) deviceWords {
 }
 
 // The device's pages' scripts, at most one a page: waitScript asks again
-// the moment the person decides (web.Wait); againScript asks again shortly;
-// submitScript sends the page's form once it is read.
+// the moment the person decides (web.Wait); submitScript sends the page's
+// form once it is read.
 const (
 	waitScript   = `new EventSource("` + web.Wait + `").onmessage = () => location.reload();`
-	againScript  = `setTimeout(() => location.reload(), 300);`
 	submitScript = `addEventListener("DOMContentLoaded", () => document.forms[0].submit());`
 )
 

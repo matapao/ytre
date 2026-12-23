@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"html"
 	"io"
 	"math/big"
@@ -97,7 +98,7 @@ func TestDeviceAppDispatch(t *testing.T) {
 			if q.URL.EscapedPath() != test.forwarded || q.Header.Get("Authorization") != auth || q.Header.Get("Cookie") != "" {
 				t.Errorf("%s: wrong path or credentials at the local handler", test.path)
 			}
-			if test.forwarded == web.Rooms && rm.live["phone"] != 1 {
+			if test.forwarded == web.Rooms && !rm.connectedLocked()["phone"] {
 				t.Error("room lost its device before the socket closed")
 			}
 			w.WriteHeader(204)
@@ -153,35 +154,40 @@ func TestDeviceAppLaunch(t *testing.T) {
 	}
 }
 
+// A browser that pairs again asks on the connection it has. Over HTTP/1 what
+// the device it was asked there is answered by then, so the connection is the
+// new one's. Over HTTP/2 the old one's may still be under way, so it ends when
+// either device is forgotten, and no request goes on after that.
 func TestRepairedBrowserConnection(t *testing.T) {
-	s := &shell{data: t.TempDir(), addr: "127.0.0.1:1", token: "fixture"}
-	rm, err := openRemote(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	via := grantDemoDevice(rm)
-	rm.names[deviceHome] = deviceName
-	d := rm.devices["phone"]
-	d.Keys[deviceHome] = d.Keys["demo"]
-	c, peer := net.Pipe()
-	defer func() { _ = c.Close(); _ = peer.Close() }()
-	rm.conns[c] = "previous"
-	ctx := context.WithValue(t.Context(), connKey{}, c)
-	for _, home := range []bool{true, false} {
-		target := via.origin + web.Launch
-		if home {
-			target = "https://" + deviceName + "/"
-		}
-		req := httptest.NewRequestWithContext(ctx, "GET", target, nil)
-		req.Header.Set("Cookie", deviceCookie+"=phone.fixture")
-		w := httptest.NewRecorder()
-		if home {
+	for proto, ends := range map[int]bool{1: false, 2: true} {
+		e := newShell(t)
+		rm := e.s.remote
+		rm.next = e.h
+		rm.names[deviceHome] = deviceName
+		c, peer := net.Pipe()
+		t.Cleanup(func() { _ = c.Close(); _ = peer.Close() })
+		for _, id := range []string{"old", "new"} {
+			rm.devices[id] = &Device{ID: id, Revision: 1, Approved: true, Apps: []string{"demo"}, Added: time.Now(), savedSeen: time.Now(),
+				Keys: map[string]string{deviceHome: hashOf("fixture")}}
+			req := httptest.NewRequestWithContext(context.WithValue(t.Context(), connKey{}, c), "GET", "https://"+deviceName+"/", nil)
+			req.ProtoMajor = proto
+			req.Header.Set("Cookie", deviceCookie+"="+id+".fixture")
+			w := httptest.NewRecorder()
 			rm.serveHome(w, req, deviceRoute{origin: "https://" + deviceName})
-		} else {
-			rm.serveApp(w, req, http.NotFoundHandler(), "demo", via)
+			if w.Code != 200 || !rm.connectedLocked()[id] {
+				t.Fatalf("HTTP/%d: the %s device: %d", proto, id, w.Code)
+			}
 		}
-		if w.Code != 421 || w.Header().Get("Location") != "" || rm.conns[c] != "previous" {
-			t.Fatal("a reused connection must not switch devices or start another sign-in")
+		if rm.connectedLocked()["old"] != ends {
+			t.Fatalf("HTTP/%d: whether the first device is connected", proto)
+		}
+		if res, _ := e.do("DELETE", "/shell/remote/devices/old", `{"revision":1}`, nil); res.StatusCode != 204 {
+			t.Fatalf("forgetting it: %d", res.StatusCode)
+		}
+		rm.work.Wait()
+		_ = peer.SetReadDeadline(time.Now())
+		if _, err := peer.Read(make([]byte, 1)); errors.Is(err, io.EOF) != ends {
+			t.Fatalf("HTTP/%d: the connection once the first device is forgotten: %v", proto, err)
 		}
 	}
 }
