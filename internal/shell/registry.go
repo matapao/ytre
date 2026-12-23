@@ -648,9 +648,12 @@ func (r *registry) commit(key string, next *connection, place bool) error {
 	return nil
 }
 
+// cancelSignIn ends the sign-in under way. Its port is free as it returns,
+// even if the server hadn't begun to listen there.
 func (r *registry) cancelSignIn(key string) {
 	if pending := r.signIns[key]; pending != nil {
 		delete(r.signIns, key)
+		_ = pending.ln.Close()
 		_ = pending.srv.Close()
 	}
 }

@@ -19,6 +19,7 @@ package shell
 // Tokens are secrets: kept in the registry file, used, never shown.
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -90,6 +91,7 @@ func (t *token) fresh() bool {
 type signIn struct {
 	state, verifier, redirect string
 	srv                       *http.Server
+	ln                        net.Listener
 	used                      bool
 }
 
@@ -574,85 +576,70 @@ func (r *registry) closeSignIns() {
 }
 
 func (r *registry) signIn(ctx context.Context, app, id string, expected *int) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if err := r.ctx.Err(); err != nil {
 		return "", err
 	}
-	r.mu.Lock()
-	c := r.conns[app+"."+id]
+	key := app + "." + id
+	c := r.conns[key]
 	if c == nil {
-		r.mu.Unlock()
 		return "", errNotFound
 	}
-	if expected != nil && (*expected <= 0 || c.Revision != *expected || r.signIns[c.client()] != nil) {
-		r.mu.Unlock()
+	if expected != nil && (*expected <= 0 || c.Revision != *expected) {
 		return "", errChanged
 	}
-	if c.Auth == nil || c.Auth.grant() != "code" || c.Auth.AuthorizationURL == "" {
-		r.mu.Unlock()
+	a := c.Auth
+	if a == nil || a.grant() != "code" || a.AuthorizationURL == "" {
 		return "", errors.New("it signs in without the browser: give it its values")
 	}
-	snap := *c
-	a := *c.Auth
-	if err := browserFields(&a); err != nil {
-		r.mu.Unlock()
+	if err := browserFields(a); err != nil {
 		return "", err
 	}
-	conf, _, _, err := oauthOf(ctx, c)
-	var opts []oauth2.AuthCodeOption
-	for k, v := range a.AuthParams {
-		opts = append(opts, oauth2.SetAuthURLParam(k, v))
-	}
-	r.cancelSignIn(c.client())
-	r.mu.Unlock()
-	if err != nil {
-		return "", err
-	}
-	host := a.RedirectHost
-	if host == "" {
-		host = "127.0.0.1"
-	}
+	host := cmp.Or(a.RedirectHost, "127.0.0.1")
 	if host != "127.0.0.1" && host != "localhost" {
 		return "", errors.New("a sign-in must return to this computer")
 	}
+	conf, _, _, err := oauthOf(ctx, c)
+	if err != nil {
+		return "", err
+	}
+	// One under way may have been given up. It ends here, and its port is free.
+	r.cancelSignIn(key)
 	ln, err := reach.Listen(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(a.RedirectPort)), 16, nil)
 	if err != nil {
 		return "", fmt.Errorf("the sign-in needs port %d on this computer, which another program has: %w", a.RedirectPort, err)
 	}
-	tcp, ok := ln.Addr().(*net.TCPAddr)
-	if !ok {
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
 		_ = ln.Close()
-		return "", fmt.Errorf("the sign-in's listener isn't on TCP: %s", ln.Addr())
+		return "", err
 	}
-	s := &signIn{state: randID() + randID(), verifier: oauth2.GenerateVerifier(),
-		redirect: "http://" + net.JoinHostPort(host, strconv.Itoa(tcp.Port)) + "/callback"}
-	conf.RedirectURL = s.redirect
-	page := conf.AuthCodeURL(s.state, append(opts, oauth2.S256ChallengeOption(s.verifier))...)
-	key := c.client()
 	mux := http.NewServeMux()
-	s.srv = reach.Server(mux)
-	mux.HandleFunc("/callback", r.callback(s, &snap))
-	r.mu.Lock()
-	if r.ctx.Err() != nil || r.conns[key] != c || r.signIns[key] != nil {
-		r.mu.Unlock()
-		_ = ln.Close()
-		return "", errChanged
+	s := &signIn{state: randID() + randID(), verifier: oauth2.GenerateVerifier(),
+		redirect: "http://" + net.JoinHostPort(host, port) + "/callback", ln: ln, srv: reach.Server(mux)}
+	conf.RedirectURL = s.redirect
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(s.verifier)}
+	for k, v := range a.AuthParams {
+		opts = append(opts, oauth2.SetAuthURLParam(k, v))
 	}
+	snap := *c
+	mux.HandleFunc("/callback", r.callback(s, &snap))
 	r.signIns[key] = s
 	c.SignInError = ""
-	r.mu.Unlock()
 	timer := time.AfterFunc(10*time.Minute, func() {
 		r.mu.Lock()
-		if r.signIns[key] == s {
-			delete(r.signIns, key)
-			if cur := r.conns[key]; cur != nil && !cur.signedIn() {
-				cur.SignInError = "the sign-in wasn't finished in ten minutes"
-			}
+		defer r.mu.Unlock()
+		if r.signIns[key] != s {
+			return
 		}
-		r.mu.Unlock()
-		_ = s.srv.Close()
+		r.cancelSignIn(key)
+		if cur := r.conns[key]; cur != nil && !cur.signedIn() {
+			cur.SignInError = "the sign-in wasn't finished in ten minutes"
+		}
 	})
 	go func() { _ = s.srv.Serve(ln); timer.Stop() }()
-	return page, nil
+	return conf.AuthCodeURL(s.state, opts...), nil
 }
 
 // A browser callback belongs to exactly one connection and sign-in. Check
@@ -696,6 +683,7 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 			why = "the connection changed"
 		} else {
 			delete(r.signIns, key)
+			_ = s.ln.Close()
 			if tok != nil {
 				next := *cur
 				next.Token, next.Apps, next.Generation, next.SignInError = tok, nil, randID(), ""

@@ -250,6 +250,60 @@ func TestSignInWithoutTheBrowser(t *testing.T) {
 	}
 }
 
+// A sign-in the person gave up, or that failed, leaves the way free for the
+// next one, also at a service that sends them back to one port alone.
+func TestSignInAfterOneGivenUp(t *testing.T) {
+	e, p := newShell(t), newProvider(t)
+	free, err := reach.Listen(t.Context(), "127.0.0.1:0", 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, taken, _ := net.SplitHostPort(free.Addr().String())
+	port, _ := strconv.Atoi(taken)
+	if err := free.Close(); err != nil {
+		t.Fatal(err)
+	}
+	e.connect(t, map[string]any{"authorizationUrl": p.URL + "/authorize", "tokenUrl": p.URL + "/token", "clientId": "public", "redirectPort": port}, p.URL)
+	begin := func() (page, state string) {
+		t.Helper()
+		res, body := e.do("POST", "/shell/connectors/demo/acct/signin", fmt.Sprintf(`{"revision":%d}`, e.view(t).Revision), nil)
+		var started struct{ URL string }
+		if json.Unmarshal([]byte(body), &started) != nil || res.StatusCode != 200 || started.URL == "" {
+			t.Fatalf("sign-in: %d %s", res.StatusCode, body)
+		}
+		u, err := url.Parse(started.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return started.URL, u.Query().Get("state")
+	}
+	visit := func(address string) int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	given, _ := begin()
+	_, state := begin()
+	if status := visit(given); status != 400 || e.view(t).SignedIn || !e.view(t).SigningIn {
+		t.Errorf("the one given up answered %d, and changed the next", status)
+	}
+	if status := visit(fmt.Sprintf("http://127.0.0.1:%d/callback?error=denied&state=%s", port, state)); status != 200 || e.view(t).SignInError == "" {
+		t.Errorf("a refusal answered %d", status)
+	}
+	next, _ := begin()
+	if status := visit(next); status != 200 || !e.view(t).SignedIn {
+		t.Errorf("the next answered %d and signed nobody in", status)
+	}
+}
+
 func TestBrowserSignInUsesOnlyPublicFields(t *testing.T) {
 	p := newProvider(t)
 	e := newShell(t)
