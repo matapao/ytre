@@ -176,6 +176,27 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(json.loads(identity.overlay()), {"Replace": {}})
 
 
+    def test_the_raspberry_pi_has_a_name_for_its_network(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp, "distribution")
+            shutil.copytree(WEBAPPS, folder)
+            names = json.loads((folder / "identity.json").read_text())
+            for tool, does in {
+                "sips": "", "go": """while [ $# -gt 0 ]; do if [ "$1" = -o ]; then echo program >"$2"; fi; shift; done""",
+                "docker": """for arg do case "$arg" in
+*:/src:ro) cp "${arg%:/src:ro}/config.yaml" "$TMPDIR/config" ;;
+*:/out) echo image >"${arg%:/out}/image" ;;
+esac; done""",
+            }.items():
+                Path(tmp, tool).write_text(f"#!/bin/sh\n{does}\n")
+                Path(tmp, tool).chmod(0o700)
+            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", TMPDIR=tmp, SRC=tmp, DIST=f"{tmp}/out", DISTRIBUTION=str(folder))
+            for name, host in {"WebApps": "webapps", "My web_apps 2.0": "my-web-apps-2-0"}.items():
+                (folder / "identity.json").write_text(json.dumps({**names, "name": name}))
+                built = subprocess.run(["bash", ROOT / "installers/build.sh", "raspberrypi"], env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(built.returncode, 0, built.stderr)
+                self.assertIn(f"\n  hostname: {host}\n", Path(tmp, "config").read_text())
+
     @unittest.skipUnless(shutil.which("go"), "needs Go")
     def test_a_name_the_program_would_refuse_stops_the_build(self):
         with TemporaryDirectory() as tmp:

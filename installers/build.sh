@@ -341,8 +341,8 @@ build_linux() {
 build_raspberrypi() {
 	[ -z "$APP" ] || { echo "The Raspberry Pi's card carries no app" >&2; exit 2; }
 	local src="$HERE/raspberrypi" stage="$WORK/raspberrypi" out="$WORK/raspberrypi-out" name="$FILE-$VERSION-raspberrypi" f
-	local host # its name on the network, <host>.local
-	host="$(tr 'A-Z' 'a-z' <<<"$NAME")"
+	local host # its name on the network, <host>.local, of letters, digits and dashes
+	host="$(tr 'A-Z' 'a-z' <<<"${NAME//[ ._]/-}")"
 	say "Raspberry Pi: the card with $NAME"
 	mkdir -p "$stage" "$out"
 	cp -R "$src/config.yaml" "$src/layer" "$stage/"
