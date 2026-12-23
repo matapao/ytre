@@ -725,7 +725,7 @@ func TestManagingDevice(t *testing.T) {
 	if w := ask(manager, "POST", "/boxes/"+h.Waiting+"/reject", `{}`); w.Code != 200 {
 		t.Fatalf("a held call: %d %s", w.Code, w.Body)
 	}
-	if lines, err := os.ReadFile(log); err != nil || !strings.Contains(string(lines), `"decidedOn":"m"`) {
+	if lines, err := os.ReadFile(log); err != nil || !strings.Contains(string(lines), `"decidedOn":"m"`) { //nolint:gosec // G304: a file this test made in its own temporary folder
 		t.Fatalf("the record: %v %s", err, lines)
 	}
 }
@@ -747,27 +747,26 @@ func TestManagingWhileUsed(t *testing.T) {
 	add("left", true, 31*day)
 	add("other", false, day)
 	rm.mu.Unlock()
-	open := func(id string) *http.Response {
+	open := func(id string) (status int, cookies []*http.Cookie) {
 		req := httptest.NewRequestWithContext(t.Context(), "GET", via.origin+"/shell/seat", nil)
-		req.AddCookie(&http.Cookie{Name: via.cookie(deviceHome), Value: id + "." + id})
+		req.AddCookie(&http.Cookie{Name: via.cookie(deviceHome), Value: id + "." + id, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		w := httptest.NewRecorder()
 		rm.serveHome(w, req, via)
 		res := w.Result()
 		_ = res.Body.Close()
-		return res
+		return res.StatusCode, res.Cookies()
 	}
 	for _, id := range []string{"left", "other"} {
-		if res := open(id); res.StatusCode != http.StatusUnauthorized {
-			t.Fatalf("%s is still a device: %d", id, res.StatusCode)
+		if status, _ := open(id); status != http.StatusUnauthorized {
+			t.Fatalf("%s is still a device: %d", id, status)
 		}
 	}
 	renewed := func() bool {
 		t.Helper()
-		res := open("used")
-		if res.StatusCode != 200 || !e.u.managed() {
-			t.Fatalf("a device that is used no longer manages the computer: %d", res.StatusCode)
+		status, cookies := open("used")
+		if status != 200 || !e.u.managed() {
+			t.Fatalf("a device that is used no longer manages the computer: %d", status)
 		}
-		cookies := res.Cookies()
 		if len(cookies) != 0 && (len(cookies) != 1 || cookies[0].Value != "used.used" || cookies[0].MaxAge != int(deviceLife.Seconds())) {
 			t.Fatalf("its cookie: %+v", cookies)
 		}

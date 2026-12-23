@@ -2,7 +2,6 @@ package shell
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -198,7 +197,7 @@ func TestKeepOnDevice(t *testing.T) {
 	}
 
 	// While it can't be read, the home is told that it is kept still.
-	manifest, err := os.ReadFile(filepath.Join(dir, "app.json"))
+	manifest, err := readAppFile(dir, "app.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,15 +288,13 @@ func TestKeepLimit(t *testing.T) {
 		}
 	}
 	check("an app within the limits", true)
-	large, err := os.Create(filepath.Join(dir, "large.bin"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(large.Truncate(maxKept+1), large.Close()); err != nil {
+	large := filepath.Join(dir, "large.bin")
+	d.touch("demo", "large.bin", "")
+	if err := os.Truncate(large, maxKept+1); err != nil {
 		t.Fatal(err)
 	}
 	check("an app of too many bytes", false)
-	if err := os.Remove(large.Name()); err != nil {
+	if err := os.Remove(large); err != nil {
 		t.Fatal(err)
 	}
 	fill("more", maxKeptFiles/4)

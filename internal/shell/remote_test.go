@@ -1869,7 +1869,7 @@ func TestDeviceThatStops(t *testing.T) {
 									_ = in.Close()
 								})
 							}
-							res, err := browser.RoundTrip(r)
+							res, err := browser.RoundTrip(r) //nolint:bodyclose // a device that stops leaves its answer open until over ends it
 							if err != nil {
 								return strings.NewReader(err.Error())
 							}
