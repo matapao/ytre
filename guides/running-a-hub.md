@@ -164,21 +164,17 @@ webapps-shell serve -data hub-try -addr 127.0.0.1:4721 -enroll hub/installer/enr
 | Certificate | Lasts | Renewed |
 | --- | --- | --- |
 | `edge-bundle.pem` of each gateway | as long as its CA says, such as 90 days | by certbot. The gateway reads it within a minute |
-| `nats/hub.pem` | 364 days | by hand, as below. Without it no computer and no gateway reaches the hub |
+| `nats/hub.pem` | 364 days | with the tool, as below. Without it no computer and no gateway reaches the hub |
 | `offline/hub-ca.pem` | 10 years | never. Every computer trusts it alone, so make another hub before then, and installers for it |
 | `control-gateway/client.pem`, with `-wrap` | as long as the CA | never. Every installer has its key’s fingerprint, so another key cuts off every computer that has joined |
 
-When the hub’s certificate has a month left, run this in the folder you keep offline. The key and the names stay.
+When the hub’s certificate has a month left, renew it where you made the keys. The key and the names stay.
 
 ```sh
-openssl x509 -in nats/hub.pem -CA offline/hub-ca.pem -CAkey offline/hub-ca-key.pem -sha256 \
-  -set_serial "0x$(openssl rand -hex 16)" -days 364 -out nats/hub-new.pem
-openssl verify -CAfile offline/hub-ca.pem -purpose sslserver nats/hub-new.pem
-mv nats/hub-new.pem nats/hub.pem
+./hub-keys -renew hub
 ```
 
-The first command may say that it finds no issuer for the old certificate. What counts is `OK` from the second. Copy
-`nats/hub.pem` alone to the hub’s server, and there, as root:
+Copy `hub/nats/hub.pem` alone to the hub’s server, and there, as root:
 
 ```sh
 install -g webapps-nats -m 0640 hub.pem /etc/webapps/nats/
