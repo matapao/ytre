@@ -238,6 +238,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		if !s.validApp(app, metaOf(data, app.ID)) {
 			continue
 		}
+		s.storage.changed(app.ID) // it may have, with no time left to back it up
 		if err := s.addGraph(app); err != nil {
 			s.note(graphFailed(app.ID, err))
 		}

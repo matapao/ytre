@@ -285,6 +285,23 @@ func TestFailedBackupIsToldAndTriedAgain(t *testing.T) {
 	}
 }
 
+// What ytre didn't come to back up, as when the power went, is backed up after
+// it starts again.
+func TestBackupAfterAStart(t *testing.T) {
+	e, _ := backupFixture(t)
+	e.save("demo", `{"v":1}`)
+	s, err := openShell(t.Context(), e.s.srv, e.data, e.s.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.storage.flush(); err != nil { // makes at once what waits
+		t.Fatal(err)
+	}
+	if list, err := s.storage.kept("demo"); err != nil || len(list) != 1 {
+		t.Fatalf("nothing waited to be backed up: %v %v", list, err)
+	}
+}
+
 // An app that changes again and again is backed up as well, 10 minutes after
 // the first change.
 func TestBackupOfAnAppThatKeepsChanging(t *testing.T) {
