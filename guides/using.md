@@ -88,7 +88,7 @@ An AI chat in a browser can be connected under **Other devices**, to make and ch
 ## Use a Raspberry Pi
 
 The card is for a Raspberry Pi 3, 4, 400, 5 or 500, which then runs ytre and nothing else. Use a memory card of 8 GB or more.
-Everything on it is replaced.
+Everything on it is replaced. A newer version comes the same way, without the web apps and data of the old card.
 
 1. In Raspberry Pi Imager, choose the model, then **Use custom** and the downloaded `.img.xz` file, then the card. Its
    other settings have no effect.
@@ -102,6 +102,7 @@ Everything on it is replaced.
 
 That device adds web apps, answers requests, pairs other devices and has the settings. Creator, Assistant and connectors
 are on the Raspberry Pi's own screen alone. After 30 days, the device gives the password again.
+The screen asks for no password: anyone who is at it can do all this.
 
 **Settings → Network** changes the network and the password. If the network is gone for a minute, the hotspot opens with the
 computer's password, and the same page takes another network. The old one is tried again every five minutes while no
@@ -110,6 +111,7 @@ device that sets it up gives it the time.
 
 To start over, put an empty file named `start-over` on the card from another computer. The network, the password and the
 managing device are forgotten, and your apps are kept. What was saved in the last ten seconds is lost if the power is cut.
+If the data on the card can't be read, the Raspberry Pi restarts again and again. Starting over then removes your apps too.
 
 ## Decide what an app may reach
 
