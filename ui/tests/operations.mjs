@@ -590,6 +590,31 @@ test("each serve waits for its own answer, on a new session too", async t => {
   await asked;
 });
 
+test("on a new session a page serves before it calls again, so it can answer itself", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", () => ({ done: true }));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  follow(() => {});
+  await host.next("follow");
+  const opened = nextSocket();
+  host.gone();
+  const answer = call("demo.copy", {});
+  const second = await opened;
+  await second.next("hello");
+  second.deliver({ op: "welcome", session: "s2", got: 0 });
+  assert.deepEqual((await second.next("serve")).h.names, ["copy"]);
+  await second.next("follow");
+  const m = await second.next("call");
+  second.deliver({ n: 1, op: "offer", id: "h1", name: "copy", key: m.h.key });
+  second.deliver({ n: 2, op: "taken", id: m.h.id, key: (await second.next("take")).h.key });
+  second.deliver({ n: 3, op: "run", id: "h1", name: "demo.copy" }, (await second.next("request")).body);
+  second.deliver({ n: 4, op: "result", id: m.h.id }, (await second.next("result")).body);
+  assert.deepEqual(await answer, { done: true });
+});
+
 test("a page takes the calls of several callers at once, up to its limit", async t => {
   t.after(end);
   const host = await connect();
