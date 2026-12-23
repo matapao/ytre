@@ -10,7 +10,8 @@ A call goes through one pipeline: plan, outbox, send, inbox, deliver. The outbox
 
 - A session serves only the caller that opened it, whichever endpoint it comes back at.
 - What was approved is what is sent. The person sees all of it but the values of fields named as secrets, which are marked as hidden. The digest they approve covers the whole request, and a change makes a new one. They can change the arguments first: a hidden value they leave as it was goes along. Only the chain of calls a request is part of is outside the digest, and it holds nothing but the runs and tools it passed.
-- An answer is shown as it will be delivered: all of it, or the text alone where the rest says the same. What the person writes in its place is delivered instead.
+- An answer is shown as it will be delivered: all of it, or the text alone where the rest says the same. What the person writes in its place is delivered instead. An image, a sound or a file goes to the caller as it came: the person is told that it is there, and nothing here checks it.
+- What a discovery found comes in once it is delivered. The person also sees what it couldn't offer, and why.
 - A rejected or expired call sends nothing, and an answer that is withheld is never delivered.
 - An app decides only calls to its own tools. A call on a connector the person shares waits for the person. An app may still reject it.
 - A call that stays on the person's devices but waits for them is decided by the person or the person's rules alone, as it is: it can't be edited, and what is sent is the bytes whose SHA-256 was approved. It is an app's turn calling an operation that deletes or reaches outside, or beginning a conversation in a provider's cloud. Its answer goes to the turn with no inbox.
@@ -32,4 +33,4 @@ A call goes through one pipeline: plan, outbox, send, inbox, deliver. The outbox
 - ask about a call to a service the graph file marks as internal, or a turn's call to an operation that neither deletes nor reaches outside. Both are in the record;
 - keep a call, an answer or what it asked over a restart.
 
-**Proved by** `gates_test.go`, `safety_test.go`, `review_test.go` (what the person sees and changes, the hour, the bounds, the record), `instances_test.go` and `lifecycle_test.go`, and `../shell/mcp_test.go` for the endpoints and a turn's operations.
+**Proved by** `gates_test.go`, `safety_test.go`, `review_test.go` (what the person sees and changes, the hour, the bounds, the record), `parts_test.go` (answers that aren't text alone, and what a discovery left out), `instances_test.go` and `lifecycle_test.go`, and `../shell/mcp_test.go` for the endpoints and a turn's operations.

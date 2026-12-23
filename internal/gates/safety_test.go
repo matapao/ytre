@@ -364,7 +364,7 @@ func TestStructuredReview(t *testing.T) {
 	n := &graph.Node{Name: "api", Behind: &graph.Behind{Client: "source"}}
 	discovered := func(method string) *Received {
 		child := &graph.Node{InputSchema: obj("q"), Behind: &graph.Behind{Call: json.RawMessage(`{"method":"` + method + `"}`)}}
-		item, _ := receivedOf(foundResult(n, []graph.Discovered{{Name: "same", Node: child}}))
+		item, _ := receivedOf(foundResult(n, []graph.Discovered{{Name: "same", Node: child}}, nil))
 		return item
 	}
 	a, b := discovered("GET"), discovered("POST")

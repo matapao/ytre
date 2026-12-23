@@ -295,7 +295,7 @@ func (ts *turns) server(t *turn, origin *graph.Origin, exposed map[string]bool, 
 				res = ts.awaitHeld(ctx, t, h.ID, u.wait)
 			}
 			out := gs.DeliverForTurn(res, resultOwner, origin.App, u.instance)
-			event := map[string]any{"name": tool.Name, "arguments": visible, "result": out}
+			event := map[string]any{"name": tool.Name, "arguments": visible, "result": gates.WithoutBytes(out)}
 			if u.instance != "" {
 				event["instance"] = u.instance
 			}

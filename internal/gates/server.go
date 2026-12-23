@@ -673,6 +673,7 @@ func (s *Server) render(n *graph.Node, out *graph.Outcome) *mcp.CallToolResult {
 		text = "(empty result)"
 	}
 	res := TextResult(text) // cut on delivery, after the inbox
+	res.Content = append(res.Content, out.Content...)
 	res.StructuredContent = structured
 	if n.Attach != nil {
 		for _, ar := range n.Attach.Resources {

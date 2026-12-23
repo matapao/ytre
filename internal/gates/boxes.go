@@ -122,7 +122,7 @@ type Held struct {
 	sending  string // approved outbox item being sent
 	Done     bool
 	Final    *mcp.CallToolResult
-	size     int // of Final's texts, in bytes
+	size     int // of what Final holds, in bytes
 	Created  time.Time
 	Updated  time.Time
 }
@@ -614,8 +614,17 @@ func (b *boxStore) setLocked(h *Held, stage string, final *mcp.CallToolResult) b
 // calls while there is too much to keep. The caller holds the lock.
 func (b *boxStore) keep(h *Held) {
 	for _, c := range h.Final.Content {
-		if t, ok := c.(*mcp.TextContent); ok {
-			h.size += len(t.Text)
+		switch c := c.(type) {
+		case *mcp.TextContent:
+			h.size += len(c.Text)
+		case *mcp.ImageContent:
+			h.size += len(c.Data)
+		case *mcp.AudioContent:
+			h.size += len(c.Data)
+		case *mcp.EmbeddedResource:
+			if c.Resource != nil {
+				h.size += len(c.Resource.Text) + len(c.Resource.Blob)
+			}
 		}
 	}
 	for {
@@ -856,13 +865,19 @@ func receivedOf(r *mcp.CallToolResult) (*Received, []Flag) {
 	all, _ := json.Marshal(r)
 	sum := sha256.Sum256(all)
 	rc.Digest = hex.EncodeToString(sum[:])
-	rc.Text = string(all)
+	bare, unread := withoutBytes(r)
+	seen, _ := json.Marshal(bare)
+	rc.Text = string(seen)
 	if text, alone := onlyText(r); alone {
 		rc.Text = text
 	}
 	rc.Chars = utf8.RuneCountInString(rc.Text)
 	rc.JSON = json.Valid([]byte(rc.Text))
-	return rc, inboxFlags(rc)
+	flags := inboxFlags(rc)
+	if unread > 0 {
+		flags = append(flags, Flag{Code: "unread", Count: unread, Level: "info", Text: fmt.Sprintf("Holds %d image(s), sound(s) or file(s). Their contents aren't shown here, and nothing checks them.", unread)})
+	}
+	return rc, flags
 }
 
 // onlyText is the answer's text, when that is all there is to it: one text,

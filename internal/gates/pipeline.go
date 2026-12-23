@@ -283,7 +283,7 @@ func (s *Server) send(ctx context.Context, n *graph.Node, r *graph.Request) (*mc
 	if err != nil {
 		return ErrorResult("%s failed: %v", n.Name, err), nil
 	}
-	return foundResult(n, found), func() error { return s.g.Commit(n, found) }
+	return foundResult(n, found, out.LeftOut), func() error { return s.g.Commit(n, found) }
 }
 
 // view is what the caller gets while a held call moves on.
@@ -428,8 +428,9 @@ func (s *Server) StartDiscoveries(ctx context.Context) {
 }
 
 // foundResult lists discovered tools in full: this is what an approver
-// reviews before any of them becomes visible.
-func foundResult(n *graph.Node, found []graph.Discovered) *mcp.CallToolResult {
+// reviews before any of them becomes visible. left is what the discovery
+// couldn't offer, and why.
+func foundResult(n *graph.Node, found []graph.Discovered, left []string) *mcp.CallToolResult {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Tools from %s (%d):\n", n.Name, len(found))
 	list := make([]map[string]any, 0, len(found))
@@ -438,6 +439,9 @@ func foundResult(n *graph.Node, found []graph.Discovered) *mcp.CallToolResult {
 		params := slices.Sorted(maps.Keys(props))
 		fmt.Fprintf(&b, "\n%s(%s)\n%s\n", d.Name, strings.Join(params, ", "), d.Node.Description)
 		list = append(list, map[string]any{"name": d.Name, "definition": d.Node, "client": n.Behind.Client})
+	}
+	if len(left) > 0 {
+		fmt.Fprintf(&b, "\nLeft out (%d):\n%s\n", len(left), strings.Join(left, "\n"))
 	}
 	res := TextResult(b.String())
 	res.StructuredContent = map[string]any{"tools": list}

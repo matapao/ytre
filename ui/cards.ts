@@ -116,6 +116,7 @@ function flagWords(f: Flag, service = ""): string {
     case "links": return w("cardLinks", n);
     case "emails": return w("cardEmails", n);
     case "long": return w("cardLong", n);
+    case "unread": return w("cardUnread", n);
     case "sending-secret": return w("cardSendingSecret", service);
     case "sending-emails": return w("cardSendingEmails", service).replace("{n}", n);
     case "destructive": return w("cardDestructive", service);
