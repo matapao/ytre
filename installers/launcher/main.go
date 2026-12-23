@@ -52,6 +52,9 @@ func open(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if server, err = shell.TakePlace(ctx, *addr, *data, server); err != nil {
+		return err
+	}
 	return shell.Open(ctx, *addr, *data, *app, fs.Arg(0), !*browser, programs{ctx: ctx, server: server})
 }
 

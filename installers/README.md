@@ -20,7 +20,7 @@ A build takes its names and icons from a [distribution](../distributions/webapps
 
 **Promises**
 
-- An update finds the copy that is there, and keeps its data, name, files and links.
+- An update finds the copy that is there, and keeps its data, name, files and links. On a Mac the person drags it to the folder of the one that is there, and opens it.
 - A running shell is left alone until it is next opened.
 - Only public enrollment settings can go into an installer.
 - No terminal shows, on Windows either.

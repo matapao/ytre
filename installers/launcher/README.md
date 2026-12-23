@@ -13,10 +13,11 @@ The shell decides what to start and open ([shell.Open](../../internal/shell/serv
 - A window or opener gets the desktop's settings, and none of the shell's, connectors' or agent runtimes' credentials.
 - The shell it starts outlives it. On Windows it opens no terminal.
 - Why it didn't open is shown, also without a terminal: by the droplet on a Mac, in a message on Windows, and on a Linux desktop with the first of zenity, kdialog and notify-send that is there.
+- An update of the Mac app lies beside the one the person named, by the distribution's own name. Opened there, it takes that one's place and name, and the shell that runs steps down unless it has work to finish ([name.go](../../internal/shell/name.go)). Nothing but that app goes. One that only an administrator can remove stays as a folder, `<name> (replaced <time>)`, which opens nothing.
 - It opens the same with `open` first in its arguments, as the installers write it in every icon, file type and link.
 
 **Relies on** the shell for the token check, the handover to a newer program and the open page, and on the system's opener for the default browser.
 
 **Doesn't** start a shell for an address other than loopback, or keep a window's profile outside the data folder.
 
-**Proved by** `launcher_test.go` (the browsers, the window's command, no window without a display, the opener, the arguments, and with stand-ins the browsers from the snap store and the message on Linux), [window_test.go](../../internal/shell/window_test.go) in the shell (what opens, and starting the shell), and [open.ps1](../windows/open.ps1) on Windows.
+**Proved by** `launcher_test.go` (the browsers, the window's command, no window without a display, the opener, the arguments, and with stand-ins the browsers from the snap store and the message on Linux), [window_test.go](../../internal/shell/window_test.go) in the shell (what opens, and starting the shell), [name_test.go](../../internal/shell/name_test.go) there (an update in the named app's place), and [open.ps1](../windows/open.ps1) on Windows.

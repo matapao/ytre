@@ -16,8 +16,9 @@ Use separate accounts on a shared computer. Any other browser shows a code: open
 Pair a browser** in an existing window and enter the code within five minutes. Only enter a code from your own
 browser.
 
-To update, finish active tasks and replace the Mac app or rerun the installer. Keep the data
-folder. Browser storage stays with the profile that created it.
+To update, finish active tasks and run the new installer. On a Mac, drag the new app to Applications and open it there:
+if you named the one you have, the new one takes its place and name. Keep the data folder. Browser storage stays with
+the profile that created it.
 
 ## The home screen
 

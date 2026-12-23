@@ -3,6 +3,7 @@ package shell
 import (
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -54,6 +55,175 @@ func TestRenameApp(t *testing.T) {
 	}
 	if same, err := renameApp(to, "Kontoret"); err != nil || same != to {
 		t.Fatalf("the same name: %q %v", same, err)
+	}
+}
+
+// macApp makes a macOS app with that bundle id, as build.sh does, whose
+// program says which version it is, and gives the program's path.
+func macApp(t *testing.T, app, bundle, version string) string {
+	t.Helper()
+	program := filepath.Join(app, "Contents", "Helpers", identity.This.Program)
+	backupWrite(t, program, version)
+	info, err := os.ReadFile(filepath.Join("..", "..", "installers", "macos", "Info.plist"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	filled := strings.ReplaceAll(string(info), "@BUNDLE@", bundle)
+	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(filled), 0o600); err != nil { //nolint:gosec // an app the test makes in its own folder
+		t.Fatal(err)
+	}
+	return program
+}
+
+// An update of the macOS app is in the folder by the distribution's name. As
+// it opens it takes the place of the app the person named, and nothing but
+// that one goes.
+func TestTakePlace(t *testing.T) {
+	const addr = "127.0.0.1:1" // nothing answers there
+	data, dir := "", ""
+	setup := func(t *testing.T, name string) (update string) {
+		t.Helper()
+		data, dir = t.TempDir(), t.TempDir()
+		if name != "" {
+			backupWrite(t, filepath.Join(data, "name"), name+"\n")
+		}
+		return macApp(t, filepath.Join(dir, identity.This.Name+".app"), identity.This.Bundle, "new")
+	}
+	in := func(name string) string { return filepath.Join(dir, name+".app") }
+	// opens checks where the program that serves is once program's app was
+	// opened, and what is in the folder then: each app, and its version.
+	opens := func(t *testing.T, program, want string, apps map[string]string) {
+		t.Helper()
+		if got, err := TakePlace(t.Context(), addr, data, program); err != nil || got != want {
+			t.Fatalf("goes on from %q %v, want %q", got, err, want)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, e := range entries {
+			b, _ := os.ReadFile(filepath.Join(dir, e.Name(), "Contents", "Helpers", identity.This.Program))
+			got[strings.TrimSuffix(e.Name(), ".app")] = string(b)
+		}
+		if !maps.Equal(got, apps) {
+			t.Fatalf("in the folder: %v, want %v", got, apps)
+		}
+	}
+	t.Run("the app the person named", func(t *testing.T) {
+		update := setup(t, "Kontoret")
+		named := macApp(t, in("Kontoret"), identity.This.Bundle, "old")
+		opens(t, named, named, map[string]string{"Kontoret": "old", identity.This.Name: "new"})
+		opens(t, update, named, map[string]string{"Kontoret": "new"})
+		opens(t, named, named, map[string]string{"Kontoret": "new"})
+	})
+	t.Run("nothing by the name", func(t *testing.T) {
+		update := setup(t, "Kontoret")
+		opens(t, update, update, map[string]string{identity.This.Name: "new"})
+	})
+	t.Run("not named", func(t *testing.T) {
+		update := setup(t, "")
+		macApp(t, in("Kontoret"), identity.This.Bundle, "old")
+		opens(t, update, update, map[string]string{"Kontoret": "old", identity.This.Name: "new"})
+	})
+	t.Run("named by other letters' case", func(t *testing.T) {
+		update := setup(t, strings.ToUpper(identity.This.Name))
+		opens(t, update, update, map[string]string{identity.This.Name: "new"})
+	})
+	t.Run("a copy with a name of its own", func(t *testing.T) {
+		setup(t, "Kontoret")
+		macApp(t, in("Kontoret"), identity.This.Bundle, "old")
+		copied := macApp(t, in("Copy"), identity.This.Bundle, "copied")
+		opens(t, copied, copied, map[string]string{"Kontoret": "old", "Copy": "copied", identity.This.Name: "new"})
+	})
+	t.Run("another program's app", func(t *testing.T) {
+		update := setup(t, "Kontoret")
+		macApp(t, in("Kontoret"), identity.This.Bundle+".other", "another's")
+		opens(t, update, update, map[string]string{"Kontoret": "another's", identity.This.Name: "new"})
+	})
+	t.Run("a link", func(t *testing.T) {
+		update := setup(t, "Kontoret")
+		elsewhere := filepath.Join(t.TempDir(), "Kontoret.app")
+		macApp(t, elsewhere, identity.This.Bundle, "old")
+		if err := os.Symlink(elsewhere, in("Kontoret")); err != nil {
+			t.Skip("no links here:", err)
+		}
+		opens(t, update, update, map[string]string{"Kontoret": "old", identity.This.Name: "new"})
+	})
+	t.Run("a folder it may not change", func(t *testing.T) {
+		update := setup(t, "Kontoret")
+		macApp(t, in("Kontoret"), identity.This.Bundle, "old")
+		readOnly(t, dir)
+		opens(t, update, update, map[string]string{"Kontoret": "old", identity.This.Name: "new"})
+	})
+	t.Run("an app it may not remove", func(t *testing.T) {
+		update := setup(t, "Kontoret")
+		named := macApp(t, in("Kontoret"), identity.This.Bundle, "old")
+		readOnly(t, filepath.Dir(named))
+		if got, err := TakePlace(t.Context(), addr, data, update); err != nil || got != named {
+			t.Fatalf("goes on from %q %v", got, err)
+		}
+		left, err := filepath.Glob(filepath.Join(dir, "Kontoret (replaced *)", "Contents", "Helpers"))
+		if err != nil || len(left) != 1 {
+			t.Fatalf("set aside: %v %v", left, err)
+		}
+		readOnly(t, left[0])                                                // so that the test's folder can be removed
+		if b, err := os.ReadFile(named); err != nil || string(b) != "new" { //nolint:gosec // an app the test made
+			t.Fatalf("the named app is the %s version: %v", b, err)
+		}
+	})
+}
+
+// readOnly makes dir a folder this account may not change, until the test ends.
+func readOnly(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("every folder may be changed here")
+	}
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // a folder nobody writes to
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // so that it can be removed
+}
+
+// The shell that ran from the replaced app steps down for the update, also
+// one that started before the app was named. One with work to finish stays.
+func TestTakePlaceAsksTheRunningShell(t *testing.T) {
+	e := newShell(t)
+	e.s.token = strings.Repeat("0", 32)
+	backupWrite(t, filepath.Join(e.data, "token"), e.s.token)
+	backupWrite(t, filepath.Join(e.data, "name"), "Kontoret\n")
+	held, err := lockProfile(e.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.stepDown = func() { _ = held.Close() }
+	dir := t.TempDir()
+	stepsDown := func() bool {
+		t.Helper()
+		macApp(t, filepath.Join(dir, "Kontoret.app"), identity.This.Bundle, "old")
+		update := macApp(t, filepath.Join(dir, identity.This.Name+".app"), identity.This.Bundle, "new")
+		e.s.exe, e.s.program = update, "the old version's"
+		if got, err := TakePlace(t.Context(), e.s.addr, e.data, update); err != nil || got == update {
+			t.Fatalf("goes on from %q %v", got, err)
+		}
+		f, err := lockProfile(e.data)
+		if err == nil {
+			_ = f.Close()
+		}
+		return err == nil
+	}
+	e.s.turns.mu.Lock()
+	e.s.turns.byID["turn-working"] = &turn{ID: "turn-working"}
+	e.s.turns.mu.Unlock()
+	if stepsDown() {
+		t.Fatal("the shell stepped down under a turn")
+	}
+	e.s.turns.mu.Lock()
+	delete(e.s.turns.byID, "turn-working")
+	e.s.turns.mu.Unlock()
+	if !stepsDown() {
+		t.Fatal("the old version goes on")
 	}
 }
 
