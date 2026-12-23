@@ -729,12 +729,12 @@ class Incoming {
 async function send(id, stream, credit, piece) {
     for (let at = 0; at < piece.length;) {
         const k = Math.min(piece.length - at, CHUNK, await credit.room());
-        link().send({ op: "data", id, stream }, piece.subarray(at, at + k));
+        current === null || current === void 0 ? void 0 : current.send({ op: "data", id, stream }, piece.subarray(at, at + k));
         credit.sent += k;
         at += k;
     }
 }
-// pump streams all of source, then its end.
+// pump streams all of source, then its end, for as long as its call lasts.
 async function pump(id, stream, credit, source) {
     var _a, e_1, _b, _c;
     try {
@@ -753,11 +753,12 @@ async function pump(id, stream, credit, source) {
             }
             finally { if (e_1) throw e_1.error; }
         }
-        link().send({ op: "end", id, stream });
+        if (!credit.failed)
+            current === null || current === void 0 ? void 0 : current.send({ op: "end", id, stream });
     }
     catch (e) {
         if (!credit.failed)
-            link().send({ op: "end", id, stream, text: "the stream failed" });
+            current === null || current === void 0 ? void 0 : current.send({ op: "end", id, stream, text: "the stream failed" });
         throw e;
     }
 }
@@ -921,6 +922,8 @@ export function use(t, o = {}) {
     if (current)
         end();
 }
+// link is the page's connection, a new one if it has none: for what the page
+// asks for. What a call already made or taken sends goes to current alone.
 function link() {
     if (current && !current.ended)
         return current;
@@ -940,6 +943,17 @@ export function end() {
     current === null || current === void 0 ? void 0 : current.end(fail("cancelled", "The page ended its connection."));
     current = null;
 }
+/** Ends a call this page made, for why: it streams nothing more, and what it reads ends. */
+function giveUp(id, why) {
+    var _a, _b;
+    const p = calls.get(id);
+    if (!p)
+        return;
+    calls.delete(id);
+    (_a = p.credit) === null || _a === void 0 ? void 0 : _a.fail();
+    (_b = p.output) === null || _b === void 0 ? void 0 : _b.end(why);
+    p.reject(why);
+}
 /** Ends a call this page carries out: its handler hears it on the signal, and on the streams it reads and writes. */
 function drop(id, why) {
     var _a, _b;
@@ -952,10 +966,8 @@ function drop(id, why) {
     (_b = r.credit) === null || _b === void 0 ? void 0 : _b.fail();
 }
 function stopped(e) {
-    for (const [id, p] of calls) {
-        calls.delete(id);
-        p.reject(e);
-    }
+    for (const id of [...calls.keys()])
+        giveUp(id, e);
     for (const id of [...runs.keys()])
         drop(id, e);
     for (const f of serving)
@@ -969,21 +981,17 @@ function stopped(e) {
 // one's calls, so they are lost, and the page says again what it serves
 // and follows.
 function started(fresh) {
-    var _a;
     if (!fresh)
         return;
     const lost = fail("lost", "The connection was lost: whether the call was carried out is unknown.");
-    for (const [id, p] of calls) {
-        calls.delete(id);
-        (_a = p.credit) === null || _a === void 0 ? void 0 : _a.fail();
-        p.reject(lost);
-    }
+    for (const id of [...calls.keys()])
+        giveUp(id, lost);
     for (const id of [...runs.keys()])
         drop(id, lost);
     if (handlers.size)
         sendServe();
     if (following)
-        link().send({ op: "follow" });
+        current === null || current === void 0 ? void 0 : current.send({ op: "follow" });
 }
 function heard(h, body) {
     var _a, _b;
@@ -1042,7 +1050,7 @@ function heard(h, body) {
                     take(h.id, r, h.key).catch(() => { var _a, _b; if (runs.get((_a = h.id) !== null && _a !== void 0 ? _a : "") === r)
                         runs.delete((_b = h.id) !== null && _b !== void 0 ? _b : ""); });
                 else
-                    link().send({ op: "take", id: h.id });
+                    current === null || current === void 0 ? void 0 : current.send({ op: "take", id: h.id });
             }
             break;
         case "taken":
@@ -1080,20 +1088,17 @@ function stream(h, body) {
         into.end(h.text ? fail("failed", h.text) : undefined);
 }
 function settle(h, body) {
-    var _a, _b, _c;
-    var _d, _e, _f, _g, _h, _j;
-    const id = (_d = h.id) !== null && _d !== void 0 ? _d : "";
+    var _a, _b;
+    var _c, _d, _e, _f;
+    const id = (_c = h.id) !== null && _c !== void 0 ? _c : "";
+    if (h.op === "failed")
+        return giveUp(id, fail((_d = h.code) !== null && _d !== void 0 ? _d : "failed", (_e = h.text) !== null && _e !== void 0 ? _e : "The call failed."));
     const p = calls.get(id);
     if (!p)
         return;
     calls.delete(id);
     (_a = p.credit) === null || _a === void 0 ? void 0 : _a.fail();
-    if (h.op === "failed") {
-        (_b = p.output) === null || _b === void 0 ? void 0 : _b.end(fail((_e = h.code) !== null && _e !== void 0 ? _e : "failed", (_f = h.text) !== null && _f !== void 0 ? _f : "failed"));
-        p.reject(fail((_g = h.code) !== null && _g !== void 0 ? _g : "failed", (_h = h.text) !== null && _h !== void 0 ? _h : "The call failed."));
-        return;
-    }
-    (_c = p.output) === null || _c === void 0 ? void 0 : _c.end();
+    (_b = p.output) === null || _b === void 0 ? void 0 : _b.end();
     const outcome = async () => {
         var _a;
         const text = decoder.decode(p.seals ? await p.seals.answer.open(body) : body);
@@ -1120,7 +1125,7 @@ function settle(h, body) {
             throw fail("invalid", `The result doesn't match its schema: ${why}`);
         return result.structuredContent;
     };
-    ((_j = p.done) !== null && _j !== void 0 ? _j : Promise.resolve()).then(outcome).then(p.resolve, p.reject);
+    ((_f = p.done) !== null && _f !== void 0 ? _f : Promise.resolve()).then(outcome).then(p.resolve, p.reject);
 }
 async function known(name) {
     link();
@@ -1184,7 +1189,7 @@ export async function call(name, args = {}, o = {}) {
             p.credit = new Credit();
         if (o.output)
             p.output = new Incoming(read => { if (calls.has(id))
-                link().send({ op: "read", id, stream: "out", bytes: read }); });
+                current === null || current === void 0 ? void 0 : current.send({ op: "read", id, stream: "out", bytes: read }); });
         // The streams begin once it is known what seals them, if anything does.
         const begin = () => {
             const { output, seals: by } = p, write = o.output;
@@ -1208,24 +1213,20 @@ export async function call(name, args = {}, o = {}) {
             }
             if (o.input && p.credit) {
                 const input = o.input instanceof Uint8Array ? [o.input] : o.input;
-                pump(id, "in", p.credit, by ? by.in.records(input) : input).catch(e => { if (calls.delete(id))
-                    reject(e); });
+                pump(id, "in", p.credit, by ? by.in.records(input) : input).catch((e) => giveUp(id, e));
             }
         };
         calls.set(id, p);
         const cancel = () => {
-            var _a, _b;
-            if (!calls.delete(id))
+            if (!calls.has(id))
                 return;
-            (_a = p.credit) === null || _a === void 0 ? void 0 : _a.fail();
-            (_b = p.output) === null || _b === void 0 ? void 0 : _b.end(fail("cancelled", "The call was cancelled."));
+            giveUp(id, fail("cancelled", "The call was cancelled."));
             try {
-                link().send({ op: "cancel", id });
+                current === null || current === void 0 ? void 0 : current.send({ op: "cancel", id });
             }
-            catch (_c) {
+            catch (_a) {
                 // Gone with the connection.
             }
-            reject(fail("cancelled", "The call was cancelled."));
         };
         (_a = o.signal) === null || _a === void 0 ? void 0 : _a.addEventListener("abort", cancel, { signal: over.signal });
         if (mine && kem) {
@@ -1240,7 +1241,7 @@ export async function call(name, args = {}, o = {}) {
                     const request = p.seals ? await p.seals.request.seal(body) : body;
                     if (calls.get(id) !== p)
                         return;
-                    link().send({ op: "request", id }, request);
+                    current === null || current === void 0 ? void 0 : current.send({ op: "request", id }, request);
                     begin();
                 }
                 catch (e) {
@@ -1253,8 +1254,7 @@ export async function call(name, args = {}, o = {}) {
             l.send(Object.assign(Object.assign(Object.assign({ op: "call", id, name: k.tool.name, version: VERSION }, (deadline ? { deadline } : {})), (streams.length ? { streams } : {})), (mine ? { key: mine.key } : {})), mine ? undefined : body);
         }
         catch (e) {
-            calls.delete(id);
-            reject(e);
+            giveUp(id, e);
             return;
         }
         if (!mine)
@@ -1268,7 +1268,7 @@ function sendServe() {
     void Promise.resolve().then(() => {
         servePending = false;
         try {
-            link().send({ op: "serve", names: [...handlers.keys()] });
+            current === null || current === void 0 ? void 0 : current.send({ op: "serve", names: [...handlers.keys()] });
         }
         catch (_a) {
             // Sent again with the next session.
@@ -1323,7 +1323,7 @@ async function take(id, r, theirs) {
     const mine = await half(ciphertext);
     r.seals = await seals(mine.own, caller, secret, `${APP}.${r.name}`, theirs, mine.key);
     if (runs.get(id) === r)
-        link().send({ op: "take", id, key: mine.key });
+        current === null || current === void 0 ? void 0 : current.send({ op: "take", id, key: mine.key });
 }
 // run carries out a call this page took: the request's own id goes back in
 // its answer as it came.
@@ -1338,7 +1338,7 @@ async function run(h, body) {
     // Before anything is waited for: what is streamed comes right after.
     if ((_a = h.streams) === null || _a === void 0 ? void 0 : _a.includes("in"))
         r.input = new Incoming(read => { if (runs.get(id) === r)
-            link().send({ op: "read", id, stream: "in", bytes: read }); });
+            current === null || current === void 0 ? void 0 : current.send({ op: "read", id, stream: "in", bytes: read }); });
     let text = "", unopened = "";
     try {
         text = decoder.decode(by ? await by.request.open(body) : body);
@@ -1359,7 +1359,7 @@ async function run(h, body) {
         if (runs.get(id) !== r)
             return; // cancelled meanwhile, or lost with its session: the next one's ids are the same
         runs.delete(id);
-        link().send({ op: "result", id }, sent);
+        current === null || current === void 0 ? void 0 : current.send({ op: "result", id }, sent);
     };
     if (unopened)
         return answer(failed(unopened));
@@ -1430,7 +1430,7 @@ async function run(h, body) {
         try {
             if (by)
                 await send(id, "out", r.credit, await by.out.record(new Uint8Array(), true));
-            link().send({ op: "end", id, stream: "out" });
+            current === null || current === void 0 ? void 0 : current.send({ op: "end", id, stream: "out" });
         }
         catch (_j) {
             // Gone with the connection.

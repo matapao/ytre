@@ -160,6 +160,7 @@ async function took(host, n) {
 }
 const answered = structuredContent => JSON.stringify({ jsonrpc: "2.0", id: 1, result: { resultType: "complete", content: [], structuredContent } });
 
+const settled = () => new Promise(resolve => setImmediate(resolve));
 const nextSocket = () => new Promise(resolve => { socketWaiter = s => { socketWaiter = null; resolve(s); }; });
 
 const tools = [
@@ -249,6 +250,38 @@ test("a call its caller stops waiting for is cancelled", async t => {
   await assert.rejects(given, e => e.code === "cancelled");
   assert.equal((await host.next("cancel")).h.id, h.id);
   await assert.rejects(call("add", { title: "milk" }, { signal: stop.signal }), e => e.code === "cancelled");
+});
+
+test("a page that ended its connection opens none for what was under way", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", () => ({}));
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  const stop = await serving;
+  let more, over, pieces = 0;
+  const waits = new Promise(resolve => { more = resolve; }), closed = new Promise(resolve => { over = resolve; });
+  const input = (async function* () {
+    try {
+      for (; pieces < 9; pieces++) {
+        if (pieces) await waits;
+        yield new Uint8Array(3);
+      }
+    } finally {
+      over();
+    }
+  })();
+  const given = call("demo.copy", {}, { input });
+  await took(host, 3);
+  await host.next("data");
+  const opened = sockets.length;
+  stop();
+  end();
+  await assert.rejects(given, e => e.code === "cancelled");
+  more();
+  await closed;
+  assert.equal(pieces, 1, "its input was read on");
+  assert.equal(sockets.length, opened);
 });
 
 test("a page opens a sealed call and seals its answer and its streams", async t => {
@@ -382,7 +415,6 @@ test("what a page can't read ends its session, and it waits longer each time", a
   const pending = call("demo.copy", {});
   await host.next("call");
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const settled = () => new Promise(resolve => setImmediate(resolve));
   const tooLarge = new Uint8Array((1 << 20) + 17);
   host.deliver({ n: 2, op: "declared" }, tooLarge);
   assert.equal(host.closed?.code, 4000);
