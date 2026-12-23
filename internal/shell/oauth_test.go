@@ -160,6 +160,9 @@ func TestSignInInTheBrowser(t *testing.T) {
 		t.Fatalf("a sign-in before its values: %d %s", res.StatusCode, body)
 	}
 	e.do("POST", "/shell/connections/demo/acct/inputs", `{"inputs":{"client_id":"app-1","client_secret":"s3cret"}}`, nil)
+	if _, err := e.s.registry.SetApps("demo", "acct", []string{"other"}, nil, e.view(t).Revision); err != nil {
+		t.Fatal(err)
+	}
 	res, body := e.do("POST", "/shell/connections/demo/acct/signin", "", nil)
 	var started struct{ URL string }
 	_ = json.Unmarshal([]byte(body), &started)
@@ -205,6 +208,9 @@ func TestSignInInTheBrowser(t *testing.T) {
 	v := e.view(t)
 	if !v.SignedIn || v.SigningIn || v.Grant != "code" {
 		t.Fatalf("signed in: %+v", v)
+	}
+	if e.s.registry.Lets("demo.acct", "other") {
+		t.Fatal("an app the connector was shared with may use the account signed in to since")
 	}
 	if strings.Contains(fmt.Sprint(e.view(t)), "tok-1") {
 		t.Fatal("the token is shown")
@@ -650,6 +656,7 @@ func TestSignInTheServiceEnded(t *testing.T) {
 		"busy":               {says(429, "rate_limited"), false},
 		"busy, by its code":  {says(400, "temporarily_unavailable"), false},
 		"failing":            {says(503, "server_error"), false},
+		"moved":              {func(w http.ResponseWriter) { w.Header().Set("Location", "/elsewhere"); w.WriteHeader(302) }, false},
 		"no token":           {func(w http.ResponseWriter) { _, _ = w.Write([]byte("<p>Sign in to this network")) }, false},
 		"gone":               {func(http.ResponseWriter) { panic(http.ErrAbortHandler) }, false},
 	} {

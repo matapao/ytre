@@ -2,14 +2,15 @@ package shell
 
 // Connections an app registers while it runs: each one a client of the
 // graph, with the nodes it brings (an http client's calls, as the app
-// describes them) or discovers (an MCP server's tools, which wait in the
-// inbox like any other discovery). The registry is kept in the data folder
-// with the secrets it was given; a secret is written and used, never read
-// back. A connection that is off has no client and no nodes in the graph.
+// describes them) or discovers (an MCP server's tools, read anew each time it
+// is placed and let in unasked, unless the inbox finds something in them).
+// The registry is kept in the data folder with the secrets it was given; a
+// secret is written and used, never read back. A connection that is off has
+// no client and no nodes in the graph.
 //
 // A connection is its owner's: the app that registered it, or the person's
-// own (yours), added in Settings, by the Assistant or from what their Claude
-// Code or Codex reaches (connectors.go). The person lets other apps use it on
+// own (yours), added in Settings, by the Assistant or from what their agent
+// runtimes reach (connectors.go). The person lets other apps use it on
 // their behalf (Apps): a turn of one of those apps may be given its tools,
 // and what it sends waits for the person, as the app's own rule for a tool is
 // for its own tools alone.
@@ -72,7 +73,7 @@ type connection struct {
 	Apps   []string `json:"apps,omitempty"`
 	Grants grants   `json:"grants,omitempty"`
 	// From: where one of the person's own came from: "" added in Settings,
-	// assistant, claude-code or codex.
+	// "assistant", or the kind of the driver it was copied from.
 	From string `json:"from,omitempty"`
 	// Source: the whole address of one of the person's own that is only read
 	// (sources.go), with no key. BaseURL is then its host alone.

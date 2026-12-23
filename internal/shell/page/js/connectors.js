@@ -1,7 +1,7 @@
 // Connectors in Settings (connectors.go): the person's own and each app's, each with the apps that may use it on their
-// behalf; what each app uses and reaches; adding one by its address; and what their own Claude Code and Codex reach,
-// added with a click where ytre can call it. Keys go to the shell and are never shown back. The person's sources are
-// the simplest of their connectors, an address with no key (sources.ts), and have a list of their own.
+// behalf; what each app uses and reaches; adding one by its address; and what the person's agent runtimes reach, added
+// with a click where ytre can call it. Keys go to the shell and are never shown back. The person's sources are the
+// simplest of their connectors, an address with no key (sources.ts), and have a list of their own.
 import { w } from "./words.js";
 import { api, errorMessage, installationsOf, isRecord, listIn, text } from "./api.js";
 import { h, grantButtons, hostOf, reconcile } from "./dom.js";

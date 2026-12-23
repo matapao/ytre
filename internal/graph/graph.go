@@ -1,6 +1,6 @@
 // Package graph is the shell's graph of tools: nodes with names that are
-// sets of terms, the clients behind them (HTTP APIs, MCP servers, agent
-// runtimes), the requests a call would send, and search over them.
+// sets of terms, the clients behind them (HTTP APIs and MCP servers), the
+// requests a call would send, and search over them.
 package graph
 
 // The graph has one kind of thing: a node. A node is an MCP tool — a name, a
@@ -16,8 +16,8 @@ package graph
 //
 // Structure is only the "reveals" edges. They are kept acyclic: an edge that
 // would close a cycle is refused, at load time for configured edges and at
-// call time for edges an import creates. The graph can keep growing as
-// imports run, without bound, while each step adds a finite set of nodes.
+// call time for edges an import creates. An import runs once, and the nodes
+// it adds are calls.
 
 import (
 	"context"
@@ -40,10 +40,10 @@ import (
 // Version is the program's version, as its MCP clients and servers give it.
 const Version = "3.0.0"
 
-// Client is whatever is on the other side of a node. Its kind (http, mcp,
-// and more later) decides how requests are built and sent; the fields below
-// are common to every kind, and the rest of the client's JSON belongs to the
-// kind (base_url for http, url for mcp, ...).
+// Client is whatever is on the other side of a node. Its kind (http or mcp)
+// decides how requests are built and sent; the fields below are common to
+// both, and the rest of the client's JSON belongs to the kind (base_url for
+// http, url for mcp).
 type Client struct {
 	Name            string `json:"-"`
 	Revision        string `json:"-"` // credential/configuration generation
@@ -409,7 +409,7 @@ func (g *Graph) add(raw string, n *Node, importer string) error {
 		n.InputSchema = map[string]any{"type": "object", "properties": map[string]any{}}
 	}
 	// Schemas from other servers are not always tidy, and strict clients
-	// (Claude Code validates tools/list) reject the whole list for one flaw.
+	// reject the whole list for one flaw.
 	n.InputSchema["type"] = "object"
 	for _, s := range []map[string]any{n.InputSchema, n.OutputSchema} {
 		if r, ok := s["required"]; ok {

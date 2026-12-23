@@ -10,7 +10,7 @@ A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A nod
 
 - `Plan` makes the whole request before anything is sent. What it returns is what the person sees and what goes out. `Inside` makes the same for a call that stays on the person's devices but waits for them: its digest is the SHA-256 of its exact bytes, and the graph never sends it.
 - A call counts as a read only where the kind can tell, such as an HTTP GET. A service's own word for it isn't enough, but can make a read count as a change.
-- A replacement or a discovery is taken whole or not at all. An operation of an OpenAPI description that needs what a call can't carry, such as a file or a header of its own, isn't offered: `Outcome.LeftOut` names each and why. Two tools that would share a name are refused.
+- A replacement or a discovery is taken whole or not at all. An operation of an OpenAPI description that needs what a call can't carry, such as a file or a header of its own, isn't offered: `Outcome.LeftOut` names each and why. A discovered tool whose name is taken has its source's name added. Two that would still share a name are refused.
 - No client starts a program. A graph that names one, as an agent runtime or as an MCP server run as a command, is refused.
 - A client or node an app adds always goes through the gates. Only the operator's own graph file can mark one as internal.
 - Each app and instance has its own session at an MCP server.
