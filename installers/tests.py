@@ -577,6 +577,7 @@ esac
             self.assertTrue((dist / "demo-1-macos-universal.pkg").is_file())
             self.assertIn("--sign Installer ID --timestamp", log)
             self.assertIn("spctl --assess --type install", log)
+            self.assertIn("BundleIsRelocatable -bool false", log)
             self.assertNotIn("hdiutil", log)
 
     @unittest.skipIf(os.name == "nt", "POSIX installer script")

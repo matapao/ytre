@@ -166,8 +166,8 @@ mac_package() {
 	local subs=("$@" "FILE=$FILE")
 	say "macOS: package"
 	pkgbuild --analyze --root "$root" "$WORK/component.plist" >/dev/null
-	# An update goes where it is, by its bundle id, whatever the person named it (its folder's name).
-	plutil -replace 0.BundleIsRelocatable -bool true "$WORK/component.plist"
+	# Always in Applications, never where a search for its bundle id finds one: any account can put one somewhere.
+	plutil -replace 0.BundleIsRelocatable -bool false "$WORK/component.plist"
 	# The installer puts its own in place, with what it carries, even over a newer one.
 	plutil -replace 0.BundleIsVersionChecked -bool false "$WORK/component.plist"
 	mkdir -p "$WORK/mac-pkgs" "$WORK/mac-res"
