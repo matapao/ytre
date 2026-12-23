@@ -800,6 +800,24 @@ func TestFullRoomPreservesTicket(t *testing.T) {
 	}
 }
 
+// A page over the participants' places watches, and one over the observers' is told that the room is full.
+func TestFullRoomIsSaid(t *testing.T) {
+	_, addr := serve(t)
+	room := opened(t, dial(t, addr), map[string]any{"open": true, "participants": 1, "observers": 1})
+	for _, watching := range []bool{false, true} {
+		p := dial(t, addr)
+		p.send(TypeJoin, map[string]string{"room": room.Room})
+		if _, d := p.next(TypeWelcome); d.You.Observer != watching {
+			t.Fatalf("watching: %v, want %v", d.You.Observer, watching)
+		}
+	}
+	p := dial(t, addr)
+	id := p.send(TypeJoin, map[string]string{"room": room.Room})
+	if e, d := p.next(TypeError); e.InReplyTo != id || d.Code != "full" {
+		t.Fatalf("a full room: %+v", d)
+	}
+}
+
 func TestSharedTrafficLimit(t *testing.T) {
 	for _, limit := range []string{"queued", "rate", "droppable", "text", "state"} {
 		t.Run(limit, func(t *testing.T) {
