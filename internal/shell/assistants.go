@@ -700,6 +700,15 @@ func editAppFiles(tmp string, files []deployFile, remove []string) error {
 // all of it, or nothing when the app it makes isn't one, or reaches outside
 // the computer otherwise than it did.
 func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFile, remove []string, message string) (AppInfo, string, error) {
+	if editor.chat != "" {
+		var n uint64
+		for _, f := range files {
+			n += uint64(len(f.Text))
+		}
+		if err := s.room(s.data, n); err != nil {
+			return AppInfo{}, "", err
+		}
+	}
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	local := editor.local

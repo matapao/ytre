@@ -51,7 +51,10 @@ var (
 )
 
 // localFolder is a folder on this computer, which nothing outside it is reached through.
-type localFolder struct{ root *os.Root }
+type localFolder struct {
+	root *os.Root
+	room func(n uint64) error // whether n more bytes may be written there; nil when the person asked
+}
 
 func openFolder(dir string) (*localFolder, error) {
 	if !filepath.IsAbs(dir) {
@@ -112,6 +115,9 @@ func (f *localFolder) put(r io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if f.room != nil {
+		r = whileRoom{r, f.room}
+	}
 	h := sha256.New()
 	_, err = io.Copy(io.MultiWriter(out, h), r)
 	if cerr := out.Close(); err == nil {
@@ -167,6 +173,11 @@ func (f *localFolder) remove(name string) error { return f.root.Remove(name) }
 func (f *localFolder) close() error             { return f.root.Close() }
 
 func (f *localFolder) write(name string, b []byte) error {
+	if f.room != nil {
+		if err := f.room(uint64(len(b))); err != nil {
+			return err
+		}
+	}
 	if err := f.root.MkdirAll(path.Dir(name), 0o700); err != nil {
 		return err
 	}
@@ -326,13 +337,14 @@ func (st *storage) keep(id, folder string) error {
 }
 
 func (st *storage) keepLocked(id, folder string) error {
-	if folder == "" {
+	alone := folder == "" // after a change, with nobody asking
+	if alone {
 		folder = metaOf(st.s.data, id).Storage
 	}
 	if folder == "" {
 		return nil
 	}
-	err := st.keepIn(id, folder)
+	err := st.keepIn(id, folder, alone)
 	st.tmu.Lock()
 	st.last[id] = keepStatus{At: time.Now().UTC(), Error: errText(err)}
 	st.tmu.Unlock()
@@ -362,7 +374,7 @@ func (st *storage) lineage(id string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (st *storage) keepIn(id, folder string) error {
+func (st *storage) keepIn(id, folder string, alone bool) error {
 	lineage := st.lineage(id)
 	app, ok := st.s.verifiedApp(id)
 	if !ok {
@@ -373,6 +385,9 @@ func (st *storage) keepIn(id, folder string) error {
 		return err
 	}
 	defer func() { _ = p.close() }()
+	if alone {
+		p.room = func(n uint64) error { return st.s.room(folder, n) }
+	}
 	k := keptApp{Lineage: lineage, App: id, Name: app.Name, Version: app.Version, Revision: head(st.s.data, id),
 		At: st.now().UTC(), Owner: st.owner, Computer: st.computer, Files: map[string]string{}}
 	budget := snapshotLimit{bytes: maxBackupBytes, entries: maxAppEntries}

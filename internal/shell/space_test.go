@@ -1,0 +1,89 @@
+package shell
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// An app's page, an AI chat and a backup nobody asked for leave the last of
+// the disk alone, and what they had begun goes. The person still saves, keeps
+// a backup and deletes the app.
+func TestLastOfTheDisk(t *testing.T) {
+	e, p := backupFixture(t)
+	if free, known := freeSpace(e.data); !known || free == 0 {
+		t.Fatalf("free space: %d %v", free, known)
+	}
+	const state, folder = "/shell/apps/demo/state", "/shell/folders/demo/notes?op="
+	e.save("demo", `{"n":1}`)
+	res, _ := e.do("GET", state, "", nil)
+	saved := map[string]string{"If-Match": res.Header.Get("ETag")}
+	writes := []struct{ method, path, body string }{
+		{"POST", folder + "write&path=a.txt", "a note"},
+		{"POST", folder + "mkdir&path=deep/er", ""},
+		{"PUT", state, `{"n":2}`},
+	}
+
+	e.s.reserve = 1 << 62 // as if the disk were nearly full
+	for _, w := range writes {
+		if res, b := e.do(w.method, w.path, w.body, e.as("demo", saved)); res.StatusCode != 500 || !strings.Contains(b, errNoRoom.Error()) {
+			t.Errorf("an app's page: %s %s: %d %s", w.method, w.path, res.StatusCode, b)
+		}
+	}
+	if left := entryNames(t, filepath.Join(e.data, "folders", "demo", "notes")); len(left) != 0 {
+		t.Errorf("left in the folder: %v", left)
+	}
+	if _, doc := e.do("GET", state, "", nil); doc != `{"n":1}` {
+		t.Errorf("the document: %s", doc)
+	}
+	if _, _, err := e.s.deploy(appEditor{chat: "chat"}, "demo", false, []deployFile{{Path: "index.html", Text: "new"}}, nil, "change"); !errors.Is(err, errNoRoom) {
+		t.Errorf("an AI chat's change: %v", err)
+	}
+	e.s.storage.changed("demo")
+	if err := e.s.storage.flush(); !errors.Is(err, errNoRoom) {
+		t.Errorf("a backup by itself: %v", err)
+	}
+	if list, err := keptList(p); err != nil || len(list) != 0 {
+		t.Errorf("kept: %v %v", list, err)
+	}
+
+	for _, w := range writes {
+		if res, b := e.do(w.method, w.path, w.body, saved); res.StatusCode != 204 {
+			t.Errorf("the person: %s %s: %d %s", w.method, w.path, res.StatusCode, b)
+		}
+	}
+	body, _ := json.Marshal(map[string]string{"folder": metaOf(e.data, "demo").Storage})
+	if res, b := e.do("PUT", "/shell/apps/demo/storage", string(body), nil); res.StatusCode != 200 {
+		t.Errorf("a backup the person asked for: %d %s", res.StatusCode, b)
+	}
+	del, headers := e.deleteRequest("demo")
+	if res, b := e.do("DELETE", "/shell/apps/demo", del, headers); res.StatusCode != 204 {
+		t.Errorf("deleting the app: %d %s", res.StatusCode, b)
+	}
+}
+
+// A file stops when the room does, and none of it stays.
+func TestFileStopsWithTheRoom(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	reads := 0
+	body := whileRoom{strings.NewReader(strings.Repeat("x", 1<<20)), func(uint64) error {
+		if reads++; reads > 2 {
+			return errNoRoom
+		}
+		return nil
+	}}
+	if err := uploadIf(root, "big", body, nil); !errors.Is(err, errNoRoom) {
+		t.Fatal(err)
+	}
+	if left := entryNames(t, dir); len(left) != 0 {
+		t.Fatalf("left: %v", left)
+	}
+}

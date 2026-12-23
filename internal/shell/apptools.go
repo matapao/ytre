@@ -156,7 +156,8 @@ app.json
 Its document
 - GET /shell/apps/<id>/state: the app's one JSON document (null before the first save), its revision in the ETag header.
 - PUT /shell/apps/<id>/state with "If-Match: <that ETag>" and the whole document (JSON, at most 64 MiB): 204 and the
-  new ETag, or 412 when another page saved first (read it again and make the change again).
+  new ETag, or 412 when another page saved first (read it again and make the change again). Any other answer means it
+  wasn't saved, such as when the computer's disk is nearly full: tell the person.
 
 Actions and optional work
 - import { registerActions } from "/.webapps/actions.js" offers what the page can do to the assistant beside the app:

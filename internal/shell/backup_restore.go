@@ -191,7 +191,7 @@ func (st *storage) publishBackup(app AppInfo, k keptApp, folder string, foreign 
 		doc := s.state(app.ID)
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
-		if err := st.keepIn(app.ID, folder); err != nil {
+		if err := st.keepIn(app.ID, folder, false); err != nil {
 			return result, err
 		}
 	}

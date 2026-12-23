@@ -17,7 +17,7 @@ app’s own origin. The [app API](../internal/shell/apptools.go) describes the a
 
 | Need | Interface |
 | --- | --- |
-| Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts. |
+| Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts, and a refusal when the computer’s disk is nearly full. |
 | Work with files | `/shell/folders/<app>/<folder>` |
 | Use a declared GET or POST address | `/shell/apps/<id>/https/<name>` |
 | Offer an existing control to Assistant | [registerActions](../ui/actions.ts) on the local app page |

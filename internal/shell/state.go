@@ -77,6 +77,10 @@ func (s *shell) putState(w http.ResponseWriter, r *http.Request) {
 	if !s.mayWrite(w, r) {
 		return
 	}
+	if err := s.roomFor(r)(uint64(len(b))); err != nil {
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		return
+	}
 	rev, status, err := st.write(b, r.Header.Get("If-Match"))
 	if err != nil {
 		writeJSON(w, status, map[string]any{"error": err.Error()})

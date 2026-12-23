@@ -90,6 +90,7 @@ type shell struct {
 	binding           chan struct{}
 
 	storage *storage
+	reserve uint64 // the last of the disk, which only the person and the shell use (space.go)
 
 	// The program it runs as, kept as it started, and how it steps down for
 	// a newer one (launch.go). stepDown is nil where nothing serves it.
@@ -196,7 +197,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		return nil, err
 	}
 	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers,
-		look: func(string) string { return "" }}
+		look: func(string) string { return "" }, reserve: lastOfDisk}
 	if err := s.initReach(); err != nil {
 		return nil, err
 	}
@@ -1106,11 +1107,14 @@ func (s *shell) writeFolder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 403, map[string]any{"error": "outside the folder"})
 		return
 	}
+	room := s.roomFor(r)
 	switch r.URL.Query().Get("op") {
 	case "mkdir":
-		err = root.MkdirAll(p, 0700)
+		if err = room(0); err == nil {
+			err = root.MkdirAll(p, 0700)
+		}
 	case "write":
-		err = uploadIf(root, p, http.MaxBytesReader(w, r.Body, 512<<20), func() bool {
+		err = uploadIf(root, p, whileRoom{http.MaxBytesReader(w, r.Body, 512<<20), room}, func() bool {
 			return s.deviceCurrent(r, r.PathValue("app"))
 		})
 		if errors.Is(err, errUploadRevoked) {

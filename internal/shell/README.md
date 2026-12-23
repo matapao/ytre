@@ -6,7 +6,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 
 | What | Files |
 |---|---|
-| Origins, tokens, the page and what it may ask | [origins.go](origins.go), [shell.go](shell.go), [state.go](state.go), [files.go](files.go), [https.go](https.go), [request.go](request.go), [page.go](page.go), [name.go](name.go), [eventstream.go](eventstream.go) |
+| Origins, tokens, the page and what it may ask | [origins.go](origins.go), [shell.go](shell.go), [state.go](state.go), [files.go](files.go), [space.go](space.go), [space_unix.go](space_unix.go), [space_windows.go](space_windows.go), [https.go](https.go), [request.go](request.go), [page.go](page.go), [name.go](name.go), [eventstream.go](eventstream.go) |
 | Starting, opening it for a launcher, and pairing a browser on the computer | [launch.go](launch.go), [openpage.go](openpage.go), [window.go](window.go), [browser.go](browser.go), [rest.go](rest.go), [adopt.go](adopt.go), [profile_unix.go](profile_unix.go), [profile_windows.go](profile_windows.go), [console_windows.go](console_windows.go), [console_other.go](console_other.go), [packaged_windows.go](packaged_windows.go), [packaged_other.go](packaged_other.go) |
 | Adding, replacing and deleting apps, and what each may reach | [catalogue.go](catalogue.go), [offered.go](offered.go), [install.go](install.go), [swap.go](swap.go), [reset.go](reset.go), [reach.go](reach.go), [network_review.go](network_review.go) |
 | Versions, locks, edits, copies and backups | [revisions.go](revisions.go), [versions.go](versions.go), [seal.go](seal.go), [making.go](making.go), [source.go](source.go), [storage.go](storage.go), [exports.go](exports.go), [backup_restore.go](backup_restore.go) |
@@ -23,6 +23,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 **Promises**
 
 - An app reaches its own document, folders, connections, turns and held calls, and nothing of another app's. Access is checked when it is used, and again when it changes.
+- An app's page, an AI chat and a backup made after a change leave the last 256 MB of the computer's disk free, so the shell still starts and the person can delete the app. What they add beyond that is refused. A turn's driver writes on its own and isn't held to it.
 - A page in a folder the app lists as `sandboxed` runs in an opaque origin, which can't read the app's token or data. The folder on the disk decides, not how an address spells its name.
 - The open page, `open.html` in the data folder, is a file only the account can read. Opening it signs one page in as the person, and each use replaces its key. What it opens on, an app or what to add, is written into it for a launcher that proves it holds the token, and holds for one opening. Any other browser on the computer gets a code, and is signed in once the person enters that code in a page that is.
 - The shell starts no window, browser or copy of itself. `Open` decides what a launcher starts and opens, and the [launcher](../../installers/launcher/README.md) starts it.
