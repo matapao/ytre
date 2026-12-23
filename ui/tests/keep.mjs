@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isKept, keepUp } from "../../internal/shell/page/js/keep.js";
 
-/** The home's page, as much of it as is used: asked are the addresses it framed. */
+/** The home's page, as much of it as is used: asked are the addresses it framed or fetched, and its home says whether one is kept. */
 function home(t) {
   const asked = [], on = new Set(), notes = new Map();
   const say = (frame, data) => { for (const heard of on) heard({ source: frame, origin: new URL(frame.src).origin, data }); };
   const all = {
-    caches: { keys: async () => [] },
+    caches: { keys: async () => asked.home ? ["webapps-kept-1"] : [], open: async () => ({ match: async () => Response.json({ build: "1" }) }) },
     localStorage: { getItem: (key) => notes.get(key) ?? null, setItem: (key, value) => notes.set(key, value) },
     navigator: { serviceWorker: { register: async () => {} }, locks: { request: (_name, run) => run() } },
     addEventListener: (_type, fn) => on.add(fn), removeEventListener: (_type, fn) => on.delete(fn),
@@ -35,8 +35,11 @@ test("the home stores what is kept and drops what isn't, and leaves an app that 
   const said = async (apps, build) => { asked.length = 0; await keepUp(apps, build, () => {}); return asked.splice(0); };
   assert.deepEqual(await said([a, b], ""), ["https://10.0.0.2:1/.webapps/keeping", "https://10.0.0.2:2/.webapps/keeping"]);
   assert.ok(isKept(a) && isKept(b));
+  asked.home = true;
   assert.deepEqual(await said([b], "2 a"), []);
   assert.deepEqual(await said([], " a b"), []);
+  asked.home = false;
+  assert.deepEqual(await said([b], "2 a"), ["/.webapps/keep"]); // none is here yet to open b
   assert.deepEqual(await said([a, b], ""), []);
   assert.ok(isKept(a) && isKept(b));
   assert.deepEqual(await said([b], ""), ["https://10.0.0.2:1/.webapps/drop"]);
