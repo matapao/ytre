@@ -1,12 +1,15 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Fake starts only: even on machines with browsers installed no window opens.
@@ -155,6 +158,91 @@ printf '%s' "$1" > "$HOME/tab"
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "tab")); err != nil || string(b) != page { //nolint:gosec // G304: the test's own folder
 		t.Fatalf("the opener got %q, %v", b, err)
+	}
+}
+
+// A browser from the snap store reads nothing in the hidden folders of the
+// home folder. As the default browser it gets the page in the home folder,
+// where it stays only until the page was used, or for as long as it may take.
+func TestBrowseWithSnaps(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fakes are shell scripts")
+	}
+	const secret, opener = "the open page", `#!/bin/sh
+file=${1#file://}
+case "$file" in "$HOME"/.*) exit 4 ;; esac
+cp -p "$file" "$HOME/.tab"
+[ -e "$HOME/.unused" ] || echo "a new one" >"$HOME/.config/ytre/open.html"
+[ ! -e "$HOME/.fails" ] || exit 3
+`
+	for _, tc := range []struct {
+		name, browser, state string
+		works                bool
+	}{
+		{"used", "firefox_firefox.desktop", "", true},
+		{"never used", "firefox_firefox.desktop", ".unused", true},
+		{"no browser opens", "firefox_firefox.desktop", ".fails", false},
+		{"another browser", "org.mozilla.firefox.desktop", "", false}, // the fake opener takes no hidden folder
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, bin, page := t.TempDir(), t.TempDir(), filepath.Join(".config", "ytre", "open.html")
+			for name, text := range map[string]string{
+				filepath.Join(bin, "xdg-open"):                          opener,
+				filepath.Join(bin, "xdg-mime"):                          "#!/bin/sh\n[ \"$*\" = \"query default text/html\" ] && echo " + tc.browser,
+				filepath.Join(home, page):                               secret,
+				filepath.Join(home, "snaps", "firefox_firefox.desktop"): "",
+				filepath.Join(home, cmp.Or(tc.state, ".works")):         "",
+			} {
+				if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o700), os.WriteFile(name, []byte(text), 0o700)); err != nil { //nolint:gosec // G306: fakes that run
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("HOME", home)
+			t.Setenv("PATH", bin+":/usr/bin:/bin")
+			entries, wait := snapEntries, snapWait
+			t.Cleanup(func() { snapEntries, snapWait = entries, wait })
+			snapEntries = filepath.Join(home, "snaps")
+			if tc.state == ".unused" {
+				snapWait = time.Millisecond
+			}
+			err := (programs{ctx: t.Context()}).browse("linux", "file://"+filepath.Join(home, page))
+			if (err == nil) != tc.works {
+				t.Fatal(err)
+			}
+			if tc.browser == "firefox_firefox.desktop" {
+				tab := filepath.Join(home, ".tab")
+				st, err := os.Stat(tab)
+				if b, e := os.ReadFile(tab); err != nil || e != nil || string(b) != secret || st.Mode().Perm() != 0o600 { //nolint:gosec // G304: the test's own folder
+					t.Fatalf("the browser got %q, %v %v", b, err, e)
+				}
+			}
+			if left, _ := filepath.Glob(filepath.Join(home, "*.html")); len(left) != 0 {
+				t.Fatalf("left in the home folder: %v", left)
+			}
+		})
+	}
+}
+
+// Nor can its window have a profile in the data folder, so what only starts
+// one opens no window.
+func TestNoWindowOfASnap(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"chromium":         "#!/bin/sh\nexec /usr/lib/chromium/chromium \"$@\"\n",
+		"chromium-browser": "#!/bin/sh\n\nif ! [ -x /snap/bin/chromium ]; then exit 1; fi\nexec /snap/bin/chromium \"$@\"\n",
+		"snap":             "\x7fELF",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(dir, "snap"), filepath.Join(dir, "brave")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	for name, want := range map[string]bool{"chromium": false, "chromium-browser": true, "brave": true, "missing": false} {
+		if got := startsSnap(filepath.Join(dir, name)); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }
 
