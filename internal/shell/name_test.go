@@ -56,6 +56,10 @@ func TestRenameApp(t *testing.T) {
 	if same, err := renameApp(to, "Kontoret"); err != nil || same != to {
 		t.Fatalf("the same name: %q %v", same, err)
 	}
+	to, err = renameApp(to, "KONTORET")
+	if entries, _ := os.ReadDir(dir); err != nil || filepath.Base(to) != "KONTORET.app" || len(entries) != 2 || entries[0].Name() != "KONTORET.app" {
+		t.Fatalf("the same name in capitals: %q %v, in %v", to, err, entries)
+	}
 }
 
 // macApp makes a macOS app with that bundle id, as build.sh does, whose

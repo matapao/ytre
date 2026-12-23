@@ -175,7 +175,8 @@ func renameApp(app, name string) (string, error) {
 	if to == app {
 		return app, nil
 	}
-	if _, err := os.Lstat(to); err == nil {
+	// A Mac's folder finds the app itself by a name in other letters' case.
+	if _, err := os.Lstat(to); err == nil && !same(app, to) {
 		return app, fmt.Errorf("%s is already there: name it otherwise", to)
 	}
 	if err := os.Rename(app, to); err != nil {
