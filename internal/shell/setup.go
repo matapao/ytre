@@ -237,10 +237,11 @@ func (u *setup) run(ctx context.Context) {
 	}
 }
 
-// startOver forgets the network, the password and the devices that manage the
-// computer, at the word of someone who had its card in their hand.
+// startOver forgets the network, the password, and every device and AI chat,
+// at the word of someone who had the card in their hand: the computer may
+// have another owner now. Its apps stay.
 func (u *setup) startOver(ctx context.Context) {
-	if err := errors.Join(u.net.Forget(ctx), u.net.Unshare(ctx), u.fresh(), u.s.remote.forgetManagers()); err != nil {
+	if err := errors.Join(u.net.Forget(ctx), u.net.Unshare(ctx), u.fresh(), u.s.remote.forgetAll()); err != nil {
 		slog.Warn("starting over", "err", err)
 		return
 	}

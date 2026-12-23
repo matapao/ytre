@@ -8,8 +8,10 @@ package shell
 // program, and it adds no connector.
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -73,17 +75,16 @@ func (rm *remote) renew(w http.ResponseWriter, r *http.Request, d *Device, via d
 	}
 }
 
-// forgetManagers forgets every device that manages this computer.
-func (rm *remote) forgetManagers() error {
+// forgetAll forgets every device and every AI chat.
+func (rm *remote) forgetAll() error {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	rm.closeLocked(func(d *Device) bool { return d.Manage })
-	for id, d := range rm.devices {
-		if d.Manage {
-			delete(rm.devices, id)
-			rm.cleanup = append(rm.cleanup, id)
-		}
-	}
+	rm.closeLocked(func(*Device) bool { return true })
+	rm.cleanup = slices.AppendSeq(rm.cleanup, maps.Keys(rm.devices))
+	clear(rm.devices)
+	clear(rm.assistants)
+	clear(rm.aiServers)
+	clear(rm.clients)
 	err := rm.saveLocked()
 	if err != nil {
 		rm.revokedLocked()

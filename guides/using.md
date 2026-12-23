@@ -105,8 +105,9 @@ computer's password, and the same page takes another network. The old one is tri
 one uses the page. With **Only its own hotspot**, a cable connected to the Raspberry Pi gives its devices internet. The
 device that sets it up gives it the time.
 
-To start over, put an empty file named `start-over` on the card from another computer. The network, the password and the
-managing device are forgotten, and your apps are kept. What was saved in the last ten seconds is lost if the power is cut.
+To start over, put an empty file named `start-over` on the card from another computer. The network, the password, every
+device and every AI chat are forgotten, and your apps are kept. What was saved in the last ten seconds is lost if the
+power is cut.
 
 ## Decide what an app may reach
 

@@ -398,18 +398,37 @@ func TestSetup(t *testing.T) {
 		t.Fatalf("a second one: %d", w.Code)
 	}
 
-	// Once started again it is set up, and starting over asks again.
+	// Once started again it is set up, and starting over asks again. The
+	// computer may have another owner then: no one from before reaches it.
 	e.again()
 	if v := e.seen(""); v.Step != "done" || v.Wifi != "Hjemme" {
 		t.Fatalf("%+v", v)
 	}
+	rm := e.s.remote
+	rm.mu.Lock()
+	rm.devices["o"] = &Device{ID: "o", Revision: 1, Label: "Nettbrett", All: true, Approved: true, Direct: true, Added: time.Now()}
+	rm.assistants["a"] = &Assistant{ID: "a", Version: 1, Label: "Chat", ClientID: "c", Approved: true, Create: true, Added: time.Now()}
+	rm.clients["c"] = &oauthClient{ID: "c", Redirects: []string{"https://chat.test/"}, Added: time.Now()}
+	rm.mu.Unlock()
 	e.u.over = filepath.Join(t.TempDir(), "start-over")
 	if err := os.WriteFile(e.u.over, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e.u.startOver(t.Context())
-	if _, err := os.Stat(e.u.over); err == nil || e.net.joined.Name != "" || len(e.view().Devices) != 0 || e.seen("").Step != "setup" {
+	if _, err := os.Stat(e.u.over); err == nil || e.net.joined.Name != "" || e.seen("").Step != "setup" {
 		t.Fatal("it didn't start over")
+	}
+	kept, err := openRemote(e.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rm := range []*remote{rm, kept} {
+		if len(rm.devices) != 0 || len(rm.assistants) != 0 || len(rm.clients) != 0 {
+			t.Fatalf("left after starting over: %v %v %v", rm.devices, rm.assistants, rm.clients)
+		}
+	}
+	if _, ok := e.s.installed("demo"); !ok {
+		t.Fatal("an app is gone after starting over")
 	}
 }
 
@@ -604,9 +623,6 @@ func TestManagingDevice(t *testing.T) {
 	}
 	if w := ask(manager, "PUT", "/shell/remote/devices/o", `{"all":true,"edit":true,"manage":true,"revision":1}`); w.Code != 204 || rm.devices["o"].Manage {
 		t.Fatalf("%d, manages: %v", w.Code, rm.devices["o"].Manage)
-	}
-	if !rm.managed() || rm.forgetManagers() != nil || rm.managed() || rm.devices["o"] == nil {
-		t.Fatal("only the managing ones are forgotten")
 	}
 }
 
