@@ -14,6 +14,7 @@ A memory card that makes a Raspberry Pi a computer that runs the shell and nothi
 - The system is one compressed file system that is only read. The rest of `/etc` and `/var`, the logs, the browser's cache and swap are in memory.
 - What changes is on a data partition: the home folder, the saved networks and what systemd keeps. It takes the rest of the card at the first start, but for a sixteenth that is left to the card's controller.
 - A start changes only the card its system runs from. Every card has the same signature, so with two of them connected, the system of either may start.
+- A new data partition is a new computer: it has a name of its own on the network, such as `webapps-1a2b.local`, and keeps it.
 - Changes are written together, at most ten seconds later. A power cut loses those, and the file system is put right at the next start.
 - A file named `start-over` among the start files sets the computer up again. A data partition that can't be read is made anew only then.
 - No browser runs until a screen is connected.

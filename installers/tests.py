@@ -286,6 +286,9 @@ class CardTests(unittest.TestCase):
     """The Raspberry Pi's start (raspberrypi, 96ytre-card), with a folder for each partition and stand-ins for what
     works on disks."""
 
+    LAYER = ROOT / "installers/raspberrypi/layer"
+    NAMES = "etc/NetworkManager/dnsmasq-shared.d/ytre.conf"
+    HOST = "add"  # begins another word in NAMES too: address
     TOOL = r"""#!/bin/sh
 set -eu
 echo "${0##*/} $*" >>"$ROOT/log"
@@ -299,6 +302,9 @@ mkfs.ext4*) rm -r "$at" && mkdir "$at" ;;
 sfdisk*) cat >>"$ROOT/log" ;;
 esac
 """
+
+    def filled(self, file):
+        return identity.fill(file.read_text(encoding="utf-8"), identity.read(WEBAPPS), HOST=self.HOST)
 
     def connect(self, root, disk, major, files):
         """Connects a card, as the kernel lists it. files are what its partitions hold."""
@@ -320,9 +326,11 @@ esac
     def start(self, root, system, links):
         """Starts the script with /sysroot from the partition system, and returns its result and what the tools did.
         links are the partitions that have a name by the signature, which is the same on every card."""
-        for folder in ("sysroot/data", "sysroot/home/ytre", "sysroot/var/lib/systemd", "sysroot/etc", "bin",
-                       "dev/disk/by-partuuid", "proc/self", "proc/sys/kernel/random"):
+        for folder in ("sysroot/data", "sysroot/home/ytre", "sysroot/var/lib/systemd", "sysroot/etc/NetworkManager/dnsmasq-shared.d",
+                       "bin", "dev/disk/by-partuuid", "proc/self", "proc/sys/kernel/random"):
             (root / folder).mkdir(parents=True)
+        (root / "sysroot/etc/hostname").write_text(self.HOST + "\n")
+        (root / "sysroot" / self.NAMES).write_text(self.filled(self.LAYER / "ytre-host.d/customize.overlay" / self.NAMES))
         (root / "proc/sys/kernel/random/uuid").write_text("0f1e2d3c-4b5a-4678-8796-a5b4c3d2e1f0\n")
         (root / "proc/cmdline").write_text("console=tty1 root=PARTUUID=79747265-02 rootfstype=erofs ro\n")
         (root / "proc/self/mountinfo").write_text(
@@ -334,7 +342,7 @@ esac
         tool.chmod(0o700)
         for name in "mount umount udevadm sfdisk partx mkfs.ext4 e2fsck".split():
             (root / "bin" / name).symlink_to(tool)
-        script = next((ROOT / "installers/raspberrypi").rglob("ytre-card.sh")).read_text(encoding="utf-8")
+        script = self.filled(next(self.LAYER.rglob("ytre-card.sh")))
         (root / "card.sh").write_text(re.sub(r"(?<![\w}])/(dev|proc|run|sysroot|sys)\b", rf"{root}/\1", script))
         done = subprocess.run(["sh", root / "card.sh"], env={"PATH": f"{root}/bin:/usr/bin:/bin", "ROOT": str(root)},
                               capture_output=True, text=True, timeout=30)
@@ -367,6 +375,21 @@ esac
                 self.assertEqual([line.split()[-1] for line in log if line.startswith("mkfs")], ["/dev/sda4"] if asked else [])
                 self.assertEqual((root / "run/ytre/start-over").exists(), asked)
                 self.assertFalse((root / "dev/sda1/start-over.txt").exists())
+
+    def test_each_new_computer_has_a_name_of_its_own_and_keeps_it(self):
+        for files, name in (
+            ({"sda1/first-start": ""}, "add-0f1e"),
+            ({"sda4/system/machine-id": "a1b2\n", "sda4/system/hostname": "add-a1b2\n"}, "add-a1b2"),
+            ({"sda4/system/machine-id": "a1b2\n"}, self.HOST),  # set up when every card had one name
+        ):
+            with self.subTest(name), TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                self.connect(root, "sda", 8, files)
+                done, _ = self.start(root, "8:2", ["sda1", "sda4"])
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual((root / "sysroot/etc/hostname").read_text(), name + "\n")
+                self.assertEqual(re.findall("^address=.*", (root / "sysroot" / self.NAMES).read_text(), re.M),
+                                 [f"address=/{name}.local/10.42.0.1", f"address=/{name}/10.42.0.1"])
 
 
 class InstallerTests(unittest.TestCase):

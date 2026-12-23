@@ -58,12 +58,25 @@ mkdir -p "$system"
 [ -e /sysroot/data/home ] || { cp -a /sysroot/home "$system/home" && mv "$system/home" /sysroot/data/home; }
 [ -e "$system/systemd" ] || { cp -a /sysroot/var/lib/systemd "$system/new" && mv "$system/new" "$system/systemd"; }
 [ -e "$system/networks" ] || mkdir -m 700 "$system/networks"
-[ -s "$system/machine-id" ] || tr -d - </proc/sys/kernel/random/uuid >"$system/machine-id"
+# A new data partition is a new computer. Its name on the network has an end of its own, so two of them there aren't taken
+# for each other. One that was set up without it keeps the name people know.
+if [ ! -s "$system/machine-id" ]; then
+	id=$(tr -d - </proc/sys/kernel/random/uuid)
+	echo "@HOST@-${id%"${id#????}"}" >"$system/hostname"
+	echo "$id" >"$system/machine-id"
+fi
 for over in etc var; do
 	mkdir -p "$own/$over/upper" "$own/$over/work"
 	mount -t overlay -o "lowerdir=/sysroot/$over,upperdir=$own/$over/upper,workdir=$own/$over/work" "$over" "/sysroot/$over"
 done
 cat "$system/machine-id" >/sysroot/etc/machine-id
+if [ -s "$system/hostname" ]; then
+	name=$(cat "$system/hostname")
+	echo "$name" >/sysroot/etc/hostname
+	names=/sysroot/etc/NetworkManager/dnsmasq-shared.d/ytre.conf
+	text=$(sed "s|/@HOST@|/$name|" "$names")
+	echo "$text" >"$names"
+fi
 mount --bind /sysroot/data/home /sysroot/home
 mount --bind "$system/networks" /sysroot/etc/NetworkManager/system-connections
 mount --bind "$system/systemd" /sysroot/var/lib/systemd
