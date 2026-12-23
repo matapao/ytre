@@ -221,9 +221,9 @@ export function notePlaces(requests) {
 export const settled = (request) => performance.now() - (placeOf(request)?.since ?? Infinity) >= 500;
 /** What shows nothing by itself, or turns the text around it the other way: all but line ends. */
 const UNSEEN = /(?![\t\n\r])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
-/** One of them as text is written with it, after the character it belongs to: the style of an emoji, the form of an
- *  ideograph, and a joiner between emoji or in a script without capitals, as Arabic and Hindi are. */
-const WRITTEN = /^(?:(?![0-9#*])\p{Emoji}[\ufe0e\ufe0f]|[0-9#*]\ufe0f\u20e3|\p{Ideographic}[\u{e0100}-\u{e01ef}]|(?![0-9#*])[\p{Emoji}\p{Lo}\p{M}][\u200c\u200d]|[^\u200c\u200d][\u200c\u200d]\p{Lo})/u;
+/** One of them as text is written with it: the style of an emoji, a joiner between two, and one beside a character of the
+ *  scripts that have them, from Arabic to Sinhala. The form of an ideograph isn't among them: each could carry a letter. */
+const WRITTEN = /^(?:(?![0-9#*])\p{Emoji}[\ufe0e\ufe0f]|[0-9#*]\ufe0f\u20e3|(?![0-9#*])[\p{Emoji}\ufe0f]\u200d(?![0-9#*])\p{Emoji}|[\u0600-\u0dff][\u200c\u200d]|[^\u200c\u200d][\u200c\u200d][\u0600-\u0dff])/u;
 /** A text cut at each that isn't written so, as it could carry what nobody sees: every second part is one. */
 export function unseen(text) {
     const parts = [];
