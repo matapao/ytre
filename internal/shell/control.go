@@ -176,7 +176,8 @@ func checkControl(file, host, signer string) error {
 }
 
 // controlTLS ends the gateway's TLS on a control stream: with the connector's
-// key, for its name alone, as the stream was opened for it.
+// key, for its name alone, as the stream was opened for it. It offers HTTP/2 for
+// the gateways of v0.1.x, which take nothing else there, until no hub has one.
 func (rm *remote) controlTLS() *tls.Config {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"h2", "http/1.1"},
 		GetCertificate: func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
