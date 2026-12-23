@@ -5,17 +5,24 @@
 # At the card's first start this gives the data partition the rest of the card and makes its file system. The mark of a
 # first start goes last, so a start that was cut off begins again.
 set -eu
-card=$(sed -n 's/.*root=PARTUUID=\([0-9a-f]*\)-0[23].*/\1/p' /proc/cmdline)
-udevadm settle --timeout=20 || :
-start=$(readlink -f "/dev/disk/by-partuuid/$card-01")
-data=$(readlink -f "/dev/disk/by-partuuid/$card-04")
 own=/run/ytre-card
 mkdir -p "$own/start" /run/ytre
+udevadm settle --timeout=20 || :
+# Every card has the same signature, and another may be connected. So the card is the disk the system was mounted from,
+# and its partitions are those the kernel lists under it, never what a name leads to.
+while read -r _ _ dev _ at _; do [ "$at" != /sysroot ] || number=$dev; done </proc/self/mountinfo
+disk=$(readlink -f "/sys/dev/block/$number/..")
+for part in "$disk"/*/partition; do
+	name=${part%/partition}
+	case $(cat "$part") in
+	1) start=/dev/${name##*/} ;;
+	4) data=/dev/${name##*/} ;;
+	esac
+done
 
 make_data() {
-	disk=$(readlink -f "/sys/class/block/${data##*/}/..")
 	sectors=$(cat "$disk/size")
-	from=$(cat "/sys/class/block/${data##*/}/start")
+	from=$(cat "$disk/${data##*/}/start")
 	# One sixteenth of the card stays unused, for its controller to spread the writes over.
 	to=$(((sectors - sectors / 16) / 8192 * 8192))
 	echo "start=$from, size=$((to - from))" | sfdisk --quiet --no-reread --no-tell-kernel -N 4 "/dev/${disk##*/}"
@@ -37,7 +44,7 @@ fi
 # cut can't leave a name with nothing in it.
 open="mount -t ext4 -o noatime,lazytime,commit=10,nodelalloc $data /sysroot/data"
 # A data partition that can't be read is made anew only when the person asks to start over.
-$open || { [ "$over" ] && make_data && $open; }
+$open || { [ "$over" ] || exit 1; make_data; $open; }
 [ ! "$over" ] || : >/run/ytre/start-over
 if [ "$over" ] || [ -e "$own/start/first-start" ]; then
 	sync

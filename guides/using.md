@@ -87,9 +87,9 @@ Everything on it is replaced.
 
 1. In Raspberry Pi Imager, choose the model, then **Use custom** and the downloaded `.img.xz` file, then the card. Its
    other settings have no effect.
-2. Put the card in the Raspberry Pi and turn it on. With a screen connected, scan the code it shows, or fill in the form
-   there. Without one, join the open hotspot that has the program's name. The setup page opens, or you open
-   `10.42.0.1`.
+2. Put the card in the Raspberry Pi and turn it on, with no earlier card connected: either could start. With a screen,
+   scan the code it shows, or fill in the form there. Without one, join the open hotspot that has the program's name.
+   The setup page opens, or you open `10.42.0.1`.
 3. Choose your Wi-Fi network, the network cable or **Only its own hotspot**. Write down the computer's password. It is
    for managing the computer and for its hotspot. Choose whether online AI chats may reach it, and choose **Next**.
 4. Do what the page says next. The address it gives asks for the computer's password, and makes the device that has

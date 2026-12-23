@@ -4,6 +4,7 @@ import base64
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 from io import BytesIO, StringIO
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -219,6 +220,94 @@ class PackageTests(unittest.TestCase):
         for version in ("0.1.0", "1.0", "1.0.0.1", "1.0.70000", "1.00.0"):
             made, data = self.make("", version)
             self.assertTrue(made.returncode and not data, version)
+
+
+@unittest.skipIf(os.name == "nt", "POSIX script")
+class CardTests(unittest.TestCase):
+    """The Raspberry Pi's start (raspberrypi, 96ytre-card), with a folder for each partition and stand-ins for what
+    works on disks."""
+
+    TOOL = r"""#!/bin/sh
+set -eu
+echo "${0##*/} $*" >>"$ROOT/log"
+from= at=
+for word do from=$at at=$word; done
+case "${0##*/} $*" in
+"mount -t vfat"* | "mount -t ext4"*) [ ! -e "$from/broken" ] && rmdir "$at" && ln -s "$from" "$at" ;;
+umount*) rm "$at" && mkdir "$at" ;;
+e2fsck*) [ ! -e "$at/broken" ] || exit 8 ;;
+mkfs.ext4*) rm -r "$at" && mkdir "$at" ;;
+sfdisk*) cat >>"$ROOT/log" ;;
+esac
+"""
+
+    def connect(self, root, disk, major, files):
+        """Connects a card, as the kernel lists it. files are what its partitions hold."""
+        for n in range(1, 5):
+            part = f"{disk}{'p' if disk[-1].isdigit() else ''}{n}"
+            listed = root / "sys/devices" / disk / part
+            listed.mkdir(parents=True)
+            (listed / "partition").write_text(f"{n}\n")
+            (listed / "start").write_text(f"{8192 * n}\n")
+            for link in (root / f"sys/dev/block/{major}:{n}", root / "sys/class/block" / part):
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(listed)
+            (root / "dev" / part).mkdir(parents=True)
+        (root / "sys/devices" / disk / "size").write_text(f"{major << 20}\n")
+        for file, text in files.items():
+            (root / "dev" / file).parent.mkdir(parents=True, exist_ok=True)
+            (root / "dev" / file).write_text(text)
+
+    def start(self, root, system, links):
+        """Starts the script with /sysroot from the partition system, and returns its result and what the tools did.
+        links are the partitions that have a name by the signature, which is the same on every card."""
+        for folder in ("sysroot/data", "sysroot/home/ytre", "sysroot/var/lib/systemd", "sysroot/etc", "bin",
+                       "dev/disk/by-partuuid", "proc/self", "proc/sys/kernel/random"):
+            (root / folder).mkdir(parents=True)
+        (root / "proc/sys/kernel/random/uuid").write_text("0f1e2d3c-4b5a-4678-8796-a5b4c3d2e1f0\n")
+        (root / "proc/cmdline").write_text("console=tty1 root=PARTUUID=79747265-02 rootfstype=erofs ro\n")
+        (root / "proc/self/mountinfo").write_text(
+            f"22 1 0:2 / {root} rw - rootfs none rw\n36 22 {system} / {root}/sysroot ro,relatime - erofs /dev/root ro\n")
+        for part in links:
+            (root / f"dev/disk/by-partuuid/79747265-0{part[-1]}").symlink_to(root / "dev" / part)
+        tool = root / "bin/tool"
+        tool.write_text(self.TOOL)
+        tool.chmod(0o700)
+        for name in "mount umount udevadm sfdisk partx mkfs.ext4 e2fsck".split():
+            (root / "bin" / name).symlink_to(tool)
+        script = next((ROOT / "installers/raspberrypi").rglob("ytre-card.sh")).read_text(encoding="utf-8")
+        (root / "card.sh").write_text(re.sub(r"(?<![\w}])/(dev|proc|run|sysroot|sys)\b", rf"{root}/\1", script))
+        done = subprocess.run(["sh", root / "card.sh"], env={"PATH": f"{root}/bin:/usr/bin:/bin", "ROOT": str(root)},
+                              capture_output=True, text=True, timeout=30)
+        return done, (root / "log").read_text().replace(str(root), "").splitlines()
+
+    def test_only_the_card_it_runs_from_is_written(self):
+        # A new card in the slot, and one with a person's web apps in a reader.
+        for runs, *names in product(("mmcblk0p", "sda"), repeat=3):
+            with self.subTest(runs=runs, names=names), TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                self.connect(root, "mmcblk0", 179, {"mmcblk0p1/first-start": ""})
+                self.connect(root, "sda", 8, {"sda4/home/ytre/app.webapp": "kept", "sda4/system/machine-id": "old\n"})
+                done, log = self.start(root, {"mmcblk0p": "179:2", "sda": "8:2"}[runs], [names[0] + "1", names[1] + "4"])
+                self.assertEqual(done.returncode, 0, done.stderr)
+                new = runs == "mmcblk0p"
+                self.assertEqual([line.split()[-1] for line in log if line.startswith("mkfs")], ["/dev/mmcblk0p4"] if new else [])
+                self.assertEqual([line.split()[-1] for line in log if line.startswith("sfdisk")], ["/dev/mmcblk0"] if new else [])
+                self.assertEqual((root / "dev/sda4/home/ytre/app.webapp").read_text(), "kept")
+                self.assertEqual((root / "dev/sda4/system/machine-id").read_text(), "old\n")
+                self.assertEqual((root / "dev/mmcblk0p1/first-start").exists(), not new)
+                self.assertEqual((root / "dev/mmcblk0p4/system").exists(), new)
+
+    def test_data_that_cant_be_read_is_made_anew_only_when_asked(self):
+        for asked in (False, True):
+            with self.subTest(asked=asked), TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                self.connect(root, "sda", 8, {"sda4/broken": "", **({"sda1/start-over.txt": ""} if asked else {})})
+                done, log = self.start(root, "8:2", ["sda1", "sda4"])
+                self.assertEqual(done.returncode == 0, asked, done.stderr)
+                self.assertEqual([line.split()[-1] for line in log if line.startswith("mkfs")], ["/dev/sda4"] if asked else [])
+                self.assertEqual((root / "run/ytre/start-over").exists(), asked)
+                self.assertFalse((root / "dev/sda1/start-over.txt").exists())
 
 
 class InstallerTests(unittest.TestCase):
