@@ -199,6 +199,20 @@ jobs:
           if (Test-Path (Join-Path $env:dir 'apps')) { throw 'what it carries is still there' }
           $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
           if (Test-Path (Join-Path $programs 'Mitt kontor.lnk')) { throw 'its named entry is still there' }
+      - name: An update goes where the earlier one is
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $setup = Get-ChildItem dist -Filter "*-windows-$env:ARCH-setup.exe" | Select-Object -First 1
+          $elsewhere = Join-Path $env:RUNNER_TEMP 'Another folder'
+          ./installers/windows/silent.ps1 $setup.FullName -Dir $elsewhere
+          Remove-Item (Join-Path $elsewhere 'WebApps.exe')
+          ./installers/windows/silent.ps1 $setup.FullName
+          if (-not (Test-Path (Join-Path $elsewhere 'WebApps.exe'))) { throw 'the earlier one is not updated' }
+          if (Test-Path (Join-Path $env:dir 'WebApps.exe')) { throw 'a second WebApps' }
+          ./installers/windows/silent.ps1 (Join-Path $elsewhere 'unins000.exe')
+          if (Test-Path (Join-Path $elsewhere 'WebApps.exe')) { throw 'still installed' }
 
   linux:
     name: Linux ${{ matrix.arch }}, installed and run

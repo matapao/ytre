@@ -478,6 +478,12 @@ class InstallerTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "menu entry"):
                     smoke.check("fixture", root, root, "demo", Mock(**{"poll.return_value": None}), "127.0.0.1:4721")
 
+    # An update goes where the earlier one is, unless UsePreviousAppDir says no. The workflow installs one elsewhere.
+    def test_windows_asks_for_no_folder(self):
+        setup = (Path(__file__).with_name("windows") / "setup.iss").read_text(encoding="utf-8")
+        self.assertIn("\nDisableDirPage=yes\n", setup)
+        self.assertNotIn("UsePreviousAppDir=", setup)
+
     # The other is a command-line program: opened by the desktop, it shows a terminal.
     def test_windows_uses_one_launcher(self):
         script = Path(__file__).with_name("windows") / "setup.iss"
