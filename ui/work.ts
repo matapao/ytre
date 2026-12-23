@@ -1,6 +1,6 @@
 // The owner's right-hand panel. Its overview contains routing metadata. Each attached
 // app has its own conversation, a closed list of operations and a separate message port.
-import { api, isRecord, listIn, profileKey, soon, stream, text } from "./api.js";
+import { api, errorMessage, isRecord, listIn, profileKey, soon, stream, text } from "./api.js";
 import { connect, definitions, ready, reviewable, validInput, type Action, type Arguments } from "./actions.js";
 import { Conversation, conversationDom, emptyConversation, type PageFunction } from "./chat.js";
 import { byId as $, cardApp, h, icon, nameSaysId, refreshTimes, timeEl } from "./dom.js";
@@ -389,7 +389,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
           const line = event === "done" ? text(data.text) || text(data.error) : event === "activity" ? (data.held ? w("approvalNeeded") : text(data.text)) : "";
           if (line) output.append(h("p", { dir: "auto", text: reviewable(line) ? line : w("privateResult") }));
         },
-      }).catch(() => { if (!signal.aborted) output.append(h("p", { text: w("actionUnavailable") })); });
+      }).catch((err: unknown) => { if (!signal.aborted) output.append(h("p", { text: errorMessage(err) })); });
     };
     return { el: h("div", {}, button, output), stop, update };
   }
@@ -405,9 +405,8 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
     syncLauncher();
     if (!drawer.open || polling || stopped()) return;
     const request = polling = new AbortController();
-    soon()?.addEventListener("abort", () => request.abort());
     try {
-      const got = await api("/shell/turns", { signal: request.signal });
+      const got = await api("/shell/turns", { signal: soon(request) });
       if (request.signal.aborted || !drawer.open || stopped()) return;
       const list = listIn<Work>(got, "turns").reverse().filter((t) =>
         t.app === "shell" || (appFor(t.app)?.installation ?? "") === (t.installation ?? ""));
@@ -431,8 +430,9 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
       });
       refreshTimes(runs);
       if (!list.length) runs.append(h("p", { class: "muted", text: w("noWork") }));
-    } catch {
-      if (!request.signal.aborted && !rows.size) runs.replaceChildren(h("p", { class: "muted", text: w("actionUnavailable") }));
+    } catch (err) {
+      // A DOMException: the panel closed, and gave it up.
+      if (!rows.size && !(err instanceof DOMException)) runs.replaceChildren(h("p", { class: "muted", text: errorMessage(err) }));
     } finally {
       if (request === polling) polling = undefined;
     }

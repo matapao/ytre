@@ -155,14 +155,23 @@ class ApiError extends Error {
         this.status = status;
     }
 }
+/** Reads whose time ran out. A browser says of them only what it says of one that the page gave up itself. */
+const late = new WeakSet();
+/** The limit of what is read again and again: an answer that never comes must not keep the next from being asked for. */
+export function soon(limit = new AbortController(), ms = 30_000) {
+    setTimeout(() => {
+        late.add(limit.signal);
+        limit.abort();
+    }, ms);
+    return limit.signal;
+}
 /** What the network gives. A browser tells in words of its own that it gave nothing, or not in time. */
-async function answered(answer) {
+async function answered(answer, signal) {
     try {
         return await answer;
     }
     catch (err) {
-        const none = err instanceof TypeError || (err instanceof DOMException && err.name === "TimeoutError");
-        throw none ? new ApiError(0, w("noContact")) : err;
+        throw err instanceof TypeError || (signal && late.has(signal)) ? new ApiError(0, w("noContact")) : err;
     }
 }
 /** The HTTP status of an ApiError, 0 for anything else thrown. */
@@ -237,9 +246,6 @@ async function failure(res, told = {}) {
     const words = told[res.status];
     return new ApiError(res.status, words ?? (said || (res.status + " " + res.statusText).trim()), { cause: words && said });
 }
-/** The limit of what is read again and again: an answer that never comes must not keep the next from being asked for.
- *  A browser without such limits (iOS 15) waits. */
-export const soon = () => AbortSignal.timeout?.(30_000);
 /** One authenticated request path for JSON, event streams and packages. */
 export async function apiResponse(path, { method = "GET", body, signal, installation, accept, told } = {}) {
     const headers = { Authorization: "Bearer " + token() };
@@ -255,15 +261,19 @@ export async function apiResponse(path, { method = "GET", body, signal, installa
         init.body = body instanceof Blob ? body : JSON.stringify(body);
     }
     requireHomeWorker();
-    const res = await answered(fetch(path, init));
+    const res = await answered(fetch(path, init), signal);
     if (!res.ok)
         throw await failure(res, told);
     return res;
 }
+/** Resolves to the whole body as it came. */
+export async function apiText(path, options) {
+    const res = await apiResponse(path, options);
+    return answered(res.text(), options?.signal);
+}
 /** Resolves to the parsed body, or null for an empty one. */
 export async function api(path, options) {
-    const res = await apiResponse(path, options);
-    const answer = await answered(res.text());
+    const answer = await apiText(path, options);
     return answer ? JSON.parse(answer) : null;
 }
 /** Keep the exact numbers in a request shown for review, including across JSON checkpoints. */

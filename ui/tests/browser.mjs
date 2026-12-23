@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Rooms } from "../../internal/shell/page/js/rooms.js";
-import { api, errorStatus, onUnauthorised, stream, takeToken, useToken } from "../../internal/shell/page/js/api.js";
+import { api, apiText, errorStatus, onUnauthorised, soon, stream, takeToken, useToken } from "../../internal/shell/page/js/api.js";
 import { LAYOUTS, arrange, hashOf, sizesFor, viewOf } from "../../internal/shell/page/js/layout.js";
 import { Conversation } from "../../internal/shell/page/js/chat.js";
 import { scaleOf } from "../../internal/shell/page/js/view.js";
@@ -82,7 +82,31 @@ test("no contact is told in the page's words, whatever the browser or a gateway 
   await assert.rejects(api("/local"), { message: "no driver is on" });
   fetch.mock.mockImplementation(async (_path, { signal }) => { throw signal.reason; });
   await assert.rejects(api("/local", { signal: AbortSignal.abort() }), { name: "AbortError" });
-  await assert.rejects(api("/local", { signal: AbortSignal.abort(new DOMException("signal timed out", "TimeoutError")) }), refused);
+});
+
+test("a read whose time ran out is told as no contact, before its answer began or after", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // Older browsers say the same of it as of one that the page gave up.
+  const never = (signal) => new Promise((_, fail) => signal.addEventListener("abort", () => fail(new DOMException("The user aborted a request.", "AbortError"))));
+  const fetch = t.mock.method(globalThis, "fetch", (_path, { signal }) => never(signal));
+  const given = async (read) => {
+    const told = assert.rejects(read, (err) => err.message === w("noContact") && errorStatus(err) === 0);
+    await new Promise(setImmediate);
+    t.mock.timers.tick(30_000);
+    await told;
+  };
+  await given(api("/local", { signal: soon() }));
+  fetch.mock.mockImplementation(async (_path, { signal }) => ({ ok: true, text: () => never(signal) }));
+  await given(api("/local", { signal: soon() }));
+  await given(apiText("/local", { signal: soon() }));
+  const mine = new AbortController();
+  await given(api("/local", { signal: soon(mine) }));
+  assert.ok(mine.signal.aborted);
+  const left = new AbortController();
+  const read = assert.rejects(api("/local", { signal: soon(left) }), { name: "AbortError" });
+  await new Promise(setImmediate);
+  left.abort();
+  await read;
 });
 
 class Socket {

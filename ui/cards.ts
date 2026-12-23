@@ -2,7 +2,7 @@
 // Every decision still names one server-issued ID and its reviewed digest.
 
 import { locale, product, w } from "./words.js";
-import { api, apiResponse, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview, soon } from "./api.js";
+import { api, apiText, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview, soon } from "./api.js";
 import { holdInConversations } from "./chat.js";
 import { byId as $, h, icon, notePlaces, reconcile, reveal, settled, timeEl, refreshTimes, timestamp } from "./dom.js";
 import { icons } from "./icons.js";
@@ -172,8 +172,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
       busy = true;
       const before = decisions;
       try {
-        const res = await apiResponse("/boxes", { signal: soon() });
-        const got = parseReview(await res.text());
+        const got = parseReview(await apiText("/boxes", { signal: soon() }));
         if (before === decisions) {
           pending = listIn<BoxItem>(got).filter((it) => it.status === "pending").sort(byCreated);
           showError();

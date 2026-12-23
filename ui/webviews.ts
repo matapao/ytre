@@ -1,7 +1,7 @@
 // A View is content, never an app identity. Only the shell owns its controls.
 // Even a generated View supplies no markup, script, tool or storage key: view.ts draws it.
 import { reviewable } from "./actions.js";
-import { api, errorStatus, isRecord, listIn } from "./api.js";
+import { api, errorStatus, isRecord, listIn, soon } from "./api.js";
 import type { PageFunction } from "./chat.js";
 import { h, icon, tellSize } from "./dom.js";
 import { icons } from "./icons.js";
@@ -250,7 +250,7 @@ export function showGuest(id: string): void {
   const poll = async () => {
     const n = ++seq;
     try {
-      const got = listIn<WebView>(await api(endpoint, { signal: AbortSignal.timeout?.(8000) }), "views");
+      const got = listIn<WebView>(await api(endpoint, { signal: soon(undefined, 8000) }), "views");
       if (n !== seq) return;
       if (got.length !== 1 || got[0]?.id !== id) throw new Error();
       const doc = webView(got[0]);

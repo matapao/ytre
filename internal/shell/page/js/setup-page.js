@@ -10,7 +10,7 @@ let shown = "";
 let linked = false;
 let key = ""; // the computer's, which it makes anew as it starts
 async function state() {
-    const res = await fetch("/setup/state?zone=" + encodeURIComponent(zone()), { cache: "no-store", signal: soon() ?? null });
+    const res = await fetch("/setup/state?zone=" + encodeURIComponent(zone()), { cache: "no-store", signal: soon() });
     if (!res.ok)
         throw new Error(String(res.status));
     const s = (await res.json());

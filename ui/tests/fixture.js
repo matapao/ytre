@@ -131,7 +131,7 @@ let siteAway = false;
 let kept; // what the shell says of the folder an app is kept in
 let programs = {};
 let listAway = role === "desktop"; // the computer doesn't answer yet
-let listLost = false; // nor does anything say so
+let lost = ""; // what is asked for here gets no answer, and nothing says so
 let views = [];
 const requests = [];
 const body = (path, method = "POST") => requests.find((r) => r.path === path && r.method === method)?.body;
@@ -167,6 +167,7 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
     return new Response(null, { status: 204 });
   }
   if (path.startsWith("/shell/setup?")) return json({}, 404); // this computer's network is its system's
+  if (lost && path.startsWith(lost)) return new Promise((_, fail) => signal?.addEventListener("abort", () => fail(new DOMException("aborted", "AbortError"))));
   switch (path) {
     case "/shell/browser": {
       const data = JSON.parse(body);
@@ -193,7 +194,6 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
     case "/shell/webviews": return json({ views: [] });
     case "/shell/apps":
     case "/shell/apps?status":
-      if (listLost) return new Promise((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason)));
       return listAway ? json({ error: "starting" }, 503) : json(seat ? { apps, edit, page: pageBuild } : { apps, parts, page: pageBuild });
     case "/shell/parts": {
       if (refusing) return json({ error: refusing }, 409);
@@ -860,10 +860,17 @@ async function approvals() {
   }));
   let open = true;
   const drawer = query("#chat-drawer");
+  const limit = limits();
+  lost = "/shell/turns";
   query("#to-chat").click();
   await until(() => drawer.matches(":modal"), "the panel for requests didn't open");
   query(".work-activity").click();
   await until(() => shows("#work-feed"), "requests from elsewhere have no place");
+  await until(() => limit.begun.length, "the turns were read without a limit");
+  limit.end();
+  await until(() => query(".work-runs").textContent === w("noContact"), "turns that never came went unsaid: " + query(".work-runs").textContent);
+  lost = "";
+  limit.letGo();
   const boxes = setupBoxes({ visible: () => open, onPending() {}, title: () => w("chat"), isStopped: () => false, appName: (id) => "App " + id.toUpperCase() });
   // An app's own call says the app once, by its name; someone else asking for it is named.
   cards = [["own", "a", "", "a"], ["found", "b", "goal-1", "the person"]].map(([id, app, folder, askedBy]) => ({
@@ -2384,6 +2391,14 @@ async function layoutOrReplacement() {
   }
 }
 
+/** Ends what the page gives up in time when the test says so, until it is let go. */
+function limits() {
+  const { setTimeout } = window;
+  const begun = [];
+  window.setTimeout = (run, ms, ...rest) => ms === 30_000 ? begun.push(run) : setTimeout(run, ms, ...rest);
+  return { begun, end() { for (const run of begun.splice(0)) run(); }, letGo() { window.setTimeout = setTimeout; } };
+}
+
 /** The page opened by an app's address before the list of apps can be read, and a later read that fails. */
 async function lateList() {
   const poll = () => document.dispatchEvent(new Event("visibilitychange"));
@@ -2403,18 +2418,16 @@ async function lateList() {
 
   // An answer that never comes is given up, and the list is asked for again.
   const lists = () => requests.filter((r) => r.path === "/shell/apps?status").length;
-  const { timeout } = AbortSignal;
-  const limits = [];
-  AbortSignal.timeout = () => { limits.push(new AbortController()); return limits.at(-1).signal; };
-  listLost = true;
-  await until(() => { poll(); return limits.length; }, "the list was read without a limit");
+  const limit = limits();
+  lost = "/shell/apps";
+  await until(() => { poll(); return limit.begun.length; }, "the list was read without a limit");
   const asked = lists();
   poll();
   check(lists() === asked, "the list was asked for twice at once");
-  listLost = false;
-  for (const limit of limits) limit.abort(new DOMException("too late", "TimeoutError"));
+  lost = "";
+  limit.end();
   await until(() => { poll(); return lists() > asked; }, "an answer that never came kept the list from being asked for again");
-  AbortSignal.timeout = timeout;
+  limit.letGo();
 }
 
 /** The shell updated while this window is open: a window that loaded again by itself would end the test. */
@@ -2659,10 +2672,10 @@ async function exercise() {
     await keptPlace();
   }
   await updatedShell();
-  // What is read again and again has a limit, where the browser has them.
+  // What is read again and again has a limit.
   for (const path of ["/shell/apps?status", ...(seat ? ["/shell/serving"] : ["/boxes", "/shell/activity"])]) {
     const reads = requests.filter((r) => r.path === path);
-    check(reads.length && reads.every((r) => !AbortSignal.timeout || r.signal), path + " was read without a limit, or never");
+    check(reads.length && reads.every((r) => r.signal), path + " was read without a limit, or never");
   }
   await menus();
   await resize();
