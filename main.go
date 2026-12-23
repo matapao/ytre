@@ -85,11 +85,11 @@ func main() {
 		if err != nil {
 			fatal(cmd+" failed", "err", err)
 		}
-		fmt.Printf("installed %s %s (restart the shell to add its graph)\n", app.Name, app.Version)
+		fmt.Printf("installed %s %s\n", app.Name, app.Version)
 		return
 	case "remote":
 		if len(args) == 0 || args[0] != "join" {
-			fatal(usage("%s remote join -hub URL -creds FILE [-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE]").Error())
+			fatal(usage(joinUsage).Error())
 		}
 		if err := remoteJoin(args[1:]); err != nil {
 			fatal(cmd+" failed", "err", err)
@@ -300,6 +300,9 @@ func enrollService(args []string) error {
 	return service.Serve(ctx, nc)
 }
 
+const joinUsage = "%s remote join -hub URL -creds FILE [-zone DOMAIN [-own [-pair NAME]]] [-connector-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-data D]\n" +
+	"       %s remote join -hub URL -creds FILE -control -connector-zone DOMAIN -wrap PAGES -gateway-pin HEX -host-signer KEY [-ca FILE] [-data D]"
+
 // remoteJoin keeps the hub and this shell's credentials, for remote devices.
 func remoteJoin(args []string) error {
 	fs := flag.NewFlagSet("remote join", flag.ExitOnError)
@@ -325,8 +328,7 @@ func remoteJoin(args []string) error {
 	}
 	conf.Home, conf.Zone, conf.ConnZone = strings.ToLower(conf.Home), strings.ToLower(conf.Zone), strings.ToLower(conf.ConnZone)
 	if fs.NArg() != 0 || conf.Hub == "" || *creds == "" || len(conf.Public) == 0 && conf.Home == "" && conf.Zone == "" && conf.Wrap == "" {
-		return usage("%s remote join -hub URL -creds FILE [-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-data D]\n" +
-			"       %s remote join -hub URL -creds FILE -control -connector-zone DOMAIN -wrap PAGES -gateway-pin HEX -host-signer KEY [-ca FILE] [-data D]")
+		return usage(joinUsage)
 	}
 	got, err := shell.RemoteJoin(*data, conf, *creds, *ca)
 	if err != nil {

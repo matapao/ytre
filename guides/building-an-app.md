@@ -19,7 +19,7 @@ app’s own origin. The [app API](../internal/shell/apptools.go) describes the a
 | Need | Interface |
 | --- | --- |
 | Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts, and a refusal when the computer’s disk is nearly full. |
-| Work with files | `/shell/folders/<app>/<folder>` |
+| Work with files | `/shell/folders/<app>/<folder>`. Of two writes to one file, the last stays. |
 | Use a declared GET or POST address | `/shell/apps/<id>/https/<name>` |
 | Offer an existing control to Assistant | [registerActions](../ui/actions.ts) on the local app page |
 | Delegate a task and follow it | `/shell/work` and `/shell/turns`. ytre selects the runtime. |

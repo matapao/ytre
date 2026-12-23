@@ -869,7 +869,6 @@ type update struct {
 	App     string `json:"app,omitempty"` // its id in the catalogue it came from
 }
 
-// latest is the version where src is now.
 // looked is what an address answered, for one check of updates: the apps
 // from one catalogue ask it once.
 type looked struct {
@@ -878,6 +877,7 @@ type looked struct {
 	err     error
 }
 
+// latest is the version where src is now.
 func latest(ctx context.Context, src source, seen map[string]looked) (string, error) {
 	l, ok := seen[src.From]
 	if !ok {

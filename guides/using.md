@@ -84,6 +84,9 @@ what needs approval elsewhere.
 An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
 [drivers](../internal/drivers/README.md) says what ytre asks of each runtime.
 
+A runtime you start yourself can use the graph too. `ytre runtimes` shows how to add ytre’s MCP server to each. The
+key is a line of `mcp-tokens` in the data folder.
+
 ## Use a Raspberry Pi
 
 The card is for a Raspberry Pi 3, 4, 400, 5 or 500, which then runs ytre and nothing else. Use a memory card of 8 GB or more.

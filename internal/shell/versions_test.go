@@ -101,8 +101,6 @@ func TestVersionsByContent(t *testing.T) {
 	}
 }
 
-// What a version changed carries each file's text for the page to compare,
-// except what isn't text or is too large; a file moved, the same, is one.
 // Going back saves the same files again, so the same version is in the log
 // twice. Each says what it changed from the one before it.
 func TestChangesOfAVersionGoneBackTo(t *testing.T) {
@@ -128,6 +126,8 @@ func TestChangesOfAVersionGoneBackTo(t *testing.T) {
 	}
 }
 
+// What a version changed carries each file's text for the page to compare,
+// except what isn't text or is too large; a file moved, the same, is one.
 func TestChangedFiles(t *testing.T) {
 	e := newShell(t)
 	dir := appDir(e.data, "demo")
@@ -312,8 +312,6 @@ func TestUndoneTransactionTakesBackVersions(t *testing.T) {
 	}
 }
 
-// A journal an earlier release left is finished, and the history folder
-// stays as it is.
 // An update cut off after it took effect is finished at the next start: what
 // the old folder held that is no app's is set aside, and the old files go.
 func TestCommittedUpdateFinishes(t *testing.T) {
@@ -423,6 +421,8 @@ func entryNames(t *testing.T, dir string) []string {
 	return names
 }
 
+// A journal an earlier release left is finished, and the history folder
+// stays as it is.
 func TestJournalFromBefore(t *testing.T) {
 	e := newShell(t)
 	repo := revDir(e.data, "demo")

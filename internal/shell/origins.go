@@ -121,8 +121,6 @@ func (s *shell) appOrigin(id string) string {
 	return origin
 }
 
-// A serialized origin uses ASCII. EqualFold alone also accepts Unicode
-// equivalents of some ASCII letters, such as the long s.
 // caller is who a request of the API is from: "" for the person, on the
 // shell's own origin with its token, or the app on its own origin with its
 // own token; ok is false for anyone else, and for a page of another origin.
