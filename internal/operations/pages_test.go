@@ -788,17 +788,29 @@ func TestForgetWaitsForNoPage(t *testing.T) {
 	}
 }
 
-// What one app's pages leave unacknowledged ends their own sessions, and no
-// other app's.
-func TestUnackedPerApp(t *testing.T) {
+// What a page leaves unacknowledged ends its own session, and what one app's
+// pages leave together ends theirs, but no other app's.
+func TestUnacked(t *testing.T) {
 	h := newHost(t)
-	notes, full, beside := h.open(t, "notes/a"), h.open(t, "other/a"), h.open(t, "other/b")
-	h.pages.mu.Lock()
-	s := h.pages.byID[full.session]
-	h.pages.mu.Unlock()
-	s.mu.Lock()
-	s.holdLocked(maxAppUnacked)
-	s.mu.Unlock()
+	notes, slow, full, beside := h.open(t, "notes/a"), h.open(t, "other/c"), h.open(t, "other/a"), h.open(t, "other/b")
+	keep := func(pg *page, n int) *session {
+		h.pages.mu.Lock()
+		s := h.pages.byID[pg.session]
+		h.pages.mu.Unlock()
+		s.mu.Lock()
+		s.holdLocked(n)
+		s.mu.Unlock()
+		return s
+	}
+	keep(slow, maxUnackedSize)
+	slow.send(head{Op: "serve"}, nil)
+	if !slow.gone() {
+		t.Fatal("a page may keep more than its share")
+	}
+	if got := beside.serve("add"); got != "add" {
+		t.Fatalf("serving %q beside a page that keeps too much", got)
+	}
+	s := keep(full, maxAppUnacked)
 	if got := notes.serve("add"); got != "add" {
 		t.Fatalf("serving %q", got)
 	}
@@ -812,17 +824,26 @@ func TestUnackedPerApp(t *testing.T) {
 	}
 }
 
-// One caller's pages leave room for another's.
-func TestSessionsPerCaller(t *testing.T) {
+// One caller's pages leave room for another's, and one app's for another's.
+func TestSessions(t *testing.T) {
 	h := newHost(t)
-	for range callerSessions {
-		h.quiet(t, "notes/a")
+	fill := func(token string, n int) {
+		for range n {
+			h.quiet(t, token)
+		}
 	}
-	_, _, err := h.dial(t, head{Op: "hello", Token: "notes/a"}).Read(t.Context())
-	if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
-		t.Fatalf("one more: %v", err)
+	refused := func(token string) {
+		t.Helper()
+		_, _, err := h.dial(t, head{Op: "hello", Token: token}).Read(t.Context())
+		if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+			t.Fatalf("one more for %s: %v", token, err)
+		}
 	}
-	h.open(t, "notes/b")
+	fill("notes/a", callerSessions)
+	refused("notes/a")
+	fill("notes/b", appSessions-callerSessions)
+	refused("notes/c")
+	h.open(t, "other/a")
 }
 
 // Calls that are given up as they are made don't end the session of a page

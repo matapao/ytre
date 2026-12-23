@@ -8,8 +8,9 @@ import (
 	"testing"
 )
 
-// Both kinds of caller get the same app_api, and the room calls and events it
-// names are those of the client an app loads.
+// Both kinds of caller get the same app_api. The room calls and events it
+// names are those of the client an app loads, and it has every code and option
+// of a call to an operation.
 func TestAppAPI(t *testing.T) {
 	s := &shell{}
 	own, chat := s.appTools(nil)[0].tool, s.assistantTools("a")[0].tool
@@ -26,7 +27,7 @@ func TestAppAPI(t *testing.T) {
 	if !ok || !end {
 		t.Fatal("app_api doesn't describe rooms")
 	}
-	calls := regexp.MustCompile(`\brooms\.([a-z]+)\b(?:\(|\b)`).FindAllStringSubmatch(strings.ReplaceAll(section, "/rooms.js", ""), -1)
+	calls := regexp.MustCompile(`\brooms\.([a-zA-Z]+)\b(?:\(|\b)`).FindAllStringSubmatch(strings.ReplaceAll(section, "/rooms.js", ""), -1)
 	if len(calls) < 8 {
 		t.Fatalf("room calls: %v", calls)
 	}
@@ -35,14 +36,31 @@ func TestAppAPI(t *testing.T) {
 			t.Errorf("app_api names rooms.%s, which ui/rooms.ts doesn't have", c[1])
 		}
 	}
-	for _, event := range []string{"message", "members", "leader", "state", "closed", "refused", "connection"} {
+	for _, event := range []string{"message", "bytes", "members", "leader", "state", "closed", "refused", "connection"} {
 		if !strings.Contains(section, `"`+event+`"`) || !regexp.MustCompile(`(?m)^  `+event+`: `).MatchString(client) {
 			t.Errorf("the event %q isn't in both", event)
 		}
 	}
-	for _, name := range []string{"connect", "joinFromLocation"} {
-		if !regexp.MustCompile(`export (async )?function ` + name + `\(`).MatchString(client) {
-			t.Errorf("rooms.js has no %s", name)
+	for _, name := range []string{"connect", "joinFromLocation", "canSeal", "pageLink"} {
+		if !strings.Contains(section, name) || !regexp.MustCompile(`export (async )?function `+name+`\(`).MatchString(client) {
+			t.Errorf("%s isn't in both", name)
+		}
+	}
+
+	if b, err = os.ReadFile("../../ui/operations.ts"); err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok = strings.Cut(appAPI, "\nIts operations, between its pages")
+	section, _, end = strings.Cut(section, "\n\n")
+	_, codes, has := strings.Cut(string(b), " Codes: ")
+	codes, _, whole := strings.Cut(codes, ". */")
+	if !ok || !end || !has || !whole {
+		t.Fatal("app_api or ui/operations.ts doesn't describe the operations' codes")
+	}
+	words := regexp.MustCompile(`[a-z]+`).FindAllString(codes, -1)
+	for _, word := range append(words, "timeout", "signal", "input", "output", "write") {
+		if !regexp.MustCompile(`\b` + word + `\b`).MatchString(section) {
+			t.Errorf("app_api doesn't say what %q is in a call", word)
 		}
 	}
 }

@@ -13,6 +13,7 @@ A page joins by invite, ticket, code or link. With a sealed room, the link carri
 - Joining or resuming gives the whole room: its members, their states and who leads. A change in membership is sent as the whole list, so a page that missed one is right again after the next.
 - A reader that is 32 messages behind misses droppable ones. One that is 512 behind, or takes nothing for 10 seconds, is closed, and can resume within its grace.
 - A limit that passes closes a page with 1013, and the client connects again and takes the page's place back. It doesn't after 4001 (the same member connected elsewhere), 4002 (the room ended) or 1008 (a message that breaks the protocol).
+- A link joins one page, once, within 5 minutes, or up to 24 hours if the page that makes it asks.
 - A member who is away keeps the place for the room's grace: 90 seconds, or up to 24 hours if the page that opens the room asks. A leader who is away for 2.5 seconds hands the lead on.
 - Rooms, members and sockets have limits for each app and for all apps together, tickets for each room, and wrong codes for each socket and each app. A message is at most 128 KiB, a state 8 KiB, a room's meta 4 KiB and a frame of bytes 5 MiB, and traffic has limits too ([rooms.go](rooms.go)).
 - A request over a limit is answered with the code `limit`. Nothing answers a message or a state that is taken, so the client tells the page of one that isn't with the event `refused`, and doesn't send what is too large.
