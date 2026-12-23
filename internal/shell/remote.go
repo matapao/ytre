@@ -1330,7 +1330,9 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	deviceHeaders(w)
 	// Home frames the whole handoff, including any error during launch.
 	home := rm.homeOf(r.Host, via)
-	if home != "" {
+	if via.plain {
+		web.FramedBy(w.Header()) // no home, but its own pages, as anywhere
+	} else if home != "" {
 		web.FramedBy(w.Header(), home)
 	}
 	if r.URL.Path == web.Enter {

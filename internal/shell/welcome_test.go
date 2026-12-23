@@ -100,8 +100,12 @@ func TestWelcome(t *testing.T) {
 	if err != nil || res.Header.Get("Location") != steer {
 		t.Fatalf("the page asked for: %v %v", res, err)
 	}
-	if got := d.status(t, at, steer); got != http.StatusOK {
-		t.Fatalf("the page: %d", got)
+	res, err = d.get("GET", at, steer, "", nil)
+	if err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("the page: %v %v", res, err)
+	}
+	if got := res.Header.Get("Content-Security-Policy"); !strings.HasPrefix(got, "frame-ancestors 'self';") {
+		t.Fatalf("who frames the app's pages: %q", got)
 	}
 	devices := d.view().Devices
 	if len(devices) != 1 || !devices[0].Welcomed || !devices[0].Approved || devices[0].All || devices[0].Edit || len(devices[0].Apps) != 1 ||
