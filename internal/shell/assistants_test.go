@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/matapao/indre/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -392,6 +393,22 @@ func TestAssistantPermissions(t *testing.T) {
 	}
 	if text, _ := call(t, cs, "list_apps", nil); strings.Contains(text, "demo:") || !strings.Contains(text, "other:") {
 		t.Fatalf("after the change: %s", text)
+	}
+	access, change := r.s.appAccess("other"), map[string]any{"app": "other", "files": []map[string]any{{"path": "index.html", "text": "new"}}}
+	if !access.TryLock() { // as a backup that is brought back does, for minutes
+		t.Fatal("something works in the app")
+	}
+	done := time.AfterFunc(5*time.Second, access.Unlock) // for a chat that waits
+	for tool, args := range map[string]map[string]any{"read_app": {"app": "other"}, "deploy_app": change} {
+		if text, bad := call(t, cs, tool, args); !bad || !strings.Contains(text, "ry again") {
+			t.Errorf("%s while the app is replaced: %v %s", tool, bad, text)
+		}
+	}
+	if done.Stop() {
+		access.Unlock()
+	}
+	if text, bad := call(t, cs, "deploy_app", change); bad {
+		t.Errorf("a change after that: %s", text)
 	}
 	if res, _ := r.do("POST", path, `{"manage":["demo"],"version":2}`, nil); res.StatusCode != 409 {
 		t.Fatalf("over permissions the page didn't see: %d", res.StatusCode)

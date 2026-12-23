@@ -335,7 +335,11 @@ var errLeftToRemove = errors.New("an update took effect, and its old files are l
 func finishUpdate(data, id, state string) error {
 	err := checkDeletePaths(data, id)
 	if err == nil && state == committedAside {
-		err = setAside(data, id, appDir(data, id)+".previous")
+		apps, old := filepath.Split(appDir(data, id) + ".previous")
+		writable(apps, old)
+		if setAside(data, id, apps+old) != nil { // a file the person locked moves only with its folder
+			err = moveAside(data, id, apps, []string{old})
+		}
 	}
 	if err == nil {
 		_, err = removePrevious(data, id)

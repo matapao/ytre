@@ -300,9 +300,12 @@ func TestBackupHoldsNobodyUp(t *testing.T) {
 
 	t.Run("bringing one back", func(t *testing.T) {
 		copying, copied := make(chan struct{}), make(chan struct{})
-		var once sync.Once
-		st.now = func() time.Time { // as it backs up what the other replaces
-			once.Do(func() { close(copying); <-copied })
+		var asked atomic.Int32
+		st.now = func() time.Time {
+			if asked.Add(1) == 1 { // as it backs up what the other replaces
+				close(copying)
+				<-copied
+			}
 			return time.Now()
 		}
 		goOn := sync.OnceFunc(func() { close(copied) })
@@ -322,8 +325,26 @@ func TestBackupHoldsNobodyUp(t *testing.T) {
 				t.Errorf("a turn in the app meanwhile: %d %s", res.StatusCode, b)
 			}
 		}
-		if res, b := e.do("PUT", "/shell/apps/demo/lock", `{"locked":true}`, nil); res.StatusCode < 400 {
-			t.Errorf("a change to the app meanwhile: %d %s", res.StatusCode, b)
+		for _, change := range [][3]string{{"PUT", "/shell/apps/demo/lock", `{"locked":true}`}, {"POST", "/shell/folders/demo/notes?op=write&path=a.txt", "a note"}, {"DELETE", "/shell/folders/demo/notes", ""}} {
+			if res, b := e.do(change[0], change[1], change[2], nil); res.StatusCode != http.StatusLocked {
+				t.Errorf("a change to the app meanwhile: %s %s: %d %s", change[0], change[1], res.StatusCode, b)
+			}
+		}
+		opened := make(chan int, 1)
+		go func() {
+			res, _ := e.do("GET", "/apps/demo/", "", e.as("demo", nil))
+			opened <- res.StatusCode
+		}()
+		others(t)
+		select {
+		case code := <-opened:
+			t.Errorf("the app's page doesn't wait: %d", code)
+		default:
+			defer func() {
+				if code := <-opened; code != 200 {
+					t.Errorf("the app's page after that: %d", code)
+				}
+			}()
 		}
 		goOn()
 		if code := <-done; code != 200 {

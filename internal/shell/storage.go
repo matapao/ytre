@@ -332,16 +332,18 @@ func (st *storage) changed(id string) {
 	defer st.tmu.Unlock()
 	now := st.now()
 	t, waits := st.timers[id]
-	if waits {
-		t.Stop()
-	} else {
+	if waits && !t.Stop() {
+		return // it is due, waits for another backup, and reads the app after this change
+	}
+	if !waits {
 		t.since = now
 	}
 	st.keepAfterLocked(id, t.since, min(st.delay, t.since.Add(keepAgain).Sub(now)))
 }
 
 // keepAfterLocked keeps the app after wait, unless it changes before that. If
-// it can't be kept, the person is told, once, and it is tried again. tmu is held.
+// it can't be kept, the person is told, once, and it is tried again. That an app
+// was saved meanwhile isn't told. tmu is held.
 func (st *storage) keepAfterLocked(id string, since time.Time, wait time.Duration) {
 	t := keepTimer{since: since}
 	t.Timer = time.AfterFunc(wait, func() {
@@ -359,7 +361,7 @@ func (st *storage) keepAfterLocked(id string, since time.Time, wait time.Duratio
 		if err == nil {
 			return
 		}
-		if !told {
+		if !told && !errors.Is(err, errChanged) {
 			app, _ := st.s.installed(id)
 			name := cmp.Or(app.Name, id)
 			st.s.note(activity{Kind: "app", App: id, Text: fmt.Sprintf("Couldn't keep %s in its folder: %v", name, err), What: "notKept", With: []string{name, err.Error()}})
@@ -396,7 +398,11 @@ func (st *storage) keepLocked(id, folder string) error {
 	if folder == "" {
 		return nil
 	}
+	lineage, revision := st.lineage(id), head(st.s.data, id)
 	err := st.keepIn(id, folder, alone)
+	if err != nil && (st.lineage(id) != lineage || head(st.s.data, id) != revision) {
+		return errChanged // whatever it couldn't read, it was the app from before
+	}
 	if err != nil && folder != chosen {
 		return err // the one it is kept in is as it was
 	}
@@ -441,7 +447,7 @@ func (st *storage) keepIn(id, folder string, alone bool) error {
 	}
 	defer func() { _ = p.close() }()
 	if alone {
-		p.room = func(n uint64) error { return st.s.room(folder, n) }
+		p.room = func(n uint64) error { return st.s.room(folder, n, onePath) }
 	}
 	k := keptApp{Lineage: lineage, App: id, Name: app.Name, Version: app.Version, Revision: head(st.s.data, id),
 		At: st.now().UTC(), Owner: st.owner, Computer: st.computer, Files: map[string]string{}}

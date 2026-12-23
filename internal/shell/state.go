@@ -46,12 +46,17 @@ func documentETag(b []byte) string {
 	return `"` + hex.EncodeToString(sum[:16]) + `"`
 }
 
-func (s *appState) get(w http.ResponseWriter) {
-	s.mu.Lock()
-	b, rev, err := s.read()
-	s.mu.Unlock()
+func (s *shell) getState(w http.ResponseWriter, r *http.Request) {
+	st := s.state(r.PathValue("id"))
+	if st == nil {
+		http.NotFound(w, r)
+		return
+	}
+	st.mu.Lock()
+	b, rev, err := st.read()
+	st.mu.Unlock()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": withoutPath(err).Error()})
+		writeJSON(w, 500, map[string]any{"error": s.withoutPath(err).Error()})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -79,7 +84,7 @@ func (s *shell) putState(w http.ResponseWriter, r *http.Request) {
 	}
 	rev, status, err := st.write(b, r.Header.Get("If-Match"))
 	if err != nil {
-		writeJSON(w, status, map[string]any{"error": withoutPath(err).Error()})
+		writeJSON(w, status, map[string]any{"error": s.withoutPath(err).Error()})
 		return
 	}
 	w.Header().Set("ETag", rev)

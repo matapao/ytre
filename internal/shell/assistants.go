@@ -384,12 +384,15 @@ func (rm *remote) assistantServer(id string) *mcp.Server {
 				const denied = "This chat cannot manage that app."
 				if app != "" {
 					// Check before looking up the app or allocating a lock for
-					// an arbitrary ID. A replacement can revoke access while we wait.
+					// an arbitrary ID.
 					if !rm.canManage(id, app, false) {
 						return errorResult(denied)
 					}
+					// What waited would be saved over what a backup brought back.
 					access := rm.s.appAccess(app)
-					access.RLock()
+					if !access.TryRLock() {
+						return errorResult("The app is being replaced, or brought back from a backup. Try again in a few minutes.")
+					}
 					defer access.RUnlock()
 					if _, ok := rm.s.installed(app); !ok {
 						return errorResult(denied)
@@ -633,7 +636,7 @@ func (s *shell) deployTool(editor appEditor, who string, args map[string]any) *m
 	}
 	app, rev, err := save()
 	if err != nil {
-		return errorResult("%s", err.Error())
+		return errorResult("%s", s.withoutPath(err))
 	}
 	if rev == "" {
 		return textResult(fmt.Sprintf("%s (%s): nothing changed.", app.Name, app.ID))
@@ -707,14 +710,7 @@ func (s *shell) deployReviewed(editor appEditor, id string, made bool, files []d
 // the computer otherwise than it did.
 func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFile, remove []string, message string) (AppInfo, string, error) {
 	if editor.chat != "" {
-		var n uint64
-		if !made { // the app is copied to change it
-			n = versionSize(s.data, head(s.data, id))
-		}
-		for _, f := range files {
-			n += uint64(len(f.Text))
-		}
-		if err := s.room(s.data, n); err != nil {
+		if err := s.roomForChange(id, made, files); err != nil {
 			return AppInfo{}, "", err
 		}
 	}
@@ -923,7 +919,7 @@ func (s *shell) historyTool(args map[string]any) *mcp.CallToolResult {
 	}
 	list, err := revisions(s.data, app.ID, 50)
 	if err != nil {
-		return errorResult("%s", err.Error())
+		return errorResult("%s", s.withoutPath(err))
 	}
 	var out strings.Builder
 	for _, r := range list {
@@ -940,7 +936,7 @@ func (s *shell) changesTool(args map[string]any) *mcp.CallToolResult {
 	if path := str(args, "path"); path != "" {
 		f, err := fileAt(s.data, app.ID, str(args, "revision"), path)
 		if err != nil {
-			return errorResult("%s", err.Error())
+			return errorResult("%s", s.withoutPath(err))
 		}
 		switch {
 		case f.Binary:
@@ -953,7 +949,7 @@ func (s *shell) changesTool(args map[string]any) *mcp.CallToolResult {
 	}
 	files, err := changes(s.data, app.ID, str(args, "revision"), "", false)
 	if err != nil {
-		return errorResult("%s", err.Error())
+		return errorResult("%s", s.withoutPath(err))
 	}
 	var out strings.Builder
 	for _, f := range files {
@@ -974,8 +970,9 @@ func (s *shell) restoreTool(chatID, who string, args map[string]any) *mcp.CallTo
 	if metaOf(s.data, app.ID).Locked {
 		return errorResult("%s", errLocked.Error())
 	}
-	if err := s.room(s.data, versionSize(s.data, str(args, "revision"))); err != nil {
-		return errorResult("%s", err.Error())
+	n, files := versionSize(s.data, str(args, "revision"))
+	if err := s.room(s.data, n, files); err != nil {
+		return errorResult("%s", err)
 	}
 	s.turns.mu.Lock()
 	if s.turns.makingLocked(app.ID) {
@@ -997,7 +994,7 @@ func (s *shell) restoreTool(chatID, who string, args map[string]any) *mcp.CallTo
 	})
 	s.turns.mu.Unlock()
 	if err != nil {
-		return errorResult("%s", err.Error())
+		return errorResult("%s", s.withoutPath(err))
 	}
 	s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("%s took %s back to an earlier version", who, app.Name), What: "tookBack", With: []string{who, app.Name}})
 	s.storage.changed(app.ID)

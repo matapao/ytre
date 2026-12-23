@@ -279,15 +279,15 @@ var (
 	begunOwn = regexp.MustCompile(`^\.(log|reach-v1|rules|token|webapps-installation|[a-z0-9.-]+\.(creds|json|pem|revoked))-[0-9]+$`)
 )
 
-// withoutPath is err as an app's page is told it: what went wrong with a file, not
-// where the data folder is, which the log has.
-func withoutPath(err error) error {
-	var file *fs.PathError
-	if !errors.As(err, &file) {
+// withoutPath is err as an app's page or an AI chat is told it: what went wrong
+// with a file, not where the data folder is, which the log has.
+func (s *shell) withoutPath(err error) error {
+	told := strings.ReplaceAll(err.Error(), filepath.Clean(s.data)+string(filepath.Separator), "")
+	if told == err.Error() {
 		return err
 	}
-	slog.Warn("an app's page was refused", "err", err)
-	return file.Err
+	slog.Warn("a page or a chat was refused", "err", err)
+	return errors.New(told)
 }
 
 // clearUploads removes what earlier runs hadn't written whole in the folders of

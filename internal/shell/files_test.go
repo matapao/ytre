@@ -51,7 +51,8 @@ func TestFolderDepth(t *testing.T) {
 }
 
 // A page removes its folder whatever a tool made read-only in it. What it can't
-// do is told without the place of the data folder, which names the person.
+// do, and what an AI chat can't, is told without the place of the data folder,
+// which names the person.
 func TestPageIsNotToldWhere(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("a folder's permissions bind no one here")
@@ -71,18 +72,51 @@ func TestPageIsNotToldWhere(t *testing.T) {
 		t.Errorf("a folder with a read-only one in it: %d %s", res.StatusCode, b)
 	}
 	backupWrite(t, filepath.Join(notes, "a.txt"), "a")
-	mode("folders/demo", 0o500)
-	mode("state", 0)
-	t.Cleanup(func() { mode("folders/demo", 0o700); mode("state", 0o700) })
-	for _, ask := range []struct {
-		method, path string
-		status       int
-	}{{"DELETE", folder + "notes", 500}, {"POST", folder + "more?op=mkdir&path=a", 400}, {"GET", state, 500}, {"PUT", state, 500}} {
-		res, b := e.do(ask.method, ask.path, `{}`, e.as("demo", nil))
-		if res.StatusCode != ask.status || strings.TrimSpace(b) != `{"error":"permission denied"}` {
-			t.Errorf("%s %s: %d %s", ask.method, ask.path, res.StatusCode, b)
+	const conn = `{"app":"demo","id":"c","kind":"http","base_url":"https://api.example.test"}`
+	if res, b := e.do("POST", "/shell/connections", conn, e.as("demo", nil)); res.StatusCode != 200 {
+		t.Fatalf("a connection: %d %s", res.StatusCode, b)
+	}
+	if err := os.MkdirAll(filepath.Join(e.data, "offers"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	shut := func(name string, to os.FileMode) {
+		mode(name, to)
+		t.Cleanup(func() { mode(name, 0o700) })
+	}
+	told := func(what, text string) {
+		t.Helper()
+		if !strings.Contains(text, "permission denied") || strings.Contains(text, e.data) {
+			t.Errorf("%s: %s", what, text)
 		}
 	}
+	page := func(method, path, body string, status int) {
+		t.Helper()
+		res, b := e.do(method, path, body, e.as("demo", nil))
+		if res.StatusCode != status {
+			t.Errorf("%s %s: %d", method, path, res.StatusCode)
+		}
+		told(method+" "+path, b)
+	}
+	shut("folders/demo", 0o500)
+	shut("state", 0)
+	page("DELETE", folder+"notes", "", 500)
+	page("POST", folder+"more?op=mkdir&path=a", "", 400)
+	page("GET", state, "", 500)
+	page("PUT", state, "{}", 500)
+
+	shut("offers", 0o500) // where a change is put together
+	told("deploy_app", textOf(e.s.deployTool(appEditor{chat: "chat"}, "chat", map[string]any{"app": "demo", "files": []deployFile{{Path: "index.html", Text: "new"}}})))
+	shut("revisions/demo/log", 0)
+	version := strings.Repeat("0", 64)
+	told("app_history", textOf(e.s.historyTool(map[string]any{"app": "demo"})))
+	told("app_changes", textOf(e.s.changesTool(map[string]any{"app": "demo", "revision": version})))
+	told("app_changes of a file", textOf(e.s.changesTool(map[string]any{"app": "demo", "revision": version, "path": "index.html"})))
+	told("restore_version", textOf(e.s.restoreTool("chat", "chat", map[string]any{"app": "demo", "revision": version})))
+
+	shut(".", 0o500) // where what connections there are is kept
+	page("POST", "/shell/connections", conn, 400)
+	page("POST", "/shell/connections/demo/c/inputs", `{"inputs":{"a":"b"}}`, 400)
+	page("POST", "/shell/connections/demo/c/remove", "", 400)
 }
 
 // A package manager a turn ran leaves links in the app's folder. No address

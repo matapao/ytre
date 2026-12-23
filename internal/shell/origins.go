@@ -279,6 +279,21 @@ func (s *shell) replacing(id string) bool {
 	return false
 }
 
+// unlessReplaced is h, a change to what the app the path names has, refused
+// while something takes the app's place, as what h wrote would go with the old
+// one. The app's own page waits for that before it gets here (hosts).
+func (s *shell) unlessReplaced(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		access := s.appAccess(r.PathValue("app"))
+		if !access.TryRLock() {
+			writeJSON(w, http.StatusLocked, map[string]any{"error": errBusy.Error()})
+			return
+		}
+		defer access.RUnlock()
+		h(w, r)
+	}
+}
+
 // Under revMu, mark only a published change to the app's files. The two
 // homes can compare builds without reading history or exposing commit IDs.
 func (s *shell) published(id, revision string, err error) {

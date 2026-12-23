@@ -589,7 +589,8 @@ func (r *registry) grant(client, app string) string {
 	return c.Grants[app]
 }
 
-var errChanged = errors.New("the connection changed, reload its settings")
+// errChanged: what the request is about isn't as it was when it was asked for.
+var errChanged = errors.New("it changed meanwhile, reload and try again")
 
 func (c *connection) validID() bool {
 	return (c.App == yours || appID.MatchString(c.App)) && len(graph.Terms(c.ID)) > 0 && !strings.HasPrefix(c.ID, "manifest.") && !strings.ContainsAny(c.ID, "/\\")
@@ -872,7 +873,7 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 		}
 		v, err := r.Put(&c)
 		if err != nil {
-			writeJSON(w, 400, map[string]any{"error": err.Error()})
+			writeJSON(w, 400, map[string]any{"error": s.withoutPath(err).Error()})
 			return
 		}
 		writeJSON(w, 200, v)
@@ -916,25 +917,25 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 		}
 		if action == "signin" {
 			if req.Context().Value(deviceKey{}) != nil {
-				connectionReply(w, nil, errSignInHere)
+				s.connectionReply(w, nil, errSignInHere)
 				return
 			}
 			u, err := r.SignIn(req.Context(), req.PathValue("app"), req.PathValue("id"))
-			connectionReply(w, map[string]string{"url": u}, err)
+			s.connectionReply(w, map[string]string{"url": u}, err)
 			return
 		}
 		v, err := r.Change(req.PathValue("app"), req.PathValue("id"), action, values, meta)
-		connectionReply(w, v, err)
+		s.connectionReply(w, v, err)
 	})))
 }
 
 // App and Settings edits use the same statuses for stale and missing connections.
-func connectionReply(w http.ResponseWriter, v any, err error) {
+func (s *shell) connectionReply(w http.ResponseWriter, v any, err error) {
 	if err == nil {
 		writeJSON(w, 200, v)
 		return
 	}
-	writeJSON(w, connectionStatus(err, http.StatusBadRequest), map[string]any{"error": err.Error()})
+	writeJSON(w, connectionStatus(err, http.StatusBadRequest), map[string]any{"error": s.withoutPath(err).Error()})
 }
 
 func connectionStatus(err error, fallback int) int {

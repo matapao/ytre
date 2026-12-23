@@ -143,15 +143,15 @@ func readManifest(profile, version string) ([]entry, error) {
 	return entries, nil
 }
 
-// versionSize is how many bytes the version's files have together, 0 when it
-// can't be read.
-func versionSize(profile, version string) uint64 {
+// versionSize is how many bytes the version's files have together, and how many
+// files and folders they take at most. It is 0 when the version can't be read.
+func versionSize(profile, version string) (n, files uint64) {
 	entries, _ := readManifest(profile, version)
-	var n uint64
 	for _, e := range entries {
 		n += uint64(max(e.Size, 0))
+		files += 1 + uint64(strings.Count(e.Path, "/")) //nolint:gosec // G115: a count is no less than 0
 	}
-	return n
+	return n, files
 }
 
 // putAhead keeps the files of the app in dir as blobs before a version of them
