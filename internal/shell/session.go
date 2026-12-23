@@ -7,13 +7,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"github.com/matapao/ytre/internal/drivers"
 )
 
 // Hash the session, the driver that issued it and its full audience. An app
 // may resume only sessions the driver reported to that app, even after ytre
-// restarts.
+// restarts. The hash is also what the app calls the session: the driver's own
+// ID, which the file holds, would say which driver it is.
 func (ts *turns) sessionFile(spec turnSpec, id string) string {
 	keys := []string{spec.driver.Kind, spec.App, spec.Folder, spec.Make, id}
 	if ts.s.profile != "" {
@@ -31,16 +34,28 @@ func (ts *turns) sessionFile(spec turnSpec, id string) string {
 	return filepath.Join(ts.s.data, "sessions", hex.EncodeToString(h[:]))
 }
 
-// issuer is the kind of driver that issued the session spec goes on in, or
-// "" when none issued it to this audience.
-func (ts *turns) issuer(spec turnSpec) string {
+var sessionName = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// issuer is the kind of driver that issued the session spec goes on in, and
+// its own ID for it, or "" when none issued it to this audience.
+func (ts *turns) issuer(spec turnSpec) (kind, id string) {
+	const most = 512
+	if sessionName.MatchString(spec.Session) {
+		b, _ := readStored(filepath.Join(ts.s.data, "sessions", spec.Session), most)
+		spec.driver.Kind, id, _ = strings.Cut(string(b), " ")
+		if id == "" || filepath.Base(ts.sessionFile(spec, id)) != spec.Session {
+			return "", ""
+		}
+		return spec.driver.Kind, id
+	}
+	// An app can have the driver's own ID, from when it was told that. The file may then hold only "1".
 	for _, kind := range drivers.Kinds() {
 		spec.driver.Kind = kind
-		if b, err := readStored(ts.sessionFile(spec, spec.Session), 1); err == nil && string(b) == "1" {
-			return kind
+		if b, err := readStored(ts.sessionFile(spec, spec.Session), most); err == nil && (string(b) == "1" || string(b) == kind+" "+spec.Session) {
+			return kind, spec.Session
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // pick is the driver a turn of spec goes to: the first in the person's order
@@ -49,7 +64,7 @@ func (ts *turns) issuer(spec turnSpec) string {
 func (ts *turns) pick(spec turnSpec) (drivers.Driver, error) {
 	issuer := ""
 	if spec.Session != "" {
-		if issuer = ts.issuer(spec); issuer == "" {
+		if issuer, _ = ts.issuer(spec); issuer == "" {
 			return drivers.Driver{}, errors.New("this session is not available in this folder")
 		}
 	}
@@ -63,12 +78,14 @@ func (ts *turns) pick(spec turnSpec) (drivers.Driver, error) {
 	return d, err
 }
 
-func (ts *turns) rememberSession(spec turnSpec, id string) bool {
-	if id == "" {
-		return false
-	}
+// rememberSession keeps the session id as the driver of spec told it, and
+// gives what its audience calls it, or "".
+func (ts *turns) rememberSession(spec turnSpec, id string) string {
 	file := ts.sessionFile(spec, id)
-	return os.MkdirAll(filepath.Dir(file), 0700) == nil && writeStored(file, []byte("1")) == nil
+	if id == "" || os.MkdirAll(filepath.Dir(file), 0700) != nil || writeStored(file, []byte(spec.driver.Kind+" "+id)) != nil {
+		return ""
+	}
+	return filepath.Base(file)
 }
 
 // runsFolder keeps, in ytre's data, what turns keep only while they run:

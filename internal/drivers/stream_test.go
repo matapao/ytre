@@ -10,19 +10,23 @@ func TestPrivateRuntimeDiagnostics(t *testing.T) {
 	if out, err := runQuiet(t.Context(), probe.Program); out != "" || err == nil || strings.Contains(err.Error(), "fixture-") {
 		t.Fatal("failed probe exposed diagnostics")
 	}
-	for _, tc := range []struct{ kind, script string }{
-		{"codex", `echo fixture-stderr >&2; exit 1`},
+	for _, tc := range []struct{ kind, script, said string }{
+		{"codex", `echo fixture-stderr >&2; exit 1`, "fixture-stderr"},
+		{"claude-code", `head -c 9000 /dev/zero | tr '\0' x >&2; echo; echo ' fixture-stderr' >&2`, "x fixture-stderr"},
 		{"codex", `echo '{"type":"item.started","item":{"type":"command_execution","command":"fixture-command"}}'
-echo '{"type":"turn.failed","error":{"message":"fixture-error"}}'`},
-		{"codex", `echo '{"type":"error","message":"fixture-error"}'`},
-		{"claude-code", `echo '{"type":"result","is_error":true,"result":"fixture-error"}'`},
-		{"claude-code", `echo '{"type":"assistant","error":"bad","message":{"content":[{"type":"text","text":"fixture-error"}]}}'`},
+echo '{"type":"turn.failed","error":{"message":"fixture-error"}}'`, ""},
+		{"codex", `echo '{"type":"error","message":"fixture-error"}'`, ""},
+		{"claude-code", `echo '{"type":"result","is_error":true,"result":"fixture-error"}'`, ""},
+		{"claude-code", `echo '{"type":"assistant","error":"bad","message":{"content":[{"type":"text","text":"fixture-error"}]}}'`, ""},
 	} {
 		var activity string
 		h := Headless{Driver: fakeDriver(t, tc.kind, tc.script), Dir: t.TempDir(), Files: t.TempDir(), OnActivity: func(s string) { activity += s }}
 		r := h.Run(t.Context())
 		if r.OK || r.Err == "" || strings.Contains(activity+r.Text+r.Err, "fixture-") {
 			t.Fatalf("driver diagnostic escaped: %q, %+v", activity, r)
+		}
+		if !strings.HasSuffix(r.Said, tc.said) || tc.said == "" && r.Said != "" || len(r.Said) > 4096 {
+			t.Fatalf("for the person alone: %+v", r)
 		}
 	}
 }
@@ -48,6 +52,8 @@ func TestRuntimeCompletion(t *testing.T) {
 		{"interrupted", success + "\necho '{'", "invalid event"},
 		{"oversized", `while :; do printf '0123456789'; done`, "incomplete"},
 		{"failed", success + "\nexit 2", "exit status 2"},
+		{"too old", `echo "error: unknown option '--setting-sources'" >&2; exit 1`, "too old"},
+		{"too old too", `echo "error: unexpected argument '--skip-git-repo-check' found" >&2; exit 2`, "too old"},
 		{"conflict", success + "\n" + `echo '{"type":"turn.failed"}'`, "turn failed"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -563,8 +563,10 @@ func (r *registry) SignIn(ctx context.Context, app, id string) (string, error) {
 // to sign-in services finish, before the profile lock is released.
 func (r *registry) closeSignIns() {
 	r.mu.Lock()
-	for key := range r.signIns {
-		r.cancelSignIn(key)
+	for key, s := range r.signIns {
+		if !s.used {
+			r.cancelSignIn(key)
+		}
 	}
 	r.mu.Unlock()
 	done := make(chan struct{})
@@ -604,9 +606,15 @@ func (r *registry) signIn(ctx context.Context, app, id string, expected *int) (s
 	if err != nil {
 		return "", err
 	}
-	// One under way may have been given up. It ends here, and its port is free.
-	r.cancelSignIn(key)
-	ln, err := reach.Listen(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(a.RedirectPort)), 16, nil)
+	// One under way may have been given up. It ends here, and so does another
+	// connector's that waits at the same port: a service may take one alone.
+	at := net.JoinHostPort("127.0.0.1", strconv.Itoa(a.RedirectPort))
+	for other, s := range r.signIns {
+		if other == key || !s.used && s.ln.Addr().String() == at {
+			r.cancelSignIn(other)
+		}
+	}
+	ln, err := reach.Listen(ctx, at, 16, nil)
 	if err != nil {
 		return "", fmt.Errorf("the sign-in needs port %d on this computer, which another program has: %w", a.RedirectPort, err)
 	}
@@ -648,7 +656,7 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 	key := snap.client()
 	current := func() *connection {
 		c := r.conns[key]
-		if r.ctx.Err() != nil || r.signIns[key] != s || c == nil || c.Generation != snap.Generation || c.Revision != snap.Revision {
+		if r.signIns[key] != s || c == nil || c.Generation != snap.Generation || c.Revision != snap.Revision {
 			return nil
 		}
 		return c
@@ -661,17 +669,20 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 			return
 		}
 		r.mu.Lock()
-		if s.used || current() == nil {
+		if s.used || r.ctx.Err() != nil || current() == nil {
 			r.mu.Unlock()
 			http.Error(w, "The sign-in changed.", http.StatusConflict)
 			return
 		}
 		s.used = true
+		r.work.Add(1)
+		defer r.work.Done()
+		_ = s.ln.Close() // nothing more comes to it, and another sign-in may need its port
 		r.mu.Unlock()
 		why := "the sign-in was refused"
 		var tok *token
 		if code := q.Get("code"); code != "" {
-			// The code is good once: a tab closed too soon doesn't lose it.
+			// The code is good once: neither a tab closed too soon nor a shell that stops loses it.
 			if got, err := r.exchange(context.WithoutCancel(req.Context()), snap, s, code); err == nil {
 				tok = got
 				why = ""
@@ -682,7 +693,6 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 			why = "the connection changed"
 		} else {
 			delete(r.signIns, key)
-			_ = s.ln.Close()
 			if tok != nil {
 				next := *cur
 				next.Token, next.Apps, next.Generation, next.SignInError = tok, nil, randID(), ""

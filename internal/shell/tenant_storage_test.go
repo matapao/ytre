@@ -87,7 +87,7 @@ func TestLinkedAppData(t *testing.T) {
 	}
 	ts := e.s.turns
 	spec := turnSpec{App: "other", driver: drivers.Driver{Kind: "codex"}, Folder: "shared", Session: "fixture"}
-	if !ts.rememberSession(spec, spec.Session) {
+	if ts.rememberSession(spec, spec.Session) == "" {
 		t.Fatal("could not record session")
 	}
 	marker := ts.sessionFile(spec, spec.Session)
@@ -95,7 +95,7 @@ func TestLinkedAppData(t *testing.T) {
 	if err := os.Symlink(marker, ts.sessionFile(spec, spec.Session)); err != nil {
 		t.Fatal(err)
 	}
-	if ts.issuer(spec) != "" {
+	if kind, _ := ts.issuer(spec); kind != "" {
 		t.Error("accepted another app's linked session")
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -84,9 +85,13 @@ type Request struct {
 
 // Edited is what the person made of the arguments they were shown, with the
 // secrets they weren't shown where they left the mark for them.
-func (r *Request) Edited(args map[string]any) map[string]any {
-	out, _ := unhide(args, r.Arguments, r.args).(map[string]any)
-	return out
+func (r *Request) Edited(args map[string]any) (map[string]any, error) {
+	out, err := unhide(args, r.Arguments, r.args)
+	if err != nil {
+		return nil, err
+	}
+	m, _ := out.(map[string]any)
+	return m, nil
 }
 
 // InsideCall is a call that stays on the person's devices but waits for them:
@@ -145,7 +150,8 @@ func (o *Origin) Identity() resources.Identity {
 // A call chain travels with every request (as _meta for MCP, a header for
 // HTTP), so a call that comes back through a processor is recognised: a node
 // already in its own chain would loop, and a chain longer than MaxDepth is
-// refused. Each entry is "<server instance>/<node>".
+// refused. Each entry is "<server instance>/<node>". The person approves a
+// request without its chain, so what a caller sent of it goes on as passedOn.
 const (
 	ChainMeta   = "webapps/chain"
 	ChainHeader = "Webapps-Shell-Chain"
@@ -157,6 +163,25 @@ type chainCtx struct{}
 func chainFrom(ctx context.Context) []string {
 	c, _ := ctx.Value(chainCtx{}).([]string)
 	return c
+}
+
+// passedOn is what an entry of a call's chain is to the next service: a hash of
+// it, in the shape of an entry, so that it can hold none of a caller's words.
+func passedOn(entry string) string {
+	h := digest(entry)
+	return h[:8] + "/" + h[8:]
+}
+
+// Passed says whether chain, as it came in, has self in it: as self was sent,
+// or as the servers since then passed it on.
+func Passed(chain []string, self string) bool {
+	for range MaxDepth {
+		if slices.Contains(chain, self) {
+			return true
+		}
+		self = passedOn(self)
+	}
+	return false
 }
 
 var pathParam = regexp.MustCompile(`\{([^}]+)\}`)
@@ -356,7 +381,11 @@ func (r *Request) SendContext(parent context.Context) (*Outcome, error) {
 	if !r.Current() || digest([]any{r.Target, r.wire}) != r.Digest {
 		return nil, fmt.Errorf("grant or tool changed, request cancelled")
 	}
-	ctx, cancel := context.WithTimeout(context.WithValue(parent, chainCtx{}, r.Chain), r.timeout)
+	chain := slices.Clone(r.Chain)
+	for i := range len(chain) - 1 { // the last is this call's own
+		chain[i] = passedOn(chain[i])
+	}
+	ctx, cancel := context.WithTimeout(context.WithValue(parent, chainCtx{}, chain), r.timeout)
 	defer cancel()
 	stop := r.OnWithdrawal(cancel)
 	defer stop()
@@ -382,7 +411,7 @@ func (r *Request) Text() string {
 }
 
 // Found is the result of a discovery, read from what came back. It is
-// committed to the graph only when delivered.
+// committed to the graph only when delivered. out.LeftOut has what isn't in it.
 func (r *Request) Found(out *Outcome) ([]Discovered, error) {
 	found, err := r.conn.Tools(r.spec, out)
 	if err != nil {
@@ -391,9 +420,17 @@ func (r *Request) Found(out *Outcome) ([]Discovered, error) {
 	// Freeze disambiguated names, default schemas and complete calls before
 	// review. Commit must use these names or refuse a later collision.
 	r.graph.mu.RLock()
-	defer r.graph.mu.RUnlock()
 	next := r.graph.copyIndexes()
-	return next.prepare(r.node, found)
+	found, left, err := next.prepare(r.node, found)
+	r.graph.mu.RUnlock()
+	if err != nil {
+		return nil, err
+	}
+	out.LeftOut = append(out.LeftOut, left...)
+	if len(found) == 0 && len(out.LeftOut) > 0 {
+		return nil, fmt.Errorf("it has nothing that can be used here: %s", textutil.Clip(strings.Join(out.LeftOut, "; "), 2000))
+	}
+	return found, nil
 }
 
 // Commit installs the complete discovery only if the same parent is active.
@@ -405,7 +442,10 @@ func (g *Graph) Commit(n *Node, found []Discovered) error {
 		return fmt.Errorf("the graph is closed")
 	}
 	next := g.copyIndexes()
-	_, err := next.prepare(n, found)
+	_, left, err := next.prepare(n, found)
+	if err == nil && len(left) > 0 {
+		err = errors.New(left[0])
+	}
 	if err == nil {
 		g.publish(next)
 	}
@@ -417,34 +457,37 @@ func (g *Graph) Commit(n *Node, found []Discovered) error {
 	return err
 }
 
-func (g *Graph) prepare(n *Node, found []Discovered) ([]Discovered, error) {
+// prepare adds found to g, a copy of the graph, as what n reveals. left has
+// each that the graph can't have, with why.
+func (g *Graph) prepare(n *Node, found []Discovered) (prepared []Discovered, left []string, err error) {
 	if n == nil || n.Behind == nil || g.nodes[n.Name] != n || len(n.Behind.Discover) == 0 || g.revealed[n.Name] {
-		return nil, fmt.Errorf("discovery source changed")
+		return nil, nil, fmt.Errorf("discovery source changed")
 	}
-	prepared := make([]Discovered, 0, len(found))
+	prepared = make([]Discovered, 0, len(found))
 	for _, d := range found {
-		name := Canon(d.Name)
-		if name == "" || d.Node == nil || d.Node.Behind == nil {
-			return nil, fmt.Errorf("invalid discovered tool")
+		if d.Node == nil || d.Node.Behind == nil {
+			return nil, nil, fmt.Errorf("invalid discovered tool")
 		}
-		if d.Node.Name == "" && (g.lookup(name) != nil || reservedTool(name)) {
+		name := d.Name
+		if d.Node.Name == "" && (g.lookup(name) != nil || reservedTool(Canon(name))) {
 			name += "_" + n.Name
 		}
 		child, err := cloneNode(d.Node)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		child.Behind.Client = n.Behind.Client
 		if err := g.add(name, child, n.Name); err != nil {
-			return nil, err
+			left = append(left, textutil.Clip(err.Error(), 300))
+			continue
 		}
 		if err := g.addEdge(n.Name, child.Name); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		prepared = append(prepared, Discovered{Name: child.Name, Node: child})
 	}
 	g.revealed[n.Name] = true
-	return prepared, nil
+	return prepared, left, nil
 }
 
 // Children are the nodes n reveals.

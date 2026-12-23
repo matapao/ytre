@@ -136,8 +136,8 @@ turn on.
 | --- | --- |
 | Source you added | Assistant and Creator read the address and those under it without asking, as many times as they need. Each read is logged. A question sent to it waits for approval, which you can give for good. |
 | Any other address, for Assistant and Creator | Your agent runtime’s own web access and permissions apply. |
-| Connector you share with an app | The outbox holds each request for approval. The inbox checks the reply and holds it when review is needed. |
-| Connector of the app’s own | The app can send without asking. The same rules and checks of replies apply. |
+| Connector you share with an app | The outbox holds each request for approval, and the inbox each reply. |
+| Connector of the app’s own | The app can send without asking. The inbox checks the reply and holds it when review is needed. |
 | Page network access | Review the method and host before saving or installing. Calls to an approved URL bypass the outbox. |
 | External chat over MCP | Choose which apps the chat can edit. Permission to create apps is separate. The editing tools expose code and history. Changed code runs with the app’s existing access. |
 

@@ -103,6 +103,85 @@ esac
 	}
 }
 
+// The name of a session tells nothing of its driver, and goes on in it from the
+// app and the folder it was given to alone. The driver's own ID, as an app kept
+// it from before, still does.
+func TestSessionNamesNoDriver(t *testing.T) {
+	e := newShell(t)
+	out := fakeDriver(t, e)
+	turn := func(session string) string {
+		t.Helper()
+		for _, name := range []string{"args", "ready"} {
+			_ = os.Remove(filepath.Join(out, name))
+		}
+		ch := e.startTurn(`{"app":"demo","prompt":"Test","folder":"work","session":"` + session + `"}`)
+		told, _ := next(t, ch, "session").data["session"].(string)
+		waitFile(t, filepath.Join(out, "ready"))
+		if resumed := strings.Contains(waitFile(t, filepath.Join(out, "args")), "--resume\nsess-1\n"); resumed != (session != "") {
+			t.Errorf("from %q, resumed: %v", session, resumed)
+		}
+		if err := os.WriteFile(filepath.Join(out, "go"), []byte("Done\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if done := next(t, ch, "done").data; done["ok"] != true || done["session"] != told {
+			t.Errorf("%v, not in %q", done, told)
+		}
+		return told
+	}
+	name := turn("")
+	if !sessionName.MatchString(name) {
+		t.Fatalf("the session is %q", name)
+	}
+	if again := turn(name); again != name {
+		t.Errorf("went on in %q as %q", name, again)
+	}
+	for _, body := range []string{
+		`{"app":"demo","prompt":"Test","folder":"other","session":"` + name + `"}`,
+		`{"app":"shell","prompt":"Test","folder":"work","session":"` + name + `"}`,
+		`{"app":"demo","prompt":"Test","folder":"work","session":"` + strings.Repeat("0", 64) + `"}`,
+	} {
+		if res, _ := e.do("POST", "/shell/turns", body, nil); res.StatusCode != 400 {
+			t.Errorf("%s: %d", body, res.StatusCode)
+		}
+	}
+	// As a profile from before has it.
+	if err := os.WriteFile(filepath.Join(e.data, "sessions", name), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if again := turn("sess-1"); again != name {
+		t.Errorf("went on in the driver's own as %q", again)
+	}
+	turn("sess-1")
+}
+
+// What a driver's program says of itself as it fails is for the person, in a
+// turn of their own. An app hears what failed, and Activity says no more.
+func TestWhatAFailedProgramSaid(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake is a shell script")
+	}
+	const script = `#!/bin/sh
+echo "error: unknown option '--fixture'" >&2
+echo "Authorization: Bearer fixture-secret" >&2
+exit 1
+`
+	program := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // an executable test fixture
+		t.Fatal(err)
+	}
+	e := newShell(t)
+	e.drive(drivers.Driver{Kind: "claude-code", Program: program})
+	for _, spec := range []string{`{"app":"shell","prompt":"Test","folder":"chat"}`, `{"app":"shell","prompt":"Test","make":"demo"}`, `{"app":"demo","prompt":"Test"}`} {
+		why, _ := next(t, e.startTurn(spec), "done").data["error"].(string)
+		if !strings.Contains(why, "too old") || strings.Contains(why, "fixture-secret") || strings.Contains(why, "--fixture") != strings.Contains(spec, `"shell"`) {
+			t.Errorf("%s: %q", spec, why)
+		}
+	}
+	if _, b := e.do("GET", "/shell/activity", "", nil); strings.Contains(b, "fixture") || !strings.Contains(b, "too old") {
+		t.Errorf("in Activity: %s", b)
+	}
+}
+
 // A turn writes nothing outside ytre's data folder (§10): its scratch folder,
 // its sources' answers and the driver's own files of each run are in the
 // data folder's runs, and gone when it ends.

@@ -105,7 +105,11 @@ func (s *Server) editOutbox(cur BoxItem, args map[string]any) (*graph.Request, e
 	if cur.Box != "outbox" || cur.Status != "pending" || old.Discover || !old.Current() {
 		return nil, errors.New("the original call is no longer pending or cannot be edited")
 	}
-	r, err := s.g.Plan(s.g.Node(cur.Node), old.Edited(args))
+	args, err := old.Edited(args)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.g.Plan(s.g.Node(cur.Node), args)
 	if err != nil {
 		return nil, err
 	}
@@ -355,8 +359,9 @@ func (s *Server) heldResult(h Held) *mcp.CallToolResult {
 // that is too deep.
 func (s *Server) enter(req *mcp.CallToolRequest, n *graph.Node, r *graph.Request) *mcp.CallToolResult {
 	self := s.instance + "/" + n.Name
-	r.Chain = append(chainOf(req), self)
-	if slices.Contains(r.Chain[:len(r.Chain)-1], self) {
+	before := chainOf(req)
+	r.Chain = append(slices.Clone(before), self)
+	if graph.Passed(before, self) {
 		return ErrorResult("%s: refused; this call came back through its own chain and would loop.", n.Name)
 	}
 	if len(r.Chain) > graph.MaxDepth {
@@ -368,8 +373,7 @@ func (s *Server) enter(req *mcp.CallToolRequest, n *graph.Node, r *graph.Request
 // link is one step of a chain as enter writes it: a server's run and a tool.
 var link = regexp.MustCompile(`^[0-9a-f]{8}/[a-z0-9_]{1,56}$`)
 
-// chainOf reads the chain an incoming call is part of. The chain goes on to
-// the service, where the person doesn't see it, so nothing but links is read.
+// chainOf reads the chain an incoming call is part of: nothing but links.
 func chainOf(req *mcp.CallToolRequest) []string {
 	var out []string
 	raw, _ := req.Params.Meta[graph.ChainMeta].([]any)

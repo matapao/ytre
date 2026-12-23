@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/matapao/ytre/internal/jsonutil"
@@ -136,7 +137,9 @@ func copyValue(v any, text func(string) string) any {
 
 // unhide is what a person made of shown, which they were given in place of
 // args, with the secrets they weren't shown where they left the mark for them.
-func unhide(edited, shown, args any) any {
+// An item of a list has no name to go by, so it gets its secrets only as it was
+// shown and in its place.
+func unhide(edited, shown, args any) (any, error) {
 	switch x := edited.(type) {
 	case map[string]any:
 		was, _ := shown.(map[string]any)
@@ -145,24 +148,48 @@ func unhide(edited, shown, args any) any {
 		for k, elem := range x {
 			if secret, given := real[k]; given && elem == hidden && was[k] == hidden {
 				out[k] = secret
-			} else {
-				out[k] = unhide(elem, was[k], real[k])
+				continue
+			}
+			var err error
+			if out[k], err = unhide(elem, was[k], real[k]); err != nil {
+				return nil, err
 			}
 		}
-		return out
+		return out, nil
 	case []any:
 		was, _ := shown.([]any)
 		real, _ := args.([]any)
+		if digest(was) == digest(real) {
+			return edited, nil // nothing was hidden
+		}
 		out := make([]any, len(x))
 		for i, elem := range x {
-			if i < min(len(was), len(real)) {
-				elem = unhide(elem, was[i], real[i])
+			switch {
+			case len(x) == len(was) && digest(elem) == digest(was[i]):
+				elem = real[i]
+			case marked(elem):
+				return nil, errors.New("an item with a hidden value changed in its list: leave the list as it was, or write the value")
 			}
 			out[i] = elem
 		}
-		return out
+		return out, nil
 	}
-	return edited
+	return edited, nil
+}
+
+// marked says whether the mark of a hidden value is somewhere in v.
+func marked(v any) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		for _, elem := range x {
+			if marked(elem) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(x, marked)
+	}
+	return v == hidden
 }
 
 func digest(v any) string {

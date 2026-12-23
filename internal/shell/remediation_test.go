@@ -396,12 +396,13 @@ func TestTurnAdmissionAndReplay(t *testing.T) {
 	e.present("codex", "claude-code")
 	ts := e.s.turns
 	spec := turnSpec{App: "demo", driver: drivers.Driver{Kind: "claude-code"}, Folder: "chat", Prompt: "test", Session: "local"}
-	if !ts.rememberSession(spec, spec.Session) || ts.issuer(spec) != "claude-code" {
+	name := ts.rememberSession(spec, spec.Session)
+	if kind, id := ts.issuer(spec); name == "" || kind != "claude-code" || id != spec.Session {
 		t.Fatal("session was not recorded")
 	}
 	for _, other := range []turnSpec{{App: "other", Folder: spec.Folder}, {App: spec.App, Folder: "other"}} {
 		other.Session = spec.Session
-		if ts.issuer(other) != "" {
+		if kind, _ := ts.issuer(other); kind != "" {
 			t.Fatal("session changed audience")
 		}
 	}

@@ -108,7 +108,12 @@ func pkceOK(verifier, challenge string) bool {
 
 func (e *shellEnv) connect(t *testing.T, auth map[string]any, base string) {
 	t.Helper()
-	conn := map[string]any{"app": "demo", "id": "acct", "kind": "http", "base_url": base, "enabled": true, "auth": auth,
+	e.connectAs(t, "acct", auth, base)
+}
+
+func (e *shellEnv) connectAs(t *testing.T, id string, auth map[string]any, base string) {
+	t.Helper()
+	conn := map[string]any{"app": "demo", "id": id, "kind": "http", "base_url": base, "enabled": true, "auth": auth,
 		"nodes": map[string]any{"me": map[string]any{"description": "Who am I.", "annotations": map[string]any{"readOnlyHint": true},
 			"behind": map[string]any{"call": map[string]any{"method": "GET", "path": "/api/me"}}}}}
 	b, _ := json.Marshal(conn)
@@ -267,15 +272,7 @@ func TestSignInWithoutTheBrowser(t *testing.T) {
 // next one, also at a service that sends them back to one port alone.
 func TestSignInAfterOneGivenUp(t *testing.T) {
 	e, p := newShell(t), newProvider(t)
-	free, err := reach.Listen(t.Context(), "127.0.0.1:0", 1, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, taken, _ := net.SplitHostPort(free.Addr().String())
-	port, _ := strconv.Atoi(taken)
-	if err := free.Close(); err != nil {
-		t.Fatal(err)
-	}
+	port := freePort(t)
 	e.connect(t, map[string]any{"authorizationUrl": p.URL + "/authorize", "tokenUrl": p.URL + "/token", "clientId": "public", "redirectPort": port}, p.URL)
 	begin := func() (page, state string) {
 		t.Helper()
@@ -314,6 +311,68 @@ func TestSignInAfterOneGivenUp(t *testing.T) {
 	next, _ := begin()
 	if status := visit(next); status != 200 || !e.view(t).SignedIn {
 		t.Errorf("the next answered %d and signed nobody in", status)
+	}
+}
+
+// freePort is a port nothing listens on.
+func freePort(t *testing.T) int {
+	t.Helper()
+	free, err := reach.Listen(t.Context(), "127.0.0.1:0", 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, taken, _ := net.SplitHostPort(free.Addr().String())
+	port, _ := strconv.Atoi(taken)
+	if err := free.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+// Two services can send people back to the same port. A sign-in given up there
+// makes way for the other's, and one whose code has come is finished.
+func TestSignInsOnOnePort(t *testing.T) {
+	e, p := newShell(t), newProvider(t)
+	r := e.s.registry
+	auth := map[string]any{"authorizationUrl": p.URL + "/authorize", "tokenUrl": p.URL + "/token", "clientId": "public", "redirectPort": freePort(t)}
+	e.connect(t, auth, p.URL)
+	e.connectAs(t, "other", auth, p.URL)
+	is := func(id string) (signingIn, signedIn bool) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.signIns["demo."+id] != nil, r.conns["demo."+id].signedIn()
+	}
+	if _, err := r.SignIn(t.Context(), "demo", "acct"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := r.SignIn(t.Context(), "demo", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if under, _ := is("acct"); under {
+		t.Error("the one given up is still under way")
+	}
+	p.mu.Lock()
+	p.meanwhile = func() {
+		if _, err := r.SignIn(t.Context(), "demo", "acct"); err != nil {
+			t.Error(err)
+		}
+	}
+	p.mu.Unlock()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, page, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if _, in := is("other"); !in {
+		t.Error("one whose code had come wasn't finished")
+	}
+	if under, _ := is("acct"); !under {
+		t.Error("the next isn't under way")
 	}
 }
 
@@ -636,6 +695,47 @@ func TestShutdownFinishesRefresh(t *testing.T) {
 	r.mu.Unlock()
 	if _, _, err := r.authHeaders(t.Context(), "demo.acct", gen); err == nil || s.requests() != 1 {
 		t.Errorf("after closing: %v, %d token requests", err, s.requests())
+	}
+}
+
+// A shell that closes as a sign-in's code is exchanged keeps the token that
+// comes of it: the code is good once.
+func TestShutdownFinishesSignIn(t *testing.T) {
+	e, p := newShell(t), newProvider(t)
+	e.connect(t, map[string]any{"authorizationUrl": p.URL + "/authorize", "tokenUrl": p.URL + "/token", "clientId": "public"}, p.URL)
+	r := e.s.registry
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	r.mu.Lock()
+	r.ctx = ctx
+	r.mu.Unlock()
+	closed := make(chan struct{})
+	p.mu.Lock()
+	p.meanwhile = func() {
+		stop()
+		go func() { defer close(closed); r.closeSignIns() }()
+	}
+	p.mu.Unlock()
+	page, err := r.SignIn(t.Context(), "demo", "acct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, page, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := http.DefaultClient.Do(req); err != nil {
+		t.Error("the tab was cut off:", err)
+	} else {
+		_ = res.Body.Close()
+	}
+	<-closed
+	kept, _, err := readRegistry(r.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok := kept.conns["demo.acct"].Token; tok == nil || tok.Access != "tok-1" {
+		t.Fatalf("the sign-in isn't on the disk: %v", e.view(t).SignInError)
 	}
 }
 

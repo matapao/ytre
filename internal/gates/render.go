@@ -252,8 +252,8 @@ func (s *Server) deliverFor(r *mcp.CallToolResult, scope pageScope) *mcp.CallToo
 	return &out
 }
 
-// WithoutBytes is r as the person and an app's page are shown it: an image, a
-// sound or a file says what it is, and its bytes are left out.
+// WithoutBytes is r as an app's page is shown it: an image, a sound or a file
+// says what it is, without its bytes. The person's card has more (readable).
 func WithoutBytes(r *mcp.CallToolResult) *mcp.CallToolResult {
 	out, _ := withoutBytes(r)
 	return out
