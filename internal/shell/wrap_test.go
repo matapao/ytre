@@ -236,13 +236,18 @@ func TestWrappedKeysByApproval(t *testing.T) {
 	}
 	rm.mu.Lock()
 	second.All, second.Apps = false, []string{"other"}
+	first.Serve, first.Keep = []string{"demo"}, []string{"demo"}
 	rm.mu.Unlock()
 	if rm.wrappedDevice("demo", otherApp) != nil || rm.wrappedDevice("demo", app) == nil {
 		t.Fatal("a change counted for the wrong device")
 	}
+	read := rm.wrappedDevice("demo", app)
 	checkHubOperation(t, rm.forgetApp("demo"))
 	if rm.wrappedDevice("demo", app) != nil {
 		t.Fatal("an app that went is still open")
+	}
+	if !read.serves("demo") || !read.keeps("demo") {
+		t.Fatal("the device a request read changed under it")
 	}
 
 	// The person approved this one as they made its code, so its page gives no name.

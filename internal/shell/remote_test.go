@@ -1485,6 +1485,11 @@ func TestRemoteForgetInstallation(t *testing.T) {
 	if rm.codeLive(code.code) || len(rm.entryTokens) != 0 {
 		t.Fatal("old pairing or app pass still live")
 	}
+	// A request under way has the device as it was, with the app among its own.
+	was := &Device{ID: "selected", Revision: 1, Apps: []string{"demo", "other"}}
+	if apps, ok := rm.seatList(was, "", deviceRoute{}, false); !ok || slices.ContainsFunc(apps, func(a seatApp) bool { return a.ID == "demo" }) {
+		t.Fatal("a device's list has the app that took its own's place")
+	}
 	fresh, err := openRemote(e.s)
 	if err != nil {
 		t.Fatal(err)

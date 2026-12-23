@@ -169,6 +169,14 @@ func (d *Device) reaches(app string) bool {
 // serves says whether the device's pages may serve app's operations.
 func (d *Device) serves(app string) bool { return d.reaches(app) && slices.Contains(d.Serve, app) }
 
+// snapshot is the device as it is now, to read once remote.mu is let go:
+// without its secrets, and with lists of its own, which are changed in place.
+func (d *Device) snapshot() *Device {
+	cp := *d
+	cp.Keys, cp.Apps, cp.Serve, cp.Keep = nil, slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
+	return &cp
+}
+
 // remoteState is what the person and the devices change: state.json.
 type remoteState struct {
 	Channel string `json:"channel,omitempty"`
@@ -1421,9 +1429,7 @@ func (rm *remote) deviceOf(r *http.Request, key string, via deviceRoute) *Device
 	if want := d.Keys[key]; want == "" || subtle.ConstantTimeCompare([]byte(hash), []byte(want)) != 1 {
 		return nil
 	}
-	cp := *d
-	cp.Keys, cp.Apps, cp.Serve, cp.Keep = nil, slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
-	return &cp
+	return d.snapshot()
 }
 
 func (rm *remote) saw(d *Device) {
@@ -1658,10 +1664,9 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 		if gone(d) {
 			continue
 		}
-		cp := *d
-		cp.Keys, cp.Live = nil, on[d.ID]
-		cp.Apps, cp.Serve, cp.Keep = slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
-		devices = append(devices, &cp)
+		cp := d.snapshot()
+		cp.Live = on[d.ID]
+		devices = append(devices, cp)
 	}
 	sort.Slice(devices, func(i, j int) bool { return devices[i].Added.Before(devices[j].Added) })
 	v := map[string]any{"joined": rm.joined, "on": rm.joined && !rm.off, "canJoin": !rm.joined && s.enroll != nil, "connected": rm.atHubLocked(), "direct": rm.direct, "directTLS": rm.directTLS,

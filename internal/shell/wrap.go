@@ -147,9 +147,7 @@ func (rm *remote) wrappedDevice(key string, via deviceRoute) *Device {
 			return nil
 		}
 	}
-	cp := *d
-	cp.Keys, cp.Apps = nil, slices.Clone(d.Apps)
-	return &cp
+	return d.snapshot()
 }
 
 func (rm *remote) serveWrapped(w http.ResponseWriter, r *http.Request, name string) {

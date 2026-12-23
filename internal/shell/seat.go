@@ -205,9 +205,11 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (
 	revMu.RLock()
 	rm.mu.Lock()
 	current := rm.devices[d.ID]
-	valid := current != nil && current.Revision == d.Revision
+	if ok = current != nil && current.Revision == d.Revision; ok {
+		d = current.snapshot() // without an app replaced since the request read it
+	}
 	rm.mu.Unlock()
-	if !valid {
+	if !ok {
 		revMu.RUnlock()
 		return nil, false
 	}
