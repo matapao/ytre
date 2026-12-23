@@ -34,10 +34,9 @@ func welcoming(t *testing.T, on bool) (d *directEnv, at string) {
 	pool := x509.NewCertPool()
 	pool.AddCert(root)
 	d.device.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}}
-	if on {
-		d.welcome(t, true)
-	}
+	d.welcome(t, true)
 	at, _ = d.reach(t)
+	d.welcome(t, on)
 	return d, at
 }
 
@@ -101,8 +100,12 @@ func TestWelcome(t *testing.T) {
 	if err != nil || res.Header.Get("Location") != steer {
 		t.Fatalf("the page asked for: %v %v", res, err)
 	}
-	if got := d.status(t, at, steer); got != http.StatusOK {
-		t.Fatalf("the page: %d", got)
+	res, err = d.get("GET", at, steer, "", nil)
+	if err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("the page: %v %v", res, err)
+	}
+	if got := res.Header.Get("Content-Security-Policy"); !strings.HasPrefix(got, "frame-ancestors 'self';") {
+		t.Fatalf("who frames the app's pages: %q", got)
 	}
 	devices := d.view().Devices
 	if len(devices) != 1 || !devices[0].Welcomed || !devices[0].Approved || devices[0].All || devices[0].Edit || len(devices[0].Apps) != 1 ||
@@ -117,6 +120,11 @@ func TestWelcome(t *testing.T) {
 	change, _ := json.Marshal(map[string]any{"all": true, "revision": devices[0].Revision})
 	if res, _ := d.do("PUT", "/shell/remote/devices/"+devices[0].ID, string(change), nil); res.StatusCode != http.StatusConflict {
 		t.Fatalf("given every app: %d", res.StatusCode)
+	}
+	// Its pass is good at its own door alone, and nobody else has one there.
+	secure := "https://127.0.0.1:" + strconv.Itoa(d.s.remote.listenerFor("demo"))
+	if got := d.status(t, secure, steer); at == secure || !strings.HasPrefix(at, "http://") || got != http.StatusSeeOther {
+		t.Fatalf("at the app's own address: %d", got)
 	}
 	// Off: no more, the ones let in stay; on again: the old invitation is void.
 	old := d.invite(t)
@@ -146,10 +154,16 @@ func TestWelcome(t *testing.T) {
 
 func TestWelcomeRefused(t *testing.T) {
 	d, at := welcoming(t, false)
-	if d.invite(t) != "" || d.scan(t, at, "", nil) || d.scan(t, at, invitation("", time.Now(), 0), nil) {
+	if d.invite(t) != "" {
 		t.Fatal("an app lets devices in by itself")
 	}
+	if _, err := d.get("GET", at, steer, "", nil); err == nil {
+		t.Fatal("the plain door is open with nobody to let in")
+	}
 	d.welcome(t, true)
+	if d.invite(t) == "" || d.scan(t, at, "", nil) || d.scan(t, at, invitation("", time.Now(), 0), nil) {
+		t.Fatal("let in with no invitation")
+	}
 	good := d.invite(t)
 	for name, header := range map[string]map[string]string{
 		"fetched": {"Sec-Fetch-Mode": "no-cors"}, "with a token": {"Authorization": "Bearer x"},
@@ -180,14 +194,26 @@ func TestWelcomeRefused(t *testing.T) {
 	}
 }
 
-// A device paired and given the app gets its pass from home as ever.
+// A device paired and given the app has its pass at the app's own address, and
+// is as any other at the plain door: what is sent there lets nobody in as it.
 func TestWelcomePaired(t *testing.T) {
 	d := newDirect(t)
 	d.pairDirect(`{"apps":["demo"]}`)
 	d.welcome(t, true)
 	at, _ := d.reach(t)
-	if d.scan(t, at, d.invite(t), nil) || len(d.view().Devices) != 1 {
-		t.Fatal("a paired device was let in as another")
+	paired := d.view().Devices[0].ID
+	rm := d.s.remote
+	rm.mu.Lock()
+	rm.entryTokens["pass"] = entryToken{device: paired, app: "demo", until: time.Now().Add(time.Minute)}
+	rm.mu.Unlock()
+	if got := d.status(t, at, web.Enter+"?pass=pass"); got != http.StatusForbidden {
+		t.Fatalf("a paired device's pass at the plain door: %d", got)
+	}
+	if got := d.status(t, at, steer); got != http.StatusUnauthorized {
+		t.Fatalf("a paired device at the plain door: %d", got)
+	}
+	if !d.scan(t, at, d.invite(t), nil) || len(d.view().Devices) != 2 {
+		t.Fatal("not let in as any other")
 	}
 }
 

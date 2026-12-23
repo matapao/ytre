@@ -588,8 +588,8 @@ function decide(d, report) {
     return confirmation("remoteCodeLabel", deviceLabel(d), { device: d.id + ":" + d.revision }, (code) => void act(path + "/approve", "POST", { code, revision: d.revision }, report), decline);
 }
 /** The same access is shown at pairing, quick approval and in Settings. */
-function scopeSummary(d, ways, code) {
-    const directTLS = code ? !!code.directCert : last.directTLS;
+function scopeSummary(d, ways, code, plain = false) {
+    const directTLS = code ? !!code.directCert : last.directTLS && !plain;
     const routes = ways.map((way) => way === "direct"
         ? w(directTLS ? "deviceDirectTLS" : "deviceDirect")
         : w(code?.root || last.sealedRelay ? "deviceRelaySealed" : "deviceRelay"));
@@ -603,7 +603,7 @@ function scopeSummary(d, ways, code) {
         ...(keeps ? [w("deviceKeeps", keeps)] : []), ...(serves ? [w("deviceServes", serves)] : [])].join(" · ");
 }
 function deviceSummary(d) {
-    const summary = scopeSummary(d, [d.direct ? "direct" : "relay"]);
+    const summary = scopeSummary(d, [d.direct ? "direct" : "relay"], undefined, d.plain);
     return d.welcomed ? summary + " · " + w("welcomed") : summary;
 }
 function deviceLabel(d) {
