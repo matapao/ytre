@@ -557,7 +557,7 @@ func TestManagingDevice(t *testing.T) {
 	for _, no := range []string{
 		"POST /shell/turns", "GET /shell/turns", "PUT /shell/parts", "GET /shell/runtimes", "POST /shell/connectors", "GET /shell/connectors",
 		"POST /shell/connectors/o/i/on", "POST /shell/apps/new", "GET /shell/apps/demo/source", "POST /shell/launch", "POST /rules", "GET /mcp",
-		"PUT /shell/remote/direct", "PUT /shell/apps/demo/state", "POST /shell/browser", "POST /shell/work",
+		"PUT /shell/remote/direct", "PUT /shell/apps/demo/state", "PUT /shell/apps/demo/storage", "POST /shell/browser", "POST /shell/work",
 	} {
 		if method, p, _ := strings.Cut(no, " "); managed(method, p) {
 			t.Errorf("%s is given", no)

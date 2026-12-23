@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"maps"
 	"net/http"
@@ -105,7 +106,11 @@ func (r *remoteEnv) answer(request, code string, fromPage bool) (*browsed, strin
 
 func (r *remoteEnv) answerIn(ctx context.Context, request, code string, fromPage bool) (*browsed, string) {
 	r.t.Helper()
-	form := url.Values{"request": {request}, "code": {code}, "action": {"allow"}}
+	return r.post(ctx, url.Values{"request": {request}, "code": {code}, "action": {"allow"}}, fromPage)
+}
+
+func (r *remoteEnv) post(ctx context.Context, form url.Values, fromPage bool) (*browsed, string) {
+	r.t.Helper()
 	req, _ := http.NewRequestWithContext(ctx, "POST", issuerURL+authorizePath, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if fromPage {
@@ -454,6 +459,71 @@ func TestOAuthLoopbackMismatch(t *testing.T) {
 	}
 }
 
+// Anyone may name a client with an address of their own, so the browser goes
+// to one only with the person's code: not for a fault, not when they decline,
+// and not when too many wait (RFC 9700 4.11.2).
+func TestOAuthOnlyTheCodeLeadsOn(t *testing.T) {
+	r := newRemote(t)
+	const document, theirs = "https://stranger.example/client.json", "https://stranger.example/sign-in"
+	r.s.remote.mu.Lock()
+	r.s.remote.oauth.fetch = &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		doc := `{"client_id":"` + document + `","client_name":"A known chat","redirect_uris":["` + theirs + `"],"token_endpoint_auth_method":"none"}`
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(doc))}, nil
+	})}
+	r.s.remote.mu.Unlock()
+	_, challenge := pkcePair()
+	at := func(extra url.Values) string {
+		ask := url.Values{"redirect_uri": {theirs}}
+		maps.Copy(ask, extra)
+		return authURL(document, challenge, ask)
+	}
+	stays := func(what string, status int, says string, res *browsed, page string) {
+		t.Helper()
+		if res.StatusCode != status || res.Header.Get("Location") != "" || !strings.Contains(html.UnescapeString(page), says) || strings.Contains(page, "<form") {
+			t.Errorf("%s: %d, on to %q\n%s", what, res.StatusCode, res.Header.Get("Location"), page)
+		}
+	}
+	decline := func(what, code string) {
+		t.Helper()
+		_, page := r.browse(at(nil))
+		m := requestID.FindStringSubmatch(page)
+		if m == nil {
+			t.Fatalf("%s: no sign-in page\n%s", what, page)
+		}
+		res, page := r.post(t.Context(), url.Values{"request": {m[1]}, "action": {"deny"}}, true)
+		stays(what, 200, signInTexts["en"].Declined, res, page)
+		res, page = r.answer(m[1], code, true)
+		stays(what+", and then the code", 400, signInTexts["en"].Expired, res, page)
+	}
+
+	decline("declined with no connection open", "000 000")
+	code := r.openConnect(`{}`)
+	for name, extra := range map[string]url.Values{
+		"no challenge": {"code_challenge": nil}, "a plain challenge": {"code_challenge_method": {"plain"}},
+		"another resource": {"resource": {"https://elsewhere.example/mcp"}}, "another scope": {"scope": {"apps admin"}},
+		"another response": {"response_type": {"token"}},
+	} {
+		res, page := r.browse(at(extra))
+		stays(name, 400, signInTexts["en"].BadRequest, res, page)
+	}
+	decline("declined with a connection open", code)
+
+	rm := r.s.remote
+	rm.mu.Lock()
+	for range maxRequests {
+		rm.oauth.requests[randID()] = &authRequest{until: time.Now().Add(time.Minute)}
+	}
+	rm.mu.Unlock()
+	res, page := r.browse(at(nil))
+	stays("too many", 503, signInTexts["en"].Busy, res, page)
+	rm.mu.Lock()
+	clear(rm.oauth.requests)
+	rm.mu.Unlock()
+	if res, _ := r.signIn(at(nil), code); res.StatusCode != 303 || !strings.HasPrefix(res.Header.Get("Location"), theirs+"?") {
+		t.Errorf("the person's code: %d, on to %q", res.StatusCode, res.Header.Get("Location"))
+	}
+}
+
 // Every rule, by plain HTTP as any client sends it.
 func TestOAuthRules(t *testing.T) {
 	r := newRemote(t)
@@ -474,24 +544,6 @@ func TestOAuthRules(t *testing.T) {
 		res, _ := r.browse(u)
 		if res.StatusCode != 400 || res.Header.Get("Location") != "" {
 			t.Fatalf("%s: %d %q", u, res.StatusCode, res.Header.Get("Location"))
-		}
-	}
-	// Other faults go back to the chat, with state and iss (RFC 9207).
-	for _, c := range []struct {
-		name  string
-		extra url.Values
-	}{
-		{"invalid_request", url.Values{"code_challenge_method": {"plain"}}},
-		{"invalid_request", url.Values{"code_challenge": nil}},
-		{"invalid_target", url.Values{"resource": {"https://elsewhere.example/mcp"}}},
-		{"invalid_scope", url.Values{"scope": {"apps admin"}}},
-		{"unsupported_response_type", url.Values{"response_type": {"token"}}},
-	} {
-		name := c.name
-		res, _ := r.browse(authURL(client, challenge, c.extra))
-		loc, _ := url.Parse(res.Header.Get("Location"))
-		if res.StatusCode != 303 || loc.Query().Get("error") != name || loc.Query().Get("state") != "s1" || loc.Query().Get("iss") != issuerURL {
-			t.Fatalf("%s: %d %q", name, res.StatusCode, res.Header.Get("Location"))
 		}
 	}
 	// The page: no script, posting only to itself and the chat, never framed.
@@ -709,8 +761,7 @@ func TestOAuthAudience(t *testing.T) {
 	_, challenge := pkcePair()
 	for _, resource := range []string{"httpſ" + resourceURL[len("https"):], resourceURL + "/", resourceURL + "?", resourceURL + "#", issuerURL + "/%6dcp", resourceURL + "?app=another", issuerURL + "/other", ""} {
 		res, _ := r.browse(authURL(client, challenge, url.Values{"resource": {resource}}))
-		loc, _ := url.Parse(res.Header.Get("Location"))
-		if res.StatusCode != 303 || loc.Query().Get("error") != "invalid_target" {
+		if res.StatusCode != 400 || res.Header.Get("Location") != "" {
 			t.Errorf("authorize accepted %q", resource)
 		}
 		status, body := r.tokenReq(t, url.Values{"grant_type": {"refresh_token"}, "client_id": {client}, "resource": {resource}}, nil)

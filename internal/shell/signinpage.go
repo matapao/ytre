@@ -17,6 +17,7 @@ type signInText struct {
 	Lang, Title, Asks, Returns, Code, Allow, Deny, AChat string
 
 	Closed, WrongCode, TooMany, Expired       string
+	Declined, Busy                            string
 	BadRequest, BadAnswer, NotFromPage        string
 	NotRegistered, NotVerified, UnknownReturn string
 }
@@ -45,6 +46,8 @@ var signInTexts = map[string]signInText{
 		WrongCode:     identity.Say("That isn't the code {product} shows."),
 		TooMany:       identity.Say("That isn't the code {product} shows, too many times: this connection is closed. Open a new one in {product}."),
 		Expired:       "This sign-in has expired. Connect again from the chat.",
+		Declined:      "The chat isn't signed in. You can close this page.",
+		Busy:          "Too many sign-ins are waiting. Connect again from the chat in a few minutes.",
 		BadRequest:    "This sign-in request is malformed. Connect again from the chat.",
 		BadAnswer:     "This answer is malformed.",
 		NotFromPage:   "This answer didn't come from the sign-in page.",
@@ -65,6 +68,8 @@ var signInTexts = map[string]signInText{
 		WrongCode:     identity.Say("Det er ikke koden {product} viser."),
 		TooMany:       identity.Say("Det er ikke koden {product} viser, for mange ganger: denne tilkoblingen er lukket. Åpne en ny i {product}."),
 		Expired:       "Denne innloggingen er utløpt. Koble til på nytt fra chatten.",
+		Declined:      "Chatten er ikke logget inn. Du kan lukke denne siden.",
+		Busy:          "For mange innlogginger venter. Koble til på nytt fra chatten om noen minutter.",
 		BadRequest:    "Forespørselen om innlogging har feil form. Koble til på nytt fra chatten.",
 		BadAnswer:     "Svaret har feil form.",
 		NotFromPage:   "Svaret kom ikke fra innloggingssiden.",
