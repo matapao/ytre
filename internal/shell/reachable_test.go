@@ -13,24 +13,24 @@ import (
 	"github.com/matapao/ytre/internal/web"
 )
 
-// reach is what app's page on the computer hears of where other devices find it.
-func (e *shellEnv) reach(t *testing.T, app string) (at, home string) {
+// reach is what demo's page on the computer hears of where other devices find it.
+func (e *shellEnv) reach(t *testing.T) (at, home string) {
 	t.Helper()
-	res, b := e.do("GET", web.Reach, "", map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin(app), "http://"), "Authorization": ""})
+	res, b := e.do("GET", web.Reach, "", map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin("demo"), "http://"), "Authorization": ""})
 	var got struct{ App, Home string }
 	if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(b), &got) != nil {
-		t.Fatalf("where %s is: %d %s", app, res.StatusCode, b)
+		t.Fatalf("where demo is: %d %s", res.StatusCode, b)
 	}
 	return got.App, got.Home
 }
 
 func TestReachDirect(t *testing.T) {
 	d := newDirect(t)
-	if at, home := d.reach(t, "demo"); at != "" || home != "" {
+	if at, home := d.reach(t); at != "" || home != "" {
 		t.Fatalf("reached with every way off: %q %q", at, home)
 	}
 	home, _ := d.pairDirect(`{"apps":["demo"]}`)
-	at, by := d.reach(t, "demo")
+	at, by := d.reach(t)
 	if at != "https://127.0.0.1:"+strconv.Itoa(d.port("demo")) || by != "" {
 		t.Fatalf("directly: %q %q", at, by)
 	}
@@ -76,14 +76,14 @@ func TestReachDirect(t *testing.T) {
 	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":false}`, nil); res.StatusCode != http.StatusNoContent {
 		t.Fatal("direct off failed")
 	}
-	if at, _ := d.reach(t, "demo"); at != "" {
+	if at, _ := d.reach(t); at != "" {
 		t.Fatalf("reached with direct off: %q", at)
 	}
 }
 
 func TestReachThroughHub(t *testing.T) {
 	r := newRemoteOn(t, newOperatorHub(t), "h1testhost", RemoteConf{})
-	at, home := r.reach(t, "demo")
+	at, home := r.reach(t)
 	r.s.remote.mu.Lock()
 	name := r.s.remote.names["demo"]
 	r.s.remote.mu.Unlock()
@@ -94,7 +94,7 @@ func TestReachThroughHub(t *testing.T) {
 	if res, _ := r.do("PUT", "/shell/remote/direct", `{"on":true}`, nil); res.StatusCode != http.StatusNoContent {
 		t.Fatal("direct on failed")
 	}
-	if at, _ := r.reach(t, "demo"); !strings.HasPrefix(at, "https://127.0.0.1:") {
+	if at, _ := r.reach(t); !strings.HasPrefix(at, "https://127.0.0.1:") {
 		t.Fatalf("both ways on: %q", at)
 	}
 }
@@ -110,7 +110,7 @@ func TestReachWrapped(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() { cancel(); <-rm.done })
 	checkHubOperation(t, rm.start(ctx, e.h))
-	at, home := e.reach(t, "demo")
+	at, home := e.reach(t)
 	if !strings.HasPrefix(at, "https://a") || !strings.HasPrefix(home, "https://h") {
 		t.Fatalf("a wrapped app: %q %q", at, home)
 	}

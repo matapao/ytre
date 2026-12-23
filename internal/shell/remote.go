@@ -1170,6 +1170,8 @@ func (rm *remote) enter(w http.ResponseWriter, r *http.Request, app string, via 
 		return
 	}
 	// Launch checks that the cookie came back, whichever page is next.
+	//nolint:gosec // G710: appPage only passes a path under this app at its own address
+	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, withPage(web.Launch, appPage(app, r.URL.Query().Get("page"))), http.StatusSeeOther)
 }
 
@@ -1249,6 +1251,8 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 			return
 		}
 		if rm.letIn(w, r, app, via) {
+			//nolint:gosec // G710: appPage only passes a path under this app at its own address
+			// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 			http.Redirect(w, r, withPage(web.Launch, appPage(app, r.URL.Path)), http.StatusSeeOther)
 			return
 		}
@@ -1290,7 +1294,6 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		return
 	}
 	if page := appPage(app, r.URL.Query().Get("page")); page != "" && r.URL.Path == web.Launch {
-		//nolint:gosec // G710: appPage only passes a path under this app at its own address
 		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 		http.Redirect(w, r, (&url.URL{Path: page}).EscapedPath(), http.StatusFound)
 		return

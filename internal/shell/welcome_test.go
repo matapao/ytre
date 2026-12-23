@@ -37,7 +37,7 @@ func welcoming(t *testing.T, on bool) (d *directEnv, at string) {
 	if on {
 		d.welcome(t, true)
 	}
-	at, _ = d.reach(t, "demo")
+	at, _ = d.reach(t)
 	return d, at
 }
 
@@ -49,13 +49,13 @@ func (e *shellEnv) welcome(t *testing.T, on bool) {
 	}
 }
 
-// invite is the invitation app's page on the computer offers now.
-func (e *shellEnv) invite(t *testing.T, app string) string {
+// invite is the invitation demo's page on the computer offers now.
+func (e *shellEnv) invite(t *testing.T) string {
 	t.Helper()
-	res, b := e.do("GET", web.Reach, "", map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin(app), "http://"), "Authorization": ""})
+	res, b := e.do("GET", web.Reach, "", map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin("demo"), "http://"), "Authorization": ""})
 	var got struct{ Welcome string }
 	if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(b), &got) != nil {
-		t.Fatalf("where %s is: %d %s", app, res.StatusCode, b)
+		t.Fatalf("where demo is: %d %s", res.StatusCode, b)
 	}
 	return got.Welcome
 }
@@ -94,7 +94,7 @@ func (d *directEnv) status(t *testing.T, at, path string) int {
 
 func TestWelcome(t *testing.T) {
 	d, at := welcoming(t, true)
-	if !d.scan(t, at, d.invite(t, "demo"), map[string]string{"Sec-Fetch-Mode": "navigate"}) {
+	if !d.scan(t, at, d.invite(t), map[string]string{"Sec-Fetch-Mode": "navigate"}) {
 		t.Fatal("not let in")
 	}
 	res, err := d.get("GET", at, withPage(web.Launch, steer), "", nil)
@@ -119,9 +119,9 @@ func TestWelcome(t *testing.T) {
 		t.Fatalf("given every app: %d", res.StatusCode)
 	}
 	// Off: no more, the ones let in stay; on again: the old invitation is void.
-	old := d.invite(t, "demo")
+	old := d.invite(t)
 	d.welcome(t, false)
-	if d.invite(t, "demo") != "" || d.status(t, at, steer) != http.StatusOK {
+	if d.invite(t) != "" || d.status(t, at, steer) != http.StatusOK {
 		t.Fatal("switched off")
 	}
 	d.stranger()
@@ -146,11 +146,11 @@ func TestWelcome(t *testing.T) {
 
 func TestWelcomeRefused(t *testing.T) {
 	d, at := welcoming(t, false)
-	if d.invite(t, "demo") != "" || d.scan(t, at, "", nil) || d.scan(t, at, invitation("", time.Now(), 0), nil) {
+	if d.invite(t) != "" || d.scan(t, at, "", nil) || d.scan(t, at, invitation("", time.Now(), 0), nil) {
 		t.Fatal("an app lets devices in by itself")
 	}
 	d.welcome(t, true)
-	good := d.invite(t, "demo")
+	good := d.invite(t)
 	for name, header := range map[string]map[string]string{
 		"fetched": {"Sec-Fetch-Mode": "no-cors"}, "with a token": {"Authorization": "Bearer x"},
 	} {
@@ -175,7 +175,7 @@ func TestWelcomeRefused(t *testing.T) {
 	if err := d.s.remote.forgetApp("demo"); err != nil {
 		t.Fatal(err)
 	}
-	if d.invite(t, "demo") != "" {
+	if d.invite(t) != "" {
 		t.Fatal("a replaced app lets devices in")
 	}
 }
@@ -185,15 +185,15 @@ func TestWelcomePaired(t *testing.T) {
 	d := newDirect(t)
 	d.pairDirect(`{"apps":["demo"]}`)
 	d.welcome(t, true)
-	at, _ := d.reach(t, "demo")
-	if d.scan(t, at, d.invite(t, "demo"), nil) || len(d.view().Devices) != 1 {
+	at, _ := d.reach(t)
+	if d.scan(t, at, d.invite(t), nil) || len(d.view().Devices) != 1 {
 		t.Fatal("a paired device was let in as another")
 	}
 }
 
 func TestWelcomeKeptAndFull(t *testing.T) {
 	d, at := welcoming(t, true)
-	invite := d.invite(t, "demo")
+	invite := d.invite(t)
 	first := ""
 	for n := range welcomeMost + 1 {
 		d.stranger()
