@@ -11,6 +11,8 @@ import { drop, kept, store } from "./keeping.js";
  *  this too, to drop it all (keep.go). */
 type Places = Record<string, { origin: string; build: string }>;
 const KEY = "webapps-kept";
+/** The list of a kept home, as much of it as is read here: the apps that home opens. */
+type Home = { apps?: { id: string }[] };
 
 function record(): Places {
   try {
@@ -70,8 +72,8 @@ let homeSeen: string | undefined;
 let last = Promise.resolve();
 
 /** Converges on what the shell says is kept: of apps, and in now, the build of the home that opens them, "" for none.
- *  After the build comes each app that is kept and can't be read now: what is here of it stays, and so does a home that
- *  is here, which opens it. changed is called as an app is there, or no longer is. */
+ *  After the build comes each app that is kept and can't be read now: what is here of it stays, and so does a home here
+ *  that opens it. changed is called as an app is there, or no longer is. */
 export function keepUp(apps: readonly App[], now: string, changed: () => void): Promise<void> {
   if (typeof caches === "undefined" || !navigator.serviceWorker || !navigator.locks) return Promise.resolve();
   const [home = "", ...unread] = now.split(" ");
@@ -85,8 +87,8 @@ export function keepUp(apps: readonly App[], now: string, changed: () => void): 
       for (const at of seen) if (at.startsWith(id + "\n")) seen.delete(at);
       changed();
     }
-    // The home first: an app nothing opens is of no use. One kept before knows the apps that can't be read now.
-    if (home !== homeSeen && (!unread.length || !(await kept()))) {
+    // The home first: an app nothing opens is of no use. The new one doesn't know the apps that can't be read now.
+    if (home !== homeSeen && !(unread.length && (await kept<Home>())?.apps?.some(({ id }) => unread.includes(id)))) {
       homeSeen = home;
       if (home) await store().catch(() => { homeSeen = undefined; }); // the next time the apps load, it tries again
       else if (await kept()) await drop();
