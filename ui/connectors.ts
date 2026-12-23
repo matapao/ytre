@@ -5,7 +5,7 @@
 
 import { w } from "./words.js";
 import { api, errorMessage, installationsOf, isRecord, listIn, text } from "./api.js";
-import { h, grantButtons, hostOf, type AppIdentity } from "./dom.js";
+import { h, grantButtons, hostOf, reconcile, type AppIdentity } from "./dom.js";
 import { addSource, sourceFields } from "./sources.js";
 
 const YOURS = "_you";
@@ -83,69 +83,95 @@ export async function connectorSummary(): Promise<ConnectorSummary> {
   };
 }
 
-const showing = new WeakMap<HTMLElement, object>();
-const saving = new WeakSet<HTMLElement>();
+const pages = new WeakMap<HTMLElement, () => Promise<void>>();
 
-/** Shows the connectors in root, read now. */
-export async function showConnectors(root: HTMLElement, message = ""): Promise<void> {
-  const view = {};
-  showing.set(root, view);
-  const error = h("p", { class: "error-line", role: "alert", text: message, hidden: !message });
+/**
+ * Shows the connectors in root as they are now. While the page is open it is read again when the person comes back to
+ * it, and every three seconds while a connector's tools are searched for or it is being signed in to.
+ */
+export function showConnectors(root: HTMLElement): Promise<void> {
+  const open = pages.get(root) ?? connectorsPage(root);
+  pages.set(root, open);
+  return open();
+}
+
+/** Makes the page in root. What it returns opens it, with nothing typed. */
+function connectorsPage(root: HTMLElement): () => Promise<void> {
+  const body = h("div", { class: "conn-body" });
+  const error = h("p", { class: "error-line", role: "alert", hidden: true });
+  const signIns = new Map<string, string>(); // the service's page for a sign-in begun here, by row
   let conns: Connector[] = [];
   let apps: AppUse[] = [];
-  try {
-    const got = await api("/shell/connectors");
-    if (showing.get(root) !== view) return;
-    conns = listIn<Connector>(got, "connectors");
-    apps = listIn<AppUse>(got, "apps");
-  } catch (err) {
-    if (showing.get(root) !== view) return;
-    root.replaceChildren();
-    root.append(error, h("p", { class: "error-line", role: "alert", text: w("connError") + errorMessage(err) }));
-    return;
-  }
+  let shown = ""; // the answer the rows were drawn from
+  let request = 0;
+  let timer = 0;
+  let busy = false;
+  const away = (): boolean => document.hidden || root.closest("[hidden]") !== null;
   const appName = (id: string): string => apps.find((a) => a.id === id)?.name ?? id;
-  /** Keep one change in flight, then replace every control with confirmed state, even on failure. */
-  const change = (run: () => Promise<unknown>, refresh = true): void => {
-    if (saving.has(root) || showing.get(root) !== view) return;
-    const active = root.contains(document.activeElement) ? document.activeElement : null;
-    const row = active?.closest<HTMLElement>(".conn-row")?.dataset.row;
-    const grant = active instanceof HTMLElement ? active.dataset.grant : undefined;
-    saving.add(root);
-    root.inert = true;
-    error.hidden = true;
-    void run().then(() => refresh ? showConnectors(root) : undefined,
-      (err: unknown) => showConnectors(root, w("connError") + errorMessage(err))).finally(() => {
-        root.inert = false;
-        saving.delete(root);
-        // Rebuild from confirmed data, then return to the same grant, even if rows moved.
-        if (!active || (document.activeElement !== document.body && document.activeElement !== active)) return;
-        const current = row ? [...root.querySelectorAll<HTMLElement>(".conn-row")].find(el => el.dataset.row === row) : null;
-        const chip = grant && current ? [...current.querySelectorAll<HTMLElement>(".conn-chip")].find(el => el.dataset.grant === grant) : null;
-        const fallback = active.closest(".source-new") ? "#source-address" : active.closest(".conn-add") ? "#conn-name" : active.closest(".conn-found") ? "#conn-agents" : "h3";
-        const target = root.querySelector<HTMLElement>(".error-line:not([hidden])") ?? chip
-          ?? current?.querySelector<HTMLElement>(refresh ? "input[role=switch]" : ".conn-actions a")
-          ?? root.querySelector<HTMLElement>(fallback);
-        if (target) {
-          if (target.matches("h3, p")) target.tabIndex = -1;
-          target.focus();
-        }
-      });
+
+  /** Reads the connectors, and shows them if something is new. Unasked, it leaves the rows alone while a field in one is open. */
+  const read = async (asked = true): Promise<void> => {
+    const mine = ++request;
+    clearTimeout(timer);
+    try {
+      const got = await api("/shell/connectors").catch((err: unknown) => { if (mine === request) throw err; });
+      if (mine !== request || !asked && body.querySelector(".conn-row .conn-key:not([hidden])")) return;
+      const now = JSON.stringify(got);
+      if (now === shown) return;
+      shown = now;
+      conns = listIn<Connector>(got, "connectors");
+      apps = listIn<AppUse>(got, "apps");
+      draw();
+    } finally {
+      if (mine === request && conns.some((c) => c.discovering || c.signingIn)) timer = setTimeout(again, 3000);
+    }
   };
+  /** A search or a sign-in ends by itself, and the person may have been elsewhere. What is shown stays if this fails. */
+  const again = (): void => {
+    if (!busy && !away()) void read(false).catch(() => undefined);
+  };
+  window.addEventListener("focus", again);
+  document.addEventListener("visibilitychange", again);
+
+  /** One change at a time. Then every row shows confirmed state, and what was typed stays only if it was refused. */
+  const change = (run: () => Promise<unknown>): void => {
+    if (busy) return;
+    const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
+    busy = root.inert = true;
+    error.hidden = true;
+    let failed: unknown;
+    const fail = (err: unknown): void => { failed ??= err; };
+    void run().then(() => { shown = ""; }, fail).then(() => read()).catch(fail).then(() => {
+      busy = root.inert = false;
+      if (failed) error.textContent = w("connError") + errorMessage(failed);
+      error.hidden = !failed;
+      void look();
+      if (!active || (document.activeElement !== document.body && document.activeElement !== active)) return;
+      const first = active.closest(".source-new") ? "#source-address" : active.closest(".conn-add") ? "#conn-name"
+        : active.closest(".conn-found") ? "#conn-agents" : "h3";
+      const target = error.hidden ? inPlaceOf(active) ?? body.querySelector<HTMLElement>(first) : error;
+      if (target?.matches("h3, p")) target.tabIndex = -1;
+      target?.focus();
+    });
+  };
+
+  /** What a control's row has in its place once it is drawn anew: the control of the same name, or its switch. */
+  function inPlaceOf(control: HTMLElement): HTMLElement | null | undefined {
+    const place = control.closest<HTMLElement>(".conn-row")?.dataset.row;
+    const now = place && [...body.querySelectorAll<HTMLElement>(".conn-row")].find((el) => el.dataset.row === place);
+    const name = (el: Element): string | null => el.getAttribute("aria-label") ?? el.textContent;
+    return now ? [...now.querySelectorAll<HTMLElement>("button, a")].find((el) => !el.hidden && name(el) === name(control))
+      ?? now.querySelector<HTMLElement>("input[role=switch]") : null;
+  }
 
   function grants(c: Connector): HTMLElement {
     const others = apps.filter((a) => a.id !== c.app);
     if (!others.length) return h("span", { class: "muted small", text: w("connNoOtherApps") });
     const expected = c.apps ?? [];
-    const chips = grantButtons(others, expected, (next) => {
+    return grantButtons(others, expected, (next) => {
       const installations = installationsOf(others, next);
       change(() => post(c, "apps", { apps: next, expected, installations }));
     });
-    chips.querySelectorAll("button").forEach((chip, i) => {
-      const app = others[i];
-      if (app) chip.dataset.grant = JSON.stringify([app.id, app.installation]);
-    });
-    return chips;
   }
 
   function post(c: Connector, action: string, fields = {}): Promise<unknown> {
@@ -174,6 +200,7 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
 
   /** One connector: what it is, where it came from, on or off, its key or sign-in, and the apps that may use it. */
   function row(c: Connector): HTMLElement {
+    const place = JSON.stringify([c.app, c.id]);
     const mine = c.app === YOURS;
     const source = mine ? w(FROM[c.from ?? ""] ?? "connFromHere") : w("connOwnBy", appName(c.app));
     let state = w("connOff");
@@ -194,18 +221,16 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
     }
     if (c.signInError && !c.signedIn && !c.signingIn) actions.append(h("span", { class: "small", text: w("connSignInEnded") }));
     if (c.grant === "code" && !c.signedIn) {
-      const signIn = h("button", { type: "button", class: "button", text: w("connSignIn"), onclick: () => {
-        change(async () => {
+      // A delayed popup can be blocked. Keep the same sign-in available without starting a second one.
+      const begun = c.signingIn && signIns.get(place);
+      actions.append(begun ? h("a", { class: "button", href: begun, target: "_blank", rel: "noopener noreferrer", text: w("connSignIn") })
+        : h("button", { type: "button", class: "button", text: w("connSignIn"), onclick: () => change(async () => {
           const got = await post(c, "signin");
           const url = isRecord(got) ? text(got.url) : "";
           if (!/^https?:\/\//i.test(url)) throw new Error(w("connWhyAddress"));
-          if (showing.get(root) !== view) return;
-          // A delayed popup can be blocked. Keep the same sign-in available without starting a second one.
-          signIn.replaceWith(h("a", { class: "button", href: url, target: "_blank", rel: "noopener noreferrer", text: w("connSignIn") }));
-          window.open(url, "_blank", "noopener,noreferrer");
-        }, false);
-      } });
-      actions.append(signIn);
+          signIns.set(place, url);
+          if (!away()) window.open(url, "_blank", "noopener,noreferrer");
+        }) }));
     }
     if (c.source) actions.append(...renaming(c));
     if (mine && !c.grant && !c.source) {
@@ -226,7 +251,7 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
         if (confirm(w(c.source ? "sourceRemoveAsk" : "connRemoveAsk", nameOf(c)))) change(() => post(c, "remove"));
       } }));
     }
-    return h("li", { class: "conn-row", dataset: { row: JSON.stringify([c.app, c.id]) } },
+    return h("li", { class: "conn-row", dataset: { row: place } },
       h("label", { class: "switch-row" }, on,
         h("span", {},
           h("strong", { text: nameOf(c) }),
@@ -236,15 +261,6 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
       actions.childElementCount ? actions : null);
   }
 
-  const sources = conns.filter((c) => c.source);
-  const yours = conns.filter((c) => c.app === YOURS && !c.source);
-  const theirs = conns.filter((c) => c.app !== YOURS);
-  const titleOf = (key: string): string => {
-    const [owner, ...rest] = key.split(".");
-    const c = conns.find((x) => x.app === owner && x.id === rest.join("."));
-    return c ? nameOf(c) : key;
-  };
-
   const fields = sourceFields("source");
   const addOpen = h("form", { class: "conn-add source-new" },
     h("label", { for: fields.address.id, text: w("sourceAddress") }), fields.address,
@@ -252,7 +268,7 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
     h("span", {}, h("button", { type: "submit", class: "button primary", text: w("sourceAdd") })));
   addOpen.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (fields.address.value.trim()) change(() => addSource(fields.name.value, fields.address.value));
+    if (fields.address.value.trim()) change(() => addSource(fields.name.value, fields.address.value).then(() => addOpen.reset()));
   });
 
   // Adding one by its address, with its key.
@@ -267,54 +283,81 @@ export async function showConnectors(root: HTMLElement, message = ""): Promise<v
   add.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!address.value.trim()) return;
-    change(() => api("/shell/connectors", { method: "POST", body: { title: name.value, url: address.value, key: key.value } }));
+    change(() => api("/shell/connectors", { method: "POST", body: { title: name.value, url: address.value, key: key.value } }).then(() => add.reset()));
   });
 
   const agents = h("ul", { class: "conn-list" }, h("li", { class: "muted small", text: w("connAgentsLooking") }));
-  void api("/shell/connectors/found").then((got) => {
-    const list = listIn<Found>(got, "found");
-    agents.replaceChildren();
-    if (!list.length) agents.append(h("li", { class: "muted small", text: w("connAgentsNone") }));
-    for (const f of list) {
-      const where = f.where ? w("connInFolder", f.where.split(/[\\/]/).pop() ?? f.where) : "";
-      agents.append(h("li", { class: "conn-row conn-found" },
-        h("span", {},
-          h("strong", { text: f.name }),
-          h("span", { class: "muted small", text: [w(FROM[f.from] ?? "connFromHere"), where, hostOf(f.url)].filter(Boolean).join(" · ") }),
-          f.usable ? null : h("span", { class: "muted small", text: w(WHY[f.why ?? ""] ?? "connWhyCommand") })),
-        f.usable
-          ? h("button", { type: "button", class: "button" + (f.added ? "" : " primary"), disabled: f.added, text: w(f.added ? "addAdded" : "connAddIt"),
-              "aria-label": w(f.added ? "addAdded" : "connAddIt") + " " + f.name,
-              onclick: () => change(() => api("/shell/connectors", { method: "POST", body: { from: f.from, name: f.name, where: f.where ?? "" } })) })
-          : null));
-    }
-  }, (err: unknown) => {
-    agents.replaceChildren();
-    agents.append(h("li", { class: "error-line", text: w("connError") + errorMessage(err) }));
-  });
+  let looking = 0;
+  /** What the person's agent runtimes reach, and which of it is added. */
+  async function look(): Promise<void> {
+    const mine = ++looking;
+    const found = await api("/shell/connectors/found").then((got) => listIn<Found>(got, "found").map(foundRow),
+      (err: unknown) => [h("li", { class: "error-line", text: w("connError") + errorMessage(err) })]);
+    if (mine === looking) agents.replaceChildren(...found.length ? found : [h("li", { class: "muted small", text: w("connAgentsNone") })]);
+  }
 
-  // Each app that uses a connector, brings a service or reaches a website of its own. The others aren't listed.
-  const byApp = apps.flatMap((a) => {
-    const uses = [...a.own.map((id) => titleOf(a.id + "." + id)), ...a.uses.map(titleOf)];
-    const line = (label: string, items: string[]): HTMLElement | null =>
-      items.length ? h("span", { class: "muted small", text: label + ": " + [...new Set(items)].join(", ") }) : null;
-    const lines = [line(w("connUses"), uses), line(w("connBrings"), a.services), line(w("connPageReaches"), a.reaches)]
-      .filter((x) => x !== null);
-    return lines.length ? [h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, lines))] : [];
-  });
+  function foundRow(f: Found): HTMLElement {
+    const where = f.where ? w("connInFolder", f.where.split(/[\\/]/).pop() ?? f.where) : "";
+    return h("li", { class: "conn-row conn-found" },
+      h("span", {},
+        h("strong", { text: f.name }),
+        h("span", { class: "muted small", text: [w(FROM[f.from] ?? "connFromHere"), where, hostOf(f.url)].filter(Boolean).join(" · ") }),
+        f.usable ? null : h("span", { class: "muted small", text: w(WHY[f.why ?? ""] ?? "connWhyCommand") })),
+      f.usable
+        ? h("button", { type: "button", class: "button" + (f.added ? "" : " primary"), disabled: f.added, text: w(f.added ? "addAdded" : "connAddIt"),
+            "aria-label": w(f.added ? "addAdded" : "connAddIt") + " " + f.name,
+            onclick: () => change(() => api("/shell/connectors", { method: "POST", body: { from: f.from, name: f.name, where: f.where ?? "" } })) })
+        : null);
+  }
 
-  root.replaceChildren(h("div", { class: "conn-body" },
-    h("p", { class: "muted", text: w("connIntro") }), error,
-    h("h3", { text: w("sources") }), h("p", { class: "muted small", text: w("sourceHelp") + " " + w("sourceAsks") }),
-    sources.length ? h("ul", { class: "conn-list" }, sources.map(row)) : h("p", { class: "muted small", text: w("sourcesNone") }),
-    addOpen,
-    h("h3", { text: w("connYours") }),
-    yours.length ? h("ul", { class: "conn-list" }, yours.map(row)) : h("p", { class: "muted small", text: w("connYoursNone") }),
-    theirs.length ? h("h3", { text: w("connAppsOwn") }) : null,
-    theirs.length ? h("ul", { class: "conn-list" }, theirs.map(row)) : null,
-    h("h3", { text: w("connAdd") }), add, h("p", { class: "muted small", text: w("connWebApi") }),
-    h("h3", { id: "conn-agents", text: w("connAgents") }), agents, h("p", { class: "muted small", text: w("connClaudeAi") }),
-    byApp.length ? h("h3", { text: w("connByApp") }) : null,
-    byApp.length ? h("ul", { class: "conn-list" }, byApp) : null,
-  ));
+  /** Each app that uses a connector, brings a service or reaches a website of its own. The others aren't listed. */
+  function appRows(): HTMLElement[] {
+    const titleOf = (key: string): string => {
+      const [owner, ...rest] = key.split(".");
+      const c = conns.find((x) => x.app === owner && x.id === rest.join("."));
+      return c ? nameOf(c) : key;
+    };
+    return apps.flatMap((a) => {
+      const uses = [...a.own.map((id) => titleOf(a.id + "." + id)), ...a.uses.map(titleOf)];
+      const line = (label: string, items: string[]): HTMLElement | null =>
+        items.length ? h("span", { class: "muted small", text: label + ": " + [...new Set(items)].join(", ") }) : null;
+      const lines = [line(w("connUses"), uses), line(w("connBrings"), a.services), line(w("connPageReaches"), a.reaches)]
+        .filter((x) => x !== null);
+      return lines.length ? [h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, lines))] : [];
+    });
+  }
+
+  const note = (text: string): HTMLElement => h("p", { class: "muted small", text });
+  const list = (): HTMLElement => h("ul", { class: "conn-list" });
+  const sources = list(), yours = list(), theirs = list(), byApp = list();
+  const noSources = note(w("sourcesNone")), noYours = note(w("connYoursNone"));
+  const theirsTitle = h("h3", { text: w("connAppsOwn") }), byAppTitle = h("h3", { text: w("connByApp") });
+  const intro = [h("p", { class: "muted", text: w("connIntro") }), error, h("h3", { text: w("sources") }), note(w("sourceHelp") + " " + w("sourceAsks"))];
+  const between = [addOpen, h("h3", { text: w("connYours") })];
+  const adding = [h("h3", { text: w("connAdd") }), add, note(w("connWebApi")),
+    h("h3", { id: "conn-agents", text: w("connAgents") }), agents, note(w("connClaudeAi"))];
+
+  /** Draws the rows anew. The rest stays as it is, and so does the keyboard's place. */
+  function draw(): void {
+    const active = document.activeElement;
+    sources.replaceChildren(...conns.filter((c) => c.source).map(row));
+    yours.replaceChildren(...conns.filter((c) => c.app === YOURS && !c.source).map(row));
+    theirs.replaceChildren(...conns.filter((c) => c.app !== YOURS).map(row));
+    byApp.replaceChildren(...appRows());
+    const some = (rows: HTMLElement): boolean => rows.childElementCount > 0;
+    reconcile(body, [...intro, some(sources) ? sources : noSources, ...between, some(yours) ? yours : noYours,
+      ...some(theirs) ? [theirsTitle, theirs] : [], ...adding, ...some(byApp) ? [byAppTitle, byApp] : []]);
+    if (body.parentNode !== root) root.replaceChildren(body);
+    if (active instanceof HTMLElement && !active.isConnected) inPlaceOf(active)?.focus({ preventScroll: true });
+  }
+
+  return async () => {
+    for (const form of [addOpen, add]) form.reset();
+    error.hidden = true;
+    shown = "";
+    void look();
+    await read().catch((err: unknown) => {
+      root.replaceChildren(h("p", { class: "error-line", role: "alert", text: w("connError") + errorMessage(err) }));
+    });
+  };
 }
