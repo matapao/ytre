@@ -390,7 +390,10 @@ func (b *boxStore) resolve(id string, approve bool, d decision, replacement *gra
 		proposed.Request, proposed.Flags = replacement, outboxFlags(replacement)
 		edit = &proposed
 	} else if d.Text != nil {
-		proposed.held = edited(it.held, *d.Text)
+		var err error
+		if proposed.held, err = edited(it.held, it.Content.Text, *d.Text); err != nil {
+			return nil, err
+		}
 		proposed.Content, proposed.Flags = receivedOf(proposed.held)
 		edit = &proposed
 	}
@@ -950,15 +953,42 @@ func dataOf(text string) any {
 	return data
 }
 
-// edited is the answer the person wrote in place of was: data again, where
-// that was data and theirs is.
-func edited(was *mcp.CallToolResult, text string) *mcp.CallToolResult {
-	r := TextResult(text)
-	if was.StructuredContent != nil {
-		r.StructuredContent = dataOf(text)
+// edited is the answer the person wrote in place of was, which they were shown
+// as shown: a text, and data again where that was data and theirs is. Where
+// they were shown the answer's parts and theirs has parts too, each they left
+// is delivered as it came.
+func edited(was *mcp.CallToolResult, shown, text string) (*mcp.CallToolResult, error) {
+	data, _ := dataOf(text).(map[string]any)
+	_, alone := onlyText(was)
+	if _, parts := data["content"]; alone || !parts {
+		if !alone && data == nil && strings.HasPrefix(strings.TrimSpace(text), "{") {
+			return nil, errUnreadable
+		}
+		r := TextResult(text)
+		if was.StructuredContent != nil && data != nil {
+			r.StructuredContent = data
+		}
+		return r, nil
 	}
-	return r
+	var before, now mcp.CallToolResult
+	if json.Unmarshal([]byte(shown), &before) != nil || json.Unmarshal([]byte(text), &now) != nil {
+		return nil, errUnreadable
+	}
+	for i, c := range now.Content {
+		j := slices.IndexFunc(before.Content, func(b mcp.Content) bool { return reflect.DeepEqual(b, c) })
+		if j >= 0 {
+			now.Content[i], before.Content[j] = was.Content[j], nil
+		} else if _, unseen := withoutBytes(&mcp.CallToolResult{Content: []mcp.Content{c}}); unseen > 0 {
+			return nil, errors.New("an image, a sound or a file can be taken out of the answer, not changed")
+		}
+	}
+	if reflect.DeepEqual(now.Meta, before.Meta) {
+		now.Meta = was.Meta
+	}
+	return &now, nil
 }
+
+var errUnreadable = errors.New("the edited answer can't be read: keep the JSON around its parts, or write a text in place of all of it")
 
 var (
 	instructionLike = regexp.MustCompile(`(?i)(ignore (all |any )?(previous|prior|above|earlier) (instructions|messages)|disregard (the|your|all) (instructions|rules)|you are now|new instructions|system prompt|<\|?(im_start|system)\|?>|do not (tell|inform) the user|without (asking|telling) the user|call the tool|use the tool|run graph_run|approve (this|it) (automatically|yourself))`)

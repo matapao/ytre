@@ -137,6 +137,62 @@ func TestBytesThatAreText(t *testing.T) {
 	}
 }
 
+// The person who changes an answer of several parts changes what they see of it:
+// each part they leave goes on as it came, and so do its numbers.
+func TestEditKeepsTheOtherParts(t *testing.T) {
+	picture := []byte{0x89, 'P', 'N', 'G', 0, 1}
+	image := &mcp.ImageContent{MIMEType: "image/png", Data: picture}
+	note := &mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///note", MIMEType: "text/plain", Blob: []byte("Bl\xe5b\xe6r")}}
+	answer := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Ann owes 5."}, image, note},
+		StructuredContent: map[string]any{"id": json.Number("12345678901234567890")}}
+	marshal := func(v any) string {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	parts := func(c ...mcp.Content) *mcp.CallToolResult {
+		return &mcp.CallToolResult{Content: c, StructuredContent: answer.StructuredContent}
+	}
+	s, _, n := muxBefore(t, "http://127.0.0.1:9")
+	for name, tc := range map[string]struct {
+		edit func(shown string) string
+		want *mcp.CallToolResult // nil is an edit that is refused
+	}{
+		"nothing":  {func(shown string) string { return shown }, answer},
+		"the text": {func(shown string) string { return strings.Replace(shown, "Ann owes 5.", "Ann owes 6.", 1) }, parts(&mcp.TextContent{Text: "Ann owes 6."}, image, note)},
+		"without images": {func(shown string) string {
+			return strings.Replace(shown, `{"type":"image","mimeType":"image/png","data":""},`, "", 1)
+		}, parts(answer.Content[0], note)},
+		"a number":  {func(shown string) string { return strings.Replace(shown, "67890}", "67891}", 1) }, &mcp.CallToolResult{Content: answer.Content, StructuredContent: map[string]any{"id": json.Number("12345678901234567891")}}},
+		"all of it": {func(string) string { return "Nothing to see." }, TextResult("Nothing to see.")},
+		"an image":  {func(shown string) string { return strings.Replace(shown, "image/png", "image/gif", 1) }, nil},
+		"a brace":   {func(shown string) string { return strings.TrimSuffix(shown, "}") }, nil},
+		"a kind":    {func(shown string) string { return strings.Replace(shown, `"type":"text"`, `"type":"words"`, 1) }, nil},
+	} {
+		r, err := s.g.Plan(n, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		it := s.boxes.Hold(s.boxes.newHeld(n.Name, "turn", "app", ""), "answered", "inbox", r, answer, nil)
+		text := tc.edit(it.Content.Text)
+		_, err = s.boxes.Decide(it.ID, true, "test", "", &text)
+		if tc.want == nil {
+			if err == nil || !s.Undecided(it.ID) {
+				t.Errorf("%s: delivered %s", name, marshal(it.held))
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, want := marshal(it.held), marshal(tc.want); got != want {
+			t.Errorf("%s:\ngot  %s\nwant %s", name, got, want)
+		}
+	}
+}
+
 // The person who lets in what a discovery found is told what it left out.
 func TestLeftOutIsNamed(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
