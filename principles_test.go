@@ -146,7 +146,7 @@ func TestConnectionsHaveGuards(t *testing.T) {
 
 var (
 	link  = regexp.MustCompile(`\]\(([^)\s]+)\)`)
-	named = regexp.MustCompile("`([A-Za-z0-9_.-]+(?:_test\\.go|\\.test\\.mjs|-test\\.mjs))`")
+	named = regexp.MustCompile("`([A-Za-z0-9_./-]+(?:_test\\.go|\\.test\\.mjs|-test\\.mjs))`")
 )
 
 // Each part has one description (D3, S7), whose links lead somewhere and
@@ -183,7 +183,9 @@ func TestDescriptions(t *testing.T) {
 				}
 			}
 			for _, m := range named.FindAllStringSubmatch(string(b), -1) {
-				to = append(to, m[1])
+				if p := m[1]; !strings.Contains(p, "/") || !there(p) { // one with a folder may begin at the root
+					to = append(to, p)
+				}
 			}
 			for _, p := range to {
 				if !there(path.Join(dir, p)) {
