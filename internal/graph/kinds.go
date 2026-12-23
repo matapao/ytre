@@ -190,14 +190,16 @@ func (h *httpConn) abs(path string) (string, error) {
 	return address, nil
 }
 
-// display is a call's address as it is shown: without the path of the service's
-// own address, which can be a key, and whole where the call names another.
+// display is a call's address as it is shown: without the path and query of the
+// service's own address, which can hold a key, and whole where the call names
+// another.
 func (h *httpConn) display(address string) string {
 	base := strings.TrimRight(h.base, "/")
-	if path, ok := strings.CutPrefix(address, base); ok && (path == "" || path[0] == '/' || path[0] == '?') {
-		if strings.Contains(base, "?") { // what follows is in the query, where the key can be
-			return DisplayEndpoint(address)
-		}
+	path, under := strings.CutPrefix(address, base)
+	switch {
+	case under && strings.Contains(base, "?"): // what follows is in the query too, and can't be told from a key
+		return DisplayEndpoint(address)
+	case under && (path == "" || path[0] == '/' || path[0] == '?'):
 		address = DisplayEndpoint(base) + path
 	}
 	return strings.ReplaceAll(address, url.QueryEscape(hidden), hidden)

@@ -315,28 +315,37 @@ func TestBasicAuthAndProse(t *testing.T) {
 // A call may name a whole address of its service. It is shown whole then, and
 // only the path of the service's own address is hidden.
 func TestAddressIsShown(t *testing.T) {
-	for path, want := range map[string]string{
-		"/orders?paid=no": "https://service.invalid/…/orders?paid=no",
-		"https://service.invalid/key-in-path/orders":        "https://service.invalid/…/orders",
-		"https://service.invalid/account/close?confirm=yes": "https://service.invalid/account/close?confirm=yes",
-		"https://service.invalid/key-in-paths":              "https://service.invalid/key-in-paths",
-		"https://service.invalid/of/{cookie}":               "https://service.invalid/of/[redacted]",
+	const service, keyed = "https://service.invalid/key-in-path", "https://service.invalid/v1?appid=key-in-query"
+	for _, tc := range []struct{ base, path, want string }{
+		{service, "/orders?paid=no", "https://service.invalid/…/orders?paid=no"},
+		{service, "", "https://service.invalid/…?q=x"},
+		{service, "https://service.invalid/key-in-path/orders", "https://service.invalid/…/orders"},
+		{service, "https://service.invalid/account/close?confirm=yes", "https://service.invalid/account/close?confirm=yes"},
+		{service, "https://service.invalid/key-in-paths", "https://service.invalid/key-in-paths"},
+		{service, "https://service.invalid/of/{cookie}", "https://service.invalid/of/[redacted]"},
+		// What follows a key in the query can't be told from it.
+		{keyed, "", "https://service.invalid/…"},
+		{keyed, "/orders", "https://service.invalid/…"},
+		{keyed, "https://service.invalid/v2/orders", "https://service.invalid/v2/orders"},
 	} {
-		g, err := Load("", []byte(fmt.Sprintf(`{"clients":{"api":{"kind":"http","base_url":"https://service.invalid/key-in-path"}},"nodes":{"save":{"behind":{"client":"api","call":{"path":%q}}}}}`, path)))
+		g, err := Load("", []byte(fmt.Sprintf(`{"clients":{"api":{"kind":"http","base_url":%q}},"nodes":{"save":{"behind":{"client":"api","call":{"path":%q,"query":["q"]}}}}}`, tc.base, tc.path)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(g.Close)
 		args := map[string]any{}
-		if strings.Contains(path, "{") {
+		if strings.Contains(tc.path, "{") {
 			args["cookie"] = "crumb"
+		}
+		if tc.path == "" {
+			args["q"] = "x"
 		}
 		r, err := g.Plan(g.Node("save"), args)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Line != "POST "+want || r.Payload["url"] != want {
-			t.Errorf("%s is shown as %s", path, r.Line)
+		if r.Line != "POST "+tc.want || r.Payload["url"] != tc.want {
+			t.Errorf("%q of %s is shown as %s", tc.path, tc.base, r.Line)
 		}
 	}
 }
