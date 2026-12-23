@@ -474,6 +474,7 @@ export class Rooms {
   #handlers = new Map<keyof Events, Set<(e: never) => void>>();
   #rejoin: JoinOptions | null = null;
   #ended = false;
+  #stopped = false; // the socket went, and only the page starts another
   #reconnect = 0;
   #tries = 0;
   #opened = new Map<string, Seal>(); // the opener can issue tickets before joining
@@ -526,6 +527,7 @@ export class Rooms {
 
   #start(): Promise<void> {
     if (this.#ended || this.#ws) return Promise.reject(new RoomsError("unavailable", "this socket can't be started"));
+    this.#stopped = false;
     return new Promise((resolve, reject) => {
       const ws = wrapped ? new PageStream(PATH, (code, message) => new RoomsError(code, message)) : new this.#WS(this.#url, PROTOCOL);
       this.#ws = ws;
@@ -704,10 +706,11 @@ export class Rooms {
     this.#resetWrites(this.#active && { ...this.#active });
     for (const p of this.#pending.values()) p.reject(new RoomsError("disconnected", reason || "the connection went"));
     this.#pending.clear();
-    if (code === 4001 || code === 4002 || code === 1008) this.#clearRoom();
+    const stopped = this.#stopped = code === 4001 || code === 1008;
+    if (stopped || code === 4002) this.#clearRoom();
     this.#emit("connection", { connected: false, code, reason });
     if (code === 4002) this.#closed(reason || "ended");
-    if (this.#ended || code === 4001 || code === 1008) return;
+    if (this.#ended || stopped) return;
     const wait = Math.min(10_000, 250 * 2 ** this.#tries++);
     this.#reconnect = setTimeout(() => {
       if (this.#ended || this.#ws) return;
@@ -940,6 +943,11 @@ export class Rooms {
     this.room = "";
     this.members = [];
     this.leader = 0;
+  }
+
+  /** True once it won't connect again by itself: connect() gives another. */
+  get ended(): boolean {
+    return this.#ended || this.#stopped;
   }
 
   /** Closes the socket for good. */

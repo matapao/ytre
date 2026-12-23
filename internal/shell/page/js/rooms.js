@@ -26,7 +26,7 @@ var __rest = (this && this.__rest) || function (s, e) {
         }
     return t;
 };
-var _PageStream_instances, _PageStream_abort, _PageStream_key, _PageStream_next, _PageStream_writes, _PageStream_sending, _PageStream_path, _PageStream_error, _PageStream_request, _PageStream_read, _PageStream_queue, _PageStream_send, _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_start, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_post, _Rooms_clearRoom;
+var _PageStream_instances, _PageStream_abort, _PageStream_key, _PageStream_next, _PageStream_writes, _PageStream_sending, _PageStream_path, _PageStream_error, _PageStream_request, _PageStream_read, _PageStream_queue, _PageStream_send, _Rooms_instances, _Rooms_url, _Rooms_WS, _Rooms_source, _Rooms_ws, _Rooms_pending, _Rooms_handlers, _Rooms_rejoin, _Rooms_ended, _Rooms_stopped, _Rooms_reconnect, _Rooms_tries, _Rooms_opened, _Rooms_active, _Rooms_joining, _Rooms_out, _Rooms_queued, _Rooms_in, _Rooms_emit, _Rooms_start, _Rooms_resetWrites, _Rooms_encrypt, _Rooms_flush, _Rooms_heard, _Rooms_dispatch, _Rooms_closed, _Rooms_lost, _Rooms_send, _Rooms_ask, _Rooms_sealFor, _Rooms_publish, _Rooms_post, _Rooms_clearRoom;
 const PROTOCOL = "webapps.rooms.v1";
 const PATH = "/.webapps/rooms";
 /** Bytes waiting to go, past which a droppable message isn't sent. */
@@ -315,6 +315,7 @@ export class Rooms {
         _Rooms_handlers.set(this, new Map());
         _Rooms_rejoin.set(this, null);
         _Rooms_ended.set(this, false);
+        _Rooms_stopped.set(this, false); // the socket went, and only the page starts another
         _Rooms_reconnect.set(this, 0);
         _Rooms_tries.set(this, 0);
         _Rooms_opened.set(this, new Map()); // the opener can issue tickets before joining
@@ -519,6 +520,10 @@ export class Rooms {
         await __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_ask).call(this, "webapps.room.leave");
         __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_clearRoom).call(this);
     }
+    /** True once it won't connect again by itself: connect() gives another. */
+    get ended() {
+        return __classPrivateFieldGet(this, _Rooms_ended, "f") || __classPrivateFieldGet(this, _Rooms_stopped, "f");
+    }
     /** Closes the socket for good. */
     end() {
         var _a;
@@ -531,7 +536,7 @@ export class Rooms {
         (_a = __classPrivateFieldGet(this, _Rooms_ws, "f")) === null || _a === void 0 ? void 0 : _a.close(1000);
     }
 }
-_Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakMap(), _Rooms_ws = new WeakMap(), _Rooms_pending = new WeakMap(), _Rooms_handlers = new WeakMap(), _Rooms_rejoin = new WeakMap(), _Rooms_ended = new WeakMap(), _Rooms_reconnect = new WeakMap(), _Rooms_tries = new WeakMap(), _Rooms_opened = new WeakMap(), _Rooms_active = new WeakMap(), _Rooms_joining = new WeakMap(), _Rooms_out = new WeakMap(), _Rooms_queued = new WeakMap(), _Rooms_in = new WeakMap(), _Rooms_instances = new WeakSet(), _Rooms_emit = function _Rooms_emit(type, e) {
+_Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakMap(), _Rooms_ws = new WeakMap(), _Rooms_pending = new WeakMap(), _Rooms_handlers = new WeakMap(), _Rooms_rejoin = new WeakMap(), _Rooms_ended = new WeakMap(), _Rooms_stopped = new WeakMap(), _Rooms_reconnect = new WeakMap(), _Rooms_tries = new WeakMap(), _Rooms_opened = new WeakMap(), _Rooms_active = new WeakMap(), _Rooms_joining = new WeakMap(), _Rooms_out = new WeakMap(), _Rooms_queued = new WeakMap(), _Rooms_in = new WeakMap(), _Rooms_instances = new WeakSet(), _Rooms_emit = function _Rooms_emit(type, e) {
     var _a;
     for (const fn of (_a = __classPrivateFieldGet(this, _Rooms_handlers, "f").get(type)) !== null && _a !== void 0 ? _a : []) {
         try {
@@ -545,6 +550,7 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
 }, _Rooms_start = function _Rooms_start() {
     if (__classPrivateFieldGet(this, _Rooms_ended, "f") || __classPrivateFieldGet(this, _Rooms_ws, "f"))
         return Promise.reject(new RoomsError("unavailable", "this socket can't be started"));
+    __classPrivateFieldSet(this, _Rooms_stopped, false, "f");
     return new Promise((resolve, reject) => {
         const ws = wrapped ? new PageStream(PATH, (code, message) => new RoomsError(code, message)) : new (__classPrivateFieldGet(this, _Rooms_WS, "f"))(__classPrivateFieldGet(this, _Rooms_url, "f"), PROTOCOL);
         __classPrivateFieldSet(this, _Rooms_ws, ws, "f");
@@ -725,12 +731,13 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
     for (const p of __classPrivateFieldGet(this, _Rooms_pending, "f").values())
         p.reject(new RoomsError("disconnected", reason || "the connection went"));
     __classPrivateFieldGet(this, _Rooms_pending, "f").clear();
-    if (code === 4001 || code === 4002 || code === 1008)
+    const stopped = __classPrivateFieldSet(this, _Rooms_stopped, code === 4001 || code === 1008, "f");
+    if (stopped || code === 4002)
         __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_clearRoom).call(this);
     __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_emit).call(this, "connection", { connected: false, code, reason });
     if (code === 4002)
         __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_closed).call(this, reason || "ended");
-    if (__classPrivateFieldGet(this, _Rooms_ended, "f") || code === 4001 || code === 1008)
+    if (__classPrivateFieldGet(this, _Rooms_ended, "f") || stopped)
         return;
     const wait = Math.min(10000, 250 * 2 ** (__classPrivateFieldSet(this, _Rooms_tries, (_b = __classPrivateFieldGet(this, _Rooms_tries, "f"), _a = _b++, _b), "f"), _a));
     __classPrivateFieldSet(this, _Rooms_reconnect, setTimeout(() => {

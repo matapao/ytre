@@ -124,7 +124,7 @@ export function resources(token, mounts) {
                 table.set(name, document);
                 break;
             case "room":
-                table.set(name, connection(rooms, client => client.end(), () => false));
+                table.set(name, connection(rooms, client => client.end(), client => client.ended));
                 break;
             case "subject":
                 table.set(name, subject(target));

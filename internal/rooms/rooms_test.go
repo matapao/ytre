@@ -239,6 +239,29 @@ func TestNotAnEvent(t *testing.T) {
 	}
 }
 
+// A message that isn't UTF-8 ends the page that sent it. Passed on, it would end everyone else.
+func TestNotText(t *testing.T) {
+	_, url := serve(t)
+	a, b := dial(t, url), dial(t, url)
+	room := opened(t, a, nil)
+	join := func(p *peer, as any) {
+		p.send(TypeJoin, as)
+		p.skip(TypeWelcome)
+	}
+	join(a, map[string]string{"room": room.Room, "owner": room.Owner})
+	join(b, map[string]string{"room": room.Room, "owner": room.Owner})
+	for _, typ := range []string{TypeSend, TypeState} {
+		p := dial(t, url)
+		join(p, map[string]string{"room": room.Room, "owner": room.Owner})
+		p.frame(websocket.MessageText, []byte(`{"specversion":"1.0","type":"`+typ+`","source":"/page","id":"1","data":"`+"\xff"+`"}`))
+		if code := p.closed(); code != CloseData {
+			t.Errorf("%s: closed with %d", typ, code)
+		}
+	}
+	a.send(TypeSend, "still here")
+	b.skip(TypeMessage)
+}
+
 func TestRoom(t *testing.T) {
 	_, addr := serve(t)
 	screen := dial(t, addr)

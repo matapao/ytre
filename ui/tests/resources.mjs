@@ -164,6 +164,30 @@ test("failed opens may retry and closing also releases a late connection", async
   assert.ok(all.every(s => s.readyState === 3));
 });
 
+test("a room opens anew once its connection has ended for good", async t => {
+  const all = sockets(t);
+  const table = resources("test-token", { game: { kind: "room" } });
+  const open = async () => {
+    const opened = table.open("game");
+    all.at(-1).onopen();
+    return opened;
+  };
+  let game = await open();
+  for (const code of [4001, 4002, 1008]) {
+    all.at(-1).onclose({ code, reason: "" });
+    assert.ok(game.ended);
+    const next = await open();
+    assert.notEqual(next, game);
+    game = next;
+  }
+  assert.equal(all.length, 4);
+  all.at(-1).onclose({ code: 1013, reason: "" }); // a limit that passes: it connects again by itself
+  assert.ok(!game.ended);
+  assert.equal(await table.open("game"), game);
+  table.close();
+  assert.ok(game.ended);
+});
+
 test("a subject opens anew once its connection has ended", async t => {
   const all = sockets(t);
   const table = resources("test-token", { events: { kind: "subject", name: "events" } });

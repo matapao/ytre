@@ -133,7 +133,7 @@ export function resources<T extends Record<string, Mount>>(token: string, mounts
   for (const [name, target] of Object.entries(mounts)) {
     switch (target.kind) {
       case "document": table.set(name, document); break;
-      case "room": table.set(name, connection(rooms, client => client.end(), () => false)); break;
+      case "room": table.set(name, connection(rooms, client => client.end(), client => client.ended)); break;
       case "subject": table.set(name, subject(target)); break;
       case "folder": table.set(name, folder.bind(null, target.folder)); break;
       case "service":
