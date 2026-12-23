@@ -61,6 +61,13 @@ function nextTask() {
   });
 }
 
+// A frame comes in the browser's own time. Queued tasks keep the page busy until then, or its virtual clock would run out.
+async function nextFrame() {
+  let came = false;
+  requestAnimationFrame(() => { came = true; });
+  while (!came) await nextTask();
+}
+
 async function until(condition, why) {
   for (let i = 0; i < 100; i++) {
     if (condition()) return;
@@ -125,6 +132,7 @@ let sources = [];
 let cards = [];
 let deciding;
 let savingDevice;
+let granting;
 let switchingHub;
 let directCert;
 let directLink;
@@ -227,6 +235,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
         directRoot: directCert && "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" });
     }
     case "/shell/remote/assistants": return json({ id: "fallback", url: "https://example.invalid/legacy" });
+    case "/shell/remote/assistants/kept/apps": return granting.promise;
     case "/shell/connectors/_you/cars/rename":
       sources = [{ ...sources[0], title: JSON.parse(body).title, revision: 2 }];
       return json(sources[0]);
@@ -427,7 +436,7 @@ async function pairing() {
 
   await showDeviceCode({ all: false, apps: ["a"] });
   push(state([asked], "demo"));
-  await until(() => !query('#remote-devices [data-row="phone:3"]'), "no second code");
+  await until(() => !query('#remote-devices [data-row="phone"]'), "no second code");
   push(state([asked], "another"));
   await until(() => dialog.textContent.includes(w("pairOver")), "a dead code stayed on screen");
   check(dialog.open && !dialog.querySelector(".remote-qr, .remote-letters"), "a dead code could be scanned");
@@ -571,7 +580,7 @@ async function guestPairing() {
     check([w("scopeGuest"), title, second.slice(0, 8)].every(s => query(where).textContent.includes(s)), "guest approval omitted its scope");
   }
   push({ ...state, devices: [{ ...guest, approved: true, revision: 2 }] });
-  await until(() => query('#remote-devices [data-row="guest:2"]'), "missing approved guest");
+  await until(() => query('#remote-devices [data-row="guest"]'), "missing approved guest");
   const buttons = document.querySelectorAll("#remote-devices button");
   check(buttons.length === 1 && buttons[0].textContent === w("remoteForget") && buttons[0].ariaLabel.includes(title),
     "guest could be upgraded or revoked without identifying the view");
@@ -606,10 +615,10 @@ async function chatSignIn() {
   const accepted = { url: connecting.url, until: connecting.until, signed: true };
   push({ ...state, connecting: accepted });
   await until(() => query("#remote-ai .ai-address strong")?.textContent === w("aiConnectSigned"), "missing code acknowledgement");
-  const firstGrant = () => query('#remote-ai [data-row="ai:first:2"] .conn-chips [aria-pressed=true]');
+  const firstGrant = () => query('#remote-ai [data-row="ai:first"] .conn-chips [aria-pressed=true]');
   check(firstGrant() && !query("#remote-ai .ai-code"), "code acceptance changed an existing chat or kept its code");
   push({ ...state, connecting: accepted, assistants: [first, { id: "second", label: "Second chat", version: 1, approved: true }] });
-  const row = () => query('#remote-ai [data-row="ai:second:1"]');
+  const row = () => query('#remote-ai [data-row="ai:second"]');
   await until(row, "new chat missing after sign-in");
   check(firstGrant() && row().querySelectorAll(".conn-chip[aria-pressed=false]").length === apps.length + 2,
     "new chat inherited app, creation or turn rights");
@@ -1463,11 +1472,13 @@ async function settingsPages() {
   const state = { apps, joined: true, on: true, connected: true, ai: true, direct: false };
   push({ ...state, on: false, devices: [device] });
   await open("settings", "overview");
-  await until(() => says(w("remoteTitle"))?.startsWith(w("connOff")), "devices that are off look on");
+  await until(() => shows("#overview-access") && says(w("remoteTitle"))?.startsWith(w("connOff")), "devices that are off look on");
   check(says(w("aiTitle")) === w("aiNeedsHub"), "AI chats are hidden without a reason");
+  line(w("remoteTitle")).focus();
   push({ ...state, devices: [device, { ...device, id: "y", label: "Guest", approved: false, connected: false }],
     assistants: [{ id: "c", label: "Chat", version: 1, approved: true }, { id: "n", label: "New chat", version: 1, asked: true }] });
   await until(() => says("Guest") === w("remoteEnterCode") && says("New chat") === w("aiEnterCode"), "requests missing from the first page");
+  check(document.activeElement === line(w("remoteTitle")), "a line lost the keyboard when its state changed");
   check(says(w("remoteTitle")) === [w("overviewOn"), w("overviewApproved", "1"), w("overviewLive", "Kitchen")].join(" · ") &&
     says(w("aiTitle")) === "Chat" && shows("#overview-waiting-block"), "wrong access on the first page");
   await until(() => says(w("connTitle")) === "demo" && says(w("overviewReach")) === w("overviewNone"), "wrong connectors on the first page");
@@ -1481,6 +1492,55 @@ async function settingsPages() {
   check(!query("#connectors .conn-app") && !query("#connectors").textContent.includes(w("connByApp")), "listed apps that use nothing");
   await open("settings", "overview");
   await until(() => !shows("#overview-waiting-block"), "an answered request stayed");
+  location.hash = "";
+  await until(() => !query("#home").hidden, "did not close settings");
+}
+
+/** The devices and AI chats are drawn anew each time something about them changes. What has the keyboard keeps it. */
+async function keptPlace() {
+  location.hash = "settings=devices";
+  await until(() => shows("#remote-devices"), "no devices");
+  const state = (revision, ids, more = []) => push({ apps, joined: true, on: true, connected: true, ai: true, direct: true, devices: [...more,
+    { id: "x", label: "Kitchen", revision, apps: ids, approved: true }],
+    assistants: [{ id: "kept", label: "Chat", version: revision, approved: true, manage: ids }] });
+  const kitchen = () => query("#remote-devices li:last-child"), change = () => kitchen().querySelector("button");
+  const drawn = async (...now) => {
+    const row = kitchen();
+    state(...now);
+    await until(() => !row.isConnected && kitchen().querySelector("button"), "the devices were not drawn anew");
+  };
+  const at = (el, why) => check(document.activeElement === el, why + ": " + document.activeElement?.outerHTML.slice(0, 200));
+  await drawn(1, ["a"]);
+  // A device's apps, changed and saved, with the news of it before the answer; then left as they were.
+  const phone = { id: "phone", label: "Phone", revision: 1, apps: ["a"], approved: true };
+  for (const [press, revision] of [[".primary", 2], [".button", 3]]) {
+    change().focus();
+    change().click();
+    check(query("#device-dialog").open, "a device's apps could not be changed");
+    await drawn(revision, ["b"], [phone]);
+    query("#device-dialog .dialog-actions " + press).click();
+    await until(() => !query("#device-dialog").open, "the dialog stayed open");
+    await nextFrame(); // which tells that it has closed
+    at(change(), "the keyboard left the device with its dialog");
+  }
+  // What a chat may do, turned on.
+  const chip = () => query("#remote-ai .conn-chip:nth-child(2)");
+  granting = Promise.withResolvers();
+  chip().focus();
+  check(chip().getAttribute("aria-pressed") === "true", "wrong apps for a chat");
+  chip().click();
+  chip().click();
+  at(chip(), "a choice lost the keyboard while it was saved");
+  check(requests.filter((r) => r.path === "/shell/remote/assistants/kept/apps").length === 1, "a second choice was sent before the first was saved");
+  await drawn(4, ["a"]);
+  granting.resolve(json({}));
+  await until(() => chip().getAttribute("aria-pressed") === "false" && !chip().ariaDisabled, "a choice wasn't shown as saved");
+  at(chip(), "a choice lost the keyboard once it was saved");
+  // A device forgotten elsewhere leaves the keyboard by the list.
+  change().focus();
+  push({ apps, joined: true, on: true, connected: true, ai: true, direct: true, devices: [], assistants: [] });
+  await until(() => query("#remote-devices .remote-none"), "a forgotten device stayed");
+  at(query("#remote-add"), "a forgotten device took the keyboard with it");
   location.hash = "";
   await until(() => !query("#home").hidden, "did not close settings");
 }
@@ -1753,6 +1813,11 @@ async function creatorSplit() {
   query("button#to-creator").click();
   await until(() => location.hash === "#create" && query("#stage .creator-start"), "home did not open Creator");
   check(!query("#stage iframe") && document.activeElement === query(".creator-new"), "standalone Creator opened an app or lost focus");
+  const listed = query('.creator-edit[data-edit="b"]');
+  listed.focus();
+  window.dispatchEvent(new Event("focus"));
+  await until(() => !listed.isConnected, "Creator's list was not drawn anew");
+  check(document.activeElement === query('.creator-edit[data-edit="b"]'), "Creator's list lost the keyboard");
   // Even a single installation can run beside its own editor.
   const installed = apps;
   apps = [installed[1]];
@@ -1960,6 +2025,11 @@ async function layoutOrReplacement() {
     query("#view-name").value = "Together";
     query("#view-save").click();
     await until(() => query(".view-tile + button"), "no removal beside saved layout");
+    const tile = query(".view-tile");
+    tile.focus();
+    window.dispatchEvent(new Event("focus"));
+    await until(() => !tile.isConnected, "the home was not drawn anew");
+    check(document.activeElement === query(".view-tile"), "a saved layout lost the keyboard");
     query(".view-tile + button").click();
     await until(() => !query(".view-tile") && !views.length, "could not remove layout");
     edit = true;
@@ -2221,6 +2291,7 @@ async function exercise() {
     await viewsFromNew();
     await settings();
     await settingsPages();
+    await keptPlace();
   }
   await menus();
   await resize();

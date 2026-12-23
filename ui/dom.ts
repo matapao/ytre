@@ -157,17 +157,58 @@ export const appLabel = (app: AppIdentity): string =>
 export const cardApp = (id: string, name = ""): string =>
   takesOwnName(id) ? `${id} (${w("kindApp")})` : nameSaysId(name, id) ? name.trim() : id;
 
-/** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict. */
+/** A grant is toggled against the last acknowledged list. The caller refreshes it after a save or conflict, and takes no
+ *  press meanwhile. busy tells the person so, and leaves the keyboard where it is, which a disabled button doesn't. */
 export function grantButtons(apps: readonly AppIdentity[], granted: readonly string[],
     change: (apps: string[]) => void, busy = false): HTMLElement {
   return h("span", { class: "conn-chips" }, apps.map((app) => {
     const allowed = granted.includes(app.id);
     return h("button", {
-      type: "button", class: "conn-chip", disabled: busy, "aria-pressed": String(allowed),
+      type: "button", class: "conn-chip", "aria-disabled": busy && "true", "aria-pressed": String(allowed),
       text: appLabel(app),
       onclick: () => change(allowed ? granted.filter((id) => id !== app.id) : [...granted, app.id]),
     });
   }));
+}
+
+/** What a control is in a list drawn anew: its id, or else its row (data-row) with what its data says it is or its words. */
+const keyOf = (el: HTMLElement): string => el.id || JSON.stringify([el.closest<HTMLElement>("[data-row]")?.dataset.row, el.tagName,
+  Object.keys(el.dataset).length ? el.dataset : [el.className, el.textContent]]);
+
+/** The fields a person types in, in a box. */
+const fieldsIn = (box: HTMLElement): NodeListOf<HTMLInputElement> => box.querySelectorAll('input:not([type="checkbox"], [type="radio"])');
+
+/** Whether nothing that shows has the keyboard. A control that is removed leaves it to the page, one in a dialog that has closed a moment later. */
+const keyboardFree = (): boolean => document.activeElement === document.body || !document.activeElement?.getClientRects().length;
+
+/**
+ * For boxes whose contents are drawn anew: remembers what is typed in them, and which control has the keyboard. What it
+ * returns gives both back once they are drawn, each to the same control: text only to a field drawn with what it had
+ * before, and the keyboard only when nothing else has taken it. When its control is gone, instead(box) says what gets it.
+ */
+export function holdPlace(...boxes: HTMLElement[]): (instead?: (box: HTMLElement) => HTMLElement | null) => void {
+  const active = document.activeElement;
+  const held = boxes.map((box) => ({
+    box,
+    typed: new Map([...fieldsIn(box)].filter((el) => el.value !== el.defaultValue)
+      .map((el) => [keyOf(el), { drawn: el.defaultValue, text: el.value }])),
+    focused: active instanceof HTMLElement && box.contains(active) ? keyOf(active) : "",
+  }));
+  const field = active instanceof HTMLInputElement && active.selectionStart !== null ? active : null;
+  const at = field && [field.selectionStart, field.selectionEnd, field.selectionDirection ?? undefined] as const;
+  return (instead) => {
+    for (const { box, typed, focused } of held) {
+      for (const el of fieldsIn(box)) {
+        const was = typed.get(keyOf(el));
+        if (was && el.value === was.drawn) el.value = was.text;
+      }
+      if (!focused || !keyboardFree()) continue;
+      const next = [...box.querySelectorAll<HTMLElement>("a, button, input, summary, [tabindex]")].find((el) => keyOf(el) === focused);
+      next?.focus({ preventScroll: true });
+      if (keyboardFree()) instead?.(box)?.focus();
+      else if (at && next instanceof HTMLInputElement) next.setSelectionRange(...at);
+    }
+  };
 }
 
 /** Puts els into container in order, moving only what is out of place. */

@@ -1,6 +1,6 @@
 // Creator belongs to the owner's window. It is never installed, assigned
 // an app token or loaded in a frame. Its preview is the app's own frame.
-import { h, icon, tellSize } from "./dom.js";
+import { h, holdPlace, icon, tellSize } from "./dom.js";
 import { tileFor, type App } from "./home.js";
 import { icons } from "./icons.js";
 import { w } from "./words.js";
@@ -41,7 +41,7 @@ export function creatorStart(close: () => void, create: () => void, edit: (id: s
   search.oninput = filter;
 
   function refresh(apps: readonly App[]): void {
-    const focused = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.edit : "";
+    const giveBack = holdPlace(list);
     projects.hidden = !apps.length;
     search.hidden = apps.length <= 6;
     if (search.hidden) search.value = "";
@@ -51,7 +51,7 @@ export function creatorStart(close: () => void, create: () => void, edit: (id: s
         app.locked && h("small", { class: "muted" }, icon(icons.lock), w("locked")),
         icon(icons.send))));
     filter();
-    if (focused) list.querySelector<HTMLElement>('[data-edit="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+    giveBack();
   }
   return { el, refresh };
 }

@@ -10,7 +10,7 @@ import { nameChosen, setupInstall } from "./install.js";
 import { isKept, keepUp } from "./keep.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, askPeers, answerPeers } from "./api.js";
-import { appLabel, byId as $, cardApp, h, icon } from "./dom.js";
+import { appLabel, byId as $, cardApp, h, holdPlace, icon } from "./dom.js";
 import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
@@ -593,7 +593,7 @@ function pick(id) {
 const pickMark = (i) => i < 0 ? null : h("span", { class: "pick-mark", "aria-hidden": "true", text: String(i + 1) });
 function renderApps() {
     const grid = $("app-grid"), viewGrid = $("view-grid");
-    const focused = [grid, viewGrid].some((g) => g.contains(document.activeElement)) ? document.activeElement : null;
+    const giveBack = holdPlace(grid, viewGrid, $("mode-bar"));
     grid.replaceChildren();
     viewGrid.replaceChildren();
     for (const app of apps) {
@@ -678,12 +678,7 @@ function renderApps() {
     if (publicMode)
         split.hidden = split.disabled;
     renderModeBar();
-    if (focused?.id)
-        document.getElementById(focused.id)?.focus({ preventScroll: true });
-    else if (focused?.dataset.view)
-        viewGrid.querySelector('[data-view="' + focused.dataset.view + '"]')?.focus({ preventScroll: true });
-    else if (focused?.dataset.app)
-        grid.querySelector('[data-app="' + CSS.escape(focused.dataset.app) + '"]')?.focus({ preventScroll: true });
+    giveBack();
 }
 /** Confirm the exact installation and build shown, even if Home refreshes while the dialog is open. */
 function confirmDeleteApp(app) {

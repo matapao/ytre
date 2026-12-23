@@ -2,7 +2,7 @@
 // now. Each line leads to the page where it is changed. Creator and the agent runtimes have their switches here
 // (parts.ts), and the latest activity follows (activity.ts).
 import { connectorSummary } from "./connectors.js";
-import { byId as $, h } from "./dom.js";
+import { byId as $, h, holdPlace } from "./dom.js";
 import { onRemote } from "./remote.js";
 import { w } from "./words.js";
 /** Keeps it up to date with the devices. What it returns shows it as it is now, and reads the connectors again. */
@@ -10,7 +10,7 @@ export function setupOverview(pending, withConnectors) {
     let remote;
     let connectors;
     let request = 0;
-    const row = (title, state, href) => h("li", {}, h("a", { class: "overview-row", href }, h("span", {}, h("strong", { text: title }), h("span", { class: "muted", text: state }))));
+    const row = (title, state, href) => h("li", {}, h("a", { class: "overview-row", href, "data-key": title }, h("span", {}, h("strong", { text: title }), h("span", { class: "muted", text: state }))));
     const names = (list) => list.length ? list.join(", ") : w("overviewNone");
     function render() {
         const n = pending();
@@ -30,15 +30,11 @@ export function setupOverview(pending, withConnectors) {
         if (connectors !== undefined) {
             access.push(row(w("connTitle"), connectors ? names(connectors.on) : w("overviewUnknown"), "#settings=connectors"), ...(connectors?.sources.length ? [row(w("sources"), names(connectors.sources), "#settings=connectors")] : []), row(w("overviewReach"), connectors ? names(connectors.reach) : w("overviewUnknown"), "#settings=connectors"));
         }
-        const focused = document.activeElement?.closest("#overview-waiting, #overview-access") ? document.activeElement?.textContent : undefined;
+        const giveBack = holdPlace($("overview-waiting"), $("overview-access"));
         $("overview-waiting").replaceChildren(...waiting);
         $("overview-waiting-block").hidden = waiting.length === 0;
         $("overview-access").replaceChildren(...access);
-        if (focused === undefined)
-            return;
-        // The same line keeps the keyboard, by its title when its state has changed.
-        const rows = [...document.querySelectorAll(".overview-row")];
-        (rows.find((r) => r.textContent === focused) ?? rows.find((r) => focused?.startsWith(r.querySelector("strong")?.textContent ?? "\n")))?.focus({ preventScroll: true });
+        giveBack();
     }
     onRemote((summary) => {
         remote = summary;
