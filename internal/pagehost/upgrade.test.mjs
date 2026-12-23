@@ -16,7 +16,8 @@ class Parameters extends URLSearchParams {
   get size() { return undefined }
 }
 
-async function open(from, to, { bytes = to, link, active = false, asleep = false, language = "en" } = {}) {
+// takes is whether the shell takes the link's code from a device of this name.
+async function open(from, to, { bytes = to, link, active = false, asleep = false, language = "en", takes = () => true } = {}) {
   const events = [], names = []
   const sw = new EventTarget()
   function control(worker) {
@@ -31,7 +32,7 @@ async function open(from, to, { bytes = to, link, active = false, asleep = false
         events.push([data.version ? "version" : data.claim ? "claim" : "start", scriptURL])
         if (data.claim) control(this)
         if (data.link?.c) names.push(data.label)
-        port.postMessage(data.version ? !asleep && digest(to) : true)
+        port.postMessage(data.version ? !asleep && digest(to) : !data.link?.c || takes(data.label))
       },
     }
   }
@@ -88,8 +89,13 @@ assert.deepEqual(await steps(current, previous, { active: true }), [
 ])
 assert.deepEqual(await steps(current, current), [["version", b], ["start", b], resume])
 assert.deepEqual(await steps(previous, current, { bytes: "altered" }), [["version", a], preflight(b)])
-assert.deepEqual(await steps(current, current, { link: digest(previous) }), [["version", b]])
-assert.deepEqual(await steps(previous, current, { link: digest(previous) }), [["version", a]])
+
+// A link that names another worker than the shell's was made before its last update. The device goes on to its home.
+const home = ["navigate", "/.webapps/home"]
+for (const [from, before] of [[current, [["version", b]]], [previous, [["version", a], preflight(b), ["register", b, "none"], ["controllerchange", b]]]]) {
+  const { events, names } = await open(from, current, { link: digest(previous) })
+  assert.deepEqual([events, names], [[...before, ["start", b], home], []])
+}
 
 // A paired device whose computer doesn't answer is told so, and not to pair again.
 for (const [language, words] of [["en", /doesn't answer/], ["nb", /svarer ikke/], ["nn", /svarer ikke/]]) {
@@ -99,11 +105,15 @@ for (const [language, words] of [["en", /doesn't answer/], ["nb", /svarer ikke/]
   assert.match(status, words)
 }
 
-// A new device is given a name.
+// A new device gives a name, unless the person named and approved it as they made the code: no one may be at that one.
+const paired = [preflight(b), ["register", b, "none"], ["controllerchange", b], ["start", b]]
 {
-  const { events, names, form, submit } = await open(null, current, { link: digest(current) })
-  const before = [preflight(b), ["register", b, "none"], ["controllerchange", b]]
-  assert.deepEqual([events, form.hidden], [before, false])
+  const { events, names } = await open(null, current, { link: digest(current) })
+  assert.deepEqual([events, names], [[...paired, home], [""]])
+}
+{
+  const { events, names, form, submit } = await open(null, current, { link: digest(current), takes: name => name !== "" })
+  assert.deepEqual([events, names, form.hidden], [paired, [""], false])
   await submit(" My phone ")
-  assert.deepEqual([events, names], [[...before, ["start", b], ["navigate", "/.webapps/home"]], ["My phone"]])
+  assert.deepEqual([events, names], [[...paired, ["start", b], home], ["", "My phone"]])
 }

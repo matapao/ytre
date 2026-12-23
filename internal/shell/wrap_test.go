@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -221,5 +222,16 @@ func TestWrappedKeysByApproval(t *testing.T) {
 	rm.mu.Unlock()
 	if rm.wrappedDevice("demo", otherApp) != nil || rm.wrappedDevice("demo", app) == nil {
 		t.Fatal("revision affected the wrong approval")
+	}
+
+	// The person approved this one as they made its code, so its page gives no name.
+	code := rm.newCode(scope{All: true, Approved: true, Label: "Box"}).wrapped
+	req := httptest.NewRequestWithContext(t.Context(), "POST", web.Pair, strings.NewReader(url.Values{"name": {""}, "code": {code}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	box := deviceRoute{origin: home.origin, proof: "key:box"}
+	rm.pair(w, req, box)
+	if d := rm.wrappedDevice(deviceHome, box); w.Code != 303 || d == nil || !d.Approved || d.Label != "Box" {
+		t.Fatalf("a device with no one at it: %d %+v", w.Code, d)
 	}
 }

@@ -137,7 +137,7 @@
       return location.replace(page.href)
     }
     const resume = !app && /^(?:app|split|view|webapps\.open)=/.test(fragment)
-    const link = resume ? {} : Object.fromEntries(f)
+    let link = resume ? {} : Object.fromEntries(f)
     if (fragment && !resume) {
       check([...f].length === (app ? 6 : 4) && link.n && /^[\w-]{43}$/.test(link.h) && link.k)
       if (app) {
@@ -149,13 +149,15 @@
     } else check(!app && sw.controller)
     // A link cannot choose a different release for an already paired Home.
     // The shell can authorize a rollback through the same pinned channel.
+    // A link that names another was made before the shell's last update,
+    // and its code is gone.
     let target = link.h
     if (!app && sw.controller) {
       away = true
       const version = await ask(sw.controller, {version:true})
       away = false
       if (version !== true) {
-        check(!target || target === version)
+        if (target !== version) link = {}
         target = version
       }
     }
@@ -171,13 +173,15 @@
       })
       parent.postMessage("webapps:opened", origin)
     }
-    if (!app && link.c) {
+    // A code the person approved as they made it needs no name.
+    await start("").catch(() => {
+      check(link.c)
       status.textContent = text("Choose a name to recognise this device on the computer.", "Velg et navn for å kjenne igjen enheten på datamaskinen.")
       form.querySelector("span").textContent = text("Device name","Enhetsnavn")
       form.querySelector("button").textContent = text("Connect","Koble til")
       form.hidden = false
       form.onsubmit = event => { event.preventDefault(); void start(name.value.trim()).catch(fail) }
-    } else await start("")
+    })
   } catch { fail() }
 })()
 </script>

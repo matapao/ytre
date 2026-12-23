@@ -34,8 +34,9 @@ const request = (page, keys) => async (path, method = "GET", headers = {}, body 
   return {...meta,body:Buffer.concat(chunks).toString()}
 }
 const main = request(home,owner)
-const redeem = code => main("/.webapps/pair","POST",{"content-type":"application/x-www-form-urlencoded"},"name=private-marker&code="+code)
+const redeem = (code, name = "private-marker") => main("/.webapps/pair","POST",{"content-type":"application/x-www-form-urlencoded"},"name="+name+"&code="+code)
 assert.equal((await redeem(localCode)).status,403)
+assert.equal((await redeem(f.get("c"),"")).status,400) // the page asks for a name then
 assert.equal((await redeem(f.get("c"))).status,303)
 assert.equal((await redeem(f.get("c"))).status,403)
 assert.equal((await main("/shell/seat")).status,403)
