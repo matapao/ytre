@@ -517,10 +517,7 @@ func (st *storage) tidy(p *localFolder, list []fs.DirEntry, lineage string) erro
 	removed := false
 	for _, e := range list {
 		snapshot, err := readKept(p, e.Name())
-		if err != nil {
-			return err
-		}
-		if snapshot.Computer != st.computer || !snapshot.belongs(st.owner, lineage) {
+		if err != nil || snapshot.Computer != st.computer || !snapshot.belongs(st.owner, lineage) {
 			continue
 		}
 		if mine++; mine > keepNewest {

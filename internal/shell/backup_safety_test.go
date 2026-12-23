@@ -130,6 +130,44 @@ func TestBackupLeavesOutDotNames(t *testing.T) {
 	}
 }
 
+// One list that can't be read, as a cloud may leave it, stops neither the next
+// backup, the pruning of this computer's older ones nor bringing one back. The
+// files stay, as that list may name any of them.
+func TestBackupBesideAnUnreadableList(t *testing.T) {
+	e, p := backupFixture(t)
+	st := e.s.storage
+	unused, err := p.put(strings.NewReader("in the list nobody can read"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * removeAfter)
+	if err := p.root.Chtimes(blob(unused), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.write("kept/20240101T000000Z-another.json", nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := range keepNewest {
+		k, _ := json.Marshal(keptApp{App: "demo", Lineage: st.lineage("demo"), Owner: st.owner, Computer: st.computer})
+		name := time.Date(2025, 1, 1, 0, 0, i, 0, time.UTC).Format("20060102T150405Z") + "-" + st.computer + ".json"
+		if err := p.write("kept/"+name, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.keep("demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.kept("demo")
+	if err != nil || len(list) != keepNewest || !p.has(blob(unused)) {
+		t.Fatalf("kept %d, the file there %t: %v", len(list), p.has(blob(unused)), err)
+	}
+	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "later")
+	if res, b := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+list[0].Name+`"}`, nil); res.StatusCode != 200 {
+		t.Fatalf("back: %d %s", res.StatusCode, b)
+	}
+	backupCheck(t, filepath.Join(appDir(e.data, "demo"), "index.html"), "<p>demo</p>")
+}
+
 func TestBackupSafetyFolderDeletion(t *testing.T) {
 	e, p := backupFixture(t)
 	st := e.s.storage
