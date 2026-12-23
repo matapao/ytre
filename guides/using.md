@@ -17,8 +17,12 @@ Pair a browser** in an existing window and enter the code within five minutes. O
 browser.
 
 To update, finish active tasks and run the new installer. On a Mac, drag the new app to Applications and open it there:
-if you named the one you have, the new one takes its place and name. Keep the data folder. Browser storage stays with
-the profile that created it.
+if you named the one you have, the new one takes its place and name. The setup for Windows stops if ytre still runs, also
+without a window: restart Windows, and run it before you open ytre. The Microsoft Store updates what it installed. Keep
+the data folder. Browser storage stays with the profile that created it.
+
+To remove ytre, drag it to the Trash on a Mac, uninstall it in the settings of Windows, or run its Linux installer with
+`--uninstall`. The data folder stays, with your web apps in it, until you delete it.
 
 ## The home screen
 
