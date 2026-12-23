@@ -180,6 +180,12 @@ On a phone, add the page to the home screen from the browser's menu once your ap
 the same access. If it says that the device isn't connected, choose **Add device** on the computer and
 **Scan the QR code** in the app. With **Direct**, type the letters under the QR code instead.
 
+Some apps show a code of their own, such as a game that phones steer. A device must be paired to use it. With
+**Direct** on, you can choose apps under **Let devices in when they scan**. A device on your network that scans such an
+app’s code then opens it without a name or approval: that app only, for a day. Anyone who can see the code can do so, and
+can do whatever the app can, so choose apps you would hand to a visitor. The device still needs this computer’s
+certificate. Each one is listed under **Devices**, where **Forget** removes it. Through the hub, every device is paired.
+
 **Keep on this device** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
 off until you choose an app, and suits apps that don't need the computer. Once a mark shows on the app's icon, its files
 are there. An app of more than 100 MB or 2,000 files can't be kept, and one that grows past that no longer is.

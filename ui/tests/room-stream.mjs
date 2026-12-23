@@ -121,6 +121,53 @@ test("a local app ID that resembles a wrapped name keeps its room links", async 
   await assert.rejects(offline.pageLink(page.href + "#room=one"), { code: "invalid" });
 });
 
+test("an app offers a page of its own, and is told its link however other devices reach the app", async t => {
+  const { roomPage } = await import("../../internal/shell/page/js/layout.js");
+  const previous = navigator.serviceWorker.controller;
+  t.after(() => { globalThis.location = page; navigator.serviceWorker.controller = previous; delete globalThis.document; });
+  navigator.serviceWorker.controller = null;
+  globalThis.document = { hidden: false };
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  globalThis.location = new URL("http://demo." + "f".repeat(32) + ".localhost:4721/apps/demo/");
+  let reach = { app: "", home: "" };
+  t.mock.method(globalThis, "fetch", async path => {
+    assert.equal(path, "/.webapps/reach");
+    if (!reach) throw new TypeError("offline");
+    return Response.json(reach);
+  });
+  const { offer } = await import("../../internal/shell/page/js/rooms.js?offer");
+  const links = [];
+  let heard = Promise.withResolvers();
+  const stop = offer("pad.html#to=1", link => { links.push(link); heard.resolve(); });
+  const next = async how => {
+    reach = how;
+    heard = Promise.withResolvers();
+    t.mock.timers.tick(3000);
+    await heard.promise;
+    return links.at(-1);
+  };
+  await heard.promise;
+  assert.equal(links[0], "");
+  assert.equal(await next({ app: "https://192.0.2.7:47101", home: "" }), "https://192.0.2.7:47101/apps/demo/pad.html#to=1");
+  assert.equal(await next({ app: "https://192.0.2.7:47101", home: "", welcome: "abc" }),
+    "https://192.0.2.7:47101/apps/demo/pad.html?webapps.welcome=abc#to=1");
+  const app = "https://a" + "b".repeat(26) + ".example", home = "https://h" + "a".repeat(26) + ".example";
+  const wrapped = new URL(await next({ app, home }));
+  assert.equal(wrapped.origin, home);
+  assert.equal(roomPage(wrapped.hash).page.href, app + "/apps/demo/pad.html#to=1");
+  assert.equal(await next(null), "");
+  stop();
+});
+
+test("a public page offers its own address", async t => {
+  t.after(() => { globalThis.location = page; navigator.serviceWorker.controller = controller; });
+  navigator.serviceWorker.controller = null;
+  globalThis.location = new URL("https://game.example/apps/demo/");
+  const { offer } = await import("../../internal/shell/page/js/rooms.js?public");
+  const link = await new Promise(show => offer("https://game.example/apps/demo/pad.html#to=1", show));
+  assert.equal(link, "https://game.example/apps/demo/pad.html#to=1");
+});
+
 test("the rooms' client imports no other file, so a host that passes on only /.webapps/rooms.js serves all of it", () => {
   const client = readFileSync(new URL("../../internal/shell/page/js/rooms.js", import.meta.url), "utf8");
   // Only qr() loads another file, when it is called.
