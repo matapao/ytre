@@ -305,6 +305,8 @@ func TestCataloguePackageFile(t *testing.T) {
 		"not a zip":          "hello",
 		"no app.json":        string(zipOf(t, map[string]string{"index.html": "x"})),
 		"outside":            string(zipOf(t, map[string]string{"app.json": `{"id":"evil"}`, "../escape.txt": "x"})),
+		"a colon in a name":  string(zipOf(t, map[string]string{"app.json": `{"id":"evil"}`, "a:b.txt": "x"})),
+		"a backslash in one": string(zipOf(t, map[string]string{"app.json": `{"id":"evil"}`, `a\b.txt`: "x"})),
 		"the shell's own id": string(zipOf(t, map[string]string{"app.json": `{"id":"shell"}`})),
 	} {
 		if st, got := e.offer(t, bad, nil); st != 400 || got.Error == "" {
