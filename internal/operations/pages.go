@@ -1017,6 +1017,9 @@ func (s *session) pageCalls(h head, body []byte) bool {
 	if h.Deadline > 0 {
 		ctx, cancel = context.WithTimeout(context.Background(), time.Duration(min(h.Deadline, maxDeadline))*time.Millisecond)
 	}
+	request := make(chan []byte, 1)
+	r := &delivery{from: s.who.From, body: body, key: h.Key, request: request,
+		taken: func(key string) { s.send(head{Op: "taken", ID: h.ID, Key: key}, nil) }}
 	s.mu.Lock()
 	if s.ended || s.calls[h.ID] != nil || len(s.calls) >= maxCallerOps {
 		s.mu.Unlock()
@@ -1024,10 +1027,7 @@ func (s *session) pageCalls(h head, body []byte) bool {
 		s.send(head{Op: "failed", ID: h.ID, Code: "busy", Text: "too many calls at once"}, nil)
 		return true
 	}
-	request := make(chan []byte, 1)
 	s.calls[h.ID] = &pageCall{cancel: cancel, request: request}
-	r := &delivery{from: s.who.From, body: body, key: h.Key, request: request,
-		taken: func(key string) { s.send(head{Op: "taken", ID: h.ID, Key: key}, nil) }}
 	var in *inbound
 	var out *outbound
 	if wantIn {

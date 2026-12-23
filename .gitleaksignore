@@ -49,3 +49,11 @@ cad6c48e32650fcabbae5e0365aef8dd379eedb7:internal/shell/seal_test.go:generic-pas
 54b1c296e50e2fbc928ba99854bed2b489d6d84c:ui/words.ts:generic-password:806
 54b1c296e50e2fbc928ba99854bed2b489d6d84c:ui/words.ts:generic-password:811
 54b1c296e50e2fbc928ba99854bed2b489d6d84c:ui/words.ts:generic-password:827
+# Made-up passwords in the tests of what the person reviews, and of a gateway's sign-in at a hub.
+ff8dcdb4172099cc8a80e3db8a1069c471b14ba5:internal/gates/review_test.go:generic-password:33
+ff8dcdb4172099cc8a80e3db8a1069c471b14ba5:internal/gates/review_test.go:generic-password:50
+ff8dcdb4172099cc8a80e3db8a1069c471b14ba5:internal/gates/review_test.go:generic-password:84
+5c727aad15960a8ff7d93856ab97c3217c86595f:internal/gates/review_test.go:generic-password:53
+5c727aad15960a8ff7d93856ab97c3217c86595f:internal/gates/review_test.go:generic-password:60
+5c727aad15960a8ff7d93856ab97c3217c86595f:internal/gates/review_test.go:generic-password:83
+79d8ac369ce0ba2ebfd9d1f19be5cfdab2585c92:main_test.go:generic-password:50

@@ -38,6 +38,8 @@ func isTerminal(link string) bool {
 // that is there.
 func message(ctx context.Context, err error) {
 	for _, m := range messengers {
+		// The program is one of messengers, and err is an argument of its own.
+		// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 		cmd := exec.CommandContext(ctx, m[0], slices.Concat(m[1:], []string{err.Error() + "."})...) //nolint:gosec // G204: a fixed program with separate arguments
 		cmd.Env = windowEnv(os.Environ())
 		if cmd.Start() == nil {
