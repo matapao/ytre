@@ -19,7 +19,7 @@ A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A nod
 - An address is HTTPS, or HTTP on this computer. No redirect is followed: an answer that moves is an error, which says where to when the service holds no key of ours. An answer is at most 16 MiB.
 - What an MCP tool answers besides text, such as an image or a link, is in `Outcome.Content` as MCP gives it, and the text says where it was. No address in an answer is opened.
 - A call has 60 seconds, or what its client sets in `timeout_sec`, up to 24 hours. A connector added in Settings or by an app's page has 120 seconds.
-- A call that comes back to a node it already passed is refused, and so is a chain of more than 8. This works through every MCP server that passes the metadata `webapps/chain` on. An HTTP API gets the chain as a header, but ytre doesn't read it when a call comes back.
+- A call that comes back to a node it already passed is refused, and so is a chain of more than 8. This works through every MCP server that passes the metadata `webapps/chain` on. An HTTP API gets the chain as a header, but ytre doesn't read it when a call comes back. What came in of a chain goes on as a hash of each part.
 
 **Relies on** indre's `reach` for every connection, and on the [gates](../gates/README.md) to ask before `SendContext`. Where a connection may go is checked here (`ValidateAddress`).
 

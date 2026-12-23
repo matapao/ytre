@@ -145,7 +145,8 @@ func (o *Origin) Identity() resources.Identity {
 // A call chain travels with every request (as _meta for MCP, a header for
 // HTTP), so a call that comes back through a processor is recognised: a node
 // already in its own chain would loop, and a chain longer than MaxDepth is
-// refused. Each entry is "<server instance>/<node>".
+// refused. Each entry is "<server instance>/<node>". The person approves a
+// request without its chain, so what a caller sent of it goes on as passedOn.
 const (
 	ChainMeta   = "webapps/chain"
 	ChainHeader = "Webapps-Shell-Chain"
@@ -157,6 +158,25 @@ type chainCtx struct{}
 func chainFrom(ctx context.Context) []string {
 	c, _ := ctx.Value(chainCtx{}).([]string)
 	return c
+}
+
+// passedOn is what an entry of a call's chain is to the next service: a hash of
+// it, in the shape of an entry, so that it can hold none of a caller's words.
+func passedOn(entry string) string {
+	h := digest(entry)
+	return h[:8] + "/" + h[8:]
+}
+
+// Passed says whether chain, as it came in, has self in it: as self was sent,
+// or as the servers since then passed it on.
+func Passed(chain []string, self string) bool {
+	for range MaxDepth {
+		if slices.Contains(chain, self) {
+			return true
+		}
+		self = passedOn(self)
+	}
+	return false
 }
 
 var pathParam = regexp.MustCompile(`\{([^}]+)\}`)
@@ -356,7 +376,11 @@ func (r *Request) SendContext(parent context.Context) (*Outcome, error) {
 	if !r.Current() || digest([]any{r.Target, r.wire}) != r.Digest {
 		return nil, fmt.Errorf("grant or tool changed, request cancelled")
 	}
-	ctx, cancel := context.WithTimeout(context.WithValue(parent, chainCtx{}, r.Chain), r.timeout)
+	chain := slices.Clone(r.Chain)
+	for i := range len(chain) - 1 { // the last is this call's own
+		chain[i] = passedOn(chain[i])
+	}
+	ctx, cancel := context.WithTimeout(context.WithValue(parent, chainCtx{}, chain), r.timeout)
 	defer cancel()
 	stop := r.OnWithdrawal(cancel)
 	defer stop()

@@ -123,8 +123,8 @@ func fakeMCP(rec *recorder) *httptest.Server {
 			rec.add(hit{Method: "MCP", Path: "lookup", Args: args})
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("found %v %s", args["q"], marker)}}}, nil
 		})
-	// relay calls a graph tool back, passing the call chain on, the way a
-	// processor that uses the graph itself would.
+	// relay calls the first of its targets back, passing the others and the
+	// call chain on, the way a processor that uses the graph itself would.
 	s.AddTool(&mcp.Tool{Name: "relay", Description: "call back", InputSchema: map[string]any{"type": "object"}},
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args, err := DecodeArguments(req.Params.Arguments)
@@ -136,7 +136,9 @@ func fakeMCP(rec *recorder) *httptest.Server {
 				return nil, err
 			}
 			defer func() { _ = c.Close() }()
-			r, err := c.CallTool(ctx, &mcp.CallToolParams{Name: fmt.Sprint(args["target"]), Arguments: args, Meta: mcp.Meta{graph.ChainMeta: req.Params.Meta[graph.ChainMeta]}})
+			rec.add(hit{Method: "MCP", Path: "relay", Chain: fmt.Sprint(req.Params.Meta[graph.ChainMeta])})
+			next, rest, _ := strings.Cut(fmt.Sprint(args["target"]), " ")
+			r, err := c.CallTool(ctx, &mcp.CallToolParams{Name: next, Arguments: map[string]any{"target": rest}, Meta: mcp.Meta{graph.ChainMeta: req.Params.Meta[graph.ChainMeta]}})
 			if err != nil {
 				return nil, err
 			}
@@ -204,6 +206,8 @@ func (e *env) serve(askIn, rulesFile, restURL, mcpURL string) *env {
 			"text_process": map[string]any{"description": "Process text.", "inputSchema": obj("text"), "behind": map[string]any{"client": "up", "call": map[string]any{"tool": "lookup"}, "template": "Summarize: {text}"}},
 			"text_review":  map[string]any{"description": "Review text.", "inputSchema": obj("text"), "behind": map[string]any{"client": "proc", "call": map[string]any{"method": "POST", "path": ""}, "template": "Review: {text}"}},
 			"relay_loop":   map[string]any{"description": "Calls a processor that calls back.", "behind": map[string]any{"client": "loop", "call": map[string]any{"tool": "relay"}}},
+			"relay_second": map[string]any{"description": "Calls it too.", "behind": map[string]any{"client": "loop", "call": map[string]any{"tool": "relay"}}},
+			"relay_third":  map[string]any{"description": "Calls it too.", "behind": map[string]any{"client": "loop", "call": map[string]any{"tool": "relay"}}},
 			"orders":       map[string]any{"description": "Order tools.", "behind": map[string]any{"opens": []string{"orders_get", "refunds_create"}}},
 			"inventory":    map[string]any{"description": "Inventory API.", "behind": map[string]any{"client": "rest", "discover": map[string]any{"openapi": "/openapi.json"}}},
 		},
@@ -1282,13 +1286,16 @@ func TestGraphFileRulesAreFixed(t *testing.T) {
 }
 
 // A call that comes back through a processor to the node that started it is
-// refused instead of looping; the chain travels as _meta and as a header.
+// refused instead of looping, however many nodes it passed; the chain travels
+// as _meta and as a header. What a caller wrote in it doesn't.
 func TestCallChains(t *testing.T) {
 	e := newEnv(t, "outbox", "")
 	e.rest.back, e.up.back = e.url, e.url
 	c := e.connect(nil)
-	text, _ := c.call(t, "relay_loop", map[string]any{"target": "relay_loop"})
-	must(t, text, "relayed: relay_loop: refused; this call came back through its own chain")
+	for _, target := range []string{"relay_loop", "relay_second relay_loop", "relay_second relay_third relay_loop"} {
+		text, _ := c.call(t, "relay_loop", map[string]any{"target": target})
+		must(t, text, "relayed: relay_loop: refused; this call came back through its own chain")
+	}
 
 	c.call(t, "orders_get", map[string]any{"id": "H1"})
 	ob := e.waitItem("outbox", "orders_get")
@@ -1299,5 +1306,32 @@ func TestCallChains(t *testing.T) {
 	e.waitItem("inbox", "orders_get")
 	if h := e.rest.all(); len(h) != 1 || h[0].Chain != ob.Request.Chain[0] {
 		t.Fatalf("header %+v", h)
+	}
+
+	// The person sees the links a caller sent; a service gets one for each,
+	// which an earlier version reads too, with none of the caller's words.
+	const word = "0123abcd/a_word_for_the_service"
+	meta := mcp.Meta{graph.ChainMeta: []string{word}}
+	for _, call := range []*mcp.CallToolParams{
+		{Name: "orders_get", Arguments: map[string]any{"id": "H2"}, Meta: meta},
+		{Name: "relay_loop", Arguments: map[string]any{"target": "relay_loop"}, Meta: meta},
+	} {
+		if _, err := c.s.CallTool(t.Context(), call); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ob = e.waitItem("outbox", "orders_get")
+	if len(ob.Request.Chain) != 2 || ob.Request.Chain[0] != word {
+		t.Fatalf("shown %v", ob.Request.Chain)
+	}
+	e.decide(ob.ID, "approve", nil)
+	awaitPending(t, e.app.boxes, "inbox", "orders_get", 2)
+	rest, up := e.rest.all(), e.up.all()
+	for _, sent := range []string{rest[len(rest)-1].Chain, strings.ReplaceAll(strings.Trim(up[len(up)-1].Chain, "[]"), " ", ",")} {
+		links := strings.Split(sent, ",")
+		if len(links) != 2 || !link.MatchString(links[0]) || strings.Contains(sent, "a_word") ||
+			!strings.HasSuffix(links[1], "/orders_get") && !strings.HasSuffix(links[1], "/relay_loop") {
+			t.Errorf("sent %q", sent)
+		}
 	}
 }

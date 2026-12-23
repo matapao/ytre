@@ -9,7 +9,7 @@ A call goes through one pipeline: plan, outbox, send, inbox, deliver. The outbox
 **Promises**
 
 - A session serves only the caller that opened it, whichever endpoint it comes back at.
-- What was approved is what is sent. The person sees all of it but the values of fields named as secrets, which are marked as hidden. The digest they approve covers the whole request, and a change makes a new one. They can change the arguments first: a hidden value they leave as it was goes along. Only the chain of calls a request is part of is outside the digest, and it holds nothing but the runs and tools it passed.
+- What was approved is what is sent. The person sees all of it but the values of fields named as secrets, which are marked as hidden. The digest they approve covers the whole request, and a change makes a new one. They can change the arguments first: a hidden value they leave as it was goes along. Only the chain of calls a request is part of is outside the digest: it names this call's run and tool, and has a hash for each call before it, so that a caller can say nothing to the service there.
 - An answer is shown as it will be delivered: all of it, or the text alone where the rest says the same. What the person writes in its place is delivered instead. An image, a sound or a file goes to the caller as it came: the person is told that it is there, and nothing here checks it.
 - What a discovery found comes in once it is delivered. The person also sees what it couldn't offer, and why.
 - A rejected or expired call sends nothing, and an answer that is withheld is never delivered.
