@@ -43,8 +43,6 @@ interface Device {
   homeScreen?: boolean;
   /** Let in by an app's own code, to that app, for a day. */
   welcomed?: boolean;
-  /** It came without a certificate, unencrypted. */
-  plain?: boolean;
 }
 
 /** An AI chat in a browser (Claude, ChatGPT) the person added: it works with the apps here as a connector. */
@@ -766,8 +764,8 @@ function decide(d: Device, report?: (problem?: string) => void): HTMLElement {
 }
 
 /** The same access is shown at pairing, quick approval and in Settings. */
-function scopeSummary(d: Access, ways: Way[], code?: Code, plain = false): string {
-  const directTLS = code ? !!code.directCert : last.directTLS && !plain;
+function scopeSummary(d: Access, ways: Way[], code?: Code): string {
+  const directTLS = code ? !!code.directCert : last.directTLS;
   const routes = ways.map((way) => way === "direct"
     ? w(directTLS ? "deviceDirectTLS" : "deviceDirect")
     : w(code?.root || last.sealedRelay ? "deviceRelaySealed" : "deviceRelay"));
@@ -781,7 +779,7 @@ function scopeSummary(d: Access, ways: Way[], code?: Code, plain = false): strin
 }
 
 function deviceSummary(d: Device): string {
-  const summary = scopeSummary(d, [d.direct ? "direct" : "relay"], undefined, d.plain);
+  const summary = scopeSummary(d, [d.direct ? "direct" : "relay"]);
   return d.welcomed ? summary + " · " + w("welcomed") : summary;
 }
 
@@ -972,7 +970,7 @@ function renderStatus(r: Remote): void {
 function renderWelcome(r: Remote): void {
   const card = $("remote-welcome");
   const apps = r.apps ?? [], on = r.welcome ?? [];
-  card.hidden = away || !r.direct || !r.directTLS || !apps.length;
+  card.hidden = away || !(r.direct && r.directTLS || r.on && r.wrappedRelay) || !apps.length;
   card.replaceChildren(h("strong", { text: w("welcomeTitle") }), h("span", { class: "muted", text: w("welcomeHelp") }),
     grantButtons(apps, on, (next) => {
       const app = apps.find((a) => on.includes(a.id) !== next.includes(a.id));

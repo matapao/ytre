@@ -155,6 +155,10 @@ test("an app offers a page of its own, and is told its link however other device
   const wrapped = new URL(await next({ app, home }));
   assert.equal(wrapped.origin, home);
   assert.equal(roomPage(wrapped.hash).page.href, app + "/apps/demo/pad.html#to=1");
+  // One that lets devices in through the hub: what does that is the page host's, and never the page's.
+  const invited = new URL(await next({ app, home, welcome: "c=CODE&h=hash&k=pin&n=gateway" }));
+  assert.match(invited.hash, /^#webapps\.open=[^&]+&webapps\.fragment=[^&]+&c=CODE&h=hash&k=pin&n=gateway$/);
+  assert.equal(roomPage(invited.hash).page.href, app + "/apps/demo/pad.html#to=1");
   assert.equal(await next(null), "");
   stop();
 });

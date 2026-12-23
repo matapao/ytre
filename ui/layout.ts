@@ -44,6 +44,8 @@ export function roomPage(hash: string): { app: string; page: URL } | undefined {
   if (!app || !validID(app) || page.protocol !== "https:" || page.username || page.password || page.hash ||
       !/^a[a-z2-7]{26}\./.test(page.hostname)) return;
   params.delete("webapps.open");
+  // An invitation, which the page host's page has used or, one of an earlier build, passed on as it was.
+  for (const key of ["n", "k", "h", "c"]) params.delete(key);
   const fragment = params.get("webapps.fragment");
   if (fragment && count(params) === 1) {
     const fields = new URLSearchParams(fragment);

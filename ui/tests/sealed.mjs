@@ -108,15 +108,16 @@ test("a room with a typed code, or on a page that can't seal, is refused sealing
   const { rooms, ws } = await member();
   await assert.rejects(rooms.open({ sealed: true, code: true }), /typed code/);
   assert.equal(ws.wire.length, 0, "nothing was opened");
-  // A page on this computer has no HTTPS. It isn't told to seal, as a device may come over plain HTTP, but it can.
+  // A page on this computer has no HTTPS, and seals as any other.
   t.after(() => { location.protocol = "https:"; delete crypto.subtle; });
   location.protocol = "http:";
-  assert.equal(canSeal(), false);
+  assert.equal(canSeal(), true);
   const here = await member();
   const opening = here.rooms.open({ sealed: true });
   await answer(here.ws, "webapps.room.opened", opened);
   assert.match((await opening).key, /^[A-Za-z0-9_-]{43}$/);
   Object.defineProperty(crypto, "subtle", { configurable: true, value: undefined }); // as a browser has it for a page over plain HTTP from elsewhere
+  assert.equal(canSeal(), false);
   await assert.rejects(rooms.open({ sealed: true }), /can't seal/);
 });
 

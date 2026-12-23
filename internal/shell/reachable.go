@@ -14,7 +14,7 @@ import (
 // devices find the app now: directly while that is on, else through the hub,
 // else nowhere. An address lets nobody in: a device is still paired, approved
 // and given the app, unless the person lets devices in as they scan (welcome.go):
-// then the invitation for that comes with it, directly alone.
+// then the invitation for that comes with it.
 func (s *shell) reachable(w http.ResponseWriter, r *http.Request) {
 	app, known := s.origin(r)
 	if !known || app == "" || r.Context().Value(deviceKey{}) != nil || !web.OriginIsOrAbsent(r, "http://"+r.Host) {
@@ -32,23 +32,36 @@ func (s *shell) reachable(w http.ResponseWriter, r *http.Request) {
 
 // whereIs is app's origin for the person's other devices, and their home's
 // where they have to come by it (a wrapped page proves the device there), and
-// the invitation that lets one in, if app has them.
+// what the link carries to let one in, if app has them: through the hub, where
+// a device needs nothing of this computer's, before directly.
 func (rm *remote) whereIs(app string) (at, home, welcome string) {
 	rm.mu.Lock()
-	wifi, key := rm.wifi, rm.welcome[app]
+	key := rm.welcome[app]
+	wrapped := key != "" && rm.conf.Wrap != "" && rm.atHubLocked()
 	rm.mu.Unlock()
-	if wifi != nil && key != "" {
-		if port := rm.listenerFor(app + plainDoor); port != 0 {
-			if links := rm.directLinks(port, nil); len(links) > 0 {
-				return links[0], "", invitation(key, time.Now(), 0)
+	if wrapped {
+		if at, home, welcome = rm.throughHub(app); welcome != "" {
+			return at, home, welcome
+		}
+	}
+	if port := rm.listenerFor(app); port != 0 {
+		rm.mu.Lock()
+		wifi := rm.wifi
+		rm.mu.Unlock()
+		if wifi != nil {
+			if links := rm.directLinks(port, wifi); len(links) > 0 {
+				if key != "" {
+					welcome = invitation(key, time.Now(), 0)
+				}
+				return links[0], "", welcome
 			}
 		}
 	}
-	if port := rm.listenerFor(app); port != 0 && wifi != nil {
-		if links := rm.directLinks(port, wifi); len(links) > 0 {
-			return links[0], "", ""
-		}
-	}
+	return rm.throughHub(app)
+}
+
+// throughHub is whereIs for a device that comes through the hub.
+func (rm *remote) throughHub(app string) (at, home, welcome string) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	if !rm.joined || rm.off || rm.persistFailed {
@@ -66,8 +79,11 @@ func (rm *remote) whereIs(app string) (at, home, welcome string) {
 	}
 	if rm.conf.Wrap != "" {
 		home = "https://" + rm.names[deviceHome]
+		if key := rm.welcome[app]; key != "" && rm.wrapped.key != nil && rm.conn != "" {
+			welcome = strings.TrimPrefix(rm.wrapped.fragment(rm.conn, url.Values{"c": {hubInvitation(key, time.Now(), 0)}}), "/#")
+		}
 	}
-	return "https://" + rm.names[app], home, ""
+	return "https://" + rm.names[app], home, welcome
 }
 
 // appPage is p if it is a page of app other than its front one, else "": what
