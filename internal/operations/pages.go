@@ -150,9 +150,9 @@ func (p *Pages) Close() {
 	p.mu.Unlock()
 }
 
-// Declare sets app's operations, as its app.json declares them now. Pages
-// open to it get the new list, and an operation that is gone is no longer
-// answered.
+// Declare sets app's operations, as its app.json declares them now: none,
+// and an error, when the list is larger than a message's body. Pages open to
+// it get the new list, and an operation that is gone is no longer answered.
 func (p *Pages) Declare(app string, ops []Operation) error {
 	declared := []json.RawMessage{}
 	byName := map[string]*Operation{}
@@ -161,6 +161,9 @@ func (p *Pages) Declare(app string, ops []Operation) error {
 		declared = append(declared, ops[i].Tool(app))
 	}
 	b, _ := json.Marshal(declared)
+	if len(b) > maxBody { // no page could be told of them
+		return errors.Join(errors.New("app.json's operations are over 1 MiB together"), p.Declare(app, nil))
+	}
 	p.mu.Lock()
 	a, err := p.appLocked(app)
 	if err != nil {

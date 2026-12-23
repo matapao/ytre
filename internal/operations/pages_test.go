@@ -704,6 +704,7 @@ func TestDeclareAndForget(t *testing.T) {
 }
 
 // One page can serve every operation an app may declare, whatever their names.
+// An app whose operations take more than a message holds has none.
 func TestServeAll(t *testing.T) {
 	h := newHost(t)
 	ops := make([]Operation, MaxOperations)
@@ -716,7 +717,20 @@ func TestServeAll(t *testing.T) {
 	if err := h.pages.Declare("notes", ops); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.open(t, "notes/a").serve(names...); got != strings.Join(names, ",") {
+	pg := h.open(t, "notes/a")
+	if got := pg.serve(names...); got != strings.Join(names, ",") {
+		t.Fatalf("serving %q", got)
+	}
+	for i := range ops {
+		ops[i].Description = strings.Repeat("<", 2048) // six bytes each, as JSON
+	}
+	if err := h.pages.Declare("notes", ops); err == nil {
+		t.Fatal("declared more than a page can be told")
+	}
+	if m := pg.expect("declared"); string(m.body) != "[]" {
+		t.Fatalf("declared %d bytes", len(m.body))
+	}
+	if got := pg.serve(names...); got != "" {
 		t.Fatalf("serving %q", got)
 	}
 }
