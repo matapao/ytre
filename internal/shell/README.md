@@ -57,6 +57,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 - keep out someone who poses as a computer while it is set up. Its setup page has a plain address, because no device trusts the computer's certificate yet;
 - protect against programs that run as the person, or against the person's own browser extensions;
 - keep a sender who can reach it from using up what it answers at a time, such as the 20 wrong passwords a minute on the setup page, from four addresses or more. Others are refused until that sender stops;
+- give a page in one of an app's `sandboxed` folders its other files through a hub with `-wrap`. Such a page has only what it holds itself there, and asks for nothing;
 - encrypt the data folder, so connector keys are in files only the account can read;
 - hold a call a page makes to an address it was granted. The address is approved as the app is installed, and the calls are not in the record;
 - keep a lasting record of turns;

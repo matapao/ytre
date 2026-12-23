@@ -146,6 +146,7 @@ app.json
   locally and keep credentials out of the app. Changing these grants requires the owner's review in {product}.
 - sandboxed (optional): ["folder"]: folders of the app with pages it shows but doesn't trust, such as a game it
   hosts. Their pages have an opaque origin, so they can't reach the app's data. Only the app's own pages may frame them.
+  On a device that uses a hub, such a page may get no other file: put its scripts, styles and pictures in the page itself.
 - graph and localTools (optional): tools the app came with, and whether they work in it. Keep them as they are.
 - operations (optional): what its pages can do, as MCP tools: [{"name", "title"?, "description", "inputSchema",
   "outputSchema", "annotations"?}]. Names use lowercase letters, digits and underscores. Schemas use only type,

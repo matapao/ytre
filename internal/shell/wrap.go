@@ -260,6 +260,12 @@ func wrappedRequest(r *http.Request, host string, device, data []byte) (*http.Re
 	return q, nil
 }
 
+// alone is added to the policy of a page in a sandbox of its own. The worker
+// answers for pages of the app's origin alone, so what such a page asked its
+// address for would go to the page host, by the file's name. It has what it
+// holds itself.
+const alone = ", default-src 'unsafe-inline' 'wasm-unsafe-eval' data: blob:"
+
 // The first authenticated record is the response metadata. Subsequent
 // records stream binary bodies and server-sent events without buffering.
 type wrappedResponse struct {
@@ -305,6 +311,9 @@ func (w *wrappedResponse) WriteHeader(code int) {
 		if v := w.header.Get(k); v != "" {
 			headers[k] = v
 		}
+	}
+	if csp := "Content-Security-Policy"; strings.HasPrefix(headers[csp], "sandbox ") {
+		headers[csp] += alone
 	}
 	b, err := json.Marshal(struct {
 		Status  int               `json:"status"`
