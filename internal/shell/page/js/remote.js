@@ -289,18 +289,19 @@ function scopePicker(apps, editing) {
     const tasks = h("p", { class: "muted small", text: w("scopeTasks") });
     // Of the apps it opens, those the person checks: what it keeps to open without the computer, and what its pages serve.
     const reached = (i) => allBox.checked || !!checks[i]?.checked;
-    const some = (title, help, chosen) => {
+    const some = (title, help, chosen, offered = (_) => true) => {
         const { boxes, items } = appChecks(chosen);
+        const shown = apps.map((a) => offered(a) || chosen.includes(a.id));
         return {
             el: h("div", { class: "scope-serve", role: "group", "aria-label": title }, h("span", {}, h("strong", { text: title }), h("span", { class: "muted small", text: help })), h("ul", { class: "scope-apps" }, items)),
             sync(hidden) {
-                items.forEach((item, i) => { item.hidden = !reached(i); });
+                items.forEach((item, i) => { item.hidden = !reached(i) || !shown[i]; });
                 this.el.hidden = hidden || items.every((item) => item.hidden);
             },
             value: () => boxes.filter((box, i) => box.checked && reached(i)).map((box) => box.value),
         };
     };
-    const serve = some(w("scopeServe"), w("scopeServeHelp"), editing?.serve ?? []);
+    const serve = some(w("scopeServe"), w("scopeServeHelp"), editing?.serve ?? [], (a) => !!a.answers);
     const keep = some(w("scopeKeep"), w("scopeKeepHelp"), editing?.keep ?? []);
     // A browser stores nothing for an address without HTTPS.
     const canKeep = editing ? !editing.direct || !!last.directTLS : guestWay(last);
