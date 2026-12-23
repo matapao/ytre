@@ -117,6 +117,7 @@ if (fresh) apps = [];
 let parts = fresh ? { creator: false, agents: [] } : { creator: true, agents: ["claude-code", "codex"] };
 let refusing;
 let missing = false;
+let programs = {};
 let listAway = role === "desktop"; // the computer doesn't answer yet
 let views = [];
 const requests = [];
@@ -182,7 +183,8 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/parts": {
       if (refusing) return json({ error: refusing }, 409);
       if (missing) return json({ error: "Codex wasn't found on this computer" }, 404);
-      const { creator = parts.creator, agents = {} } = JSON.parse(body);
+      const { creator = parts.creator, agents = {}, paths } = JSON.parse(body);
+      programs = { ...programs, ...paths };
       parts = { creator, agents: [...parts.agents.filter((name) => !(name in agents)), ...Object.keys(agents).filter((name) => agents[name])] };
       return json(parts);
     }
@@ -195,7 +197,7 @@ window.fetch = async (path, { method, body, headers } = {}) => {
     case "/shell/name": return method === "PUT" ? renaming?.promise ?? json({ name: "New", error: "icon failed" }) : json({ name: "Fixture", named: seat || fresh });
     case "/shell/runtimes": return json(fresh ? { runtimes: [
       { runtime: "claude-code", name: "Claude Code", program: "/opt/claude/claude", found: true, on: parts.agents.includes("claude-code") },
-      { runtime: "codex", name: "Codex", program: "", found: false, on: false },
+      { runtime: "codex", name: "Codex", program: programs.codex ?? "", found: !!programs.codex, on: parts.agents.includes("codex") },
     ], available: parts.agents.includes("claude-code") } : { runtimes: [
       { runtime: "codex", name: "Codex", program: "/opt/codex/missing", found: false, on: true },
     ], available: false });
@@ -1898,13 +1900,17 @@ async function freshHome() {
   check(!query("#part-creator").checked && !query("#part-claude-code").checked && !query("#part-claude-code").disabled, "wrong switches");
   check(!query("#part-codex").disabled && query("#part-codex-about").textContent === w("partNoPath", "Codex"), "wrong words for an agent without a path");
   missing = true;
+  query("#part-codex").focus();
   query("#part-codex").click();
   await until(() => !query("#parts-error").hidden && !query("#part-codex").checked, "an agent that isn't here shows as on");
+  check(document.activeElement === query("#part-codex"), "a switch lost the keyboard when it was used");
   check(query("#parts-error").textContent === w("partNotFound", "Codex"), "wrong words for a program that wasn't found");
   missing = false;
-  query("#part-creator").click();
-  await until(() => query("#part-creator").checked && !query("#part-creator").disabled, "Creator stayed off");
+  let used = query("#part-creator");
+  used.click();
+  await until(() => !used.isConnected && query("#part-creator").checked, "Creator stayed off");
   check(JSON.stringify(requests.findLast((r) => r.path === "/shell/parts" && r.method === "PUT")?.body) === '{"creator":true}', "another part was changed");
+  await heldPress();
   apps = [app("a", "first")];
   await back("", "#to-creator");
   check(shows("#to-make") && !shows("#to-chat"), "Creator did not show by itself");
@@ -1920,11 +1926,12 @@ async function freshHome() {
   await until(() => !query("#part-claude-code").disabled, "agent unavailable");
   refusing = "Claude Code is working";
   query("#part-claude-code").click();
-  await until(() => !query("#parts-error").hidden, "a refusal went unseen");
-  check(query("#parts-error").textContent === refusing && !query("#part-claude-code").checked && !parts.agents.length, "a refused change shows as made");
+  await until(() => !query("#parts-error").hidden && !query("#part-claude-code").checked, "a refusal went unseen, or shows as made");
+  check(query("#parts-error").textContent === refusing && !parts.agents.length, "wrong words for a refusal");
   refusing = "";
-  query("#part-claude-code").click();
-  await until(() => parts.agents.length && query("#part-claude-code").checked && !query("#part-claude-code").disabled, "agent stayed off");
+  used = query("#part-claude-code");
+  used.click();
+  await until(() => !used.isConnected && query("#part-claude-code").checked && parts.agents.length, "agent stayed off");
   check(query("#parts-error").hidden, "an old error stayed");
   await back("make=a", ".editor-tabs");
   check(shows("#" + tab("chat").id), "the conversation stayed hidden with an agent on");
@@ -1941,6 +1948,37 @@ async function freshHome() {
   query("#to-edit").click();
   check(query('[data-app="a"]').getAttribute("href") === "#app=a" && query("#delete-tile-a") && !query(".edit-mark") &&
     query("#mode-bar").textContent.includes(w("deleteHint")), "Edit offers a change without Creator");
+}
+
+/** Leaving a program's path by pressing a switch sends the path. The switch is still there when the press ends, and what it says is sent next. */
+async function heldPress() {
+  const read = () => requests.filter((r) => r.path === "/shell/runtimes").length;
+  const sent = () => requests.filter((r) => r.path === "/shell/parts" && r.method === "PUT").map((r) => JSON.stringify(r.body));
+  const path = query("#part-codex-program"), creator = query("#part-creator");
+  const press = (type) => creator.dispatchEvent(new PointerEvent(type, { bubbles: true }));
+  const reads = read(), sends = sent().length;
+  path.focus();
+  path.value = "/opt/codex";
+  press("pointerdown");
+  path.dispatchEvent(new Event("change"));
+  creator.focus();
+  await until(() => read() > reads, "the path was not saved");
+  await nextTask();
+  press("pointerup");
+  creator.click();
+  await until(() => query("#part-codex-program").value === "/opt/codex" && !query("#part-codex-program").isSameNode(path), "the saved path was not shown");
+  check(sent().slice(sends).join() === '{"paths":{"codex":"/opt/codex"}},{"creator":false}', "a press while a path was saved was lost: " + sent().slice(sends));
+  check(!query("#part-creator").checked && document.activeElement === query("#part-creator"), "the pressed switch lost its state or the keyboard");
+  // What is typed in a field stays when the list is read again, as when the window is shown again.
+  query("#part-codex-program").focus();
+  query("#part-codex-program").value = "/opt/co";
+  const again = read(), field = query("#part-codex-program");
+  window.dispatchEvent(new Event("focus"));
+  await until(() => read() > again && !field.isConnected, "the parts were not read again");
+  check(query("#part-codex-program").value === "/opt/co" && document.activeElement === query("#part-codex-program"), "a path being typed was lost");
+  const last = query("#part-creator");
+  last.click();
+  await until(() => !last.isConnected && query("#part-creator").checked, "Creator stayed off after the presses");
 }
 
 async function noCreator() {
