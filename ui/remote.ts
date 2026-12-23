@@ -43,6 +43,8 @@ interface Device {
   homeScreen?: boolean;
   /** Let in by an app's own code, to that app, for a day. */
   welcomed?: boolean;
+  /** It came without a certificate, unencrypted. */
+  plain?: boolean;
 }
 
 /** An AI chat in a browser (Claude, ChatGPT) the person added: it works with the apps here as a connector. */
@@ -764,8 +766,8 @@ function decide(d: Device, report?: (problem?: string) => void): HTMLElement {
 }
 
 /** The same access is shown at pairing, quick approval and in Settings. */
-function scopeSummary(d: Access, ways: Way[], code?: Code): string {
-  const directTLS = code ? !!code.directCert : last.directTLS;
+function scopeSummary(d: Access, ways: Way[], code?: Code, plain = false): string {
+  const directTLS = code ? !!code.directCert : last.directTLS && !plain;
   const routes = ways.map((way) => way === "direct"
     ? w(directTLS ? "deviceDirectTLS" : "deviceDirect")
     : w(code?.root || last.sealedRelay ? "deviceRelaySealed" : "deviceRelay"));
@@ -779,7 +781,7 @@ function scopeSummary(d: Access, ways: Way[], code?: Code): string {
 }
 
 function deviceSummary(d: Device): string {
-  const summary = scopeSummary(d, [d.direct ? "direct" : "relay"]);
+  const summary = scopeSummary(d, [d.direct ? "direct" : "relay"], undefined, d.plain);
   return d.welcomed ? summary + " · " + w("welcomed") : summary;
 }
 

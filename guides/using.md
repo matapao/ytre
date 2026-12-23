@@ -185,8 +185,11 @@ the same access. If it says that the device isn't connected, choose **Add device
 Some apps show a code of their own, such as a game that phones steer. A device must be paired to use it. With
 **Direct** on, you can choose apps under **Let devices in when they scan**. A device on your network that scans such an
 app’s code then opens it without a name or approval: that app only, for a day. Anyone who can see the code can do so, and
-can do whatever the app can, so choose apps you would hand to a visitor. The device still needs this computer’s
-certificate. Each one is listed under **Devices**, where **Forget** removes it. Through the hub, every device is paired.
+can do whatever the app can, so choose apps you would hand to a visitor. The device needs no certificate, as it comes
+over plain HTTP, at an address of the app’s own for such devices alone. Others on the network can read what passes and
+use the app in the device’s place, so choose only apps with nothing private, on a network you trust. Devices you pair
+stay on HTTPS. Each one is listed under **Devices**, where **Forget** removes it. Through the hub, every device is
+paired.
 
 **Keep on this device** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
 off until you choose an app, suits apps that don't need the computer, and works with **Direct** and **Hub**. Once a mark shows on the app's icon, its files

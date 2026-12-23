@@ -34,17 +34,19 @@ func (s *shell) reachable(w http.ResponseWriter, r *http.Request) {
 // where they have to come by it (a wrapped page proves the device there), and
 // the invitation that lets one in, if app has them.
 func (rm *remote) whereIs(app string) (at, home, welcome string) {
-	if port := rm.listenerFor(app); port != 0 {
-		rm.mu.Lock()
-		wifi, key := rm.wifi, rm.welcome[app]
-		rm.mu.Unlock()
-		if wifi != nil {
-			if links := rm.directLinks(port, wifi); len(links) > 0 {
-				if key != "" {
-					welcome = invitation(key, time.Now(), 0)
-				}
-				return links[0], "", welcome
+	rm.mu.Lock()
+	wifi, key := rm.wifi, rm.welcome[app]
+	rm.mu.Unlock()
+	if wifi != nil && key != "" {
+		if port := rm.listenerFor(app + plainDoor); port != 0 {
+			if links := rm.directLinks(port, nil); len(links) > 0 {
+				return links[0], "", invitation(key, time.Now(), 0)
 			}
+		}
+	}
+	if port := rm.listenerFor(app); port != 0 && wifi != nil {
+		if links := rm.directLinks(port, wifi); len(links) > 0 {
+			return links[0], "", ""
 		}
 	}
 	rm.mu.Lock()

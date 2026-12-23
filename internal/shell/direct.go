@@ -4,7 +4,8 @@ package shell
 // ports, so each has its own origin. Network addresses limit reachability.
 // A device still pairs, is approved and can use only its approved apps.
 // Existing HTTP listeners stay on until switched off. Enabling direct
-// access always uses the profile's dedicated Wi-Fi root.
+// access always uses the profile's dedicated Wi-Fi root. An app that lets
+// devices in as they scan has a door of its own for them, on HTTP (welcome.go).
 
 import (
 	"crypto/tls"
@@ -212,12 +213,13 @@ func (rm *remote) syncDirect() {
 	if rm.direct {
 		want[deviceHome] = true
 		for key := range rm.ports {
-			want[key] = true
+			app, plain := strings.CutSuffix(key, plainDoor)
+			want[key] = !plain || rm.plainLocked(app)
 		}
 	}
 	rm.mu.Unlock()
 	for key := range want {
-		if _, ok := rm.s.verifiedApp(key); key != deviceHome && !ok {
+		if _, ok := rm.s.verifiedApp(strings.TrimSuffix(key, plainDoor)); key != deviceHome && !ok {
 			delete(want, key)
 		}
 	}
@@ -227,8 +229,8 @@ func (rm *remote) syncDirect() {
 			delete(rm.listeners, key)
 		}
 	}
-	for key := range want {
-		if rm.listeners[key] != nil {
+	for key, on := range want {
+		if !on || rm.listeners[key] != nil {
 			continue
 		}
 		f, err := rm.listenDirect(key, rm.wifi)
@@ -245,7 +247,7 @@ func (rm *remote) syncDirect() {
 	rm.mu.Unlock()
 }
 
-// listenerFor is the port key (an app, or deviceHome) listens on, listening now
+// listenerFor is the port key (an app, its plain door, or deviceHome) listens on, listening now
 // if it doesn't yet: 0 while direct is off, or if it can't.
 func (rm *remote) listenerFor(key string) int {
 	rm.switching.Lock()
@@ -284,10 +286,13 @@ func (rm *remote) stopDirect() {
 	}
 }
 
-// listenDirect listens for key (an app, or deviceHome): on the port it had,
+// listenDirect listens for key (an app, its plain door, or deviceHome): on the port it had,
 // so its links still work, else on the first free one from directFirstPort
 // up, which it keeps.
 func (rm *remote) listenDirect(key string, wifi *ownRoot) (*directListener, error) {
+	if strings.HasSuffix(key, plainDoor) {
+		wifi = nil
+	}
 	rm.mu.Lock()
 	port, taken := rm.ports[key], map[int]bool{}
 	for _, p := range rm.retired {
@@ -346,9 +351,10 @@ func (rm *remote) listenDirect(key string, wifi *ownRoot) (*directListener, erro
 	return &directListener{port: port, hs: hs}, nil
 }
 
-// directHandler serves key (an app, or the devices' home) at port, to a
-// device on this computer's network.
+// directHandler serves key (an app, its plain door, or the devices' home) at
+// port, to a device on this computer's network.
 func (rm *remote) directHandler(key string, port int, wifi *ownRoot) http.Handler {
+	app, plain := strings.CutSuffix(key, plainDoor)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scheme, valid := "http://", false
 		if wifi == nil {
@@ -364,10 +370,10 @@ func (rm *remote) directHandler(key string, port int, wifi *ownRoot) http.Handle
 			return
 		}
 		rm.mu.Lock()
-		on := rm.direct && rm.wifi == wifi && rm.ports[key] == port
+		on := rm.direct && rm.ports[key] == port && (plain && rm.plainLocked(app) || !plain && rm.wifi == wifi)
 		rm.mu.Unlock()
-		via := deviceRoute{origin: scheme + strings.ToLower(r.Host), direct: true}
-		switch _, installed := rm.s.verifiedApp(key); {
+		via := deviceRoute{origin: scheme + strings.ToLower(r.Host), direct: true, plain: plain}
+		switch _, installed := rm.s.verifiedApp(app); {
 		case !on:
 			http.NotFound(w, r)
 		case key == deviceHome:
@@ -375,7 +381,7 @@ func (rm *remote) directHandler(key string, port int, wifi *ownRoot) http.Handle
 		case !installed:
 			http.NotFound(w, r)
 		default:
-			rm.serveApp(w, r, rm.next, key, via)
+			rm.serveApp(w, r, rm.next, app, via)
 		}
 	})
 }

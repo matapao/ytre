@@ -238,7 +238,7 @@ const fromB64 = (t) => {
 };
 const isSealed = (v) => typeof v === "object" && v !== null && typeof v.sealed === "string";
 async function roomSeal(room, text) {
-    if (!canSeal())
+    if (!seals())
         throw new RoomsError("unsupported", "This page can't seal a room.");
     if (!room || !/^[A-Za-z0-9_-]{43}$/.test(text))
         throw new RoomsError("invalid", "Invalid sealed room link.");
@@ -301,7 +301,7 @@ async function reachLink(href) {
     if (!answer.ok)
         return "";
     const { app, home, welcome } = await answer.json();
-    if (typeof app !== "string" || !app.startsWith("https://"))
+    if (typeof app !== "string" || !/^https?:\/\//.test(app))
         return "";
     const there = new URL(page.pathname + page.search + page.hash, app);
     // The person lets devices in to this app as they scan: the link says so.
@@ -404,7 +404,7 @@ export class Rooms {
     /** Opens a room; join it (with its owner) to be in it. */
     async open(o = {}) {
         const { sealed } = o, rest = __rest(o, ["sealed"]);
-        if (sealed && (o.code || !canSeal()))
+        if (sealed && (o.code || !seals()))
             throw new RoomsError("unsupported", o.code ? "A room with a typed code can't be sealed." : "This page can't seal a room.");
         const opened = await __classPrivateFieldGet(this, _Rooms_instances, "m", _Rooms_ask).call(this, "webapps.room.open", rest);
         const seal = sealed ? await roomSeal(opened.room, toB64(crypto.getRandomValues(new Uint8Array(32)))) : null;
@@ -862,9 +862,13 @@ _Rooms_url = new WeakMap(), _Rooms_WS = new WeakMap(), _Rooms_source = new WeakM
     this.members = [];
     this.leader = 0;
 };
-/** Whether this page can seal a room: a browser has Web Crypto only for a page that nobody on the way can change, over
- *  HTTPS or from this computer. */
+/** Whether an app does well to seal a room it opens here. A page over HTTPS does. On this computer's own page a room may be for devices that
+ *  come over plain HTTP (let in as they scan), where no browser can open what is sealed: that page seals only if the app asks for it anyway. */
 export function canSeal() {
+    return seals() && location.protocol === "https:";
+}
+/** Whether this page can take part in a sealed room: a browser has Web Crypto over HTTPS and on this computer alone. */
+function seals() {
     return !!crypto.subtle;
 }
 /** Connect to this app's rooms with the same transport security as the page. */
