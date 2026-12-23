@@ -27,9 +27,11 @@ import (
 
 // Outcome is what came back from a request.
 type Outcome struct {
-	Text       string // what the caller reads
-	Data       any    // structured result, when there is one
-	TextIsData bool   // the complete JSON is already present in Text
+	Text       string        // what the caller reads
+	Content    []mcp.Content // what an MCP tool answered besides text, as MCP gives it; Text says where each part was
+	Data       any           // structured result, when there is one
+	TextIsData bool          // the complete JSON is already present in Text
+	LeftOut    []string      // a discovery's: what it found and can't offer, each with why, once Found has read it
 }
 
 // Request binds a display copy to an immutable wire payload. Settings and
@@ -474,16 +476,33 @@ func FillTemplate[V any](tmpl string, args map[string]V) string {
 	})
 }
 
-func joinText(r *mcp.CallToolResult) string {
-	var sb strings.Builder
-	for _, ct := range r.Content {
-		if t, ok := ct.(*mcp.TextContent); ok {
-			sb.WriteString(t.Text)
-		} else {
-			fmt.Fprintf(&sb, "[%T content]", ct)
+// partsOf splits what a tool answered into its text and the parts that aren't
+// text. The text says where each of those was.
+func partsOf(r *mcp.CallToolResult) (string, []mcp.Content) {
+	var text strings.Builder
+	var rest []mcp.Content
+	for _, part := range r.Content {
+		kind := ""
+		switch part := part.(type) {
+		case *mcp.TextContent:
+			text.WriteString(part.Text)
+			continue
+		case *mcp.ImageContent:
+			kind = "image"
+		case *mcp.AudioContent:
+			kind = "audio"
+		case *mcp.ResourceLink:
+			kind = "link"
+		case *mcp.EmbeddedResource:
+			kind = "resource"
+		default: // MCP has no other kind in a tool's answer
+			text.WriteString("[unknown]")
+			continue
 		}
+		text.WriteString("[" + kind + "]")
+		rest = append(rest, part)
 	}
-	return sb.String()
+	return text.String(), rest
 }
 
 // Field is one argument as an approver reads it.

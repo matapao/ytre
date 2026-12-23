@@ -10,13 +10,14 @@ A name is a set of terms, so `shop_orders` and `orders_shop` are one name. A nod
 
 - `Plan` makes the whole request before anything is sent. What it returns is what goes out and what the person sees, which leaves out only the values of fields named as secrets, here or at the service, and the path of the service's own address. Both are marked as hidden. `Inside` makes the same for a call that stays on the person's devices but waits for them, an app's operation or the start of a conversation in a provider's cloud: its digest is the SHA-256 of its exact bytes, and the graph never sends it.
 - A call counts as a read only where the kind can tell, such as an HTTP GET. A service's own word for it isn't enough, but can make a read count as a change.
-- A replacement or a discovery is taken whole or not at all. Two tools that would share a name are refused.
+- A replacement or a discovery is taken whole or not at all. An operation of an OpenAPI description that needs what a call can't carry, such as a file or a header of its own, isn't offered: `Outcome.LeftOut` names each and why. A discovered tool whose name is taken has its source's name added. Two that would still share a name are refused.
 - No client starts a program. A graph that names one, as an agent runtime or as an MCP server run as a command, is refused.
 - A client or node an app adds always goes through the gates. Only the operator's own graph file can mark one as internal.
 - Each app and instance has its own session at an MCP server.
 - Credentials are added as the request is sent, and are never shown or logged. The digest and a standing permission hold for the credentials of the time, by a hash of them: a new key ends what was allowed with the old one.
 - `Review` is what a person who decides sees of JSON data, and `Redact` what a record or a line of progress has: that leaves out also what looks like a key in a text, and all but the host of an address.
 - An address is HTTPS, or HTTP on this computer. No redirect is followed: an answer that moves is an error, which says where to when the service holds no key of ours. An answer is at most 16 MiB.
+- What an MCP tool answers besides text, such as an image or a link, is in `Outcome.Content` as MCP gives it, and the text says where it was. No address in an answer is opened.
 - A call has 60 seconds, or what its client sets in `timeout_sec`, up to 24 hours. A connector added in Settings or by an app's page has 120 seconds.
 - A call that comes back to a node it already passed is refused, and so is a chain of more than 8. This works through every MCP server that passes the metadata `webapps/chain` on. An HTTP API gets the chain as a header, but ytre doesn't read it when a call comes back.
 

@@ -2,14 +2,15 @@ package shell
 
 // Connections an app registers while it runs: each one a client of the
 // graph, with the nodes it brings (an http client's calls, as the app
-// describes them) or discovers (an MCP server's tools, which wait in the
-// inbox like any other discovery). The registry is kept in the data folder
-// with the secrets it was given; a secret is written and used, never read
-// back. A connection that is off has no client and no nodes in the graph.
+// describes them) or discovers (an MCP server's tools, read anew each time it
+// is placed and let in unasked, unless the inbox finds something in them).
+// The registry is kept in the data folder with the secrets it was given; a
+// secret is written and used, never read back. A connection that is off has
+// no client and no nodes in the graph.
 //
 // A connection is its owner's: the app that registered it, or the person's
-// own (yours), added in Settings, by the Assistant or from what their Claude
-// Code or Codex reaches (connectors.go). The person lets other apps use it on
+// own (yours), added in Settings, by the Assistant or from what their agent
+// runtimes reach (connectors.go). The person lets other apps use it on
 // their behalf (Apps): a turn of one of those apps may be given its tools,
 // and what it sends waits for the person, as the app's own rule for a tool is
 // for its own tools alone.
@@ -72,7 +73,7 @@ type connection struct {
 	Apps   []string `json:"apps,omitempty"`
 	Grants grants   `json:"grants,omitempty"`
 	// From: where one of the person's own came from: "" added in Settings,
-	// assistant, claude-code or codex.
+	// "assistant", or the kind of the driver it was copied from.
 	From string `json:"from,omitempty"`
 	// Source: the whole address of one of the person's own that is only read
 	// (sources.go), with no key. BaseURL is then its host alone.
@@ -217,17 +218,18 @@ func startDiscovery(srv *gates.Server, g *graph.Graph, n *graph.Node, origin *gr
 }
 
 type registry struct {
-	mu         sync.Mutex
-	active     func(string) bool
-	refreshing map[string]chan struct{} // one token request per connection
-	signIns    map[string]*signIn
-	file       string
-	fallback   string
-	ctx        context.Context
-	retrying   bool
-	conns      map[string]*connection // by client name
-	srv        *gates.Server
-	g          *graph.Graph
+	mu       sync.Mutex
+	active   func(string) bool
+	asked    map[string]*tokenRequest // under way, by the connection's generation
+	work     sync.WaitGroup           // the requests to sign-in services
+	signIns  map[string]*signIn
+	file     string
+	fallback string
+	ctx      context.Context
+	retrying bool
+	conns    map[string]*connection // by client name
+	srv      *gates.Server
+	g        *graph.Graph
 }
 
 // openRegistry reads the connections kept in file and places those that are
@@ -254,7 +256,8 @@ func openRegistry(ctx context.Context, srv *gates.Server, file string, active fu
 }
 
 func readRegistry(file string) (*registry, bool, error) {
-	r := &registry{file: file, fallback: file + ".revoked", conns: map[string]*connection{}, signIns: map[string]*signIn{}}
+	r := &registry{file: file, fallback: file + ".revoked", conns: map[string]*connection{},
+		signIns: map[string]*signIn{}, asked: map[string]*tokenRequest{}}
 	b, err := readProfileFile(r.fallback)
 	recovering := err == nil
 	if errors.Is(err, os.ErrNotExist) {
@@ -502,9 +505,12 @@ func (r *registry) view(c *connection, tools map[string][]*graph.Node) connView 
 	sort.Strings(v.Filled)
 	if c.Auth != nil {
 		v.Grant = c.Auth.grant()
-		v.SignedIn = c.Token != nil && c.Token.Access != ""
+		v.SignedIn = c.signedIn()
 		v.SigningIn = r.signIns[c.client()] != nil
 		v.SignInError = c.SignInError
+		if v.SignInError == "" && c.Token != nil && !v.SignedIn && !v.SigningIn {
+			v.SignInError = c.signInEnded()
+		}
 	}
 	for h := range c.Headers {
 		v.Headers = append(v.Headers, h)
@@ -590,9 +596,15 @@ func (c *connection) validID() bool {
 }
 
 // Only the saved generation can grant access. A failed graph replacement
-// leaves the old graph intact and restores the prior registry on disk.
+// leaves the old graph intact and restores the prior registry on disk. A
+// sign-in the connection has no more ends at its service too.
 func (r *registry) commit(key string, next *connection, place bool) error {
 	old := r.conns[key]
+	defer func() {
+		if cur := r.conns[key]; old != nil && (cur == nil || cur.Token != old.Token) {
+			r.revoke(old, old.Token)
+		}
+	}()
 	set := func(c *connection) {
 		if c == nil {
 			delete(r.conns, key)
@@ -637,9 +649,12 @@ func (r *registry) commit(key string, next *connection, place bool) error {
 	return nil
 }
 
+// cancelSignIn ends the sign-in under way. Its port is free as it returns,
+// even if the server hadn't begun to listen there.
 func (r *registry) cancelSignIn(key string) {
 	if pending := r.signIns[key]; pending != nil {
 		delete(r.signIns, key)
+		_ = pending.ln.Close()
 		_ = pending.srv.Close()
 	}
 }
@@ -721,6 +736,9 @@ func (r *registry) putLocked(c *connection) (connView, error) {
 	}
 	if c.Kind != "http" && c.Kind != "mcp" {
 		return connView{}, errors.New("unknown connection kind")
+	}
+	if c.Kind == "mcp" && c.Auth != nil {
+		return connView{}, errors.New("only an http connection can sign in: an MCP server is sent its headers")
 	}
 	for _, n := range c.Nodes {
 		if n == nil {
@@ -818,9 +836,6 @@ func (r *registry) change(app, id, action string, values map[string]string, meta
 	if err := r.commit(key, &c, action != "meta"); err != nil {
 		return connView{}, err
 	}
-	if action == "signout" {
-		r.revoke(old)
-	}
 	if expected != nil {
 		// Settings also changes connections registered by an app. Its
 		// response must hide the same address details as the list.
@@ -898,11 +913,15 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 			return
 		}
 		if action == "signin" {
+			if req.Context().Value(deviceKey{}) != nil {
+				connectionReply(w, nil, errSignInHere)
+				return
+			}
 			u, err := r.SignIn(req.Context(), req.PathValue("app"), req.PathValue("id"))
 			connectionReply(w, map[string]string{"url": u}, err)
 			return
 		}
-		v, err := r.Change(req.PathValue("app"), req.PathValue("id"), action, values, meta) //nolint:contextcheck // held calls outlive the HTTP request and have independent timeouts
+		v, err := r.Change(req.PathValue("app"), req.PathValue("id"), action, values, meta)
 		connectionReply(w, v, err)
 	})))
 }

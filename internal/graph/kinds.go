@@ -7,7 +7,7 @@ package graph
 //   - a payload: plain JSON that says exactly what will be sent. It is what
 //     binds a request to the wire. Approvers see a display copy with private
 //     fields removed. Credentials stay with the configured client.
-//   - an Outcome: the text and data that came back.
+//   - an Outcome: the text, other parts and data that came back.
 //   - discovered tools: ordinary nodes whose "call" is the kind's own JSON.
 //
 // Two kinds exist now: http and mcp, both reached at an address. Another
@@ -455,7 +455,9 @@ func refusal(raw []byte, moved string) string {
 }
 
 func (h *httpConn) Tools(_ json.RawMessage, out *Outcome) ([]Discovered, error) {
-	return fromOpenAPI(out.Text)
+	found, left, err := fromOpenAPI(out.Text)
+	out.LeftOut = left
+	return found, err
 }
 
 // ------------------------------------------------------------------- mcp ---
@@ -643,11 +645,11 @@ func (m *mcpConn) Send(ctx context.Context, p map[string]any) (*Outcome, error) 
 			}
 			return nil, fmt.Errorf("MCP call failed")
 		}
-		text := joinText(r)
+		text, rest := partsOf(r)
 		if r.IsError {
 			return nil, fmt.Errorf("%s", Redact(text))
 		}
-		return &Outcome{Text: text, Data: r.StructuredContent}, nil
+		return &Outcome{Text: text, Content: rest, Data: r.StructuredContent}, nil
 	}
 	return nil, fmt.Errorf("mcp: unknown method %v", p["method"])
 }
@@ -694,6 +696,7 @@ func (m *mcpConn) Tools(_ json.RawMessage, out *Outcome) ([]Discovered, error) {
 	found := make([]Discovered, 0, len(list))
 	for _, t := range list {
 		if t == nil || t.Name == "" {
+			out.LeftOut = append(out.LeftOut, "a tool without a name")
 			continue
 		}
 		ann := map[string]any{}

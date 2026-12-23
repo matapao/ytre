@@ -19,6 +19,7 @@ package shell
 // Tokens are secrets: kept in the registry file, used, never shown.
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -26,6 +27,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -36,6 +38,7 @@ import (
 
 	"github.com/matapao/indre/x/reach"
 	"github.com/matapao/ytre/internal/graph"
+	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/web"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
@@ -89,60 +92,121 @@ func (t *token) fresh() bool {
 type signIn struct {
 	state, verifier, redirect string
 	srv                       *http.Server
+	ln                        net.Listener
 	used                      bool
 }
 
-var errSignInFirst = errors.New("sign in to it first")
+var (
+	errSignInFirst = errors.New("sign in to it first")
+	errSignInAgain = errors.New("its sign-in has ended, sign in to it again")
+	errRefused     = errors.New("the sign-in service refused it")
+	// A service sends the person back to 127.0.0.1, which on a device is the device.
+	errSignInHere = errors.New(identity.Say("sign in to it on the computer {product} runs on, where the service sends you back to"))
+)
 
-// Each connection shares one in-flight refresh. Waiting for an unrelated
-// provider must never hold up calls, or keep a cancelled caller waiting.
+// signedIn says whether the connection's calls have a token or get one
+// without the person. A service that refused to renew it left no access.
+func (c *connection) signedIn() bool {
+	t := c.Token
+	return t != nil && t.Access != "" && (t.fresh() || t.Refresh != "" || c.Auth.grant() != "code")
+}
+
+// signInEnded says why a connection that had a sign-in has none.
+func (c *connection) signInEnded() string {
+	if c.Auth.grant() == "code" {
+		return errSignInAgain.Error()
+	}
+	return errRefused.Error()
+}
+
+// tokenRequest is a request for a token under way and, once done, what came.
+type tokenRequest struct {
+	done chan struct{}
+	tok  *token
+	err  error
+}
+
+// currentToken is the connection's token, a new one once it has run out. The
+// request for one is the connection's and not the call's. Calls that need it
+// at once share it and what comes of it, and it goes on when they have gone:
+// the service may end the old refresh token as it sends the new one.
 func (r *registry) currentToken(ctx context.Context, key, gen string) (*authSpec, *token, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	for {
-		c := r.conns[key]
-		if c == nil || c.Auth == nil || c.Generation != gen || !c.Enabled {
-			return nil, nil, errNotFound
-		}
-		if c.Token.fresh() {
-			return c.Auth, c.Token, nil
-		}
-		pending := r.refreshing[key]
-		if pending == nil {
-			break
-		}
+	c := r.conns[key]
+	if c == nil || c.Auth == nil || c.Generation != gen || !c.Enabled {
 		r.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			r.mu.Lock()
-			return nil, nil, ctx.Err()
-		case <-pending:
-			r.mu.Lock()
+		return nil, nil, errNotFound
+	}
+	auth, tok, fresh, req := c.Auth, c.Token, c.Token.fresh(), r.asked[gen]
+	if !fresh && req == nil {
+		req = r.askToken(ctx, *c)
+	}
+	r.mu.Unlock()
+	if fresh {
+		return auth, tok, nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	case <-req.done:
+		return auth, req.tok, req.err
+	}
+}
+
+// askToken begins a token request for c. The caller holds the lock, which
+// closeSignIns takes too before it waits for the last of them.
+func (r *registry) askToken(ctx context.Context, c connection) *tokenRequest {
+	req := &tokenRequest{done: make(chan struct{}), err: r.ctx.Err()}
+	if req.err != nil {
+		close(req.done)
+		return req
+	}
+	r.asked[c.Generation] = req
+	r.work.Go(func() {
+		defer close(req.done)
+		got, err := r.fetchToken(context.WithoutCancel(ctx), &c, c.Token)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.asked, c.Generation)
+		req.tok, req.err = r.renewed(&c, got, err)
+	})
+	return req
+}
+
+// renewed keeps what a token request for c brought, unless c's sign-in has
+// ended here. A refusal leaves a token without access, which says that the
+// service ended it. What renews it stays, so that a service that takes it
+// after all signs it in again. What can't be saved is used still, and its
+// saving tried again.
+func (r *registry) renewed(c *connection, got *token, err error) (*token, error) {
+	refused := errors.Is(err, errRefused)
+	if err != nil && !refused {
+		return nil, err
+	}
+	cur := r.conns[c.client()]
+	if cur == nil || cur.Generation != c.Generation {
+		r.revoke(c, got)
+		return nil, errChanged
+	}
+	if refused {
+		got = &token{}
+		if c.Token != nil {
+			got.Refresh = c.Token.Refresh
 		}
 	}
-	snap := *r.conns[key]
-	if r.refreshing == nil {
-		r.refreshing = make(map[string]chan struct{})
+	cur.Token, cur.SignInError = got, ""
+	if err := r.save(); err != nil {
+		slog.Warn("a renewed sign-in could not be saved", "err", r.saveFallback(err))
 	}
-	r.refreshing[key] = make(chan struct{})
-	r.mu.Unlock()
-	got, err := r.fetchToken(ctx, &snap, snap.Token)
-	r.mu.Lock()
-	close(r.refreshing[key])
-	delete(r.refreshing, key)
-	if err != nil {
-		return nil, nil, err
+	switch {
+	case refused && c.Auth.grant() == "code":
+		return nil, errSignInAgain
+	case refused:
+		return nil, err
+	case !cur.Enabled:
+		return nil, errChanged
 	}
-	cur := r.conns[key]
-	if cur == nil || cur.Generation != gen || !cur.Enabled || cur.Token != snap.Token {
-		return nil, nil, errChanged
-	}
-	next := *cur
-	next.Token = got
-	if err := r.commit(key, &next, false); err != nil {
-		return nil, nil, err
-	}
-	return next.Auth, got, nil
+	return got, nil
 }
 
 // Bind rejection to the exact credential sent. A late failure for an old
@@ -187,8 +251,10 @@ func (r *registry) fetchToken(ctx context.Context, c *connection, old *token) (*
 	switch {
 	case a.grant() == "login":
 		return r.login(ctx, c)
-	case a.grant() == "code" && (old == nil || old.Refresh == ""):
+	case a.grant() == "code" && old == nil:
 		return nil, errSignInFirst
+	case a.grant() == "code" && old.Refresh == "":
+		return nil, errSignInAgain
 	}
 	conf, params, ctx, err := oauthOf(ctx, c)
 	if err != nil {
@@ -196,7 +262,7 @@ func (r *registry) fetchToken(ctx context.Context, c *connection, old *token) (*
 	}
 	if old != nil && old.Refresh != "" {
 		t, err := refreshed(ctx, conf, old.Refresh, a.TokenTTL)
-		if err == nil || a.grant() == "code" {
+		if a.grant() == "code" || !errors.Is(err, errRefused) {
 			return t, err
 		}
 	}
@@ -329,11 +395,26 @@ func refreshed(ctx context.Context, conf *oauth2.Config, refresh string, ttl int
 	return tokenOf(t, err, ttl)
 }
 
+// refusal is a sign-in service's answer without a token. It is errRefused,
+// unless the service says that it can't answer now, which ends no sign-in.
+func refusal(status int, code string) error {
+	switch {
+	case status >= 500, status == http.StatusRequestTimeout, status == http.StatusTooEarly, status == http.StatusTooManyRequests,
+		code == "temporarily_unavailable", code == "server_error":
+		return fmt.Errorf("the sign-in service can't answer now (HTTP %d)", status)
+	}
+	return fmt.Errorf("%w (HTTP %d)", errRefused, status)
+}
+
 // tokenOf is a token as the connection keeps it, the recipe's lifetime its
-// own where the provider gives none; or why the provider refused it.
+// own where the provider gives none; or why there is none.
 func tokenOf(t *oauth2.Token, err error, ttl int) (*token, error) {
-	if err != nil {
-		return nil, errors.New("the sign-in service refused the token request")
+	var answer *oauth2.RetrieveError
+	switch {
+	case errors.As(err, &answer):
+		return nil, refusal(answer.Response.StatusCode, answer.ErrorCode)
+	case err != nil:
+		return nil, errors.New("the sign-in service was unreachable or gave no token")
 	}
 	out := &token{Access: t.AccessToken, Refresh: t.RefreshToken, Expiry: t.Expiry}
 	if out.Expiry.IsZero() && ttl > 0 {
@@ -375,7 +456,7 @@ func (r *registry) login(ctx context.Context, c *connection) (*token, error) {
 		return nil, err
 	}
 	if status >= 400 {
-		return nil, fmt.Errorf("the login was refused (HTTP %d)", status)
+		return nil, refusal(status, "")
 	}
 	var answer any
 	if json.Unmarshal(raw, &answer) != nil {
@@ -478,95 +559,87 @@ func (r *registry) SignIn(ctx context.Context, app, id string) (string, error) {
 	return r.signIn(ctx, app, id, nil)
 }
 
-// Finish closing the callback listeners before the profile lock is released.
+// closeSignIns closes the callback listeners, and lets the requests under way
+// to sign-in services finish, before the profile lock is released.
 func (r *registry) closeSignIns() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	for key := range r.signIns {
 		r.cancelSignIn(key)
+	}
+	r.mu.Unlock()
+	done := make(chan struct{})
+	go func() { defer close(done); r.work.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
 	}
 }
 
 func (r *registry) signIn(ctx context.Context, app, id string, expected *int) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if err := r.ctx.Err(); err != nil {
 		return "", err
 	}
-	r.mu.Lock()
-	c := r.conns[app+"."+id]
+	key := app + "." + id
+	c := r.conns[key]
 	if c == nil {
-		r.mu.Unlock()
 		return "", errNotFound
 	}
-	if expected != nil && (*expected <= 0 || c.Revision != *expected || r.signIns[c.client()] != nil) {
-		r.mu.Unlock()
+	if expected != nil && (*expected <= 0 || c.Revision != *expected) {
 		return "", errChanged
 	}
-	if c.Auth == nil || c.Auth.grant() != "code" || c.Auth.AuthorizationURL == "" {
-		r.mu.Unlock()
+	a := c.Auth
+	if a == nil || a.grant() != "code" || a.AuthorizationURL == "" {
 		return "", errors.New("it signs in without the browser: give it its values")
 	}
-	snap := *c
-	a := *c.Auth
-	if err := browserFields(&a); err != nil {
-		r.mu.Unlock()
+	if err := browserFields(a); err != nil {
 		return "", err
 	}
-	conf, _, _, err := oauthOf(ctx, c)
-	var opts []oauth2.AuthCodeOption
-	for k, v := range a.AuthParams {
-		opts = append(opts, oauth2.SetAuthURLParam(k, v))
-	}
-	r.cancelSignIn(c.client())
-	r.mu.Unlock()
-	if err != nil {
-		return "", err
-	}
-	host := a.RedirectHost
-	if host == "" {
-		host = "127.0.0.1"
-	}
+	host := cmp.Or(a.RedirectHost, "127.0.0.1")
 	if host != "127.0.0.1" && host != "localhost" {
 		return "", errors.New("a sign-in must return to this computer")
 	}
+	conf, _, _, err := oauthOf(ctx, c)
+	if err != nil {
+		return "", err
+	}
+	// One under way may have been given up. It ends here, and its port is free.
+	r.cancelSignIn(key)
 	ln, err := reach.Listen(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(a.RedirectPort)), 16, nil)
 	if err != nil {
 		return "", fmt.Errorf("the sign-in needs port %d on this computer, which another program has: %w", a.RedirectPort, err)
 	}
-	tcp, ok := ln.Addr().(*net.TCPAddr)
-	if !ok {
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
 		_ = ln.Close()
-		return "", fmt.Errorf("the sign-in's listener isn't on TCP: %s", ln.Addr())
+		return "", err
 	}
-	s := &signIn{state: randID() + randID(), verifier: oauth2.GenerateVerifier(),
-		redirect: "http://" + net.JoinHostPort(host, strconv.Itoa(tcp.Port)) + "/callback"}
-	conf.RedirectURL = s.redirect
-	page := conf.AuthCodeURL(s.state, append(opts, oauth2.S256ChallengeOption(s.verifier))...)
-	key := c.client()
 	mux := http.NewServeMux()
-	s.srv = reach.Server(mux)
-	mux.HandleFunc("/callback", r.callback(s, &snap))
-	r.mu.Lock()
-	if r.ctx.Err() != nil || r.conns[key] != c || r.signIns[key] != nil {
-		r.mu.Unlock()
-		_ = ln.Close()
-		return "", errChanged
+	s := &signIn{state: randID() + randID(), verifier: oauth2.GenerateVerifier(),
+		redirect: "http://" + net.JoinHostPort(host, port) + "/callback", ln: ln, srv: reach.Server(mux)}
+	conf.RedirectURL = s.redirect
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(s.verifier)}
+	for k, v := range a.AuthParams {
+		opts = append(opts, oauth2.SetAuthURLParam(k, v))
 	}
+	snap := *c
+	mux.HandleFunc("/callback", r.callback(s, &snap))
 	r.signIns[key] = s
 	c.SignInError = ""
-	r.mu.Unlock()
 	timer := time.AfterFunc(10*time.Minute, func() {
 		r.mu.Lock()
-		if r.signIns[key] == s {
-			delete(r.signIns, key)
-			if cur := r.conns[key]; cur != nil && cur.Token == nil {
-				cur.SignInError = "the sign-in wasn't finished in ten minutes"
-			}
+		defer r.mu.Unlock()
+		if r.signIns[key] != s {
+			return
 		}
-		r.mu.Unlock()
-		_ = s.srv.Close()
+		r.cancelSignIn(key)
+		if cur := r.conns[key]; cur != nil && !cur.signedIn() {
+			cur.SignInError = "the sign-in wasn't finished in ten minutes"
+		}
 	})
 	go func() { _ = s.srv.Serve(ln); timer.Stop() }()
-	return page, nil
+	return conf.AuthCodeURL(s.state, opts...), nil
 }
 
 // A browser callback belongs to exactly one connection and sign-in. Check
@@ -598,9 +671,8 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 		why := "the sign-in was refused"
 		var tok *token
 		if code := q.Get("code"); code != "" {
-			ctx, cancel := context.WithTimeout(req.Context(), 30*time.Second)
-			defer cancel()
-			if got, err := r.exchange(ctx, snap, s, code); err == nil {
+			// The code is good once: a tab closed too soon doesn't lose it.
+			if got, err := r.exchange(context.WithoutCancel(req.Context()), snap, s, code); err == nil {
 				tok = got
 				why = ""
 			}
@@ -610,6 +682,7 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 			why = "the connection changed"
 		} else {
 			delete(r.signIns, key)
+			_ = s.ln.Close()
 			if tok != nil {
 				next := *cur
 				next.Token, next.Apps, next.Generation, next.SignInError = tok, nil, randID(), ""
@@ -619,8 +692,11 @@ func (r *registry) callback(s *signIn, snap *connection) http.HandlerFunc {
 				}
 			}
 			if why != "" {
-				cur.SignInError = why
+				r.conns[key].SignInError = why // not cur's, which a failed save may have replaced
 			}
+		}
+		if held := r.conns[key]; held == nil || held.Token != tok {
+			r.revoke(snap, tok)
 		}
 		r.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
@@ -653,33 +729,64 @@ func (r *registry) exchange(ctx context.Context, c *connection, s *signIn, code 
 	return tokenOf(t, err, c.Auth.TokenTTL)
 }
 
-// revoke tells the provider to end the previously saved session
-// where the recipe names where.
-func (r *registry) revoke(c *connection) {
-	tok, a := c.Token, c.Auth
-	if tok == nil || a == nil || a.RevocationURL == "" {
+// signsInAs names the client the connection signs in with, and where.
+func (c *connection) signsInAs() string {
+	at, _ := c.fill(c.Auth.TokenURL)
+	id, _ := c.fill(c.Auth.ClientID)
+	return at + " " + id
+}
+
+// revoke asks the service to end the sign-in tok, which c no longer holds or
+// never came to, where the recipe says where, as the client that signed in.
+// Nobody waits for the answer, which changes nothing here. It isn't asked
+// while a connection, c's own anew among them, is signed in with the same
+// client: a service may count both as one and end that one too. The caller
+// holds the lock.
+func (r *registry) revoke(c *connection, tok *token) {
+	if tok == nil || c.Auth == nil || c.Auth.RevocationURL == "" || r.ctx.Err() != nil {
 		return
 	}
-	cp := *c
-	cp.Inputs = maps.Clone(c.Inputs)
-	go func() {
-		which := tok.Refresh
-		if which == "" {
-			which = tok.Access
+	which := tok.Refresh
+	if which == "" || which == c.Inputs[c.Auth.RefreshToken] { // the person's own, which the service never gave here
+		which = tok.Access
+	}
+	if which == "" {
+		return
+	}
+	for _, other := range r.conns {
+		if other.Auth != nil && other.signedIn() && other.signsInAs() == c.signsInAs() {
+			return
 		}
-		form := url.Values{"token": {which}}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if u, err := signInAddress(&cp, a.RevocationURL); err == nil {
-			if id, err := filled(&cp, a.ClientID); err == nil && a.TokenAuth != "basic" {
-				form.Set("client_id", id)
-			}
-			req, err := http.NewRequestWithContext(ctx, "POST", u, strings.NewReader(form.Encode()))
-			if err != nil {
-				return
-			}
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			_, _, _ = send(req)
+	}
+	r.work.Go(func() { c.askToEnd(r.ctx, which) })
+}
+
+// askToEnd sends the request that revoke decided on. It is finished when the
+// shell stops in the meantime.
+func (c *connection) askToEnd(ctx context.Context, which string) {
+	at, err := signInAddress(c, c.Auth.RevocationURL)
+	if err != nil {
+		return
+	}
+	conf, _, ctx, err := oauthOf(context.WithoutCancel(ctx), c)
+	if err != nil {
+		return
+	}
+	form, basic := url.Values{"token": {which}}, conf.Endpoint.AuthStyle == oauth2.AuthStyleInHeader
+	for k, v := range map[string]string{"client_id": conf.ClientID, "client_secret": conf.ClientSecret} {
+		if v != "" && !basic {
+			form.Set(k, v)
 		}
-	}()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, at, strings.NewReader(form.Encode()))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if basic {
+		req.SetBasicAuth(url.QueryEscape(conf.ClientID), url.QueryEscape(conf.ClientSecret))
+	}
+	if res, err := oauth2.NewClient(ctx, nil).Do(req); err == nil {
+		_ = res.Body.Close()
+	}
 }

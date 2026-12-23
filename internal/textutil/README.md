@@ -6,4 +6,4 @@ Shortens text for activity and tool summaries, and hides Basic credentials in it
 
 **Doesn't** find every secret. Callers hide fields they know to be secret themselves.
 
-**Proved by** `text_test.go`.
+**Proved by** `text_test.go`, and `../graph/safety_test.go` for Basic credentials.

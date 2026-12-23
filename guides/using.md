@@ -140,7 +140,9 @@ Stopping a turn cancels its waiting calls. `log.jsonl` in the data folder says w
 and how the call ended. It leaves out what a call carried.
 Sharing a connector separates requests and approvals by installation. The service still sees the
 same account. Use separate accounts to keep records apart at that service.
-Enter keys in **Settings**. Keep the local data folder and backups private. They contain credentials.
+Enter keys in **Settings**. Sign in to a service on the computer ytre runs on, not on a paired device: the service
+sends you back to that computer.
+Keep the local data folder and backups private. They contain credentials.
 Only install code you trust. Browser restrictions leave some ways to send data, including navigation
 and WebRTC.
 

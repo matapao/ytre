@@ -2,6 +2,8 @@ package shell
 
 import (
 	"errors"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -59,6 +61,39 @@ func TestRawReachCannotActivate(t *testing.T) {
 		e.touch("demo", "app.json", changed)
 		if e.s.activeApp("demo") {
 			t.Fatal("approval did not bind the method and full URL")
+		}
+	}
+}
+
+// A page's call to an address it was granted: what goes each way is whole or
+// refused, and an answer that points elsewhere is the answer.
+func TestGrantedAddressBounds(t *testing.T) {
+	back, calls := 0, 0
+	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = io.Copy(io.Discard, r.Body)
+		if back < 0 {
+			http.Redirect(w, r, "/elsewhere", http.StatusFound)
+			return
+		}
+		_, _ = w.Write(make([]byte, back))
+	}))
+	t.Cleanup(api.Close)
+	old := reachTransport
+	reachTransport = api.Client().Transport
+	t.Cleanup(func() { reachTransport = old })
+	e := newShell(t)
+	e.touch("demo", "app.json", strings.Replace(testReach, "https://example.invalid", api.URL, 1))
+	if _, err := e.s.addApp(appDir(e.data, "demo"), "reviewed", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ out, back, status, calls int }{
+		{1 << 20, 8 << 20, 200, 1}, {1<<20 + 1, 0, 413, 0}, {0, 8<<20 + 1, 502, 1}, {0, -1, 302, 1},
+	} {
+		back, calls = c.back, 0
+		res, body := e.do("POST", "/shell/apps/demo/https/report", strings.Repeat("x", c.out), nil)
+		if res.StatusCode != c.status || calls != c.calls || c.status == 200 && len(body) != c.back {
+			t.Errorf("%d bytes out and %d back: %d with %d bytes, after %d calls", c.out, c.back, res.StatusCode, len(body), calls)
 		}
 	}
 }

@@ -237,7 +237,8 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       return json(sources[0]);
     case "/shell/connectors":
       if (method === "POST") {
-        const { title, source } = JSON.parse(body);
+        const { title, source, url } = JSON.parse(body);
+        if (url) return url.includes("refused") ? json({ error: "refused" }, 400) : json({});
         if (source.includes("key")) return json({ error: "no keys" }, 400);
         sources = [{ app: "_you", id: "cars", title: title || "example.invalid", source, enabled: true, kind: "http", revision: 1, tools: [], headers: [] }];
         return json(sources[0]);
@@ -249,7 +250,9 @@ window.fetch = async (path, { method, body, headers } = {}) => {
       discovery = { discovering: true };
       return json({});
     case "/shell/connectors/_you/demo/disable": return setting.promise;
-    case "/shell/connectors/_you/demo/signin": return json({ url: "https://fixture.invalid/signin" });
+    case "/shell/connectors/_you/demo/signin":
+      discovery = { signingIn: true };
+      return json({ url: "https://fixture.invalid/signin" });
     case "/shell/offers": return offer.promise;
     case "/shell/offers/current": return json({ error: "conflict" }, 409);
     case "/shell/catalogue": return json(null);
@@ -632,6 +635,13 @@ async function connector() {
   await showConnectors(root);
   const retry = () => [...root.querySelectorAll(".conn-actions button")].find((button) => button.textContent === w("retry"));
   check(!retry(), "retry offered without a discovery failure");
+  const ended = () => root.textContent.includes(w("connSignInEnded"));
+  check(!ended(), "a sign-in that never was has ended");
+  for (const [state, want] of [[{ signInError: "ended" }, true], [{ signInError: "ended", signingIn: true }, false], [{ signInError: "ended", signedIn: true }, false]]) {
+    discovery = state;
+    await showConnectors(root);
+    check(ended() === want, "an ended sign-in shown wrongly: " + JSON.stringify(state));
+  }
   discovery = { discoveryFailed: true };
   await showConnectors(root);
   check(retry(), "missing discovery retry");
@@ -661,6 +671,87 @@ async function connector() {
   } finally {
     window.open = open;
   }
+}
+
+// The page follows what goes on elsewhere, and takes nothing from the person's hands.
+async function connectorsFollow() {
+  const root = query("#connectors");
+  const says = (...words) => root.textContent.includes(w(...words));
+  const button = (word) => [...root.querySelectorAll(".conn-row button")].find((b) => b.textContent === w(word));
+  const { setTimeout, open } = window;
+  const later = [];
+  window.setTimeout = (run, ms, ...args) => ms === 3000 ? -later.push(run) : setTimeout(run, ms, ...args);
+  const tick = () => later.splice(0).forEach((run) => run());
+  const back = () => window.dispatchEvent(new Event("focus"));
+  let opened;
+  window.open = (url) => { opened = url; };
+  try {
+    discovery = { discovering: true };
+    location.hash = "settings=connectors";
+    await until(() => shows("#conn-name") && says("connFinding"), "no search shown");
+    const name = query("#conn-name");
+    name.focus();
+    name.value = "Half a na";
+    tick();
+    await until(() => later.length, "stopped following a search");
+    discovery = { tools: [{ name: "one" }, { name: "two" }] };
+    tick();
+    await until(() => says("connTools", "2"), "the tools found aren't shown");
+    check(query("#conn-name") === name && name.value === "Half a na" && document.activeElement === name, "took the field being filled in");
+    check(!later.length, "went on asking with nothing to follow");
+    button("connRemove").focus();
+    discovery = { discoveryFailed: true };
+    back();
+    await until(() => button("retry"), "a failed search isn't shown");
+    check(document.activeElement === button("connRemove"), "lost the keyboard's place");
+    button("connSignIn").focus();
+    button("connSignIn").click();
+    await until(() => !root.inert && root.querySelector(".conn-actions a"), "no link to a sign-in under way");
+    check(opened === root.querySelector(".conn-actions a").href && document.activeElement === root.querySelector(".conn-actions a"),
+      "the sign-in didn't open, or lost the keyboard's place");
+    discovery = { signedIn: true, tools: [{ name: "one" }] };
+    tick();
+    await until(() => says("connToolOne") && !root.querySelector(".conn-actions a") && !button("connSignIn"), "still asks for a sign-in that is done");
+    discovery = { grant: "" };
+    back();
+    await until(() => button("connSetKey"), "no key to set");
+    button("connSetKey").click();
+    const key = root.querySelector(".conn-row input.conn-key");
+    key.value = "half a key";
+    discovery = { grant: "", tools: [{ name: "one" }] };
+    const asked = requests.length;
+    back();
+    await until(() => requests.length > asked, "not asked again");
+    await nextTask();
+    await nextTask();
+    check(key.isConnected && !key.hidden && key.value === "half a key", "took the key being typed");
+    location.hash = "";
+    await until(() => !shows("#connectors"), "did not leave the connectors");
+    const left = requests.filter((r) => r.path === "/shell/connectors").length;
+    back();
+    await nextTask();
+    check(requests.filter((r) => r.path === "/shell/connectors").length === left, "read the connectors out of sight");
+  } finally {
+    Object.assign(window, { setTimeout, open });
+    discovery = {};
+  }
+}
+
+// What the shell refuses stays in the form, and what it took doesn't.
+async function connectorForm() {
+  const root = query("#connectors");
+  await showConnectors(root);
+  const typed = () => ["name", "address", "key"].map((id) => query("#conn-" + id).value).join();
+  const add = (address) => {
+    for (const [id, value] of [["name", "Orders"], ["address", address], ["key", "demo-key"]]) query("#conn-" + id).value = value;
+    query(".conn-add:not(.source-new)").requestSubmit();
+  };
+  add("https://refused.invalid/mcp");
+  await until(() => !root.inert && root.querySelector(".error-line").textContent.includes("refused"), "a refused connector is hidden");
+  check(typed() === "Orders,https://refused.invalid/mcp,demo-key", "a refused connector took what was typed: " + typed());
+  add("https://fixture.invalid/mcp");
+  await until(() => !root.inert && root.querySelector(".error-line").hidden, "a connector wasn't added");
+  check(typed() === ",,", "the form kept a connector that was added: " + typed());
 }
 
 async function catalogue() {
@@ -1448,6 +1539,7 @@ async function sourcesInSettings() {
   query("#source-address").value = "https://example.invalid/?key=test-value";
   query(".source-new").requestSubmit();
   await until(() => root.querySelector(".error-line").textContent.includes(w("sourceBad")), "a refused source is hidden");
+  check(query("#source-address").value.includes("test-value"), "a refused source took what was typed");
   query("#source-address").value = "https://example.invalid/cars?year=1";
   query(".source-new").requestSubmit();
   await until(() => root.querySelector(".conn-at")?.textContent === "https://example.invalid/cars?year=1", "a source without its address");
@@ -2256,6 +2348,8 @@ async function exercise() {
     await directPairing();
     await chatSignIn();
     await connector();
+    await connectorsFollow();
+    await connectorForm();
     await sourcesInSettings();
     await catalogue();
     await approvals();

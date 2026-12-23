@@ -145,6 +145,9 @@ app.json
 - https (optional): [{"name", "method": "GET" | "POST", "url"}]: exact addresses the page may reach, each through
   GET or POST /shell/apps/<id>/https/<name>. The browser blocks direct external requests. Bundle assets
   locally and keep credentials out of the app. Changing these grants requires the owner's review in {product}.
+  The service gets the body, its Content-Type and, as Authorization, what the page gives as X-Authorization. The page
+  gets the service's status, Date, Content-Type and body. At most 1 MiB goes out and 8 MiB comes back, within 30 seconds,
+  with 64 requests of the app's at once. A refusal by {product} itself has X-Webapps-Shell: refused.
 - sandboxed (optional): ["folder"]: folders of the app with pages it shows but doesn't trust, such as a game it
   hosts. Their pages have an opaque origin, so they can't reach the app's data. Only the app's own pages may frame them.
 - graph and localTools (optional): tools the app came with, and whether they work in it. Keep them as they are.
@@ -190,14 +193,22 @@ Its connections: services a turn uses as tools, whose keys and sign-in {product}
 - GET /shell/connections?app=<id>: {connections: its own, shared: the person's own and other apps' they let it use on
   their behalf}, each with its tools' names, which a turn's tools name. What a turn sends with a shared one waits for
   the person, whatever the app's own rule for it.
-- POST /shell/connections {"app", "id", "kind": "mcp", "url", "title"?, "enabled": true}: an MCP server.
+- POST /shell/connections {"app", "id", "kind": "mcp", "url", "title"?, "headers"?, "inputs"?, "enabled": true}: an MCP
+  server.
 - POST /shell/connections {"app", "id", "kind": "http", "base_url", "title"?, "headers"?, "inputs"?, "auth"?, "nodes", "enabled": true}:
   a web API. nodes are its calls by name: {"title", "description", "inputSchema", "annotations"?: {"readOnlyHint": true},
   "behind": {"call": {"method", "path": "/orders/{id}", "query": [arguments sent there; the rest go in the body]}}}.
-  Where headers, base_url and auth say {name}, {product} fills in the input of that name. auth is how it signs in with
-  OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
-- POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, signin (gives the address to open),
-  headers {"headers"}, inputs {"inputs"}. {product} keeps these values and never shows them back.
+  Where headers, addresses and auth say {name}, {product} fills in the input of that name. auth is how it signs in with
+  OAuth: {"grant": "code", "authorizationUrl", "tokenUrl", "revocationUrl"?: asked to end a sign-in that is lost here,
+  "scopes", "clientId": "{name}", "clientSecret"?: an input's name}.
+- POST /shell/connections/<id>/<connection>/<action>: enable, disable, remove, rediscover (reads an MCP server's tools
+  again), signin (gives the address to open), signout, headers {"headers"}, inputs {"inputs"}, meta {"meta"}. {product}
+  keeps headers and inputs and never shows them back. "" removes one, and a change to them, the address or auth signs the
+  connection out. meta is the app's own notes on it, any JSON, which both kinds take when they are added too. A signin is
+  refused on a paired device: the service sends the person back to the computer {product} runs on.
+- A call to one has 120 seconds, and its answer is at most 16 MiB.
+- In the list, signedIn says whether a connection with auth is signed in, signingIn that the person is doing it now, and
+  signInError why it failed or ended.
 
 Its operations, between its pages
 - import { serve, call, list, follow, use } from "/.webapps/operations.js". It takes the token from the address;
