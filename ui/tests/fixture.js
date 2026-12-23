@@ -805,19 +805,22 @@ async function catalogue() {
 
   // What a person meets is said in the page's words. What is wrong with a package is for its maker, as the shell says it.
   const says = () => query(".add-dialog .error-line:not([hidden])")?.textContent;
-  const refused = (start, error) => {
+  const refused = (start, error, status = 400) => {
     offer = Promise.withResolvers();
-    offer.resolve(json({ error }, 400));
+    offer.resolve(json({ error }, status));
     openAdd(options, start);
   };
   siteAway = true;
-  refused({ add: "http://example.invalid" }, "only https addresses (and http on this computer)");
+  refused({ add: "http://example.invalid" }, "only https addresses (and http on this computer)", 502);
   await until(says, "a refused address went unseen");
   check(says() === w("addError") + w("addBadAddress"), "wrong words for an address without an app: " + says());
   check(query(".add-dialog .error-line").title === "only https addresses (and http on this computer)", "the shell's own reason is gone");
   check(query("#add-address").value === "http://example.invalid", "a refused address has to be written again");
   await until(() => query(".add-dialog").textContent.includes(w("addCatalogueOff") + w("addCatalogueAway")), "wrong words for a site that doesn't answer");
   siteAway = false;
+  refused({ add: "https://example.invalid" }, "the package isn't the one its catalogue lists");
+  await until(says, "a refused package went unseen");
+  check(says() === w("addError") + "the package isn't the one its catalogue lists", "a package from an address is told as a bad address: " + says());
   const chosen = async (text, error) => {
     const file = new File([text], "chosen.webapp");
     refused({ file }, error);

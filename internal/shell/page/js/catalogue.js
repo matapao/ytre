@@ -107,7 +107,7 @@ export function openAdd(o, start = {}) {
     const fromAddress = (from, id = "") => {
         if (!id)
             given = from;
-        return offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 400: w("addBadAddress") } }));
+        return offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 502: w("addBadAddress") } }));
     };
     /** A catalogue's apps, each to add, or update where it came from here. */
     function listOf(c) {

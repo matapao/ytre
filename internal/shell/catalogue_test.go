@@ -366,22 +366,27 @@ func TestPackageFolders(t *testing.T) {
 }
 
 // What leads nowhere fails before anything is unpacked: an address that isn't
-// https, a package other than its catalogue lists, an app it doesn't offer.
+// https, one with no app, an app its catalogue doesn't offer. What is wrong
+// with a package that was read there is another fault, for its maker.
 func TestCatalogueRefuses(t *testing.T) {
 	e := newShell(t)
 	s := newSite(t)
 	s.wrongSum = true
+	s.pkgs["/broken.webapp"] = zipOf(t, map[string]string{"index.html": "x"})
 	s.offer(t, "1.0.0", "1.0.0")
 	for _, from := range []string{"http://example.test/app.webapp", "ftp://example.test/x", "", s.URL + "/nothing-here"} {
-		if st, got := e.offer(t, `{"from":"`+from+`"}`, asJSON); st != 400 || got.Error == "" {
+		if st, got := e.offer(t, `{"from":"`+from+`"}`, asJSON); st != 502 || got.Error == "" {
 			t.Fatalf("%q: %d %+v", from, st, got)
 		}
+	}
+	if st, got := e.offer(t, `{"from":"`+s.URL+wellKnown+`","id":"nope"}`, asJSON); st != 502 || !strings.Contains(got.Error, "no app") {
+		t.Fatalf("an app not offered: %d %+v", st, got)
 	}
 	if st, got := e.offer(t, `{"from":"`+s.URL+wellKnown+`","id":"notes"}`, asJSON); st != 400 || !strings.Contains(got.Error, "SHA-256") {
 		t.Fatalf("a package other than listed: %d %+v", st, got)
 	}
-	if st, got := e.offer(t, `{"from":"`+s.URL+wellKnown+`","id":"nope"}`, asJSON); st != 400 || !strings.Contains(got.Error, "no app") {
-		t.Fatalf("an app not offered: %d %+v", st, got)
+	if st, got := e.offer(t, `{"from":"`+s.URL+`/broken.webapp"}`, asJSON); st != 400 || !strings.Contains(got.Error, "app.json") {
+		t.Fatalf("a package without its app.json: %d %+v", st, got)
 	}
 }
 
