@@ -1414,24 +1414,28 @@ async function run(h, body) {
         const credit = new Credit();
         r.credit = credit;
         // In the order the handler writes, whether or not it waits.
-        ctx.write = chunk => (written = written.then(async () => {
-            var _a, e_5, _b, _c;
-            try {
-                for (var _d = true, _e = __asyncValues(by ? by.out.records([chunk], false) : [chunk]), _f; _f = await _e.next(), _a = _f.done, !_a; _d = true) {
-                    _c = _f.value;
-                    _d = false;
-                    const piece = _c;
-                    await send(id, "out", credit, piece);
-                }
-            }
-            catch (e_5_1) { e_5 = { error: e_5_1 }; }
-            finally {
+        ctx.write = chunk => {
+            written = written.then(async () => {
+                var _a, e_5, _b, _c;
                 try {
-                    if (!_d && !_a && (_b = _e.return)) await _b.call(_e);
+                    for (var _d = true, _e = __asyncValues(by ? by.out.records([chunk], false) : [chunk]), _f; _f = await _e.next(), _a = _f.done, !_a; _d = true) {
+                        _c = _f.value;
+                        _d = false;
+                        const piece = _c;
+                        await send(id, "out", credit, piece);
+                    }
                 }
-                finally { if (e_5) throw e_5.error; }
-            }
-        }));
+                catch (e_5_1) { e_5 = { error: e_5_1 }; }
+                finally {
+                    try {
+                        if (!_d && !_a && (_b = _e.return)) await _b.call(_e);
+                    }
+                    finally { if (e_5) throw e_5.error; }
+                }
+            });
+            written.catch(() => { }); // the call fails with it, below
+            return written;
+        };
     }
     let result;
     try {
@@ -1442,6 +1446,7 @@ async function run(h, body) {
                 remember(key, pending);
         }
         const out = JSON.stringify(await pending);
+        await written;
         const value = out === undefined ? undefined : JSON.parse(out);
         const bad = check(k.output, value);
         result = bad ? failed(`The result doesn't match its schema: ${bad}`) : { resultType: "complete", content: [], structuredContent: value };

@@ -413,6 +413,28 @@ test("a page serves an operation: input and output are checked, and a key's resu
   assert.equal(seen.length, 1);
 });
 
+test("a write that fails fails the call, also when its handler doesn't wait for it", async t => {
+  t.after(end);
+  const host = await connect();
+  const serving = serve("copy", async (_args, { write }) => {
+    write(enc.encode("one"));
+    write("two"); // not bytes
+    write(enc.encode("three"));
+    await settled();
+    return { copied: 3 };
+  });
+  await host.next("serve");
+  host.deliver({ n: 2, op: "serving", names: ["copy"] });
+  await serving;
+  host.deliver({ n: 3, op: "offer", id: "h1", name: "copy" });
+  await host.next("take");
+  host.deliver({ n: 4, op: "run", id: "h1", name: "demo.copy", streams: ["out"] },
+    JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "demo.copy", arguments: {} } }));
+  assert.equal(dec.decode((await host.next("data")).body), "one");
+  await host.next("end");
+  assert.equal(JSON.parse(dec.decode((await host.next("result")).body)).result.isError, true);
+});
+
 test("a lost connection resumes its session, and a new session loses the calls a page took", async t => {
   t.after(end);
   const host = await connect();

@@ -1338,9 +1338,13 @@ async function run(h: Head, body: Uint8Array): Promise<void> {
     const credit = new Credit();
     r.credit = credit;
     // In the order the handler writes, whether or not it waits.
-    ctx.write = chunk => (written = written.then(async () => {
-      for await (const piece of by ? by.out.records([chunk], false) : [chunk]) await send(id, "out", credit, piece);
-    }));
+    ctx.write = chunk => {
+      written = written.then(async () => {
+        for await (const piece of by ? by.out.records([chunk], false) : [chunk]) await send(id, "out", credit, piece);
+      });
+      written.catch(() => {}); // the call fails with it, below
+      return written;
+    };
   }
   let result: Record<string, unknown>;
   try {
@@ -1350,6 +1354,7 @@ async function run(h: Head, body: Uint8Array): Promise<void> {
       if (key) remember(key, pending);
     }
     const out = JSON.stringify(await pending);
+    await written;
     const value: unknown = out === undefined ? undefined : JSON.parse(out);
     const bad = check(k.output, value);
     result = bad ? failed(`The result doesn't match its schema: ${bad}`) : { resultType: "complete", content: [], structuredContent: value };
