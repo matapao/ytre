@@ -235,7 +235,8 @@ func wrappedRequest(r *http.Request, host string, device, data []byte) (*http.Re
 		return nil, errChannelRequest
 	}
 	u, err := url.ParseRequestURI(meta.Path)
-	if err != nil || u.IsAbs() || u.Host != "" || u.RawPath != "" || strings.ContainsAny(u.Path, "\x00\r\n\\") {
+	if err != nil || u.IsAbs() || u.Host != "" || strings.ContainsAny(u.Path, "\x00\r\n\\") ||
+		strings.Contains(strings.ToLower(u.RawPath), "%2f") { // it would say another path once decoded
 		return nil, errChannelRequest
 	}
 	ctx := withRoomDevice(r.Context(), device)

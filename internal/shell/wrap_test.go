@@ -30,7 +30,7 @@ func TestWrappedRequestBoundary(t *testing.T) {
 	for _, bad := range []string{
 		`{"method":"GET","path":"https://other.test/"}`, `{"method":"CONNECT","path":"/"}`,
 		`{"method":"GET","path":"//other"}`, `{"method":"GET","path":"/a/../shell/seat"}`,
-		`{"method":"GET","path":"/.webapps%2fopen/demo"}`, `{"method":"GET","path":"/%2e%2e/"}`,
+		`{"method":"GET","path":"/.webapps%2fopen/demo"}`, `{"method":"GET","path":"/apps/demo%2F(1)"}`, `{"method":"GET","path":"/%2e%2e/"}`,
 		`{"method":"GET","path":"/","path":"/apps/demo/"}`, `{"method":"GET","path":"/","host":"other"}`,
 		`{"method":"GET","path":"/","headers":{"accept":"oops\r\ncookie: secret"}}`,
 	} {
@@ -47,6 +47,11 @@ func TestWrappedRequestBoundary(t *testing.T) {
 	if err != nil || req.Host != "only.test" || req.Header.Get("Origin") != "https://only.test" || req.Header.Get("Cookie") != "" ||
 		req.Header.Get("Authorization") != "" || req.Header.Get("X-WebApps-Instance") != "cursor" || req.Header.Get("If-Match") != "rev" {
 		t.Fatalf("lost the request boundary: %v", err)
+	}
+	// What a browser leaves as it is in an address.
+	req, err = parse(`{"method":"GET","path":"/apps/demo/Photo%20(1)!'*[2]|3.svg"}`)
+	if err != nil || req.URL.Path != "/apps/demo/Photo (1)!'*[2]|3.svg" {
+		t.Fatalf("a file by its name: %v", err)
 	}
 }
 
@@ -72,6 +77,7 @@ func TestWrappedBrowserIdentity(t *testing.T) {
 func TestWrappedDevice(t *testing.T) {
 	r := newWrappedRemote(t)
 	installAnother(t, r.shellEnv, `{"id":"other","name":"Other"}`)
+	r.touch("demo", "Photo (1).svg", "<svg/>")
 	rm := r.s.remote
 	direct, link := r.code()
 	u, err := url.Parse(link)

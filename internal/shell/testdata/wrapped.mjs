@@ -68,6 +68,7 @@ assert.equal((await request(pass,owner)(launch)).status,401)
 assert.equal((await request(home,child)("/shell/seat")).status,401)
 const token = (await app(launch)).headers.Location.split("#token=")[1]
 assert.match(token,/^[a-f0-9]{64}$/)
+assert.equal((await app(new URL("/apps/demo/Photo (1).svg",pass).pathname)).status,200)
 const auth = {authorization:"Bearer "+token}
 const path = "/shell/apps/demo/state"
 assert.equal((await app(path,"GET",{authorization:"Bearer "+seat.token})).status,401)
