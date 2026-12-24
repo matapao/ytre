@@ -20,6 +20,32 @@ export function promptBox(reference) {
     prompt.oninput = () => { copy.textContent = w("buildCopy"); };
     return [prompt, copy];
 }
+/** Copies the text itself, for a chat that can't open its address. It is fetched as the sheet opens: Safari copies only
+ * right after a press. Without it the button and its line go, and the link is left. */
+export function textCopier(reference, prompt) {
+    let text = "";
+    const copy = h("button", { class: "button", id: "build-text", type: "button", "aria-live": "polite", disabled: true, text: w("buildText") });
+    const line = h("p", { class: "sheet-other", text: w("buildNoAddress") });
+    copy.onclick = async () => {
+        try {
+            await navigator.clipboard.writeText(text);
+            copy.textContent = w("aiCopied");
+        }
+        catch {
+            if (!prompt.value.includes(text))
+                prompt.value += "\n\n" + text;
+            prompt.select();
+            copy.textContent = w("buildSelected");
+        }
+    };
+    fetch(reference).then(async (r) => {
+        if (!r.ok)
+            throw new Error(String(r.status));
+        text = await r.text();
+        copy.disabled = false;
+    }).catch(() => { copy.remove(); line.remove(); });
+    return [copy, line];
+}
 export function referenceLink(reference) {
     return h("p", { class: "sheet-other" }, w("buildReference") + " ", h("a", { id: "build-reference", href: reference, target: "_blank", rel: "noopener", text: "llms.txt" }));
 }

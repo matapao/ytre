@@ -947,6 +947,47 @@ async function catalogue() {
   query(".add-dialog").close();
 }
 
+// The text itself can be copied for a chat that can't open its address, also where the clipboard refuses.
+async function wholeText() {
+  const { textCopier } = await import("/shell/js/prompt.js");
+  const original = window.fetch, clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const prompt = document.createElement("textarea"), box = document.createElement("div");
+  prompt.value = "Make it.";
+  document.body.append(prompt, box);
+  let copied = "", refuse = false;
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => {
+    if (refuse) throw new DOMException("no", "NotAllowedError");
+    copied = text;
+  } } });
+  try {
+    window.fetch = async () => new Response("What it needs.");
+    box.append(...textCopier("/llms.txt", prompt));
+    const copy = box.querySelector("#build-text");
+    check(copy.disabled, "the text can be copied before it is there");
+    await until(() => !copy.disabled, "the text can't be copied");
+    copy.click();
+    await until(() => copy.textContent === w("aiCopied"), "the copy went unsaid");
+    check(copied === "What it needs." && prompt.value === "Make it.", "the wrong text was copied");
+    refuse = true;
+    for (let i = 0; i < 2; i++) {
+      copy.textContent = "";
+      copy.click();
+      await until(() => copy.textContent === w("buildSelected"), "a clipboard that refuses went unsaid");
+      check(prompt.value === "Make it.\n\nWhat it needs." && prompt.selectionStart === 0 && prompt.selectionEnd === prompt.value.length,
+        "the text isn't there to copy by hand: " + prompt.value);
+    }
+    box.replaceChildren();
+    window.fetch = async () => new Response("", { status: 500 });
+    box.append(...textCopier("/llms.txt", prompt));
+    await until(() => !box.childElementCount, "a text that isn't there is offered");
+  } finally {
+    window.fetch = original;
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else delete navigator.clipboard;
+    prompt.remove();
+    box.remove();
+  }
+}
+
 async function approvals() {
   const held = ["inbox", "outbox"].map((box) => ({
     id: box, box, status: "pending", created: "2026-01-01", node: "fixture",
@@ -2913,6 +2954,7 @@ async function exercise() {
     await connectorForm();
     await sourcesInSettings();
     await catalogue();
+    await wholeText();
     await approvals();
     await storage();
     await choices();

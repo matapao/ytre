@@ -5,7 +5,7 @@ import { w } from "./words.js";
 import { h } from "./dom.js";
 
 /** The words and their button, with that text at an address the chat can read. */
-export function promptBox(reference: string): HTMLElement[] {
+export function promptBox(reference: string): [HTMLTextAreaElement, HTMLElement] {
   const prompt = h("textarea", { id: "build-prompt", class: "prompt-text", rows: 5, spellcheck: "false", "aria-label": w("buildPrompt") });
   prompt.value = w("buildSay").replace("{reference}", reference);
   const copy = h("button", { class: "button", id: "build-copy", type: "button", "aria-live": "polite", text: w("buildCopy") });
@@ -20,6 +20,30 @@ export function promptBox(reference: string): HTMLElement[] {
   };
   prompt.oninput = () => { copy.textContent = w("buildCopy"); };
   return [prompt, copy];
+}
+
+/** Copies the text itself, for a chat that can't open its address. It is fetched as the sheet opens: Safari copies only
+ * right after a press. Without it the button and its line go, and the link is left. */
+export function textCopier(reference: string, prompt: HTMLTextAreaElement): [HTMLElement, HTMLElement] {
+  let text = "";
+  const copy = h("button", { class: "button", id: "build-text", type: "button", "aria-live": "polite", disabled: true, text: w("buildText") });
+  const line = h("p", { class: "sheet-other", text: w("buildNoAddress") });
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = w("aiCopied");
+    } catch {
+      if (!prompt.value.includes(text)) prompt.value += "\n\n" + text;
+      prompt.select();
+      copy.textContent = w("buildSelected");
+    }
+  };
+  fetch(reference).then(async (r) => {
+    if (!r.ok) throw new Error(String(r.status));
+    text = await r.text();
+    copy.disabled = false;
+  }).catch(() => { copy.remove(); line.remove(); });
+  return [copy, line];
 }
 
 export function referenceLink(reference: string): HTMLElement {

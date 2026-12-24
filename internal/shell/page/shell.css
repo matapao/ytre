@@ -5114,6 +5114,12 @@ body.setup-page {
   background: var(--accent);
 }
 
+.sheet-copies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .sheet-other {
   margin-top: 16px;
   font-size: 13px;
