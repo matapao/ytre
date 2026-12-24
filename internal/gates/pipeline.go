@@ -72,7 +72,9 @@ func (s *Server) Dispatch(req *mcp.CallToolRequest, n *graph.Node, args map[stri
 	if o == nil {
 		s.bindPrincipal(req, r)
 	} else {
-		r.Origin, r.AutoInbox = o, true
+		// An app's turn gets answers as the person chose for the app. In their
+		// own conversation, they asked.
+		r.Origin, r.AutoInbox = o, o.App == "shell"
 		r.AskedBy = o.App
 		if o.Folder != "" {
 			r.AskedBy += " (" + o.Folder + ")"
@@ -127,7 +129,9 @@ func (s *Server) editOutbox(cur BoxItem, args map[string]any) (*graph.Request, e
 // direct sends without gates (internal traffic).
 func (s *Server) direct(ctx context.Context, n *graph.Node, r *graph.Request) *mcp.CallToolResult {
 	res, commit := s.send(ctx, n, r)
-	s.sentInside(r, res)
+	e := about(r)
+	e["isError"] = res.IsError
+	s.boxes.note("sent inside", e)
 	if commit != nil {
 		if err := commit(); err != nil {
 			return ErrorResult("No tools added: %v", err)
@@ -135,20 +139,6 @@ func (s *Server) direct(ctx context.Context, n *graph.Node, r *graph.Request) *m
 		return s.revealed(n, s.g.Children(n))
 	}
 	return res
-}
-
-// SendInside sends a call that stays on the person's devices and waits for
-// nobody, and records it.
-func (s *Server) SendInside(ctx context.Context, r *graph.Request, send func(context.Context) *mcp.CallToolResult) *mcp.CallToolResult {
-	res := send(ctx)
-	s.sentInside(r, res)
-	return res
-}
-
-func (s *Server) sentInside(r *graph.Request, res *mcp.CallToolResult) {
-	e := about(r)
-	e["isError"] = res.IsError
-	s.boxes.note("sent inside", e)
 }
 
 // Start holds a call and moves it through the gates in the background.
@@ -168,9 +158,9 @@ func (s *Server) Start(n *graph.Node, r *graph.Request, outboxBy string) *Held {
 
 // HoldInside holds a call that stays on the person's devices (graph.Inside)
 // until the person decides, and then sends it with send, which sends the
-// bytes r's digest covers and nothing else. Only the person or the person's
-// rules decide it. Its answer comes from the person's own devices and goes
-// to the caller with no inbox.
+// bytes r's digest covers and nothing else. The answer of an app's operation
+// waits in the inbox: what an app holds can come from others too. One the shell
+// gives itself has no Source, and goes to the caller.
 func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.CallToolResult) *Held {
 	h, ob := s.hold(r, "operation")
 	if ob == nil {
@@ -184,7 +174,14 @@ func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.Ca
 		if h.ctx.Err() != nil {
 			return
 		}
-		s.boxes.carriedOut(h, res)
+		if r.Source == "" {
+			s.boxes.carriedOut(h, res)
+			return
+		}
+		s.boxes.mu.Lock()
+		s.boxes.arrived(h, res)
+		s.boxes.mu.Unlock()
+		s.answered(h, r, res, nil)
 	})
 	return h
 }
@@ -256,6 +253,11 @@ func (s *Server) pipeline(h *Held, n *graph.Node, r *graph.Request, ob string) {
 		s.boxes.set(h, "withheld", ErrorResult("The tool or its permission changed. The answer was withheld."))
 		return
 	}
+	s.answered(h, r, res, commit)
+}
+
+// answered ends the call with its answer res, once that is let out of the inbox.
+func (s *Server) answered(h *Held, r *graph.Request, res *mcp.CallToolResult, commit func() error) {
 	ib := s.boxes.Hold(h, "answered; waiting in the inbox", "inbox", r, res, commit)
 	if ib == nil {
 		return
@@ -263,7 +265,7 @@ func (s *Server) pipeline(h *Held, n *graph.Node, r *graph.Request, ob string) {
 	ok, out := s.boxes.Wait(ib.ID)
 	if !ok {
 		s.boxes.set(h, "withheld in the inbox",
-			ErrorResult("%s: the request was sent, but its answer was withheld in the inbox (%s).", n.Name, ib.ID))
+			ErrorResult("%s: the request was sent, but its answer was withheld in the inbox (%s).", r.Node, ib.ID))
 		return
 	}
 	if !r.Discover && !r.Current() {

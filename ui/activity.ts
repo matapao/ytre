@@ -18,7 +18,7 @@ interface ActivityItem {
 const KIND_LABEL: Record<string, string> = { turn: w("kindTurn"), decision: w("kindDecision"), app: w("kindApp") };
 
 /** The shell's own names for who decided, who worked and where an app came from. */
-const NAMED: Record<string, string> = { approver: w("byYou"), "the app's rule": w("byAppRule"), expired: w("byExpired"),
+const NAMED: Record<string, string> = { approver: w("byYou"), "the app's rule": w("byAppRule"), "the person's choice": w("byChoice"), expired: w("byExpired"),
   "the turn (stopped)": w("byStopped"), "the turn (no longer waiting)": w("byDone"), "the caller (cancelled)": w("byCaller"),
   "a file": w("fromFile"), Assistant: w("chat"), Creator: w("creator") };
 

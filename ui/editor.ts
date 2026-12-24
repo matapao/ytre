@@ -53,6 +53,8 @@ interface EditorOptions {
   projects: () => void;
   /** Opens where the app is kept besides this computer: this computer's alone, so none on a device. */
   storage?: () => void;
+  /** Opens what the app's AI work may do without asking: the person's to choose where they decide the rest. */
+  choices?: () => void;
   /** Saves the app as a file to send (catalogue.ts): this computer's alone, as storage is. */
   share?: () => Promise<void>;
 }
@@ -244,6 +246,10 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
   const storageButton = storage
     ? h("button", { class: "button", type: "button", onclick: storage, "aria-label": w("storage") }, icon(icons.storage))
     : null;
+  const choices = o.choices;
+  const choicesButton = choices
+    ? h("button", { class: "button", type: "button", onclick: choices, title: w("choicesOf", app().name), "aria-label": w("choices") }, icon(icons.shield))
+    : null;
   const headError = h("p", { class: "error-line", role: "alert", hidden: true });
   const share = o.share;
   const shareButton = share
@@ -254,7 +260,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
         });
       } }, icon(icons.share))
     : null;
-  const head = h("header", { class: "editor-head" }, h("div", { class: "editor-names" }, title, sub), h("div", { class: "editor-actions" }, lockButton, copyButton, storageButton, shareButton), headError);
+  const head = h("header", { class: "editor-head" }, h("div", { class: "editor-names" }, title, sub), h("div", { class: "editor-actions" }, lockButton, copyButton, choicesButton, storageButton, shareButton), headError);
 
   const tabButtons = new Map<Tab, HTMLButtonElement>();
   const panels = new Map<Tab, HTMLElement>();

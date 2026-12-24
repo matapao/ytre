@@ -111,6 +111,7 @@ func TestTurnInstanceBindings(t *testing.T) {
 	if err := ts.validateTurnTools(&spec); err != nil {
 		t.Fatal(err)
 	}
+	e.allow("demo")
 	tr := &turn{ID: "two-bindings", spec: spec}
 	cs := connectTurn(t, e, tr)
 	call := func(alias string, wantError bool) string {

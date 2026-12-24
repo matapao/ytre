@@ -29,6 +29,7 @@ import { makeEditor, editorKey } from "./editor.js";
 import { setupTour } from "./tour.js";
 import { assistantFunctions } from "./assistant.js";
 import { openStorage } from "./storage.js";
+import { openChoices, showApprovals } from "./choices.js";
 import { sourceLines, sourcePicker } from "./sources.js";
 import { openAdd, sharePackage } from "./catalogue.js";
 import { showConnectors } from "./connectors.js";
@@ -274,6 +275,8 @@ function showSettings(page) {
     $("settings").scrollTop = 0;
     if (page === "connectors")
         void showConnectors($("connectors"));
+    if (page === "approvals")
+        void showApprovals($("approvals"));
     if (page === "overview") {
         void readParts?.();
         void readOverview?.();
@@ -905,6 +908,7 @@ function editorFor(id) {
                         }
                         void loadApps();
                     }),
+                    choices: () => openChoices(id, appOf(id)?.name ?? id, installation),
                     share: () => sharePackage(id),
                 }),
         });
@@ -1097,16 +1101,16 @@ async function start() {
     }
     $("settings-home-label").textContent = w("apps");
     $("settings-title").textContent = w("settings");
-    const pageWords = { overview: "overview", devices: "remoteTitle", connectors: "connTitle", activity: "activity", general: "general" };
+    const pageWords = { overview: "overview", devices: "remoteTitle", connectors: "connTitle", approvals: "choices", activity: "activity", general: "general" };
     $("settings-pages").setAttribute("aria-label", w("settings"));
-    $("settings-pages").append(...SETTINGS.filter((page) => !seat || page !== "connectors").map((page) => h("a", { href: "#" + hashOf({ kind: "settings", page }), text: w(pageWords[page]) })));
+    $("settings-pages").append(...SETTINGS.filter((page) => !seat || page !== "connectors" && page !== "approvals").map((page) => h("a", { href: "#" + hashOf({ kind: "settings", page }), text: w(pageWords[page]) })));
     $("apps-title").textContent = w("apps");
     $("views-title").textContent = w("views");
     for (const [id, key] of [
         ["name-title", "nameTitle"], ["name-label", "nameLabel"], ["name-help", "nameHelp"], ["name-save", "save"],
         ["tour-again-title", "tourAgainTitle"], ["tour-again-help", "tourAgainHelp"], ["tour-again", "tourAgain"],
         ["parts-title", "partsTitle"], ["overview-waiting-title", "overviewWaiting"], ["overview-access-title", "overviewAccess"],
-        ["overview-latest-title", "overviewLatest"], ["overview-all", "overviewAll"], ["activity-title", "activity"], ["activity-empty", "activityNone"], ["connectors-title", "connTitle"],
+        ["overview-latest-title", "overviewLatest"], ["overview-all", "overviewAll"], ["activity-title", "activity"], ["activity-empty", "activityNone"], ["connectors-title", "connTitle"], ["approvals-title", "choices"],
     ])
         $(id).textContent = w(key);
     $("apps-none").textContent = w("appsNone");

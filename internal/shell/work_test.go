@@ -161,7 +161,7 @@ func TestWorkTurn(t *testing.T) {
 	spec := tr.spec
 	if spec.App != "demo" || spec.driver.Kind != "claude-code" || !spec.Keep || !spec.SkipUnavailable || spec.Folder != "notes" ||
 		spec.Graph.MostAsks != 2 || spec.Graph.Nodes[1].Run == nil || spec.Graph.Nodes[1].Instructions[0] != "Context item 1:\nprivate role" ||
-		len(spec.uses) != 1 || spec.uses[0].on || spec.uses[0].wait != 30*time.Second {
+		len(spec.uses) != 1 || !spec.uses[0].asks || spec.uses[0].wait != 30*time.Second {
 		t.Fatal("misrouted work or bypassed the gate")
 	}
 	if exposed, missing := ts.exposed(tr); len(missing) != 0 || !exposed["mark"] || !exposed["review"] || exposed["demo_send"] {

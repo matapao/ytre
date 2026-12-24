@@ -26,7 +26,7 @@ var managing = func() *http.ServeMux {
 		"POST /shell/offers", "GET /shell/offers/{id}", "POST /shell/offers/{id}", "DELETE /shell/offers/{id}",
 		"DELETE /shell/apps/{id}", "GET /shell/apps/{id}/package",
 		"GET /boxes", "GET /boxes/{id}", "POST /boxes/{id}/approve", "POST /boxes/{id}/reject", "POST /boxes/{id}/always",
-		"GET /rules", "DELETE /rules/{id}",
+		"GET /rules", "DELETE /rules/{id}", "GET /shell/choices", "GET /shell/apps/{id}/choices", "PUT /shell/apps/{id}/choices",
 		"GET /shell/remote", "GET /shell/remote/events", "PUT /shell/remote", "POST /shell/remote/code",
 		"PUT /shell/remote/devices/{d}", "DELETE /shell/remote/devices/{d}", "POST /shell/remote/devices/{d}/approve",
 		"POST /shell/remote/assistants", "DELETE /shell/remote/assistants/{a}",

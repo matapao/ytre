@@ -299,6 +299,7 @@ func TestTurnCallsItsAppsOperation(t *testing.T) {
 		return c.Text
 	}
 
+	e.allow("notes")
 	// Nobody serves it yet, and arguments that don't match never leave.
 	if res := callAdd(`{"text":"x","idempotencyKey":"k1"}`); !res.IsError || !strings.Contains(text(res), "no page holds") {
 		t.Fatalf("with no page: %+v", res)
@@ -438,7 +439,8 @@ func TestTurnOperationWaitsForThePerson(t *testing.T) {
 		return results
 	}
 
-	// A read goes at once.
+	// Allowed, a read goes at once, and its answer comes in.
+	e.allow("tidy")
 	results := call("tidy.tally", `{}`)
 	o := holder.expect("offer")
 	holder.send(opMsg{Op: "take", ID: o.ID})
@@ -448,7 +450,7 @@ func TestTurnOperationWaitsForThePerson(t *testing.T) {
 		t.Fatalf("tally: %+v", res)
 	}
 
-	// A clear waits, and the app's page can't let it through.
+	// A clear still waits, and the app's page can't let it through.
 	results = call("tidy.clear", `{"idempotencyKey":"k1"}`)
 	id, seen := heldBy(t, tr, 0)
 	_, b := e.do("GET", "/boxes/"+id, "", nil)

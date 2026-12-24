@@ -68,6 +68,8 @@ type Request struct {
 	Owner    string `json:"owner,omitempty"` // the app providing this tool
 	Caller   string `json:"-"`               // authenticated rule and quota scope
 	Target   string `json:"-"`               // the precise tool, service and account
+	Source   string `json:"-"`               // what an app's turn uses it of: a service, or the app's own operations (SourceOf)
+	Tool     string `json:"-"`               // that tool of the source, as it is defined now
 	Secret   bool   `json:"-"`
 	graph    *Graph
 	node     *Node
@@ -95,8 +97,8 @@ func (r *Request) Edited(args map[string]any) (map[string]any, error) {
 }
 
 // InsideCall is a call that stays on the person's devices but waits for them:
-// an app's turn calling an operation of the app's that deletes or reaches
-// outside, or beginning a conversation in a provider's cloud.
+// an app's turn calling an operation of the app's, or beginning a
+// conversation in a provider's cloud.
 type InsideCall struct {
 	Node, Owner      string         // the tool's name, and the app that serves it
 	Service, Summary string         // whose it is and what it does, as the person is shown it
@@ -105,6 +107,7 @@ type InsideCall struct {
 	Args             map[string]any
 	Body             []byte      // the exact request, whose SHA-256 is the digest the person approves
 	About            []string    // what a standing permission is for alone, where that is less than the tool
+	Source, Tool     string      // as Request's: an operation of the app's own (OperationSource), whose answer is input like any other
 	Current          func() bool // whether it may still go
 }
 
@@ -116,7 +119,7 @@ func Inside(c InsideCall) *Request {
 		target = append(target, x)
 	}
 	r := &Request{Node: c.Node, Owner: c.Owner, Kind: "operation", Line: "tools/call " + c.Node, Service: c.Service, Summary: c.Summary,
-		Effect: c.Effect, Action: actionOf[c.Effect], Digest: hex.EncodeToString(sum[:]), Target: digest(target),
+		Effect: c.Effect, Action: actionOf[c.Effect], Digest: hex.EncodeToString(sum[:]), Target: digest(target), Source: c.Source, Tool: c.Tool,
 		lifetime: context.Background(), inside: c.Current}
 	r.Arguments, _ = Review(c.Args).(map[string]any)
 	r.Payload = map[string]any{"arguments": r.Arguments}
@@ -136,6 +139,7 @@ type Origin struct {
 	Installation      string // nonempty once an app has been replaced
 	Instance          string // shell-issued connector instance, empty for the app default
 	Device            string // the paired device the turn was started from, empty for this computer
+	Asks              bool   // the app wants the person asked about each such call, whatever they chose for it
 	CanSend           func() bool
 }
 
@@ -315,6 +319,7 @@ func (r *Request) BindCaller() {
 		return
 	}
 	r.channel, r.conn, r.lifetime = a, a.conn, a.lifetime
+	r.Source, r.Tool = sourceOf(r.node, r.client, r.account, id.Installation, a.revision)
 	switch {
 	case id.Instance != "":
 		r.Target = digest([]any{r.Target, id, a.revision})
@@ -327,6 +332,40 @@ func (r *Request) BindCaller() {
 	}
 	r.Digest = digest([]any{r.Target, r.wire})
 }
+
+// sourceOf names what a person's choice for an app is about: the service c
+// with its account, as grant shares it with the app, and its tool n as it is
+// defined. Each is another name once any of that changes. It is the same for
+// all the app's instances, which share the account.
+func sourceOf(n *Node, c *Client, account, installation, grant string) (source, tool string) {
+	source = digest([]any{"service", c.Name, account, installation, grant})
+	return source, digest([]any{source, n.Name, n.importer, n})
+}
+
+// SourceOf is what a call of n by app's turns will have as its Source and
+// Tool. installation is as in the turn's origin.
+func (g *Graph) SourceOf(n *Node, app, installation string) (source, tool string) {
+	owner, name := g.Owner(n)
+	c := g.Client(name)
+	if c == nil {
+		return "", ""
+	}
+	grant := ""
+	if owner != app && c.SharingRevision != nil {
+		grant = c.SharingRevision(app)
+	}
+	return sourceOf(n, c, accountOf(c), installation, grant)
+}
+
+// OperationSource is the Source and Tool of an operation an app declares as
+// definition. host is the app as it is installed now.
+func OperationSource(host string, definition []byte) (source, tool string) {
+	source = digest([]any{"operations", host})
+	return source, digest([]any{source, string(definition)})
+}
+
+// EffectOf is what a call of n does, as far as its definition says.
+func EffectOf(n *Node) string { return effectOf(n, n.ReadOnly()) }
 
 // Hints may increase caution. Only a known read operation can authorize a read.
 func effectOf(n *Node, kindReadOnly bool) string {

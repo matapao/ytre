@@ -440,28 +440,23 @@ func TestChainHoldsNoText(t *testing.T) {
 	}
 }
 
-// The record has how every call ended: one that stayed inside with no
-// decision, and one that was under way as the shell stopped.
+// The record has how every call ended, one that was under way as the shell
+// stopped too.
 func TestRecordHasEveryEnding(t *testing.T) {
 	s, _, _ := muxBefore(t, "http://127.0.0.1:9")
 	dir := t.TempDir()
 	if err := s.KeepLog(filepath.Join(dir, "log.jsonl")); err != nil {
 		t.Fatal(err)
 	}
-	r := insideCall("list_desks", "read")
-	r.Origin = &graph.Origin{App: "app", Turn: "turn"}
-	if res := s.SendInside(t.Context(), r, func(context.Context) *mcp.CallToolResult { return ErrorResult("No page is open.") }); !res.IsError {
-		t.Fatal("not sent")
-	}
 	wait := insideCall("wipe", "write")
-	wait.Origin = r.Origin
+	wait.Origin = &graph.Origin{App: "app", Turn: "turn"}
 	h := s.HoldInside(wait, nil)
 	s.Close()
 	raw, err := fs.ReadFile(os.DirFS(dir), "log.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var inside, ended bool
+	ended := false
 	for line := range strings.Lines(string(raw)) {
 		var e struct {
 			Event, Node, Turn, Call, Stage string
@@ -470,10 +465,9 @@ func TestRecordHasEveryEnding(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			t.Fatal(err)
 		}
-		inside = inside || e.Event == "sent inside" && e.Node == "list_desks" && e.Turn == "turn" && e.IsError
 		ended = ended || e.Event == "ended" && e.Call == h.ID && e.Stage == "the shell stopped"
 	}
-	if !inside || !ended {
+	if !ended {
 		t.Fatalf("%s", raw)
 	}
 }

@@ -531,6 +531,21 @@ func TestShellTurn(t *testing.T) {
 	if res, _ := e.do("POST", "/boxes/"+item.ID+"/approve", `{"by":"test","arguments":{"text":"edited"}}`, nil); res.StatusCode != 200 {
 		t.Fatalf("approve: %d", res.StatusCode)
 	}
+	// What came back waits too.
+	for held := ""; held == ""; runtime.Gosched() {
+		if ctx.Err() != nil {
+			t.Fatal("the answer isn't in the inbox")
+		}
+		_, b := e.do("GET", "/boxes", "", nil)
+		var list []gates.BoxItem
+		_ = json.Unmarshal([]byte(b), &list)
+		if i := slices.IndexFunc(list, func(it gates.BoxItem) bool { return it.Box == "inbox" && it.Turn == turnID }); i >= 0 {
+			held = list[i].ID
+			if res, _ := e.do("POST", "/boxes/"+held+"/approve", `{}`, nil); res.StatusCode != 200 {
+				t.Fatalf("deliver: %d", res.StatusCode)
+			}
+		}
+	}
 	if r := <-got; !strings.Contains(textOf(r), "/send") || !strings.Contains(textOf(r), "edited") || strings.Contains(textOf(r), `\"hi\"`) {
 		t.Fatalf("tool result: %q", textOf(r))
 	}

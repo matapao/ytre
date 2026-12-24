@@ -28,7 +28,7 @@ type toolUse struct {
 	export, instance string                   // export selects this use, including in nested asks
 	grant            string                   // fixed at admission for a borrowed tool
 	admitted         weak.Pointer[graph.Node] // don't retain a withdrawn client's credentials in turn history
-	on               bool                     // sent with no one asked first
+	asks             bool                     // the person is asked about each call, whatever they chose for the app
 	wait             time.Duration            // how long a held call is waited for
 }
 
@@ -57,7 +57,7 @@ func parseTool(raw []byte) (toolUse, error) {
 	if *o.Wait == 0 {
 		*o.Wait = maxWait
 	}
-	u := toolUse{node: o.Name, export: o.Name, on: o.Mode == "on", wait: time.Duration(*o.Wait) * time.Second}
+	u := toolUse{node: o.Name, export: o.Name, asks: o.Mode == "ask", wait: time.Duration(*o.Wait) * time.Second}
 	if o.Instance != nil {
 		if json.Unmarshal(o.Instance, &u.instance) != nil || u.instance == "" {
 			return toolUse{}, errors.New("invalid connector instance")
@@ -279,18 +279,14 @@ func (ts *turns) server(t *turn, origin *graph.Origin, exposed map[string]bool, 
 			if err != nil {
 				return errorResult("%s", err), nil
 			}
-			by := ""
-			if unasked(u, owner, origin.App) {
-				by = origin.App + "'s rule for " + n.Name
-			}
 			callOrigin := *origin
-			callOrigin.Installation, callOrigin.Instance = installation, u.instance
+			callOrigin.Installation, callOrigin.Instance, callOrigin.Asks = installation, u.instance, u.asks
 			callOrigin.CanSend = func() bool {
 				// Request.Current already verifies the provider through Client.CanSend.
 				return ts.s.appHost(origin.App) == generation && ts.currentTool(u, origin.App) == n &&
 					(owner == origin.App || ts.s.activeApp(origin.App))
 			}
-			res, h, visible := gs.Dispatch(req, n, args, &callOrigin, by) //nolint:contextcheck // held calls outlive the HTTP request and have independent timeouts
+			res, h, visible := gs.Dispatch(req, n, args, &callOrigin, "") //nolint:contextcheck // held calls outlive the HTTP request and have independent timeouts
 			if h != nil {
 				res = ts.awaitHeld(ctx, t, h.ID, u.wait)
 			}
@@ -391,10 +387,6 @@ func (ts *turns) await(ctx context.Context, t *turn, id string, wait time.Durati
 		}
 	}
 }
-
-// unasked says whether a turn's call goes with no one asked: one the app
-// turned on, of its own tools; any other asks the person.
-func unasked(u toolUse, owner, app string) bool { return u.on && owner == app }
 
 // Own tools need no grant. Re-sharing a borrowed tool admits new turns
 // without reviving a turn whose permission was withdrawn.
