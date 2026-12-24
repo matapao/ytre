@@ -57,3 +57,4 @@ ff8dcdb4172099cc8a80e3db8a1069c471b14ba5:internal/gates/review_test.go:generic-p
 5c727aad15960a8ff7d93856ab97c3217c86595f:internal/gates/review_test.go:generic-password:60
 5c727aad15960a8ff7d93856ab97c3217c86595f:internal/gates/review_test.go:generic-password:83
 79d8ac369ce0ba2ebfd9d1f19be5cfdab2585c92:main_test.go:generic-password:50
+8d6e11703f815d469121a37ea14d3ce49751bfee:internal/gates/choices_test.go:generic-password:78
