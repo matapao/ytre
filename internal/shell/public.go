@@ -177,7 +177,8 @@ func (rm *remote) serveText(w http.ResponseWriter, r *http.Request, file string)
 func homeFile(p string) bool {
 	switch p {
 	case "/", "/shell/shell.css", "/shell/icon.svg", "/shell/manifest.json", "/shell/apple-touch-icon.png",
-		"/shell/icon-192.png", "/shell/icon-512.png", "/shell/icon-maskable-512.png", "/shell/kept.html", "/shell/license.html", "/shell/notices.txt", "/llms.txt":
+		"/shell/icon-192.png", "/shell/icon-512.png", "/shell/icon-maskable-512.png", "/shell/kept.html", "/shell/license.html", "/shell/notices.txt",
+		"/llms.txt", "/llms-work.txt":
 		return true
 	}
 	return strings.HasPrefix(p, "/shell/js/") && strings.HasSuffix(p, ".js")

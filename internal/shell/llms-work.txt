@@ -1,0 +1,144 @@
+# Tools, agent runtimes and services for web apps in {product}
+
+> The interfaces of a web app that offers what it can do as MCP tools, gives tasks to an agent runtime on the person's computer, or uses other services. Each is optional.
+
+The package, what an app's pages can and can't do, and the other interfaces are in {site}/llms.txt. This text comes with {product} and describes that version.
+
+- *Operations*: what the app can do, as MCP tools for its pages and for agent runtimes.
+- *Actions*: what the open page can do for the assistant beside it.
+- *Work*: a task for an agent runtime on the person's computer.
+- *Connections*: the MCP servers and web APIs that work uses.
+- *Calls that wait for the person*: what the person approves.
+- *Resources and wires*: separate sessions at a service, and byte streams between pages on the computer.
+- *At a public home*: a page of the app on the phones that are connected to a public home.
+
+A request here goes to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. `operations.js` takes it from there, and `resources.js` and `wires.js` are given it. A public address has no token, and of these interfaces only *At a public home*. *Actions* and *Resources and wires* are on the computer alone, the others also on the person's other devices.
+
+Signatures are TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value.
+
+## Operations: the app's functions as MCP tools
+
+`operations` in `app.json` is a list of at most 128 MCP tools: `{ "name", "title"?, "description", "inputSchema", "outputSchema", "annotations"? }`.
+
+- A name is lowercase letters, digits and underscores, and starts with a letter.
+- Both schemas describe an object, with `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `minimum`, `maximum`, `minLength`, `maxLength` and `pattern`.
+- One without `"readOnlyHint": true` in `annotations` changes something, and requires `idempotencyKey`, a string, or `expectedVersion` in its input. `"destructiveHint": true` marks one that deletes or overwrites.
+- The person reads the first sentence of the description where they choose what asks them.
+
+```ts
+import { serve, call, list, follow, use, end } from "/.webapps/operations.js"
+
+async serve(name: string, handler: (args, { from, signal, input?, write? }) => result): () => void
+async call(name: string, args?: object, o?: { timeout?: number, signal?: AbortSignal,
+  input?: Uint8Array or an async iterable of them, output?: (bytes: Uint8Array) => void }): object
+async list(): Tool[]  // what app.json declares
+follow(fn: (event) => void): () => void  // the document's revision, then each change
+use(token: string): void  // a token kept elsewhere than in the address
+end(): void
+```
+
+- `serve` answers calls from the app's pages and its work while this page is open, and gives what ends that. The handler and `output` can return promises. On a paired device, the person decides whether the device serves the app. Arguments and result are checked against the schemas. `from` is the same for the same caller and says nothing more. `signal` is aborted when the call is cancelled or its time is up.
+- `call` waits while the page isn't connected. `timeout` is in milliseconds, at most an hour. A missing `idempotencyKey` is filled in, new for each call. Called with the same one again, the page that answered gives its first result again: a page remembers 256 of them while it stays open.
+- A failed call has a `code`: `nobody` (no page serves it), `unavailable` (no page took it, or this one has no token), `busy` (64 calls at once), `lost` (whether it ran is unknown), `refused`, `invalid`, `timeout`, `cancelled` or `failed`.
+- Arguments and a result are at most 1 MiB. Longer data is streamed: the handler reads the caller's `input` as its own, and what it gives `write` comes to the caller's `output` in order, before the result.
+- `subject` in what `follow` tells is `"document"`, `"folders/{folder}"`, or `"folders"` when work the app sent has ended.
+
+## Actions: for the assistant beside the page
+
+`import { registerActions } from "/.webapps/actions.js"`. `registerActions([{ name, description, fields, run }])` offers what the open page can do to the assistant the person has beside it, and returns what ends that. On other devices it does nothing.
+
+- At most 64 actions. A name is up to 48 lowercase letters, digits and underscores, and starts with a letter. A description has at most 400 characters.
+- `fields` are the names of the inputs, at most 12. Each input is required, and text of at most 16,384 characters.
+- `run(input)` returns a promise of the result, at most 64 KiB as JSON.
+- Names, inputs and results that look like credentials are refused. The person sees each action before it runs.
+
+## Work: a task for an agent runtime
+
+Which runtime does it is a setting of the person's. `GET /shell/work` gives `{ available }`.
+
+`POST /shell/work` takes a JSON object with these fields, and refuses any other:
+
+- `description`: required. The task, as text.
+- `context`: texts, which the runtime reads as "Context item 1:" and so on.
+- `label`, `destination`: texts the person sees.
+- `folder`: one of the app's folders, or `"none"` for a temporary one. `work-chat` is taken.
+- `files`: `[{ "path" }]`, files in the folder, named to the runtime.
+- `thread`: an earlier `session` in the same folder, to go on with.
+- `resources`: names of tools: the app's connections, its `graph`, and what the person shares with it. As `{ "name", "mode": "ask" }`, each call waits for the person whatever they allowed.
+- `skipUnavailable`: `true` starts without tools that are gone, which the event `turn` names.
+- `actions`: `[{ "name", "description", "input": JSON Schema }]`, functions the page answers.
+- `operations`: names of operations in `app.json`.
+- `route`: `{ "entry": id, "mostAsks"?, "nodes": [{ "id", "title"?, "description"?, "context"?, "exports"?, "answer"?, "input"? }] }`. The entry node does the task, and asks each node with `"answer": true` as a tool named by its id. `exports` are the tools, actions and nodes that a node uses.
+- `keep`: `true` goes on when the page closes.
+- `choice`: `{ "options": [{ "id", "title", "detail"? }] }`, with `description` alone. The answer is `{ "id", "reason"? }` as JSON.
+
+The answer is a stream of Server-Sent Events:
+
+- `turn`: `{ turn, unavailable? }`
+- `session`: `{ session }`
+- `activity`: `{ text, held? }`. What goes on. `held` is the item in `/boxes` it waits for.
+- `tool`: `{ name, arguments, result, instance? }`. A call to one of `resources` or `operations` that has ended.
+- `call`: `{ id, name, arguments, ask? }`. One of `actions`. The page answers with `POST /shell/turns/answer` and `{ "id", "result" }` or `{ "id", "error" }`.
+- `ask`: `{ state, node, ask, question?, arguments?, ok?, text?, error? }`. A node of the route was asked, with `state` `"started"`, or has answered, with `"done"`.
+- `done`: `{ ok, text, error?, session?, cancelled? }`
+
+Requests about tasks that were sent:
+
+- `GET /shell/turns?app={id}` gives the app's tasks.
+- `GET /shell/turns?turn={turn}&after={event id}` gives a task's events again.
+- `POST /shell/turns/stop` with `{ "turn" }` stops one.
+
+`graph` in `app.json` brings services and tools of the app's own for its work, as `clients` and `nodes`. `localTools` is set by {product} in a copy of an app that has a `graph`.
+
+## Connections: MCP servers and web APIs
+
+Services that work uses as tools. {product} keeps their keys and sign-ins, and never shows them to the app.
+
+- `GET /shell/connections?app={id}` gives `{ connections, shared }`: the app's own, and those the person lets it use, each with its tools' names.
+- `POST /shell/connections` adds or changes one. An MCP server is `{ "kind": "mcp", "app", "id", "url", "enabled": true, "title"?, "headers"?, "inputs"?, "meta"? }`. A web API is `{ "kind": "http", "app", "id", "base_url", "nodes", "auth"?, "enabled": true, "title"?, "headers"?, "inputs"?, "meta"? }`.
+- `POST /shell/connections/{id}/{connection}/{action}` does one of `enable`, `disable`, `remove`, `signin`, `signout`, `rediscover`, `headers` with `{ "headers" }`, `inputs` with `{ "inputs" }`, and `meta` with `{ "meta" }`.
+- `nodes` are a web API's calls by name: `{ "title", "description", "inputSchema", "annotations"?, "behind": { "call": { "method", "path": "/orders/{order}", "query": [arguments sent there] } } }`. The other arguments go in the body.
+- `{name}` in a header, an address or `auth` is the input with that name.
+- `auth` is a sign-in with OAuth: `{ "grant": "code", "authorizationUrl", "tokenUrl", "revocationUrl"?, "scopes", "clientId", "clientSecret"?: the name of an input }`. `signin` gives `{ url }`, the address to open. The person signs in on the computer itself. The list has `signedIn`, `signingIn` and `signInError`.
+- `rediscover` reads an MCP server's tools again. `""` removes a header or an input. A change to a header, an input, the address or `auth` signs the connection out, and the person's other apps no longer share it. `meta` is any JSON of the app's own.
+- A call has 120 seconds, and its answer is at most 16 MiB.
+
+## Calls that wait for the person
+
+What work sends to a service or an operation, and what comes back, waits for the person until they allow it for the app. That is theirs to choose, in {product}. `approvals` in `app.json` suggests a choice for an operation or a service, by its name: `"send"` asks before a call goes, `"answer"` before its answer comes in, `"both"`, or `"nothing"`. For a name left out, the suggestion is that what changes something asks before it goes. What deletes is never suggested to go unasked.
+
+- `GET /boxes` gives what waits: `[{ id, call, box, status, node, instance?, request: { summary, arguments, digest }, content?: { text, digest }, inApp?, borrowed?, interrupted?, settled? }]`. `box` is `"outbox"` for a request and `"inbox"` for its answer. `GET /boxes?all=1` also gives what was decided, for up to an hour after the call ended.
+- `POST /boxes/{item}/approve` with `{}` lets it through. With `{ "arguments" }` or `{ "text" }`, it sends or delivers that instead.
+- `POST /boxes/{item}/reject` with `{}` stops it.
+- `POST /shell/held/{item}/settle` with `{ "arrived": true }` or `false` records what the person says of one with `interrupted: true`: the call was sent, and whether it was carried out is unknown.
+- With the `digest` and `instance` that the page showed in it, a decision is refused when the item has changed since.
+- A page can reject any of its app's own. It can approve one with `inApp: true`, which the person turns on for the app. The others are decided in {product}, under **Waiting for you**. One with `borrowed: true` uses a connection the person shared, and a page can't approve it.
+
+## Resources and wires
+
+A resource is a session of its own at a service or an outside address, beside the app's ordinary one.
+
+- `GET /shell/apps/{id}/resources` gives `{ resources: [{ id, kind, name, target, method? }] }`.
+- `POST /shell/apps/{id}/resources` makes one: `{ "kind": "connector", "name", "target": a tool's graphName }` or `{ "kind": "https", "name", "target": a name in https, "method" }`.
+- `DELETE /shell/apps/{id}/resources/{resource}` ends one.
+- Work uses one as `{ "name", "instance": id, "as"?: another name for the tool, "mode"?: "ask" }` in its `resources`. A request to an outside address uses one with the header `X-WebApps-Instance: {resource}`.
+- An app has at most 64. A name is unique among its kind. A restart, a new installation and a withdrawn permission end them, and no id is used again.
+
+```ts
+import { resources } from "/.webapps/resources.js"  // one client for the document, folders, rooms, services and wires
+resources(token: string, mounts: { [name]: { kind: "document" } | { kind: "folder", folder } | { kind: "room" }
+  | { kind: "service" | "graph", tool, instance? } | { kind: "subject", name } }): { async open(name), close(): void }
+
+import { connect } from "/.webapps/wires.js"  // bytes between the pages that give the same name. The first name has the id 1, the next 2
+async connect(token: string, names: string[]): Wires
+interface Wires {
+  send(id: number, bytes: Uint8Array, flags?: number): boolean
+  async read(id: number): { flags: number, bytes: Uint8Array }
+  closed: boolean
+  close(): void
+}
+```
+
+## At a public home: a controller on its phones
+
+A public home is the page of a {product} that serves apps as a website. When a public home shows the app, the app's public address answers with the header `WebApps-Home`: the home's origin. The page can post `{ type: "webapps.controller", url }` to `parent` at that origin, and phones connected to the home then show the page at `url` while the app is open. `""` takes it back. `url` is on the app's own public origin, under `/apps/{id}/`, with a fragment, no query and at most 1,024 characters. Names in its path have letters, digits, `_` and `-`, and at most a last `.html`. The home frames it with `sandbox="allow-same-origin allow-scripts"`, and allows `accelerometer`, `gyroscope`, `autoplay` and `screen-wake-lock`.
