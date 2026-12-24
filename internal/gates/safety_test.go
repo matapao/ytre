@@ -172,13 +172,13 @@ func TestDecisionAtomicity(t *testing.T) {
 	h := startAs(t, s, n, &graph.Origin{App: "provider"}, "")
 	path := "/boxes/" + h.Waiting + "/"
 	for _, body := range []string{"", "null", `{"arguments":null}`, `{"arguments":"x"}`, `{"arguments":{`, `{}{}`, `{"text":"wrong box"}`, `{"by":"me","by":"another"}`, `{"digest":"wrong"}`, strings.Repeat(" ", 1<<20) + "{}"} {
-		if code := command(mux, "provider", path+"approve", body); code < 400 {
+		if code := command(mux, "person", path+"approve", body); code < 400 {
 			t.Fatalf("invalid decision succeeded: %d", code)
 		}
 	}
 	dir := t.TempDir()
 	s.boxes.rulesFile = dir
-	if code := command(mux, "provider", path+"always", `{"scope":"tool"}`); code < 400 || len(s.boxes.Rules()) != 0 || count.Load() != 0 {
+	if code := command(mux, "person", path+"always", `{"scope":"tool"}`); code < 400 || len(s.boxes.Rules()) != 0 || count.Load() != 0 {
 		t.Fatal("failed save approved a call or rule")
 	}
 	s.boxes.rulesFile = filepath.Join(dir, "rules")
@@ -186,7 +186,7 @@ func TestDecisionAtomicity(t *testing.T) {
 	var wins atomic.Int32
 	for range 8 {
 		wg.Go(func() {
-			if command(mux, "provider", path+"always", `{"scope":"tool"}`) == 200 {
+			if command(mux, "person", path+"always", `{"scope":"tool"}`) == 200 {
 				wins.Add(1)
 			}
 		})
@@ -643,13 +643,13 @@ func TestDeniedEditStaysPending(t *testing.T) {
 	}
 	h := startAs(t, s, n, &graph.Origin{App: "provider"}, "")
 	path := "/boxes/" + h.Waiting + "/approve"
-	if code := command(mux, "provider", path, `{"arguments":{"item":"blocked"}}`); code != 409 {
+	if code := command(mux, "person", path, `{"arguments":{"item":"blocked"}}`); code != 409 {
 		t.Fatalf("edit matched a deny rule, got %d", code)
 	}
 	if item, _ := s.ItemOf(h.Waiting, "provider"); item.Edited || item.Status != "pending" || count.Load() != 0 {
 		t.Fatal("refusing an edit changed the original request")
 	}
-	if command(mux, "provider", path, `{"arguments":{"item":"allowed"}}`) != 200 || s.boxes.Settle(h.ID).Final.IsError || count.Load() != 1 {
+	if command(mux, "person", path, `{"arguments":{"item":"allowed"}}`) != 200 || s.boxes.Settle(h.ID).Final.IsError || count.Load() != 1 {
 		t.Fatal("a permitted edit failed")
 	}
 }
@@ -660,7 +660,7 @@ func TestDenyAddedWhileWaiting(t *testing.T) {
 	if _, err := s.boxes.AddRule(graph.Rule{Box: "outbox", Decision: "deny", Node: n.Name}); err != nil {
 		t.Fatal(err)
 	}
-	if command(mux, "provider", "/boxes/"+h.Waiting+"/always", `{"scope":"tool"}`) != 409 || len(s.boxes.Rules()) != 1 || count.Load() != 0 {
+	if command(mux, "person", "/boxes/"+h.Waiting+"/always", `{"scope":"tool"}`) != 409 || len(s.boxes.Rules()) != 1 || count.Load() != 0 {
 		t.Fatal("a new deny rule was bypassed by a pending approval")
 	}
 }

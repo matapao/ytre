@@ -158,7 +158,12 @@ app.json
   "outputSchema", "annotations"?}]. Names use lowercase letters, digits and underscores. Schemas use only type,
   properties, required, additionalProperties, items, enum, const, minimum, maximum, minLength, maxLength and pattern,
   and describe an object. One that changes something (no "readOnlyHint": true) requires "idempotencyKey" (a string)
-  or "expectedVersion" in its input, so a call made again can be told from a new one.
+  or "expectedVersion" in its input, so a call made again can be told from a new one. The person reads the description
+  where they choose what asks them: begin it with one plain sentence that says what the operation does.
+- approvals (optional): what you suggest asks the person when an AI works in the app, by the name of an operation or of
+  a service: {"add_note": "nothing", "mail": "both"}. "send" asks before a call goes, "answer" before its answer comes
+  in. For a name left out, what changes something is suggested to ask before it goes. Everything asks both ways until
+  the person takes the suggestion or chooses otherwise. What deletes is never suggested to go unasked.
 
 Its document
 - GET /shell/apps/<id>/state: the app's one JSON document (null before the first save), its revision in the ETag header.
@@ -181,7 +186,8 @@ Actions and optional work
    node with "answer" as a tool named by its id,
    "keep"?:true to continue when the page closes}. The shell binds the app, and the person's Settings choose the driver. "work-chat" is reserved.
   With "choice":{"options":[{"id","title","detail"?}]} and the description alone, done's text is {"id","reason"?} as JSON.
-  This returns a Server-Sent Events stream. Requests to services still go through the outbox and inbox.
+  This returns a Server-Sent Events stream. What the task sends to a service or an operation, and what comes back, waits
+  for the person until they allow it for the app. That is theirs to choose in {product}, and no request of the app's does it.
   Events: turn {turn, unavailable?}, session {session}, ask {state, node, ask}: a node asked, activity {text: a line the driver says, "Using" and the name of one of these
   tools, "Running a command", "Using a tool", or "Waiting for you" and for what, held?: the <item> of /boxes it waits on},
   tool {name}, call {id, name, arguments}: a function the page answers with POST /shell/turns/answer {"id", "result"}
@@ -195,8 +201,7 @@ Its folders
 
 Its connections: services a turn uses as tools, whose keys and sign-in {product} keeps
 - GET /shell/connections?app=<id>: {connections: its own, shared: the person's own and other apps' they let it use on
-  their behalf}, each with its tools' names, which a turn's tools name. What a turn sends with a shared one waits for
-  the person, whatever the app's own rule for it, and so does the answer.
+  their behalf}, each with its tools' names, which a turn's tools name.
 - POST /shell/connections {"app", "id", "kind": "mcp", "url", "title"?, "headers"?, "inputs"?, "enabled": true}: an MCP
   server.
 - POST /shell/connections {"app", "id", "kind": "http", "base_url", "title"?, "headers"?, "inputs"?, "auth"?, "nodes", "enabled": true}:
@@ -234,7 +239,7 @@ Its operations, between its pages
 - follow(e => …) hears the document's revision, then each change. e.subject is "document", "folders/<name>", or
   "folders" when work the app sent ended. Read the state again and render from it, whoever made the change.
 - Work the app sends with "operations":[names] may call those operations, as the tools <id>.<name>, while it runs. Each
-  call goes to a page that serves it, with from the turn's own.
+  call goes to a page that serves it, with from the turn's own, and waits for the person as one to a service does.
 
 Live between its pages (a game on two phones, a quiz on a screen), without a server of its own
 - import { connect, joinFromLocation } from "/.webapps/rooms.js"; const rooms = await connect().
@@ -280,7 +285,8 @@ Optional resources for independent channels within this installation
 - For a call with an instance, show its name, keep cards separate by item ID and send the instance and displayed
   digest with the person's decision. A standing approval for an instance ends when it does.
 
-Its calls waiting for the person: a tool's call in "ask" mode waits until the person decides
+Its calls waiting for the person: what its work sends, and what comes back, unless they allowed that for the app. A tool
+named as {"name", "mode":"ask"} is one the app wants them to see each call of: it waits whatever they allowed
 - GET /boxes: those waiting, each {id, call, box: "outbox" for the request or "inbox" for its answer, status, node,
   request: {summary, arguments, digest}, content?: {text}}. With ?all=1 also those decided, for up to an
   hour after the call ended.
@@ -289,5 +295,6 @@ Its calls waiting for the person: a tool's call in "ask" mode waits until the pe
 - One with interrupted: true was sent, and nothing says that it was carried out: it was cut off, or an operation answered
   with an error. Ask the person whether it arrived, and POST /shell/held/<id>/settle {"arrived": true or false}. Its
   settled then says so.
-- One with borrowed: true uses a shared connection, on the person's authority. The page can't approve it, only reject it. The
-  person decides in {product} itself, under "Waiting for you", on this computer. Show that it waits there.`)
+- The page can reject any of them. It can approve those with inApp: true, once the person has turned that on for the app,
+  under Approvals in {product}. The rest they decide in {product} itself, under "Waiting for you": show that it waits there.
+- One with borrowed: true uses a shared connection, on the person's authority. The page can never approve it.`)

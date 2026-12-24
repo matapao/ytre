@@ -2,6 +2,7 @@ package shell
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -123,9 +124,22 @@ func TestTurnReportsTheReviewedArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr, cs := demoTurn(t, e)
-	got, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "demo_send", Arguments: map[string]any{"text": "private-canary"}})
-	if err != nil || got.IsError {
-		t.Fatal(got, err)
+	e.allow("demo")
+	done := make(chan error, 1)
+	go func() {
+		got, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "demo_send", Arguments: map[string]any{"text": "private-canary"}})
+		if err == nil && got.IsError {
+			err = errors.New(textOf(got))
+		}
+		done <- err
+	}()
+	// What looks private asks, whatever is allowed.
+	held, _ := heldBy(t, tr, 0)
+	if res, b := e.do("POST", "/boxes/"+held+"/approve", `{}`, nil); res.StatusCode != 200 {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 	tr.mu.Lock()
 	defer tr.mu.Unlock()

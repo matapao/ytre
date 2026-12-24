@@ -52,3 +52,36 @@ if (native) {
     if (menu) change(menu, button.getAttribute("popovertargetaction") === "show" || !isOpen(menu));
   });
 }
+
+/** A list of buttons under its own, where it is in the page: summary opens list, and the arrows go through its buttons. */
+export function dropdown(summary: HTMLElement, list: HTMLElement): HTMLDetailsElement {
+  const details = document.createElement("details");
+  details.className = "menu";
+  details.append(summary, list);
+  const btns = [...list.querySelectorAll("button")];
+  details.addEventListener("toggle", () => {
+    if (!details.open) return;
+    if (!list.contains(document.activeElement)) (list.querySelector<HTMLElement>("[aria-checked=true]") ?? btns[0])?.focus();
+    list.scrollIntoView({ block: "nearest" });
+  });
+  details.addEventListener("focusout", (e) => {
+    if (e.relatedTarget instanceof Node && !details.contains(e.relatedTarget)) details.open = false;
+  });
+  details.addEventListener("keydown", (e) => {
+    if (details.open && (e.key === "Escape" || e.key === "Tab")) {
+      if (e.key === "Escape") e.preventDefault();
+      details.open = false;
+      summary.focus();
+      return;
+    }
+    const i = btns.findIndex((b) => b === document.activeElement);
+    const next = e.key === "ArrowDown" ? btns[i + 1] ?? btns[0]
+      : e.key === "ArrowUp" ? btns[i - 1] ?? btns.at(-1)
+      : details.open && e.key === "Home" ? btns[0] : details.open && e.key === "End" ? btns.at(-1) : null;
+    if (!next) return;
+    e.preventDefault();
+    details.open = true;
+    next.focus();
+  });
+  return details;
+}

@@ -47,6 +47,7 @@ const labelled = (root, text) => [...root.querySelectorAll("*")].some((e) => !e.
 const { openAdd } = await import("/shell/js/catalogue.js");
 const { editorKey } = await import("/shell/js/editor.js");
 const { openStorage } = await import("/shell/js/storage.js");
+const { openChoices, showApprovals } = await import("/shell/js/choices.js");
 const { Conversation, conversationDom, holdInConversations } = await import("/shell/js/chat.js");
 const { actionFields } = await import("/shell/js/work.js");
 const query = (selector) => document.querySelector(selector);
@@ -162,6 +163,14 @@ const older = Promise.withResolvers();
 const inFiveMinutes = () => new Date(Date.now() + 300000).toISOString();
 let reaches = ["fixture.invalid"];
 const storagePath = "/shell/apps/a/storage";
+const choicesPath = "/shell/apps/a/choices";
+const asking = { out: false, in: false }, bySending = { out: false, in: true }, free = { out: true, in: true };
+let chosen = { id: "a", name: "A", inApp: false, sources: [
+  { key: "own", own: true, ...asking, tools: [{ key: "look", name: "Look", description: "Shows the list.", effect: "read", ...asking, suggested: free },
+    { key: "wipe", name: "Wipe", effect: "destructive write", ...asking, suggested: bySending }] },
+  { key: "mail", name: "Mail", own: false, out: true, in: false, tools: [] }] };
+let standing = [{ id: "r-1", box: "outbox", decision: "allow", node: "mail_send", service: "Mail", effect: "write" }];
+let choicesRefused = false;
 window.fetch = async (path, { method, body, headers, signal } = {}) => {
   requests.push({ path, method, headers, signal, body: typeof body === "string" ? JSON.parse(body) : body });
   if (seat && method === "HEAD") {
@@ -235,6 +244,17 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
       { name: "legacy", here: true, foreign: true, appName: "Old app", at: "2026-01-01" },
       { name: "local", here: true, at: "2026-01-02" },
     ] });
+    case "/shell/choices": return json({ apps: [chosen] });
+    case "/rules": return json(standing);
+    case "/rules/r-1": standing = []; return json({ removed: "r-1" });
+    case choicesPath:
+      if (method === "PUT") {
+        if (choicesRefused) return json({ error: "refused" }, 409);
+        const { inApp = chosen.inApp, suggested, key, all, ...flow } = JSON.parse(body);
+        chosen = { ...chosen, inApp, sources: chosen.sources.map((s) => ({ ...s, ...all || s.key === key ? flow : {},
+          tools: s.tools.map((t) => suggested && t.suggested ? { ...t, ...t.suggested } : all || [s.key, t.key].includes(key) ? { ...t, ...flow } : t) })) };
+      }
+      return json(chosen);
     case storagePath + "/review": return json({ name: "Old app", reaches, digest: "reviewed" });
     case storagePath + "/back": return kept ? json({ error: "not all of it is in the folder yet" }, 409) : json({ revision: "new", id: "copy" });
     case "/shell/apps/b/source?path=index.html": return json({ fingerprint: "starter", paths: ["index.html", "app.json"], text: "<body>\r\n</body>\r\n" });
@@ -931,6 +951,20 @@ async function approvals() {
   check(metas.length === 2 && metas[0].includes("App A") && !metas[0].includes(w("cardAskedBy")),
     "an app's own call named its app twice or by its id: " + JSON.stringify(metas));
   check(metas[1].includes("App B / goal-1") && metas[1].includes(w("cardAskedBy") + " the person"), "lost who asked: " + metas[1]);
+  // All the app uses can be allowed at once, or each by itself. A tool lent to the app has only these.
+  cards = [{ id: "lent", box: "outbox", status: "pending", created: "2026-01-01", node: "mail_send", app: "a", borrowed: true,
+    request: { effect: "write", digest: "l", service: "Mail" } }];
+  const before = chosen;
+  await boxes.poll();
+  await until(() => query("#held-cards .menu-item"), "no choices on the card");
+  check(query("#held-cards").querySelectorAll(".menu-item").length === 2, "a tool lent to the app can be allowed by itself from its card");
+  afterReading();
+  query("#held-cards .menu-item").click();
+  await until(() => chosen.sources.every((s) => s.out && s.in) && !query("#held-cards .card").inert, "not all allowed");
+  query("#held-cards .menu-item:last-of-type").click();
+  await until(() => query("[data-at='mail']")?.textContent === w("asksNothing"), "the card doesn't open the choices");
+  await closeChoices();
+  chosen = before;
   cards = held;
   await boxes.poll();
   const shown = query("#held").textContent;
@@ -1030,6 +1064,54 @@ async function approvals() {
   await show([], "the request is still there");
   open = false;
   await closeAssistant();
+}
+
+/** Closes the choices, once the keyboard is back where it was. */
+async function closeChoices() {
+  const dialog = query(".choices-dialog"), closed = new Promise((done) => dialog.addEventListener("close", done));
+  dialog.close();
+  await browser(closed);
+}
+
+async function choices() {
+  openChoices("a", "A", "first");
+  await until(() => query("[data-at='own']"), "choices missing");
+  const dialog = query(".choices-dialog"), value = (at) => query(`[data-at='${at}']`).textContent;
+  for (const text of [w("choicesOwn", "A"), w("choicesShared"), w("effectDelete"), "Shows the list.", w("choicesUndescribed"), w("choicesSuggests", w("asksNothing"))]) {
+    check(dialog.textContent.includes(text), "not told: " + text);
+  }
+  check(value("own") === w("asksBoth") && value("mail") === w("asksAnswer"), "wrong choices shown");
+  const choose = async (at, to) => {
+    const menu = query(`[data-at='${at}']`).parentElement;
+    menu.open = true;
+    [...menu.querySelectorAll("button")].find((b) => b.querySelector(".menu-label").textContent === w(to)).click();
+    await until(() => !query(".choices-dialog .storage-body").inert, "a choice not taken");
+    return requests.findLast((r) => r.path === choicesPath && r.method === "PUT");
+  };
+  for (const list of dialog.querySelectorAll(".choice-tools")) list.open = true;
+  const put = await choose("look", "asksAnswer");
+  check(put.body.key === "look" && put.body.out === true && put.body.in === false && put.headers["X-WebApps-Installation"] === "first", "wrong choice sent: " + JSON.stringify(put));
+  check(value("look") === w("asksAnswer") && value("own") === w("asksMixed"), "tools that differ aren't shown to");
+  check(document.activeElement === query("[data-at='look']"), "the keyboard's place was lost");
+  query("[data-at='suggested']").click();
+  await until(() => !query("[data-at='suggested']"), "what is suggested wasn't taken");
+  check(value("look") === w("asksNothing") && value("wipe") === w("asksSend") && value("mail") === w("asksAnswer") && dialog.textContent.includes(w("choicesTaken")), "wrong suggestion shown");
+  choicesRefused = true;
+  await choose("wipe", "asksNothing");
+  check(!dialog.querySelector(".error-line").hidden && value("wipe") === w("asksSend"), "a refused choice shows as made, or goes unsaid");
+  choicesRefused = false;
+  await closeChoices();
+  // The page in Settings: each app in short, and the standing ones, which can go.
+  const page = document.createElement("div");
+  document.body.append(page);
+  await showApprovals(page);
+  check(page.textContent.includes(`${w("asksSend")}: 1 · ${w("asksNothing")}: 1`) && page.textContent.includes(w("ruleAllowOut")), "not in short: " + page.textContent);
+  page.querySelector("[data-key='a']").click();
+  await until(() => query("[data-at='own']"), "the page doesn't open the choices");
+  await closeChoices();
+  [...page.querySelectorAll("button")].find((b) => b.textContent === w("ruleRemove")).click();
+  await until(() => page.textContent.includes(w("approvalsNoRules")), "the standing one is still there");
+  page.remove();
 }
 
 async function storage() {
@@ -2755,6 +2837,7 @@ async function exercise() {
     await catalogue();
     await approvals();
     await storage();
+    await choices();
     await assistantPanel();
     await composer();
     await welcome();

@@ -5,6 +5,7 @@
 import { w } from "./words.js";
 import { api, errorMessage, installationsOf, isRecord, listIn, soon, text } from "./api.js";
 import { h, grantButtons, hostOf, reconcile } from "./dom.js";
+import { openChoices } from "./choices.js";
 import { addSource, sourceFields } from "./sources.js";
 const YOURS = "_you";
 const FROM = {
@@ -241,7 +242,7 @@ function connectorsPage(root) {
                 onclick: () => change(() => api("/shell/connectors", { method: "POST", body: { from: f.from, name: f.name, where: f.where ?? "" } })) })
             : null);
     }
-    /** Each app that uses a connector, brings a service or reaches a website of its own. The others aren't listed. */
+    /** Each app that uses a connector, brings a service, has actions of its own or reaches a website. The others aren't listed. */
     function appRows() {
         const titleOf = (key) => {
             const [owner, ...rest] = key.split(".");
@@ -253,7 +254,10 @@ function connectorsPage(root) {
             const line = (label, items) => items.length ? h("span", { class: "muted small", text: label + ": " + [...new Set(items)].join(", ") }) : null;
             const lines = [line(w("connUses"), uses), line(w("connBrings"), a.services), line(w("connPageReaches"), a.reaches)]
                 .filter((x) => x !== null);
-            return lines.length ? [h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, lines))] : [];
+            const choices = uses.length || a.services.length || a.operations
+                ? h("div", { class: "conn-actions" }, h("button", { type: "button", class: "button", text: w("choices"), "aria-label": w("choicesOf", a.name),
+                    onclick: () => openChoices(a.id, a.name, a.installation) })) : null;
+            return lines.length || choices ? [h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, lines), choices)] : [];
         });
     }
     const note = (text) => h("p", { class: "muted small", text });

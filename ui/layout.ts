@@ -61,7 +61,7 @@ export function roomPage(hash: string): { app: string; page: URL } | undefined {
 }
 
 /** The pages of the settings. They open on the first. */
-export const SETTINGS = ["overview", "devices", "connectors", "activity", "general"] as const;
+export const SETTINGS = ["overview", "devices", "connectors", "approvals", "activity", "general"] as const;
 
 export type View =
   /** The icons; chat: with the chat open over them. */

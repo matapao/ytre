@@ -4,6 +4,8 @@
 import { locale, product, w } from "./words.js";
 import { api, apiText, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview, soon } from "./api.js";
 import { holdInConversations } from "./chat.js";
+import { dropdown } from "./menu.js";
+import { allowAll, openChoices, takeSuggested } from "./choices.js";
 import { byId as $, h, icon, notePlaces, reconcile, reveal, settled, timeEl, refreshTimes, timestamp } from "./dom.js";
 import { icons } from "./icons.js";
 
@@ -382,6 +384,26 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
       void poll();
     };
 
+    /** Chooses for all the app uses at once. The request goes on, unless it is one that still asks. */
+    const chooseForApp = async (choose: (app: string) => Promise<unknown>): Promise<void> => {
+      const article = row.closest("article");
+      if (!it.app || !article || working.has(it.id) || !settled(article)) return;
+      working.add(it.id);
+      article.inert = true;
+      errLine.hidden = true;
+      try {
+        await choose(it.app);
+        decisions++;
+      } catch (err) {
+        errLine.textContent = w("cardDecideFailed") + errorMessage(err);
+        errLine.hidden = false;
+      } finally {
+        working.delete(it.id);
+        article.inert = false;
+      }
+      void poll();
+    };
+
     const approve = h("button", { class: "button primary", type: "button", onclick: decide("approve", {}) }, w(box === "outbox" ? "remoteApprove" : "cardDeliver"));
     const reject = h("button", { class: "button", type: "button", onclick: decide("reject", {}) }, w(box === "outbox" ? "remoteDecline" : "cardWithhold"));
     row.append(approve, reject);
@@ -398,79 +420,62 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
       const cancel = h("button", { class: "button", type: "button", onclick: () => toggleEdit(false) }, w("cancel"));
       editor.append(area, h("div", { class: "card-actions" }, deliverEdited, cancel));
       const edit = h("button", { class: "button", type: "button", "aria-expanded": "false", onclick: () => toggleEdit(true) }, w("cardEdit"));
-      const menu = it.borrowed ? null : alwaysMenu(it, decide);
+      const menu = alwaysMenu(it, decide, chooseForApp);
       function toggleEdit(on: boolean): void {
         editor.hidden = !on;
         edit.setAttribute("aria-expanded", String(on));
         approve.hidden = on;
         reject.hidden = on;
         edit.hidden = on;
-        if (menu) menu.hidden = on;
+        menu.hidden = on;
         if (on) area.focus();
         else edit.focus();
       }
-      row.append(edit);
-      if (menu) row.append(menu);
+      row.append(edit, menu);
       const wrap = h("div", { class: "card-decide" }, row, editor);
       return wrap;
     }
-    if (!it.borrowed) row.append(alwaysMenu(it, decide));
+    row.append(alwaysMenu(it, decide, chooseForApp));
     return row;
   }
 
-  function alwaysMenu(it: BoxItem, decide: Decide): HTMLDetailsElement {
+  function alwaysMenu(it: BoxItem, decide: Decide, chooseForApp: (choose: (app: string) => Promise<unknown>) => Promise<void>): HTMLDetailsElement {
     const warned = (it.flags || []).some((f) => f.level === "warn");
     const asks = it.box === "outbox" && it.request?.action === "Ask";
     const choices = ALWAYS[it.box].filter(([scope]) => scope !== "tool-reads" || it.request?.effect === "read")
       .map((choice) => asks && choice[0] === "tool" ? (["tool", "cardAllAsks", "cardAllAsksHint"] as const) : choice);
+    const item = (label: string, hint: string, run: () => unknown): HTMLElement =>
+      h(
+        "button",
+        {
+          class: "menu-item",
+          type: "button",
+          role: "menuitem",
+          tabindex: -1,
+          onclick: () => {
+            summary.closest("details")?.removeAttribute("open");
+            void run();
+          },
+        },
+        h("span", { class: "menu-label", text: label }),
+        h("span", { class: "menu-hint", text: hint }),
+      );
+    // An app's work has the person's choices for the app. One tool lent to it is chosen there too.
+    const app = it.app && it.app !== "shell" ? it.app : "";
     const list = h(
       "div",
       { class: "menu-list", role: "menu", "aria-label": w("cardAlways") },
-      choices.map(([scope, label, hint]) =>
-        h(
-          "button",
-          {
-            class: "menu-item",
-            type: "button",
-            role: "menuitem",
-            tabindex: -1,
-            onclick: () => {
-              details.open = false;
-              void decide("always", { scope })();
-            },
-          },
-          h("span", { class: "menu-label", text: w(label) }),
-          h("span", { class: "menu-hint", text: w(hint) }),
-        ),
-      ),
+      it.borrowed ? null : choices.map(([scope, label, hint]) => item(w(label), w(hint), decide("always", { scope }))),
+      app ? [it.borrowed ? null : item(w("cardSuggested", appName(app)), w("cardSuggestedHint"), () => chooseForApp(takeSuggested)),
+        item(w("cardAllApp", appName(app)), w("cardAllAppHint"), () => chooseForApp(allowAll)),
+        item(w("cardChoose"), w("cardChooseHint", appName(app)), () => {
+          summary.focus(); // where the keyboard is once the dialog closes
+          openChoices(app, appName(app));
+        })] : null,
       warned && it.box === "inbox" ? h("p", { class: "menu-foot", text: w("cardWarned") }) : null,
     );
     const summary = h("summary", { class: "button", "aria-haspopup": "menu" }, w("cardAlways"));
-    const details = h("details", { class: "menu" }, summary, list);
-    const btns = [...list.querySelectorAll("button")];
-    details.addEventListener("toggle", () => {
-      if (details.open && !list.contains(document.activeElement)) btns[0]?.focus();
-    });
-    details.addEventListener("focusout", (e) => {
-      if (e.relatedTarget instanceof Node && !details.contains(e.relatedTarget)) details.open = false;
-    });
-    details.addEventListener("keydown", (e) => {
-      if (details.open && (e.key === "Escape" || e.key === "Tab")) {
-        if (e.key === "Escape") e.preventDefault();
-        details.open = false;
-        summary.focus();
-        return;
-      }
-      const i = btns.findIndex((b) => b === document.activeElement);
-      const next = e.key === "ArrowDown" ? btns[i + 1] ?? btns[0]
-        : e.key === "ArrowUp" ? btns[i - 1] ?? btns.at(-1)
-        : details.open && e.key === "Home" ? btns[0] : details.open && e.key === "End" ? btns.at(-1) : null;
-      if (!next) return;
-      e.preventDefault();
-      details.open = true;
-      next.focus();
-    });
-    return details;
+    return dropdown(summary, list);
   }
 
   /** After a decision: the next card where it was, and not its button, so that a key held down decides nothing more. Or

@@ -163,6 +163,10 @@ export function makeEditor(id, o) {
     const storageButton = storage
         ? h("button", { class: "button", type: "button", onclick: storage, "aria-label": w("storage") }, icon(icons.storage))
         : null;
+    const choices = o.choices;
+    const choicesButton = choices
+        ? h("button", { class: "button", type: "button", onclick: choices, title: w("choicesOf", app().name), "aria-label": w("choices") }, icon(icons.shield))
+        : null;
     const headError = h("p", { class: "error-line", role: "alert", hidden: true });
     const share = o.share;
     const shareButton = share
@@ -173,7 +177,7 @@ export function makeEditor(id, o) {
                 });
             } }, icon(icons.share))
         : null;
-    const head = h("header", { class: "editor-head" }, h("div", { class: "editor-names" }, title, sub), h("div", { class: "editor-actions" }, lockButton, copyButton, storageButton, shareButton), headError);
+    const head = h("header", { class: "editor-head" }, h("div", { class: "editor-names" }, title, sub), h("div", { class: "editor-actions" }, lockButton, copyButton, choicesButton, storageButton, shareButton), headError);
     const tabButtons = new Map();
     const panels = new Map();
     const tablist = h("div", { class: "editor-tabs", role: "tablist", "aria-labelledby": title.id });

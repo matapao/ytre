@@ -300,6 +300,7 @@ func TestDeviceAppGrantChangesDuringRead(t *testing.T) {
 	if !ok || h.Waiting == "" {
 		t.Fatal("instance call was not held")
 	}
+	e.choices("PUT", "demo", `{"inApp":true}`)
 	post("/boxes/"+h.Waiting+"/approve", "{}", true, 401)
 	if it, ok := e.s.srv.ItemOf(h.Waiting, "demo"); !ok || it.Status != "pending" {
 		t.Fatal("an expired grant decided a pending call")

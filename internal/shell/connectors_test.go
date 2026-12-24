@@ -140,10 +140,6 @@ func TestConnectorsFromAgents(t *testing.T) {
 	if e.s.turns.othersTool(n, "demo") || !e.s.turns.othersTool(n, "other") {
 		t.Fatal("the app let isn't the one that may use it")
 	}
-	// What it sends waits for the person: the app's own rule is for its own tools.
-	if unasked(toolUse{node: tool, on: true}, e.s.g.AppOf(n), "demo") {
-		t.Fatal("an app's rule let the person's connector through")
-	}
 	_, apps := e.connectors(t)
 	for _, a := range apps {
 		if a.ID == "demo" && (!slices.Equal(a.Uses, []string{yours + ".fake"}) || len(a.Services) != 1) {

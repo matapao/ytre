@@ -10,9 +10,11 @@ with a dot or hold `\` or `:`, are left out. A package made elsewhere with `\` o
 Use a lowercase ID with letters, digits and dashes. Reserve `shell` for ytre.
 Bundle the assets the page needs offline. Add `graph` for tools, as the
 [graph file](../internal/graph/README.md) has them, `https` for exact network grants and
-`operations` for what the app’s pages can do, as MCP tools. An app’s turn calls one that changes something only
-once the person approves it, unless it is marked `destructiveHint: false` and `openWorldHint: false`. One marked
-`readOnlyHint` waits for the person only when it is also marked `openWorldHint`.
+`operations` for what the app’s pages can do, as MCP tools. What an app’s turn sends to one, or to a
+service, waits for the person, and so does the answer, until they choose otherwise for the app under **Approvals**.
+Mark one that deletes or overwrites `destructiveHint: true`: it then asks until the person allows that one tool.
+Begin each description with one plain sentence: the person reads it there. `approvals` is what you suggest asks them,
+by operation or service, and they can take it with one press.
 A maker lock (`"editable": false`) allows only newer versions from the original source. It is set as the app is
 installed, and refused in a change saved to an app.
 Read the app token from the URL fragment and send `Authorization: Bearer <token>` only to the

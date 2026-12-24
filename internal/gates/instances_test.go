@@ -45,7 +45,7 @@ func TestInstanceRulesEndWithTheAllocation(t *testing.T) {
 			if it.Status != "pending" || hold(&graph.Origin{App: one.App}).Status != "approved" {
 				t.Fatalf("%s wildcard must apply to the default only", box)
 			}
-			if command(mux, one.App, "/boxes/"+it.ID+"/always", `{"scope":"tool"}`) != 200 ||
+			if command(mux, "person", "/boxes/"+it.ID+"/always", `{"scope":"tool"}`) != 200 ||
 				hold(one).Status != "approved" || hold(two).Status != "pending" {
 				t.Fatalf("%s permission was not specific to the instance", box)
 			}

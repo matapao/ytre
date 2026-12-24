@@ -142,6 +142,9 @@ type AppInfo struct {
 	// Operations: what its pages serve, as MCP tools (internal/operations).
 	Operations json.RawMessage `json:"operations,omitempty"`
 	operations []operations.Operation
+	// Approvals: what its maker suggests waits for the person, by the name of
+	// an operation or a service. Nothing comes of it until the person takes it.
+	Approvals map[string]suggestion `json:"approvals,omitempty"`
 }
 
 // Grant is one address an app may reach: its own plumbing (a licence, its
@@ -404,6 +407,11 @@ func appFrom(manifest []byte) (AppInfo, error) {
 	var err error
 	if app.operations, err = parseOperations(app.manifestSum, app.Operations); err != nil {
 		return app, fmt.Errorf("app.json: %w", err)
+	}
+	for name, v := range app.Approvals {
+		if _, ok := suggestions[v]; !ok {
+			return app, fmt.Errorf(`app.json: approvals: %q is "both", "send", "answer" or "nothing"`, name)
+		}
 	}
 	for _, f := range app.Sandboxed {
 		if !folderName.MatchString(f) {
@@ -875,6 +883,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	web.ServeModules(mux, modules)
 	s.makingRoutes(mux)
 	s.storageRoutes(mux)
+	s.choiceRoutes(mux)
 	s.catalogueRoutes(mux)
 	s.connectorRoutes(mux)
 	page, _ := fs.Sub(pageFiles, "page")

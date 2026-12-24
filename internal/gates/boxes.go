@@ -83,6 +83,7 @@ type BoxItem struct {
 	Turn        string         `json:"turn,omitempty"`
 	Interrupted bool           `json:"interrupted,omitempty"` // it went, and nothing here says that it was carried out
 	AuditFailed bool           `json:"auditFailed,omitempty"`
+	InApp       bool           `json:"inApp,omitempty"`   // to an app: its page may approve it (Choices.InApp)
 	Settled     *bool          `json:"settled,omitempty"` // whether it arrived, where no answer in the inbox says so: the person's word on an interrupted one
 	held        *mcp.CallToolResult
 	device      string // the paired device it was decided on
@@ -141,6 +142,7 @@ type boxStore struct {
 	fixed     []*graph.Rule               // from the graph file
 	rules     []*graph.Rule               // added by approvers
 	temporary map[*graph.Rule]func() bool // instance-specific allowances and their withdrawal subscriptions
+	choices   map[string]Choices          // the person's, by app (choices.go)
 	rulesFile string
 	log       string                  // the decision log's file, when kept
 	instance  string                  // which server run wrote a log line
@@ -263,7 +265,9 @@ func (b *boxStore) Hold(h *Held, stage, box string, r *graph.Request, held *mcp.
 		b.onDeliver[it.ID] = onDeliver
 	}
 	b.applyRules(it)
-	h.sending = ""
+	if !r.IsInside() { // no answer of a service says more than that it came
+		h.sending = ""
+	}
 	h.Stage, h.Waiting, h.Updated = stage, it.ID, time.Now()
 	b.cond.Broadcast()
 	return it
@@ -307,10 +311,13 @@ func (b *boxStore) applyRules(it *BoxItem) {
 	if !denied && it.Box == "inbox" && slices.ContainsFunc(it.Flags, func(f Flag) bool { return f.Level == "warn" }) {
 		return
 	}
-	if r != nil {
+	switch {
+	case r != nil:
 		r.Uses++
 		b.decide(it, !denied, "rule "+r.ID, "", nil)
-	} else if it.Box == "inbox" && !it.Borrowed && it.Request.AutoInbox {
+	case b.chosen(it):
+		b.decide(it, true, byChoice, "", nil)
+	case it.Box == "inbox" && !it.Borrowed && it.Request.AutoInbox:
 		b.decide(it, true, "the app's rule", "", nil)
 	}
 }
@@ -457,6 +464,7 @@ func (b *boxStore) List(pendingOnly bool, who string) []*BoxItem {
 	for _, it := range b.items {
 		if (!pendingOnly || it.Status == "pending") && Sees(who, it.App) {
 			c := *it
+			c.InApp = who != "" && b.answersIn(who, it)
 			out = append(out, &c)
 		}
 	}
@@ -665,8 +673,17 @@ func (b *boxStore) unsettled(h *Held) bool {
 	return it != nil && it.Interrupted && it.Settled == nil
 }
 
-// carriedOut ends a call that has no inbox. One that succeeded arrived.
-// Whether one that failed did is as open as for one that was cut off.
+// arrived settles the call of a page's operation, or of the shell's own, that
+// succeeded. Whether one that failed arrived is as open as for one that was cut
+// off. The caller holds the lock.
+func (b *boxStore) arrived(h *Held, answer *mcp.CallToolResult) {
+	if it := b.items[h.sending]; it != nil && !answer.IsError {
+		arrived := true
+		it.Settled, h.sending = &arrived, ""
+	}
+}
+
+// carriedOut ends a call that has no inbox.
 func (b *boxStore) carriedOut(h *Held, final *mcp.CallToolResult) {
 	raw, _ := json.Marshal(final) // a large one takes a while
 	b.mu.Lock()
@@ -675,10 +692,7 @@ func (b *boxStore) carriedOut(h *Held, final *mcp.CallToolResult) {
 		return
 	}
 	h.size = len(raw)
-	if it := b.items[h.sending]; it != nil && !final.IsError {
-		arrived := true
-		it.Settled, h.sending = &arrived, ""
-	}
+	b.arrived(h, final)
 	b.setLocked(h, "delivered", final)
 }
 
@@ -836,8 +850,9 @@ func (b *boxStore) LoadRules(file string) error {
 		return err
 	}
 	var saved struct {
-		Next  int           `json:"next"`
-		Rules []*graph.Rule `json:"rules"`
+		Next    int                `json:"next"`
+		Rules   []*graph.Rule      `json:"rules"`
+		Choices map[string]Choices `json:"choices"`
 	}
 	if err == nil {
 		if err := json.Unmarshal(raw, &saved); err != nil {
@@ -855,7 +870,7 @@ func (b *boxStore) LoadRules(file string) error {
 		loaded = append(loaded, r)
 	}
 	// Publish the rules and their destination together, only after validation.
-	b.rules, b.rulesFile = loaded, file
+	b.rules, b.choices, b.rulesFile = loaded, saved.Choices, file
 	b.seq["r"] = max(0, saved.Next-1)
 	return nil
 }
@@ -872,7 +887,7 @@ func (b *boxStore) saveRules(rules []*graph.Rule, seq int) error {
 		return err
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
-	err = json.NewEncoder(f).Encode(map[string]any{"next": seq + 1, "rules": rules})
+	err = json.NewEncoder(f).Encode(map[string]any{"next": seq + 1, "rules": rules, "choices": b.choices})
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
@@ -1119,6 +1134,11 @@ func (b *boxStore) ForgetApp(app string, match func(graph.Rule) bool) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if _, ok := b.choices[app]; ok {
+		if err := b.choose(app, Choices{}); err != nil {
+			return err
+		}
+	}
 	caller := "app:" + app
 	var kept, gone []*graph.Rule
 	for _, r := range b.rules {

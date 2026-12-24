@@ -87,17 +87,14 @@ func (ts *turns) operation(ctx context.Context, t *turn, op *operations.Operatio
 	generation := ts.s.appHost(app)
 	var input map[string]any
 	_ = json.Unmarshal(op.InputSchema, &input) // read as a schema when it was declared
-	r := graph.Inside(graph.InsideCall{Node: name, Owner: app, Service: app, Summary: op.Description, Effect: op.Effect(),
+	source, tool := graph.OperationSource(generation, op.Tool(app))
+	r := graph.Inside(graph.InsideCall{Node: name, Owner: app, Service: app, Summary: op.Description, Effect: op.Effect(), Source: source, Tool: tool,
 		Input: input, Args: args, Body: body, Current: func() bool {
 			a, ok := ts.s.installed(app)
 			return ok && ts.s.appHost(app) == generation && slices.ContainsFunc(a.operations, func(o operations.Operation) bool { return o.Name == op.Name })
 		}})
 	r.Origin = &graph.Origin{App: app, Folder: t.spec.origin(), Turn: t.ID, Device: t.spec.device}
-	if !op.Waits() {
-		out = ts.s.srv.SendInside(ctx, r, call)
-		return out
-	}
-	// It waits for the person, who approves these exact bytes.
+	// Where it waits for the person, they approve these exact bytes.
 	if h := ts.s.srv.HoldInside(r, call); h.ID == "" {
 		out = h.Final
 	} else {

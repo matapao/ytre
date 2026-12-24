@@ -274,14 +274,6 @@ func raws(items ...string) []json.RawMessage {
 	return out
 }
 
-// A call an app turned on goes unasked only when the tool is its own.
-func TestUnaskedOnlyItsOwn(t *testing.T) {
-	on := toolUse{node: "x", on: true}
-	if !unasked(on, "demo", "demo") || unasked(on, "", "demo") || unasked(toolUse{node: "x"}, "demo", "demo") {
-		t.Fatal("unasked")
-	}
-}
-
 // "Always" from an app is for its own tools alone; the person decides it
 // for any.
 func TestAlwaysIsTheApps(t *testing.T) {

@@ -6,6 +6,7 @@
 import { w } from "./words.js";
 import { api, errorMessage, installationsOf, isRecord, listIn, soon, text } from "./api.js";
 import { h, grantButtons, hostOf, reconcile, type AppIdentity } from "./dom.js";
+import { openChoices } from "./choices.js";
 import { addSource, sourceFields } from "./sources.js";
 
 const YOURS = "_you";
@@ -41,6 +42,7 @@ interface AppUse extends AppIdentity {
   uses: string[];
   reaches: string[];
   services: string[];
+  operations: number; // what the app offers itself
 }
 
 interface Found {
@@ -310,7 +312,7 @@ function connectorsPage(root: HTMLElement): () => Promise<void> {
         : null);
   }
 
-  /** Each app that uses a connector, brings a service or reaches a website of its own. The others aren't listed. */
+  /** Each app that uses a connector, brings a service, has actions of its own or reaches a website. The others aren't listed. */
   function appRows(): HTMLElement[] {
     const titleOf = (key: string): string => {
       const [owner, ...rest] = key.split(".");
@@ -323,7 +325,10 @@ function connectorsPage(root: HTMLElement): () => Promise<void> {
         items.length ? h("span", { class: "muted small", text: label + ": " + [...new Set(items)].join(", ") }) : null;
       const lines = [line(w("connUses"), uses), line(w("connBrings"), a.services), line(w("connPageReaches"), a.reaches)]
         .filter((x) => x !== null);
-      return lines.length ? [h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, lines))] : [];
+      const choices = uses.length || a.services.length || a.operations
+        ? h("div", { class: "conn-actions" }, h("button", { type: "button", class: "button", text: w("choices"), "aria-label": w("choicesOf", a.name),
+          onclick: () => openChoices(a.id, a.name, a.installation) })) : null;
+      return lines.length || choices ? [h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, lines), choices)] : [];
     });
   }
 

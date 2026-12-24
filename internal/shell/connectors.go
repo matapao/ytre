@@ -171,10 +171,11 @@ type appUse struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
 	Installation string   `json:"installation"`
-	Own          []string `json:"own"`      // its connections' ids
-	Uses         []string `json:"uses"`     // others' it may use: "<owner>.<id>"
-	Reaches      []string `json:"reaches"`  // the addresses its page reaches without asking
-	Services     []string `json:"services"` // the services its graph brings
+	Own          []string `json:"own"`        // its connections' ids
+	Uses         []string `json:"uses"`       // others' it may use: "<owner>.<id>"
+	Reaches      []string `json:"reaches"`    // the addresses its page reaches without asking
+	Services     []string `json:"services"`   // the services its graph brings
+	Operations   int      `json:"operations"` // how many it declares
 }
 
 func (s *shell) appUses(conns []connView) []appUse {
@@ -186,7 +187,7 @@ func (s *shell) appUses(conns []connView) []appUse {
 		u := &out[i]
 		byID[a.ID] = u
 		*u = appUse{ID: a.ID, Name: a.Name, Installation: checkedMeta(s.data, a.ID, meta).Installation,
-			Own: []string{}, Uses: []string{}, Reaches: []string{}, Services: []string{}}
+			Own: []string{}, Uses: []string{}, Reaches: []string{}, Services: []string{}, Operations: len(a.operations)}
 		for _, g := range a.HTTPS {
 			u.Reaches = append(u.Reaches, displayAddress(g.URL))
 		}

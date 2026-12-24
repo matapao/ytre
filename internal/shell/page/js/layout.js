@@ -65,7 +65,7 @@ export function roomPage(hash) {
     return { app, page };
 }
 /** The pages of the settings. They open on the first. */
-export const SETTINGS = ["overview", "devices", "connectors", "activity", "general"];
+export const SETTINGS = ["overview", "devices", "connectors", "approvals", "activity", "general"];
 /** The view an address's fragment names. */
 export function viewOf(hash) {
     const fragment = hash.replace(/^#/, "");

@@ -36,22 +36,8 @@ type Annotations struct {
 	OpenWorldHint   *bool `json:"openWorldHint,omitempty"`
 }
 
-// Waits says whether a call to op from outside its app's pages waits for the
-// person. One that changes something waits unless it says it neither deletes
-// or overwrites (destructiveHint false) nor reaches outside the person's
-// devices (openWorldHint false): a hint left out means both, as in MCP. One
-// that only reads (readOnlyHint) waits when it says it reaches outside.
-func (op *Operation) Waits() bool {
-	a := op.Annotations
-	if op.ReadOnly() {
-		return yes(a.OpenWorldHint)
-	}
-	return a == nil || !no(a.DestructiveHint) || !no(a.OpenWorldHint)
-}
-
-// yes and no say whether a hint is set, and to which.
+// yes says whether a hint is set and true.
 func yes(hint *bool) bool { return hint != nil && *hint }
-func no(hint *bool) bool  { return hint != nil && !*hint }
 
 // Effect is what a call to op does, as the person is shown it: read, write
 // or destructive write.
