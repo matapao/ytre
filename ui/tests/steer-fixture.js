@@ -44,6 +44,7 @@ export async function exerciseSteering(phone, { query, check, until }) {
   const events = new Map();
   let opened, joined, active;
   const mobile = location.search.endsWith("&mobile");
+  const store = location.search.endsWith("&store");
   if (mobile) Object.defineProperty(navigator, "userAgent", { value: "Android Mobile" });
   history.replaceState(null, "", phone ? link : "/");
   window.BroadcastChannel = undefined; // This public tab has no peer with a token.
@@ -54,7 +55,11 @@ export async function exerciseSteering(phone, { query, check, until }) {
         { system: "macos", arch: "universal", url: location.origin + "/ytre.dmg", version: "0.1.5", signing: "notarized" },
         { system: "linux", arch: "amd64", url: location.origin + "/ytre-linux-amd64.run", signing: "unsigned" },
         { system: "linux", arch: "arm64", url: location.origin + "/ytre-linux-arm64.run", signing: "unsigned" },
-        { system: "windows" },
+        ...(store ? [
+          { system: "windows", url: "https://store.example/app" },
+          { system: "windows", arch: "x64", url: location.origin + "/ytre-windows-x64-setup.exe", signing: "unsigned" },
+          { system: "windows", arch: "arm64", url: location.origin + "/ytre-windows-arm64-setup.exe", signing: "unsigned" },
+        ] : [{ system: "windows" }]),
       ],
     });
     unexpected.push(path);
@@ -89,7 +94,13 @@ export async function exerciseSteering(phone, { query, check, until }) {
   await until(() => query("#app-grid a"), "public home did not load");
   check(!query("#to-make, #to-add, #to-preview") && query("#to-settings").hidden, "private controls on public home");
   check(!query("#to-mcp, .mcp-guide"), "public home offered MCP setup");
-  if (mobile) {
+  if (store) {
+    check(all("#dock-windows a").map((a) => a.textContent + " " + a.getAttribute("href").split("/").pop()).join() ===
+      "Microsoft Store app,Intel or AMD ytre-windows-x64-setup.exe,Arm ytre-windows-arm64-setup.exe", "a store beside the setups of a system");
+    const here = query("#dock .here")?.textContent;
+    check(all("#dock .dock-item").map((b) => b.textContent).join() ===
+      [here, ...["Windows", "macOS", "Linux"].filter((name) => name !== here)].filter(Boolean).join(), "order of the systems");
+  } else if (mobile) {
     check(!query("#dock a[download], #launch-hint"), "computer downloads on a phone");
     check(query("#to-split").hidden && query("#to-split").disabled, "split offered on a phone");
     check(!query("#steer-preview, #steer-pop, #to-steer") && !opened && !joined, "phone offered a QR code");

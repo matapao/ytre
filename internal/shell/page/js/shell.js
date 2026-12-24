@@ -1352,7 +1352,7 @@ function showTour() {
     }
     go({ kind: "home" });
 }
-const SYSTEMS = { macos: "macOS", linux: "Linux", windows: "Windows", raspberrypi: "Raspberry Pi" };
+const SYSTEMS = { windows: "Windows", macos: "macOS", linux: "Linux", raspberrypi: "Raspberry Pi" };
 /** The system this browser runs on, as the installers name it, or ios or android on a phone or tablet. */
 function systemHere() {
     const ua = navigator.userAgent;
@@ -1414,7 +1414,7 @@ function renderDock(installers) {
                 dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label));
                 continue;
             }
-            const builds = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" }, of.map((i) => h("a", { href: i.url, download: "", text: i.arch === "arm64" ? w("archArm") : w("archX64") })));
+            const builds = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" }, of.map((i) => h("a", { href: i.url, download: "", text: i.arch ? w(i.arch === "arm64" ? "archArm" : "archX64") : w("fromStore") })));
             const button = h("button", { class: cls, type: "button", title, popovertarget: builds.id }, ...label);
             aboveIt(button, builds);
             dock.append(button);

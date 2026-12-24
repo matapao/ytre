@@ -77,7 +77,7 @@ test("device access, approvals, connectors, offers and installation changes in t
     const [type, body] = files.get(req.url.split("?")[0]) ?? [];
     if (!type) return res.writeHead(404).end();
     // The controller URL belongs to another origin. Check the requested frame without loading it.
-    const steering = ["/?en&display", "/?en&steer", "/?en&mobile"].includes(req.url);
+    const steering = ["/?en&display", "/?en&steer", "/?en&mobile", "/?en&store"].includes(req.url);
     const work = req.url === "/?en&work";
     res.writeHead(200, {
       "Content-Type": type + ";charset=utf-8",
@@ -90,7 +90,7 @@ test("device access, approvals, connectors, offers and installation changes in t
   t.after(() => server.close());
   const cases = ["en", "nb", "nn", "en&seat", "en&legacy", "en&offline", "en&pwa", "en&seat-pwa", "en&desktop", "en&work", "en&pair", "en&guest", "en&fresh", "nb&fresh",
     "en&setup", "nb&setup", "en&host", "en&manage", "en&site", "en&kept"];
-  if (process.env.CI) cases.push("en&display", "en&steer", "en&mobile");
+  if (process.env.CI) cases.push("en&display", "en&steer", "en&mobile", "en&store");
   // On a machine that never ran it, reading the browser from the disk can take most of a minute. No case is timed on that.
   await t.test("the browser starts", async () => {
     const profile = await mkdtemp(join(tmpdir(), "ytre-page-"));

@@ -1322,7 +1322,7 @@ function showTour(): void {
   go({ kind: "home" });
 }
 
-/** One of ytre's own installers a public home offers: for a system, and the processors it runs on; without an
+/** One of ytre's own installers a public home offers: for a system, and the processors it runs on, or a store's page; without an
  *  address, the system is coming soon. */
 interface Installer {
   system: string;
@@ -1331,7 +1331,7 @@ interface Installer {
   version?: string;
 }
 
-const SYSTEMS: Record<string, string> = { macos: "macOS", linux: "Linux", windows: "Windows", raspberrypi: "Raspberry Pi" };
+const SYSTEMS: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux", raspberrypi: "Raspberry Pi" };
 
 /** The system this browser runs on, as the installers name it, or ios or android on a phone or tablet. */
 function systemHere(): string {
@@ -1389,7 +1389,7 @@ function renderDock(installers: readonly Installer[]): void {
         continue;
       }
       const builds = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" },
-        of.map((i) => h("a", { href: i.url, download: "", text: i.arch === "arm64" ? w("archArm") : w("archX64") })));
+        of.map((i) => h("a", { href: i.url, download: "", text: i.arch ? w(i.arch === "arm64" ? "archArm" : "archX64") : w("fromStore") })));
       const button = h("button", { class: cls, type: "button", title, popovertarget: builds.id }, ...label);
       aboveIt(button, builds);
       dock.append(button);
