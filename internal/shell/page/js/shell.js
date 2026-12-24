@@ -32,6 +32,7 @@ import { openStorage } from "./storage.js";
 import { openChoices, showApprovals } from "./choices.js";
 import { sourceLines, sourcePicker } from "./sources.js";
 import { openAdd, sharePackage } from "./catalogue.js";
+import { promptBox, referenceLink } from "./prompt.js";
 import { showConnectors } from "./connectors.js";
 import { setupOverview } from "./overview.js";
 import { firstSetup, hostSetup, setupNetwork } from "./network.js";
@@ -1464,24 +1465,10 @@ function openAddSheet(here, lead = w("addLead")) {
     const steps = here === "ios" ? ["addIos1", "addIos2", "addIos3"] : ["addAndroid1", "addAndroid2", "addAndroid3"];
     openSheet(w("addHome"), lead, h("ol", { class: "sheet-steps" }, steps.map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))), h("p", { class: "sheet-other", text: w("addOther") }));
 }
-/** What to say in one's own chat to get a web app out of what it has: words to change and copy, and the guide they lead to. */
+/** How to get a web app out of a project in one's own AI chat. */
 function openBuildSheet() {
-    const guide = location.origin + "/llms.txt";
-    const prompt = h("textarea", { id: "build-prompt", class: "sheet-prompt", rows: 7, spellcheck: false, "aria-label": w("buildPrompt") });
-    prompt.value = w("buildSay").replace("{guide}", guide);
-    const copy = h("button", { class: "button", id: "build-copy", type: "button", "aria-live": "polite", text: w("buildCopy") });
-    copy.onclick = async () => {
-        try {
-            await navigator.clipboard.writeText(prompt.value);
-            copy.textContent = w("aiCopied");
-        }
-        catch {
-            prompt.select();
-            copy.textContent = w("buildSelected");
-        }
-    };
-    prompt.oninput = () => { copy.textContent = w("buildCopy"); };
-    openSheet(w("buildTitle"), w("buildLead"), prompt, copy, h("ol", { class: "sheet-steps" }, ["build1", "build2", "build3"].map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))), h("p", { class: "sheet-other" }, w("buildGuide") + " ", h("a", { id: "build-guide", href: guide, target: "_blank", rel: "noopener", text: "llms.txt" })));
+    const reference = location.origin + "/llms.txt";
+    openSheet(w("buildTitle"), w("buildLead"), ...promptBox(reference), h("ol", { class: "sheet-steps" }, ["build1", "build2", "build3"].map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))), referenceLink(reference));
 }
 /** How to put the download on a Raspberry Pi's memory card. */
 function openCardSheet(url) {

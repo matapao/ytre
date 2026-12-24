@@ -1,7 +1,7 @@
 # Building an app
 
-A computer and a public home serve [one text](../internal/shell/llms/guide.txt) at `/llms.txt`, for whoever builds an app
-or moves one here without this repository. It has code to copy for a phone that steers the app, several screens and saving.
+[llms.txt](../internal/shell/llms.txt) has all that a web app needs and can use, in one text that stands alone. ytre serves
+it at `/llms.txt`, also at a public home, and gives it as the MCP tool `app_api`.
 
 An app is a folder with `index.html`, its local assets and an `app.json` manifest. Links in it, and names that start
 with a dot or hold `\` or `:`, are left out. A package made elsewhere with `\` or `:` in a name is refused.
@@ -21,7 +21,7 @@ by operation or service, and they can take it with one press.
 A maker lock (`"editable": false`) allows only newer versions from the original source. It is set as the app is
 installed, and refused in a change saved to an app.
 Read the app token from the URL fragment and send `Authorization: Bearer <token>` only to the
-app’s own origin. The [app API](../internal/shell/apptools.go) describes the available operations.
+app’s own origin. [llms.txt](../internal/shell/llms.txt) has each request.
 A device that keeps the app also opens it while the computer is away. Its address then has no token and nothing
 answers its requests, so show what the page can without them.
 

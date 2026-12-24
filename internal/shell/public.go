@@ -173,14 +173,11 @@ func (rm *remote) serveText(w http.ResponseWriter, r *http.Request, file string)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
 }
 
-// homeFile admits only the home page, its modules, its installable assets and the guide to building an app.
+// homeFile admits only the home page, its modules, its installable assets and what a web app can use.
 func homeFile(p string) bool {
 	switch p {
 	case "/", "/shell/shell.css", "/shell/icon.svg", "/shell/manifest.json", "/shell/apple-touch-icon.png",
-		"/shell/icon-192.png", "/shell/icon-512.png", "/shell/icon-maskable-512.png", "/shell/kept.html", "/shell/license.html", "/shell/notices.txt":
-		return true
-	}
-	if _, ok := llmsTexts[p]; ok {
+		"/shell/icon-192.png", "/shell/icon-512.png", "/shell/icon-maskable-512.png", "/shell/kept.html", "/shell/license.html", "/shell/notices.txt", "/llms.txt":
 		return true
 	}
 	return strings.HasPrefix(p, "/shell/js/") && strings.HasSuffix(p, ".js")
