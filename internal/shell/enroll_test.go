@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/matapao/ytre/internal/hubconfig"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
@@ -385,7 +386,12 @@ func TestEnroll(t *testing.T) {
 	}
 
 	// The service refuses what isn't a user's key.
-	msg, err := svc.Request(enrollSubject, []byte(`{"key":"nope"}`), 5*time.Second)
+	asker, err := nats.Connect(ns.ClientURL(), nats.CustomInboxPrefix(hubconfig.EnrollmentFor(false).Inbox()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer asker.Close()
+	msg, err := asker.Request(enrollSubject, []byte(`{"key":"nope"}`), 5*time.Second)
 	if err != nil || string(msg.Data) != `{"error":"send a user's public key"}` {
 		t.Fatalf("refused: %v %s", err, msg.Data)
 	}

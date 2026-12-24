@@ -485,7 +485,8 @@ func (s *EnrollmentSigner) Serve(ctx context.Context, nc *nats.Conn) error {
 		case ctx.Err() != nil:
 			return nil
 		case err == nil:
-			if !s.wrapped || strings.HasPrefix(m.Reply, route.Inbox()+".") {
+			// The asker names where the answer goes, and may listen in one place alone. The service may send to more.
+			if strings.HasPrefix(m.Reply, route.Inbox()+".") {
 				b, _ := json.Marshal(s.answer(m.Data))
 				_ = m.Respond(b)
 			}

@@ -241,6 +241,54 @@ func TestHubPermissions(t *testing.T) {
 	}
 }
 
+// Whoever has the public enrollment credentials names where the answer goes. The service may answer anywhere, so
+// it must not be made to send where they can't.
+func TestEnrollmentAnswersOnlyItsAskers(t *testing.T) {
+	h := testOperatorHub(t, true)
+	for _, c := range []struct {
+		route  hubconfig.Enrollment
+		signer *EnrollmentSigner
+	}{
+		{hubconfig.EnrollmentFor(false), &EnrollmentSigner{key: h.account}},
+		{hubconfig.EnrollmentFor(true), h.channel},
+	} {
+		t.Run(c.route.Service, func(t *testing.T) {
+			tap, public, service := h.connect(t, "tap"), h.connect(t, c.route.Public), h.connect(t, c.route.Service)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- c.signer.Serve(ctx, service) }()
+			for { // Until the service has subscribed the broker returns no responders.
+				_, err := public.RequestWithContext(ctx, c.route.Subject, nil)
+				if !errors.Is(err, nats.ErrNoResponders) {
+					checkHubOperation(t, err)
+					break
+				}
+			}
+			seen, err := tap.SubscribeSync(">")
+			checkHubOperation(t, err)
+			checkHubOperation(t, tap.FlushTimeout(5*time.Second))
+			targets := []string{"control.other.open", "tunnel.other.open", "tunnel.other.s.up", "tunnel.other.s.down", "_INBOX.gateway.x", "_INBOX.control.x"}
+			for _, target := range targets {
+				checkHubOperation(t, public.PublishRequest(c.route.Subject, target, nil))
+			}
+			// The service takes one ask at a time: once this one is answered, the others are done with.
+			_, err = public.RequestWithContext(ctx, c.route.Subject, nil)
+			checkHubOperation(t, err)
+			checkHubOperation(t, tap.FlushTimeout(5*time.Second))
+			for n, _, _ := seen.Pending(); n > 0; n-- {
+				m, err := seen.NextMsg(time.Second)
+				checkHubOperation(t, err)
+				if slices.Contains(targets, m.Subject) {
+					t.Errorf("the service was made to send to %s", m.Subject)
+				}
+			}
+			cancel()
+			checkHubOperation(t, <-done)
+		})
+	}
+}
+
 func checkPermission(t *testing.T, nc *nats.Conn, op, subject string, allowed bool) {
 	t.Helper()
 	// Flush waits for the broker's response. A timeout is never proof of denial.

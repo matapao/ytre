@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
+	"github.com/matapao/ytre/internal/hubconfig"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
@@ -124,7 +125,8 @@ func TestScopedHostEnrollment(t *testing.T) {
 	}
 	connect := func(token string, k nkeys.KeyPair) *nats.Conn {
 		t.Helper()
-		nc, err := transport.ConnectHub(ns.ClientURL(), nats.NoReconnect(), nats.UserJWT(func() (string, error) { return token, nil }, k.Sign))
+		nc, err := transport.ConnectHub(ns.ClientURL(), nats.NoReconnect(), nats.UserJWT(func() (string, error) { return token, nil }, k.Sign),
+			nats.CustomInboxPrefix(hubconfig.EnrollmentFor(false).Inbox())) // as whoever asks to enroll
 		checkHubOperation(t, err)
 		t.Cleanup(nc.Close)
 		return nc
