@@ -2,7 +2,7 @@
 // side with thin lines between, which drag. Browser tabs keep their own
 // navigation. Installed windows share navigation across all panes.
 
-import { requireHomeWorker, soon } from "./api.js";
+import { profileKey, requireHomeWorker, soon } from "./api.js";
 import { byId as $, h, icon, putFrames, reloadFrame } from "./dom.js";
 import { starterPreview } from "./creator.js";
 import { icons } from "./icons.js";
@@ -204,10 +204,36 @@ export function newerNotice(said: string, loads: string, load: () => void): HTML
   return notice;
 }
 
+/** The invitation that led this tab to a page of an app. The tab keeps it instead of the address, which shows, so that
+ *  the same page opens when the tab is loaded again. At the home the tab lets go of it, and the app's tile opens the app. */
+function takeInvitation(): ReturnType<typeof roomPage> {
+  const asked = roomPage(location.hash);
+  if (asked) {
+    try {
+      sessionStorage.setItem(profileKey("invitation"), location.hash);
+    } catch { /* Loaded again, it opens the app. */ }
+    history.replaceState(history.state, "", "/#app=" + asked.app);
+    return asked;
+  }
+  let before: ReturnType<typeof roomPage>;
+  try {
+    before = roomPage(sessionStorage.getItem(profileKey("invitation")) ?? "");
+  } catch { /* It kept none. */ }
+  const at = viewOf(location.hash);
+  if (before && at.kind === "panes" && at.panes.includes(before.app)) return before;
+  dropInvitation();
+  return undefined;
+}
+
+function dropInvitation(): void {
+  try {
+    sessionStorage.removeItem(profileKey("invitation"));
+  } catch { /* It kept none. */ }
+}
+
 export function setupStage(o: StageOptions): Stage {
   const stage = $("stage");
-  let invitation = o.paired ? roomPage(location.hash) : undefined;
-  if (invitation) history.replaceState(history.state, "", "/#app=" + invitation.app);
+  let invitation = o.paired ? takeInvitation() : undefined;
   if (o.paired) hearLaunches();
   const appAction = o.paired && standalone
     ? h("button", { type: "button", class: "stage-retry", hidden: true }, w("retry"))
@@ -310,6 +336,12 @@ export function setupStage(o: StageOptions): Stage {
     o.resized(view);
   };
 
+  function openPaired(slot: HTMLElement, frame: HTMLIFrameElement, key: string): void {
+    const room = invitation?.app === key ? invitation.page : undefined;
+    if (room) used.add(frame); // loaded again, it would leave the room for a while
+    void openOnDevice(slot, frame, room);
+  }
+
   function slotFor(key: string): HTMLElement {
     let slot = slots.get(key);
     const app = o.app(key);
@@ -329,12 +361,8 @@ export function setupStage(o: StageOptions): Stage {
     } else {
       const frame = frameOf(key, app);
       slot = h("div", { class: "slot" });
-      if (o.paired && app) {
-        const room = invitation?.app === key ? invitation.page : undefined;
-        invitation = undefined;
-        if (room) used.add(frame); // loaded again, it would leave the room
-        void openOnDevice(slot, frame, room);
-      } else slot.append(frame);
+      if (o.paired && app) openPaired(slot, frame, key);
+      else slot.append(frame);
     }
     slots.set(key, slot);
     putFrames(slot, (pane) => stage.append(pane));
@@ -494,6 +522,10 @@ export function setupStage(o: StageOptions): Stage {
       place(v.sizes);
     },
     hide() {
+      if (view && invitation) { // and not while the list of apps is waited for
+        invitation = undefined;
+        dropInvitation();
+      }
       cancelDrag?.();
       nav?.menu.close();
       tools.close();
@@ -531,7 +563,7 @@ export function setupStage(o: StageOptions): Stage {
       used.delete(frame);
       if (o.paired) frame.remove();
       reloadFrame(frame, url);
-      if (o.paired) void openOnDevice(slot, frame);
+      if (o.paired) openPaired(slot, frame, app);
     },
     changed(app) {
       noteUse();

@@ -88,7 +88,7 @@ test("device access, approvals, connectors, offers and installation changes in t
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
-  const cases = ["en", "nb", "nn", "en&seat", "en&legacy", "en&offline", "en&pwa", "en&seat-pwa", "en&desktop", "en&work", "en&pair", "en&guest", "en&fresh", "nb&fresh",
+  const cases = ["en", "nb", "nn", "en&seat", "en&legacy", "en&offline", "en&pwa", "en&seat-pwa", "en&invited", "en&invited-pwa", "en&desktop", "en&work", "en&pair", "en&guest", "en&fresh", "nb&fresh",
     "en&setup", "nb&setup", "en&host", "en&manage", "en&site", "en&kept"];
   if (process.env.CI) cases.push("en&display", "en&steer", "en&mobile", "en&store");
   // On a machine that never ran it, reading the browser from the disk can take most of a minute. No case is timed on that.

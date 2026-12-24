@@ -1,11 +1,13 @@
 // Loaded in place of the shell module. Run through interface.mjs.
 import { checkFrames } from "/frames.js";
-const [locale, role] = location.search.slice(1).split("&");
+// A page that an invitation opened loses its query, and is loaded again here.
+const [locale, role] = (sessionStorage.getItem("fixture") ?? location.search.slice(1)).split("&");
 // Keep load pending until both cross-origin renderers have finished. The
 // parent's virtual clock can otherwise advance past their messages.
 const loading = role === "work" ? new Image() : null;
 if (loading) loading.src = "/work-pending";
-const standalone = role === "pwa" || role === "seat-pwa" || role === "desktop";
+const invited = role === "invited" || role === "invited-pwa";
+const standalone = role === "pwa" || role === "seat-pwa" || role === "invited-pwa" || role === "desktop";
 if (standalone) Object.defineProperty(navigator, "standalone", { value: true });
 // Apple's browser on a phone, in a tab and on its home screen, and on the computer itself. The rest are as Chrome.
 if (role === undefined || role === "seat" || role === "seat-pwa") Object.defineProperty(navigator, "vendor", { value: "Apple Computer, Inc." });
@@ -108,7 +110,7 @@ const closeAssistant = () => wentBack(() => query("#chat-close").click());
 
 const shows = (selector) => !!query(selector)?.getClientRects().length;
 const json = (x, status = 200) => Response.json(x, { status });
-const seat = role === "seat" || role === "seat-pwa";
+const seat = role === "seat" || role === "seat-pwa" || invited;
 const profile = "0123456789abcdef0123456789abcdef";
 const prefix = "webapps-shell-" + (role === "legacy" || seat ? "" : profile + "-");
 const channels = [];
@@ -2623,6 +2625,45 @@ async function updatedShell() {
   told().querySelectorAll("button")[1].click();
 }
 
+/** A device that an invitation led to a page of an app: it opens there, and again when it is loaded again. Once it has
+ *  been at the home, the app's tile opens the app, also when it is loaded again. */
+const invitedAt = "https://a" + "b".repeat(26) + ".pages.invalid";
+async function invitedDevice() {
+  const load = Number(sessionStorage.getItem("load"));
+  const again = () => {
+    sessionStorage.setItem("load", load + 1);
+    location.reload();
+    return new Promise(() => {});
+  };
+  const opened = async () => {
+    await until(() => query("iframe[data-page]"), "the app was not asked for a page");
+    window.dispatchEvent(new MessageEvent("message", { data: "webapps:opened", origin: invitedAt, source: query("iframe[data-page]").contentWindow }));
+    return new URL(query('.app-frame[data-app="a"]').src);
+  };
+  const home = async () => {
+    if (standalone) await wentBack(() => history.back());
+    else location.hash = "";
+    await until(() => shows("#home"), "no way from the app to the home");
+  };
+  const tile = async () => {
+    await until(() => query('[data-app="a"]'), "home not ready");
+    query('[data-app="a"]').click();
+  };
+  if (load === 2) await tile();
+  const page = await opened();
+  check(location.hash === "#app=a" && !location.search, "the invitation shows in the address");
+  if (load > 1) check(page.href === invitedAt + "/.webapps/launch", load > 2 ? "loaded again, the app opened the invitation" : "the app's tile opened the invitation");
+  else check(page.origin === invitedAt && new URLSearchParams(page.hash.slice(1)).get("room") === invitedAt + "/apps/a/phone.html#space=1&key=2",
+    load ? "loaded again, the device left the invitation's page" : "the invitation opened another page");
+  if (load === 1) {
+    await home();
+    await tile();
+    check((await opened()).href === invitedAt + "/.webapps/launch", "after the home, the app's tile opened the invitation");
+    await home();
+  }
+  if (load < 3) return again();
+}
+
 async function pairedWindow() {
   query('[data-app="b"]').click();
   await until(() => query(".app-opening button"), "failed connection did not offer Retry");
@@ -2785,7 +2826,13 @@ async function exercise() {
     for (const a of apps) a.url = `http://${a.id}.localhost:${location.port}/work-app`;
   }
   if (listAway) location.hash = "app=a";
+  if (invited && !sessionStorage.getItem("fixture")) {
+    sessionStorage.setItem("fixture", locale + "&" + role);
+    history.replaceState(null, "", "#webapps.open=" + encodeURIComponent(invitedAt + "/apps/a/phone.html") + "&webapps.fragment=" + encodeURIComponent("space=1&key=2"));
+  }
+  if (invited) answeredApp = new Response(null, { status: 204, headers: { "X-WebApps-Page": invitedAt } });
   await import("/shell/js/shell.js");
+  if (invited) return invitedDevice();
   if (listAway) await lateList();
   if (role === "offline") {
     await until(() => !query("#no-token").hidden, "used stored credentials without identifying the profile");
