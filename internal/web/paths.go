@@ -10,6 +10,7 @@ import (
 // What every origin ytre serves has under /.webapps/: the modules any app's
 // page imports, its connections, and a device's way to pair and open an app.
 const (
+	AppModule        = "/.webapps/app.js"        // what most apps use, in one import
 	Rooms            = "/.webapps/rooms"         // a page's rooms
 	RoomsModule      = "/.webapps/rooms.js"      // their client, which the page imports
 	QRModule         = "/.webapps/qr.js"         // what it draws a link's QR code with
@@ -41,16 +42,16 @@ const (
 
 // modules are the files of each module.
 var modules = map[string]string{
-	RoomsModule: "rooms.js", QRModule: "qr.js", OperationsModule: "operations.js", MLKEMModule: "mlkem.js",
+	AppModule: "app.js", RoomsModule: "rooms.js", QRModule: "qr.js", OperationsModule: "operations.js", MLKEMModule: "mlkem.js",
 	WiresModule: "wires.js", ResourcesModule: "resources.js", ActionsModule: "actions.js",
 }
 
 // Modules are the paths of every module, in order.
 func Modules() []string { return slices.Sorted(maps.Keys(modules)) }
 
-// RoomsClient says whether p is a module of the rooms' client, which public
-// pages load too.
-func RoomsClient(p string) bool { return p == RoomsModule || p == QRModule }
+// RoomsClient says whether p is a module of the rooms' client, or the one that
+// most apps import and that uses it. Public pages load them too.
+func RoomsClient(p string) bool { return p == AppModule || p == RoomsModule || p == QRModule }
 
 // InstalledModule says whether p is a module of an installed app's page,
 // apart from its sockets.

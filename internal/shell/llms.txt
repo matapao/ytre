@@ -4,7 +4,7 @@
 
 This text has what that file has to be, what an app's pages can and can't do, and the interfaces they have. It comes with {product} and describes that version: {site}/llms.txt has the current one, and the tool `app_api` of the MCP server of a person's {product} the one for theirs.
 
-*Package* and *Pages* are about every app. Each of the *Interfaces* is optional.
+*Package* and *Pages* are about every app. The interfaces are optional.
 
 ## Package
 
@@ -25,7 +25,7 @@ One JSON object. Only `id` is required.
 - `version`: numbers with dots, such as `1.0.0`. A higher one is newer.
 - `description`: text shown with the name.
 - `icon`: the path of an image in the folder: SVG, PNG, JPEG, GIF, WebP, AVIF or ICO.
-- `https`: addresses outside the app that its pages reach. See *Outside addresses*.
+- `https`: addresses outside the app that its pages reach. See *Other sites*.
 - `sandboxed`: folders of the app, by name, with pages it shows but doesn't trust. See *Pages*.
 - `editable`: `false` installs the app locked. It runs only as it came, and is updated only from where it came. It needs a numeric `version`.
 - `operations`, `approvals`, `graph` and `localTools`: for tools, agent runtimes and services. See {site}/llms-work.txt.
@@ -38,7 +38,7 @@ One JSON object. Only `id` is required.
 
 **What the browser lets a page do.** On any device, the page runs in a frame of {product's} own page or alone in a tab. The frame allows `fullscreen`, `gamepad`, `accelerometer`, `gyroscope`, `autoplay`, `screen-wake-lock`, `clipboard-write` and `web-share`. It allows no camera, microphone or position. The page isn't cross-origin isolated, so it has no `SharedArrayBuffer`.
 
-**Storage.** `localStorage` and IndexedDB belong to one browser at one origin, so the computer and each other device have their own. *Document* and *Folders* are the same on all of them.
+**Storage.** `localStorage` and IndexedDB belong to one browser at one origin, so the computer and each other device have their own. What `app.js` saves is the same on all of them.
 
 **Service workers.** On a device that comes through a hub, the service worker at the app's origin is {product's} own, and registering another fails.
 
@@ -48,145 +48,88 @@ One JSON object. Only `id` is required.
 
 ## Interfaces
 
-These are all there are. A module is imported by the address given here, from any page of the app. One that a {product} doesn't have is a 404.
+Each is a module or an address at the app's own origin. One that a {product} doesn't have is a 404.
 
-On the computer, on the person's other devices and at a public address:
+- `/.webapps/app.js`, in this text: saved data, requests to other sites, and rooms that connect pages on several devices, such as a phone and the screen it steers.
+- {site}/llms-rooms.txt: what that module is made of. It has rooms with a code to type, a list of rooms, a lead that passes on, QR codes of any text, and the HTTP addresses of the saved data.
+- {site}/llms-work.txt: what the app can do as MCP tools, tasks for an agent runtime on the person's computer, the services they use, and what the person approves.
 
-- *Rooms*, `/.webapps/rooms.js`: live messages, bytes and states between the app's pages, on any devices.
-- *Pages on other devices*, `offer` in `rooms.js` and `/.webapps/qr.js`: a link, as a QR code, that opens one of the app's pages on another device.
+An app runs in four places:
 
-On the computer and on the person's other devices:
+- **On the computer.** It has all of the interfaces.
+- **On the person's other devices**, those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network and once it trusts the computer's certificate. Both are HTTPS. When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
+- **At a public address**, where a {product} serves some of its apps as a website, for anyone. It has rooms. The document is each browser's own, and there are no folders or other sites.
+- **On any other web server, or opened as a file.** It has its files and none of the interfaces.
 
-- *Document*: one JSON document, saved on the person's computer.
-- *Folders*: files, saved on the person's computer.
-- *Outside addresses*: requests to exact HTTPS addresses that `app.json` names.
-- *Operations*, `/.webapps/operations.js`: what the app can do, as MCP tools for its pages and for agent runtimes.
-- *Work*, *Connections* and *Calls that wait for the person*: tasks for an agent runtime on the person's computer, the services they use, and what the person approves.
-
-On the computer alone:
-
-- *Actions*, `/.webapps/actions.js`: what the open page can do for the assistant beside it.
-- *Resources and wires*, `/.webapps/resources.js` and `/.webapps/wires.js`: separate sessions at a service, and byte streams between pages.
-
-The interfaces from *Operations* on are described in {site}/llms-work.txt, and so is what a page can tell a public home that shows the app.
-
-**The person's other devices** are those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network and once it trusts the computer's certificate. Both are HTTPS. When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
-
-**A public address** is on a {product} that serves some of its apps as a website, for anyone. On any other web server, or opened as a file, an app has its files and none of the interfaces.
-
-**The token.** *Document*, *Folders* and *Outside addresses* are requests to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. The app's other pages have it only from the app. It gives this app's data and nothing of another app's, and stays the same on a device until the app is replaced or the device loses its access. A request without a good one gets 401. At a public address there is none.
-
-**Signatures** in this text are TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value.
-
-## Rooms: live messages between pages
-
-A room connects pages of the app on any devices, such as the players of a game, or a phone and the screen it steers. `members` always has all of them, this page too, each with a number, and one leads. Two windows of one browser are two members. A room needs no token.
+## `/.webapps/app.js`
 
 ```ts
-import { connect, canSeal, joinFromLocation } from "/.webapps/rooms.js"
+import { load, save, follow, folder, outside, request, room } from "/.webapps/app.js"
 
-async connect(): Rooms
-canSeal(): boolean  // whether the page has the browser's Web Crypto, which a sealed room needs
-joinFromLocation(): { room, ticket } | null  // what a link from link() put in this page's address, taken out of it
+async load(): JSON  // the app's saved document, {} before the first save
+async save(next: JSON | ((document) => JSON)): JSON  // saves it whole, and gives what was saved
+follow(fn: (document) => void): () => void  // the document now, then each time it changes. Returns what stops it
 
-interface Rooms {
-  async open(o?: { participants?, observers?, code?, sealed?, listed?, open?, meta?, grace? }): { room, owner, invite, code, key? }
-  async join(o: { room?, owner?, invite?, ticket?, code?, resume?, key?, name?, role?, observer? }):
-    { room, code, meta, leader, resume, you: Member, members: Member[] }
-  send(data: JSON, o?: { to?: "all" | "leader" | number, channel?: number }): void
-  sendBytes(bytes: Uint8Array, o?: { to?, channel?, droppable?: boolean }): boolean  // whether it was sent
-  state(data: JSON): void
-  on(type: string, fn: (event) => void): () => void  // returns what stops it
-  you: Member | null; members: Member[]; room: string; leader: number; leading: boolean
-  sealed: boolean; key: string; buffered: number; ended: boolean
-  async link(o?: { room?, owner?, role?, name?, observer?, ttl?, page? }): { room, ticket, until, url }
-  async list(): { room, meta?, players, watchers, participants, observers, open?, created }[]
-  async meta(meta: JSON, o?: { room?, owner? }): void
-  async time(): { time: number, rtt: number }  // the rooms' clock and the round trip, in milliseconds
-  async qr(text: string): string  // qrImage(text, "#fff")
-  async leave(): void
-  async close(room: string, owner: string): void
-  end(): void  // closes the connection for good
+folder(name: string): Folder
+interface Folder {  // saved files
+  async list(path?: string): { name: string, directory: boolean }[]
+  async read(path: string): Blob | null  // null when it isn't there
+  async write(path: string, data: string | Blob | ArrayBuffer | Uint8Array): void
+  async remove(): void  // the folder and all in it
 }
-interface Member { n: number, name: string, role?: string, observer?: boolean, connected: boolean, state?: JSON }
+
+async outside(name: string, init?: RequestInit): Response  // an address that app.json names in https
+async request(path: string, init?: RequestInit): Response  // fetch at the app's own origin, with the app's access
+
+room(o?: { guests?: number }): Room  // pages connected live
+interface Room {
+  status: "connecting" | "open" | "full" | "ended"
+  host: Member; guests: Member[]; you: Member | null
+  state(data: JSON): void  // this page's own, for everyone in the room
+  send(data: JSON | Uint8Array, o?: { to?: number, droppable?: boolean }): boolean  // whether it went
+  on(type: "change", fn: () => void): () => void  // anything above changed, other than by this page's own state. Returns what stops it
+  on(type: "message", fn: (message: { from: number, data }) => void): () => void
+  invite(page: string, show: (link: string, picture: string) => void): () => void
+  leave(): void
+}
+interface Member { n: number, connected: boolean, state: JSON | null }
 ```
 
-- `open` makes a room without joining it. `owner` is a secret for the opener: with it, a page joins, makes links, changes `meta` and closes the room. `participants` is 8 and `observers` 4 unless given, and a room has at most 253 members. `code: true` gives it a code of five letters and digits to type. `listed: true` shows it in `list()`. `open: true` lets in any page of the app that has the room's id. `meta` is any JSON.
-- `sealed: true` encrypts messages, states and bytes with `key`, which {product} never gets. Every member joins with it. A sealed room has no `code`. Any other can be read by {product} on the computer, or by the server of a public address.
-- `join` takes `room` with one of `owner`, `invite`, `ticket` or `resume`, `room` alone where it was opened with `open`, or a `code` alone. An `invite` lets in any number of pages, and a `ticket` one page once. `role` is up to 24 lowercase letters, digits and dashes, and `name` up to 24 characters. A connection is in one room at a time.
-- When the participants' places are taken, a page joins as an observer. An observer sends and has a state like the others, but never leads, and stays an observer until it leaves and joins again.
-- The first participant to join leads. When the leader has left or been away for 2.5 seconds, the lead goes to the connected participant with the lowest number, and doesn't go back when the earlier leader does.
-- `send` reaches everyone else in the room, the leader or one member. What a member sends, states and bytes too, comes in the order it was sent. A member that isn't connected doesn't get it later. `channel` is a number from 0 to 255 for the app's own use.
-- `sendBytes` with `droppable` leaves the bytes out for a member that is behind.
-- `state` is this member's own, whole. Everyone in the room gets it, the sender too, and whoever joins or comes back later has it in `members`.
-- `link` and `meta` are for the leader, or for the opener with `room` and `owner`. A link's `url` opens `page`, or this page, and joins once, within 5 minutes or `ttl` seconds, at most a day. On the computer the `url` is the computer's own, which no other device opens.
-- A member whose page closes is away at once. One that just disappears is away after up to 35 seconds, or 75 through a hub. The place, with its number, `name`, `role` and state, is kept for `grace` seconds: 90 unless given to `open`, at most a day. `resume`, from an earlier `join`, takes it back, any number of times and also after a reload.
-- A page that loses its connection connects again by itself, first after 0.25 seconds, then after twice as long each time and at most 10 seconds, and takes its place back. It gives up when the place is no longer kept, and after code 4001 (the member connected elsewhere), 4002 (the room ended) or 1008 (a message that breaks the protocol). `ended` is then true, and to join again takes a new `connect`.
-- A room ends when its opener closes it, when nobody has been connected for 20 minutes, or when it has had no members for 2 minutes. Nothing of it is saved.
-- A message has at most 128 KiB, a state 8 KiB, `meta` 4 KiB, and bytes 5 MiB. An app has at most 64 rooms, 128 connections and 512 members, and a room 128 unused links. A connection carries at most 2,048 messages, states and pieces of bytes a second, in and out together, and 16 MiB. An app carries four times that, where a message to three members counts as four.
+This is TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value. An error has a `code`: `unavailable` (the computer doesn't answer, or the page has no access to the saved data), `refused` ({product} said no or couldn't reach the site, and `message` has why), `limit` (too large) or `invalid`.
 
-What is refused throws an error with a `code`: `gone` (no such room, or it has ended), `expired` (the ticket is used or too old, or the place that `resume` names is no longer kept), `forbidden` (a wrong `owner`, `invite` or `code`, or it isn't this page's to do), `rate` (too many wrong codes within a minute), `full` (no observer's place is left either), `limit` (one of those above), `joined` (the connection is in a room), `unsupported` (there is no Web Crypto, or a sealed room was to have a `code`), `invalid`, `disconnected` (`send` and `state` too, while there is no connection), `unreachable` (`connect` got no answer), `unavailable` (another `join` is under way, or too much waits to be sent) or `closed` (the connection ended meanwhile).
+### Saved data: a document and folders
 
-What `on` tells, by type. Nothing of the room comes before `join` has answered.
+- It is saved on the person's computer, and is the same from each of their devices. The document is one JSON value of at most 64 MiB. A file has at most 512 MiB, or 64 MiB from a device that comes through a hub.
+- `save` with a function saves what the function returns, or, when it returns nothing, the document it was given and changed. One that changes the document and returns something else, as `d => d.best = 7` does, is `invalid`. It is called again with the newer document when another page saved meanwhile. `save` with a value replaces the document.
+- `follow` tells of changes from any page on any device, this one too.
+- A page that an invitation opened has no access to the saved data. There, and at a public address, the document is the browser's own, and a folder is `unavailable`.
+- A folder's name has at most 128 characters, no `/` or `\`, and doesn't start with a dot. A path has at most 32 names, and none starts with a dot. `write` makes the folders in its path. No call deletes or renames one file.
 
-- `"message"`: `{ from, to, channel, data, type, id }`
-- `"bytes"`: `{ from, channel, bytes, droppable }`
-- `"members"`: `{ members, leader }`. Someone came, left, went away or is back.
-- `"leader"`: `{ leader }`
-- `"state"`: `{ from, data }`
-- `"connection"`: `{ connected, code?, reason? }`. This page lost its connection, or has it back.
-- `"closed"`: `{ reason }`. The room ended, or this page's place is no longer kept.
-- `"refused"`: `{ code, message }`. Something this page sent wasn't taken, and isn't sent again: `limit`, `invalid` or `not-joined`.
+### Rooms: a phone as a controller, players on several devices
 
-## Pages on other devices: a phone as a controller, QR codes
+- In a page that an invitation opened, `room()` is the room of the page that invited it, and this page is a guest there. The invitation is `webapps.join` in the page's fragment, read as `app.js` loads and again when the page is loaded again. In any other page it is a room of its own, and this page is the host. The room is there at once, connects by itself, and connects again after a break.
+- `invite` calls `show` with a link that opens `page`, one of the app's pages, on another device as a guest, and with `picture`, the link as a QR code: an image as a `data:` address. It calls it again when they change, and with `""` for both while no other device can reach the computer: neither **Hub** nor **Direct** is on under **Settings → Other devices**, or there is no network. What it returns ends that.
+- The link works for the paired devices that the person gave the app. Any other device gets a page of {product's} about pairing, unless the person has turned the app on under **Settings → Other devices → Let devices in when they scan**. Then whoever opens the link within 5 minutes is let in to this app for a day, at most 32 devices at a time. The app can't turn this on or see it. From a page that is itself on another device, the link is for paired devices only. At a public address, it is for anyone.
+- The host has the number 0. A guest has the lowest number from 1 that is free, and keeps it for 20 minutes when its page is loaded again, is closed or loses the network. So does the host, with the same invitation: guests stay when the host's page is loaded again. A browser that opens the link again, with its earlier page closed or hidden, is the same guest.
+- `guests` in `room()` is how many numbers there are, at most 100, which it is unless given. When all are taken, one more guest has the status `"full"` and `you` is `null`, until it gets the number of one who left or has been away for 30 seconds.
+- `guests` in the room has those with a number, also one who is away. `connected` is `false` at once when a page closes, and within 35 seconds, or 75 through a hub, when a device just disappears.
+- `state` is whole, and at most 4 KiB. With five pages or more in the room, states given in quick succession are sent less often. Everyone gets the latest in `host.state` and `guests[].state`, also who comes later. It is `null` until the page gives one, and when the page is loaded again.
+- `send` goes to everyone else, or to the member with the number `to`, in the order sent. One who isn't connected doesn't get it later. A message has at most 4 MiB, and 24 MiB in all its copies. With `droppable`, one who is behind doesn't get it.
+- States and messages are encrypted between the pages, with a key that only the invitation has.
+- An app has at most 64 rooms and 128 pages in them at a time. A room or page past that is `"connecting"` until there is space. Its pages together send and get at most 8,192 messages and states a second and 64 MiB, and one page a quarter of that. A page that sends more loses its connection, and connects again.
+- A room ends when its host leaves, when nobody has been there for 20 minutes, or when {product} is started again. Its guests then have the status `"ended"`, and the host's next `room()` is a new one.
 
-`offer` gives the link that opens one of the app's pages on another device, and `qrImage` draws it as a QR code. The two pages are connected when they are in the same room.
+### Other sites
 
-```ts
-import { offer, pageLink } from "/.webapps/rooms.js"
-import { qrImage, qrModules } from "/.webapps/qr.js"
+`https` in `app.json` is `[{ "name", "method": "GET" | "POST", "url" }]`: exact HTTPS addresses. The person sees them before the app is installed, and before a change to them takes effect. `outside(name, init)` reaches one, and gives the site's answer.
 
-offer(href: string, show: (link: string) => void): () => void
-async pageLink(href: string): string  // href as another device opens it, from a page that is itself on a device
-qrImage(text: string, paper = "none"): string  // an SVG as a data: address, with the clear margin a code needs. paper is the colour behind it
-qrModules(text: string): { size: number, dark: Uint8Array }  // row by row, 1 where it is dark
-```
-
-- `href` is a page of the app with a fragment, relative or absolute. The page opens with the same fragment in `location.hash`, and without a token. The fragment can carry a room's `room`, `invite` and `key`. A field in it isn't named `token`, `launch` or `webapps.room`.
-- `show` is called with the link now and each time it changes, and with `""` while no other device can reach the computer: neither **Hub** nor **Direct** is on under **Settings → Other devices**, or there is no network. What `offer` returns ends it. On a page that is itself on another device, the link comes once and is for paired devices.
-- The link works for the paired devices that the person gave the app. Any other device gets a page of {product's} about pairing, unless the person has turned the app on under **Settings → Other devices → Let devices in when they scan**. Then whoever opens the link has this app alone, its saved data too, for a day. A link like that can be opened for 5 to 10 minutes, and `show` gets a new one every 5. At most 32 devices are let in at a time, and one more takes the place of the oldest that isn't connected. The app can't turn this on or see it.
-- At a public address, the link is for anyone.
-
-## Document: saved JSON
-
-One JSON document for the app, saved on the person's computer, the same from each of their devices. A request has the header `Authorization: Bearer {token}` (see *Interfaces*).
-
-- `GET /shell/apps/{id}/state` gives the document, or `null` before the first save. The `ETag` is its revision, also for `null`.
-- `PUT /shell/apps/{id}/state` saves the whole document, at most 64 MiB, over the revision in `If-Match`, which it has to have. 204: saved, and the `ETag` is the new revision. 412: that isn't the revision now, as when another page saved first. 400: not JSON, or too large. 500: not saved, such as when the disk is nearly full.
-- `import { follow } from "/.webapps/operations.js"`: `follow(fn)` calls `fn({ subject, data })` with the document's revision, and then with each change to the document or a folder, from any page and this one too. `subject` is `"document"`, with the `ETag` as `data.etag`, `"folders/{folder}"`, or `"folders"` when work that the app sent has ended. What `follow` returns ends it.
-
-## Folders: saved files
-
-Files on the person's computer, in folders the app names. A request has the header `Authorization: Bearer {token}` (see *Interfaces*). A folder's name has at most 128 characters, no `/` or `\`, and doesn't start with a dot. A path has at most 32 names, and none starts with a dot.
-
-- `GET /shell/folders/{id}/{folder}?op=list&path={path}` gives `[{ name, directory }]`. An empty path is the folder itself.
-- `GET /shell/folders/{id}/{folder}?op=read&path={path}` gives the file. 404, here and for a list: not there. A folder is there from the first write in it.
-- `POST /shell/folders/{id}/{folder}?op=write&path={path}` saves the body as the file, at most 512 MiB, and makes the folders in its path. 204: saved. Of two writes, the last stays.
-- `POST /shell/folders/{id}/{folder}?op=mkdir&path={path}` makes a folder in it.
-- `DELETE /shell/folders/{id}/{folder}` deletes the whole folder. 409: a task that the app sent works in it. No request deletes or renames one file.
-
-## Outside addresses: requests to other sites
-
-`https` in `app.json` is `[{ "name", "method": "GET" | "POST", "url" }]`: exact HTTPS addresses. The person sees them before the app is installed, and before a change to them takes effect. The page reaches one by its name, with `GET /shell/apps/{id}/https/{name}` or `POST /shell/apps/{id}/https/{name}` and the header `Authorization: Bearer {token}` (see *Interfaces*).
-
-- The service gets the body, its `Content-Type`, and as `Authorization` what the page sends as `X-Authorization`. A query isn't passed on.
-- The page gets the service's status, `Date`, `Content-Type` and body. A redirect isn't followed.
+- The site gets the body, its `Content-Type`, and the `Authorization` given in `init.headers`. A query isn't passed on.
+- The page gets the site's status, `Date`, `Content-Type` and body. A redirect isn't followed.
 - At most 1 MiB goes out and 8 MiB comes back, within 30 seconds, with 64 of the app's requests at once.
-- A refusal by {product} itself has the header `X-Webapps-Shell: refused`.
 
 ## Adding an app
 
 - **Add a web app** in {product} takes a `.webapp` file, its address, or the address of a site with a catalogue. It also takes a ZIP, a folder or one HTML file without an `app.json`, and makes that from the page's title. The person sees the app and what it reaches before it is installed.
 - An app that comes again from the address it came from is updated, and keeps its data and permissions. A file doesn't say where it is from. When it has the `id` of an app that is there, the person chooses: it takes that app's place, without its data and permissions, or is kept beside it with an `id` of its own.
 - A site's catalogue is `/.well-known/webapps.json`: `{ "name"?, "apps": [{ "id", "name", "version"?, "description"?, "icon"?, "package", "sha256"? }] }`. `package` is the address of a `.webapp` file, and `sha256` that file's checksum in hex. `icon` is the address of an image of at most 1 MiB. An address can be relative.
-- An MCP client that the person connected to {product} adds and changes apps without a file: `deploy_app` takes an app's files as text and `install_app` the path of a folder on that computer, and `list_apps`, `read_app`, `app_history`, `app_changes` and `restore_version` show and restore what is there. `app_api` gives this text, and the other as its part `work`.
+- An MCP client that the person connected to {product} adds and changes apps without a file: `deploy_app` takes an app's files as text and `install_app` the path of a folder on that computer, and `list_apps`, `read_app`, `app_history`, `app_changes` and `restore_version` show and restore what is there. `app_api` gives this text, and the two others as its parts `rooms` and `work`.

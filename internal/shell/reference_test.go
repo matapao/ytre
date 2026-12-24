@@ -8,12 +8,13 @@ import (
 	"github.com/matapao/ytre/internal/identity"
 )
 
-// A home serves the two texts for whoever makes a web app, as app_api gives them. An app's own name doesn't.
+// A home serves the texts for whoever makes a web app, as app_api gives them. An app's own name doesn't.
 func TestReference(t *testing.T) {
 	r := newRemote(t)
 	for path, want := range map[string]struct{ text, title string }{
-		"/llms.txt":      {appAPI, "# Web apps for " + identity.This.Name + "\n"},
-		"/llms-work.txt": {workAPI, "# Tools, agent runtimes and services for web apps in " + identity.This.Name + "\n"},
+		"/llms.txt":       {appAPI, "# Web apps for " + identity.This.Name + "\n"},
+		"/llms-rooms.txt": {roomsAPI, "# Rooms, QR codes and saved data in " + identity.This.Name + ", without `app.js`\n"},
+		"/llms-work.txt":  {workAPI, "# Tools, agent runtimes and services for web apps in " + identity.This.Name + "\n"},
 	} {
 		st, text, h := r.fetch("GET", homeName, path)
 		if st != 200 || h.Get("Content-Type") != "text/plain; charset=utf-8" || h.Get("X-Content-Type-Options") != "nosniff" {

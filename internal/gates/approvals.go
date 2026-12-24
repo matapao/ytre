@@ -89,6 +89,7 @@ func (s *Server) Approver(w http.ResponseWriter, r *http.Request) (string, bool)
 	}
 	app, ok := s.callers(r)
 	if !ok {
+		w.Header().Set("X-Webapps-Shell", "refused") // and not by an app's outside address
 		http.Error(w, "approver token required", http.StatusUnauthorized)
 		return "", false
 	}

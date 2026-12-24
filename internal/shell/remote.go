@@ -1417,6 +1417,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	socket := p == web.Rooms || p == web.Operations // the live sockets a device's page opens
 	page := appPageFile(app, p) || socket || module
 	if !page && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+		w.Header().Set("X-Webapps-Shell", "refused") // and not by an outside address
 		http.Error(w, "only the app's page asks this", http.StatusUnauthorized)
 		return
 	}

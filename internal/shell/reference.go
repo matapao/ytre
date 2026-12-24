@@ -11,17 +11,20 @@ import (
 )
 
 // The reference for whoever makes a web app, a person or a system: what an app consists of, what its pages can and can't
-// do and the interfaces they have. It is text that is served, and nothing here calls a model. workText has the interfaces
-// for tools, agent runtimes and services, and appText the rest.
+// do and the interfaces they have. It is text that is served, and nothing here calls a model. appText has what most apps
+// use, with the module app.js, roomsText what that module is made of, and workText the interfaces for tools, agent
+// runtimes and services.
 var (
 	//go:embed llms.txt
 	appText string
+	//go:embed llms-rooms.txt
+	roomsText string
 	//go:embed llms-work.txt
 	workText string
 )
 
-// appAPI and workAPI are the two texts as they are given, each at its address and from the tool app_api.
-var appAPI, workAPI = reference(appText), reference(workText)
+// appAPI, roomsAPI and workAPI are the texts as they are given, each at its address and from the tool app_api.
+var appAPI, roomsAPI, workAPI = reference(appText), reference(roomsText), reference(workText)
 
 // reference is a text with this build's name in it, and the distribution's site for each {site}: the text is also read
 // away from where it was served, where only a whole address leads anywhere.

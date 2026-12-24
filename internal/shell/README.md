@@ -19,7 +19,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | Views, and layouts saved as tiles | [webviews.go](webviews.go), [views.go](views.go) |
 | Live rooms, operations and public pages | [rooms.go](rooms.go), [operations.go](operations.go), [public.go](public.go) |
 | What a browser is served: the interface, the setup page, the page of kept apps, and the licenses | [page](page): its `js` is compiled from [ui](../../ui/README.md), its `notices.txt` lists the dependencies' licenses, and the rest is edited by hand. [page.go](page.go) puts the distribution's name and addresses where a page has `@NAME@` and the like |
-| The reference for whoever makes a web app: what it consists of, what its pages can and can't do and their interfaces, as text. It is served at `/llms.txt` and `/llms-work.txt`, also at a public home, and given by the MCP tool `app_api` | [llms.txt](llms.txt), [llms-work.txt](llms-work.txt), [reference.go](reference.go) |
+| The reference for whoever makes a web app: what it consists of, what its pages can and can't do and their interfaces, as text. It is served at `/llms.txt`, `/llms-rooms.txt` and `/llms-work.txt`, also at a public home, and given by the MCP tool `app_api` | [llms.txt](llms.txt), [llms-rooms.txt](llms-rooms.txt), [llms-work.txt](llms-work.txt), [reference.go](reference.go) |
 
 **Promises**
 

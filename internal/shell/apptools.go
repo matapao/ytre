@@ -122,17 +122,20 @@ func appAPITool() appTool {
 	return appTool{
 		tool: &mcp.Tool{Name: "app_api", Title: "What an app can use", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 			Description: identity.Say("What a web app for {product} consists of, what its pages can and can't do, and the interfaces they have."),
-			InputSchema: objectSchema(map[string]any{"part": map[string]any{"type": "string", "enum": []string{"app", "work"}, "default": "app",
-				"description": "app: the package and app.json, the rules the pages run under, live rooms, pages on other devices, the document, folders and outside addresses. " +
+			InputSchema: objectSchema(map[string]any{"part": map[string]any{"type": "string", "enum": []string{"app", "rooms", "work"}, "default": "app",
+				"description": "app: the package and app.json, the rules the pages run under, and the module app.js with saved data, other sites and rooms that connect pages on several devices. " +
+					"rooms: rooms, QR codes and saved data without that module. " +
 					"work: operations as MCP tools, actions, tasks for an agent runtime, connections to services and calls that wait for the person"}})},
 		run: func(args map[string]any) *mcp.CallToolResult {
 			switch part := str(args, "part"); part {
 			case "", "app":
 				return textResult(appAPI)
+			case "rooms":
+				return textResult(roomsAPI)
 			case "work":
 				return textResult(workAPI)
 			default:
-				return errorResult(`No part %q: "app" and "work" are the two.`, part)
+				return errorResult(`No part %q: "app", "rooms" and "work" are the three.`, part)
 			}
 		},
 	}

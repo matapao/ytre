@@ -1,8 +1,10 @@
 # Building an app
 
-[llms.txt](../internal/shell/llms.txt) has what a web app consists of, what its pages can and can't do and the interfaces
-they have, and [llms-work.txt](../internal/shell/llms-work.txt) those for tools, agent runtimes and services. Each stands
-alone. ytre serves them at `/llms.txt` and `/llms-work.txt`, also at a public home, and gives them as the MCP tool `app_api`.
+[llms.txt](../internal/shell/llms.txt) has what a web app consists of, what its pages can and can't do and the module most
+apps use, [llms-rooms.txt](../internal/shell/llms-rooms.txt) what that module is made of, and
+[llms-work.txt](../internal/shell/llms-work.txt) the interfaces for tools, agent runtimes and services. Each stands alone.
+ytre serves them at `/llms.txt`, `/llms-rooms.txt` and `/llms-work.txt`, also at a public home, and gives them as the MCP
+tool `app_api`.
 
 An app is a folder with `index.html`, its local assets and an `app.json` manifest. Links in it, and names that start
 with a dot or hold `\` or `:`, are left out. A package made elsewhere with `\` or `:` in a name is refused.
@@ -22,12 +24,13 @@ by operation or service, and they can take it with one press.
 A maker lock (`"editable": false`) allows only newer versions from the original source. It is set as the app is
 installed, and refused in a change saved to an app.
 Read the app token from the URL fragment and send `Authorization: Bearer <token>` only to the
-app’s own origin. The two texts above have each request.
+app’s own origin. `/.webapps/app.js` does that itself. The texts above have each request.
 A device that keeps the app also opens it while the computer is away. Its address then has no token and nothing
 answers its requests, so show what the page can without them.
 
 | Need | Interface |
 | --- | --- |
+| Save data, use declared addresses and connect pages on several devices, such as a phone that steers a screen | [app.ts](../ui/app.ts) via `/.webapps/app.js`, in one import |
 | Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts, and a refusal when the computer’s disk is nearly full. |
 | Work with files | `/shell/folders/<app>/<folder>`. Of two writes to one file, the last stays. |
 | Use a declared GET or POST address | `/shell/apps/<id>/https/<name>` |

@@ -890,6 +890,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	files := http.FileServer(http.FS(page))
 	mux.Handle("GET /{$}", servePage("/", files))
 	mux.HandleFunc("GET /llms.txt", serveReference(appAPI))
+	mux.HandleFunc("GET /llms-rooms.txt", serveReference(roomsAPI))
 	mux.HandleFunc("GET /llms-work.txt", serveReference(workAPI))
 	// The shell's page shares /shell/ with its API, which an app's origin is
 	// served: the page itself is the shell's origin's alone.

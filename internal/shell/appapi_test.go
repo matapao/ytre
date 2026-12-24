@@ -19,10 +19,15 @@ import (
 	"github.com/matapao/ytre/internal/web"
 )
 
-// said is what the two texts have under a heading, to the next of its level or above. A heading can go on after a colon.
+// texts are what app_api gives, by the file each is in, and allTexts all of it.
+var texts = map[string]string{"llms.txt": appAPI, "llms-rooms.txt": roomsAPI, "llms-work.txt": workAPI}
+
+var allTexts = strings.Join(slices.Collect(maps.Values(texts)), "\n")
+
+// said is what the texts have under a heading, to the next of its level or above. A heading can go on after a colon.
 func said(t *testing.T, heading string) string {
 	t.Helper()
-	text := appAPI + "\n" + workAPI
+	text := allTexts
 	at := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(heading) + `(?::.*)?$`).FindStringIndex(text)
 	if at == nil {
 		t.Fatalf("app_api has no %q", heading)
@@ -78,14 +83,14 @@ func jsonFields(v reflect.Type) []string {
 }
 
 // Both kinds of caller get the same app_api, and what it gives has the names the code has: each field of app.json and of a
-// task, each request, tool, module and event, all of a room's calls, and every code a call fails with.
+// task, each request, tool, module and event, all of app.js and of a room's calls, and every code a call fails with.
 func TestAppAPI(t *testing.T) {
 	e := newShell(t)
 	own, chat := e.s.appTools(nil), e.s.assistantTools("a")
 	if own[0].tool.Name != "app_api" || !reflect.DeepEqual(own[0].tool, chat[0].tool) {
 		t.Fatalf("two descriptions of app_api: %+v and %+v", own[0].tool, chat[0].tool)
 	}
-	for part, text := range map[string]string{"": appAPI, "app": appAPI, "work": workAPI} {
+	for part, text := range map[string]string{"": appAPI, "app": appAPI, "rooms": roomsAPI, "work": workAPI} {
 		args := map[string]any{}
 		if part != "" {
 			args["part"] = part
@@ -94,7 +99,7 @@ func TestAppAPI(t *testing.T) {
 			t.Errorf("app_api gives something else as %q", part)
 		}
 	}
-	if r := own[0].run(map[string]any{"part": "rooms"}); !r.IsError {
+	if r := own[0].run(map[string]any{"part": "tools"}); !r.IsError {
 		t.Error("app_api has a part it doesn't list")
 	}
 	equal := func(what string, text, built []string) {
@@ -118,7 +123,7 @@ func TestAppAPI(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"Settings", "Other devices", "Hub", "Direct", "Let devices in when they scan", "Add a web app", "Waiting for you"} {
-		if !strings.Contains(appAPI+workAPI, name) || !strings.Contains(code(t, "words.ts"), `"`+name+`"`) {
+		if !strings.Contains(allTexts, name) || !strings.Contains(code(t, "words.ts"), `"`+name+`"`) {
 			t.Errorf("%q isn't in both app_api and the interface", name)
 		}
 	}
@@ -135,6 +140,25 @@ func TestAppAPI(t *testing.T) {
 	features := strings.Split(between(t, code(t, "home.ts"), `APP_ALLOW = "`, `"`), "; ")
 	slices.Sort(features)
 	equal("the frame's features", matches(between(t, said(t, "## Pages"), "The frame allows ", "."), "`([a-z-]+)`"), features)
+
+	for name := range texts {
+		if name != "llms.txt" && !strings.Contains(said(t, "## Interfaces"), "/"+name) {
+			t.Errorf("app_api doesn't say where %s is", name)
+		}
+	}
+	equal("the modules", matches(allTexts, `(/\.webapps/\w+\.js)\b`), slices.DeleteFunc(web.Modules(), func(path string) bool { return path == web.MLKEMModule }))
+
+	app, module := said(t, "## `/.webapps/app.js`"), code(t, "app.ts")
+	equal("app.js", matches(between(t, app, "import {", "}"), `(\w+)`), matches(module, `(?m)^export (?:async )?function (\w+)\(`))
+	equal("app.js's signatures", matches(app, `(?m)^(?:async )?([a-z]\w*)\(`), matches(module, `(?m)^export (?:async )?function (\w+)\(`))
+	for _, kind := range []string{"Room", "Folder"} {
+		equal(kind, matches(between(t, app, "interface "+kind+" {", "\n}"), `(?m)(?:^  |; )(?:async )?([a-z]\w*)[(:]`),
+			matches(between(t, module, "export interface "+kind+" {", "\n}"), `(?m)^  (?:readonly )?([a-z]\w*)[(:]`))
+	}
+	equal("a member", matches(between(t, app, "interface Member {", "}"), `(\w+): `), matches(between(t, module, "export interface Member {", "\n}"), `readonly (\w+): `))
+	equal("a room's status", matches(between(t, app, "  status: ", "\n"), `"(\w+)"`), matches(between(t, module, "export type Status = ", ";"), `"(\w+)"`))
+	equal("app.js's codes", matches(between(t, app, "An error has a `code`: ", "\n"), "`(unavailable|[a-z]+)`(?: \\(| or |\\.|,)"),
+		slices.DeleteFunc(matches(strings.Join(matches(module, `\bfail\(([^,]+),`), " "), `"(\w+)"`), func(code string) bool { return code == "closed" })) // join's own
 
 	rooms, client := said(t, "## Rooms"), code(t, "rooms.ts")
 	equal("rooms", matches(between(t, rooms, "interface Rooms {", "\n}"), `(?m)(?:^  |; )(?:async )?([a-z]\w*)[(:]`),
@@ -164,8 +188,8 @@ func TestAppAPI(t *testing.T) {
 		}
 		address := "/.webapps/" + strings.TrimSuffix(file, ".ts") + ".js"
 		text := said(t, m.heading) + said(t, "## Pages on other devices")
-		if !strings.Contains(text, address) || !strings.Contains(said(t, "## Interfaces"), "`"+address+"`") {
-			t.Errorf("app_api doesn't have %s", address)
+		if !strings.Contains(text, address) {
+			t.Errorf("%s doesn't have %s", m.heading, address)
 		}
 		for _, name := range m.names {
 			if !regexp.MustCompile("(?m)(?:^|`)(?:async )?"+name+`\(`).MatchString(text) || !regexp.MustCompile(`(?m)^export (?:async )?function `+name+`\b`).MatchString(code(t, file)) {
@@ -196,7 +220,7 @@ func TestAppAPI(t *testing.T) {
 	e.s.srv.Routes(mux)
 	e.s.Routes(mux)
 	requests := 0
-	for _, m := range regexp.MustCompile("`(GET|POST|PUT|DELETE) (/[^\\s`?]+)").FindAllStringSubmatch(appAPI+workAPI, -1) {
+	for _, m := range regexp.MustCompile("`(GET|POST|PUT|DELETE) (/[^\\s`?]+)").FindAllStringSubmatch(allTexts, -1) {
 		requests++
 		path := regexp.MustCompile(`\{\w+\}`).ReplaceAllString(m[2], "x")
 		if _, at := mux.Handler(httptest.NewRequest(m[1], path, http.NoBody)); !strings.HasPrefix(at, m[1]+" ") || strings.HasSuffix(at, "/") {
@@ -216,10 +240,14 @@ func TestAppAPI(t *testing.T) {
 	equal("its MCP tools", matches(said(t, "## Adding an app"), "`(\\w+_\\w+)`"), tools)
 }
 
-// Every number the two texts give is one the code has. A new number needs its place in the code here.
+// Every number the texts give is one the code has. A new number needs its place in the code here.
 func TestAppAPINumbers(t *testing.T) {
 	left := map[string]string{}
-	for _, m := range regexp.MustCompile(`(?m)^(## [^:\n]+)`).FindAllString(appAPI+"\n"+workAPI, -1) {
+	for name, text := range texts {
+		before, _, _ := strings.Cut(text, "\n## ")
+		left[name] = flat(before)
+	}
+	for _, m := range regexp.MustCompile(`(?m)^(## [^:\n]+)`).FindAllString(allTexts, -1) {
 		left[m] = flat(said(t, m))
 	}
 	for _, n := range []struct {
@@ -234,8 +262,34 @@ func TestAppAPINumbers(t *testing.T) {
 		{"## Pages", "in Safari 15.5, Chrome 105, Firefox 121, Samsung Internet 20 and later", "README.md", []string{"**Runs on** Safari 15.5, Chrome 105, Firefox 121, Samsung Internet 20 and later."}},
 		{"## Interfaces", "doesn't have is a 404", "origins.go", []string{"http.NotFound(w, r)"}},
 		{"## Interfaces", "of up to 100 MiB and 2,000 files", "keep.go", []string{"maxKept = 100 << 20", "maxKeptFiles = 2000"}},
-		{"## Interfaces", "without a good one gets 401", "../gates/approvals.go", []string{`http.Error(w, "approver token required", http.StatusUnauthorized)`}},
 
+		{"## `/.webapps/app.js`", "The document is one JSON value of at most 64 MiB", "state.go", []string{"const maxState = 64 << 20"}},
+		{"## `/.webapps/app.js`", "A file has at most 512 MiB", "shell.go", []string{"r.Body, 512<<20"}},
+		{"## `/.webapps/app.js`", "at most 128 characters, no `/` or `\\`, and doesn't start with a dot. A path has at most 32 names", "shell.go",
+			[]string{`^[^./\\\x00][^/\\\x00]{0,127}$`, `strings.Count(filepath.ToSlash(p), "/") >= maxAppDepth`}},
+		{"## `/.webapps/app.js`", "The host has the number 0. A guest has the lowest number from 1 that is free, and keeps it for 20 minutes", "app.ts",
+			[]string{"host: Person = { n: 0,", "p = was?.n === i + 1 ? was : { n: i + 1,", "GRACE = 20 * 60;"}},
+		{"## `/.webapps/app.js`", "at most 100, which it is unless given", "app.ts", []string{"MOST = 100;", "Math.min(MOST, Math.max(1, Math.floor(o.guests ?? MOST)))"}},
+		{"## `/.webapps/app.js`", "been away for 30 seconds", "app.ts", []string{"AWAY = 30_000;", "now - (away.get(n) ?? now) >= AWAY"}},
+		{"## `/.webapps/app.js`", "within 35 seconds, or 75 through a hub", "../stream/stream.go",
+			[]string{"KeepAlive = 25 * time.Second", "WriteWait = 10 * time.Second", "if missed >= 2 {"}},
+		{"## `/.webapps/app.js`", "let in to this app for a day", "welcome.go", []string{"welcomeLife = 24 * time.Hour"}},
+		{"## `/.webapps/app.js`", "or 64 MiB from a device that comes through a hub", "../pagehost/worker.js", []string{"size > 64 * 1024 * 1024"}},
+		{"## `/.webapps/app.js`", "as `d => d.best = 7` does, is `invalid`", "app.ts", []string{"made !== now && JSON.stringify(now) !== before"}},
+		{"## `/.webapps/app.js`", "opens the link within 5 minutes", "welcome.go", []string{"welcomeTurn = 5 * time.Minute"}},
+		{"## `/.webapps/app.js`", "at most 32 devices at a time", "welcome.go", []string{"welcomeMost = 32"}},
+		{"## `/.webapps/app.js`", "With five pages or more in the room", "app.ts", []string{"here > 4 ? here ** 2 / 6 : 0"}},
+		{"## `/.webapps/app.js`", "and 24 MiB in all its copies", "app.ts", []string{"MAX_COPIES = 24 << 20;"}},
+		{"## `/.webapps/app.js`", "at most 64 rooms and 128 pages", "../rooms/rooms.go", []string{"appRoomLimit, totalRoomLimit = 64,", "appClients, totalClients = 128,"}},
+		{"## `/.webapps/app.js`", "at most 8,192 messages and states a second and 64 MiB, and one page a quarter of that", "../rooms/socket.go",
+			[]string{"queued, group.Connection)", "queued, group.Installation)"}},
+		{"## `/.webapps/app.js`", "`state` is whole, and at most 4 KiB", "app.ts", []string{"MAX_STATE = 4 << 10;", "encode(next).length > MAX_STATE"}},
+		{"## `/.webapps/app.js`", "A message has at most 4 MiB", "app.ts", []string{"MAX_MESSAGE = 4 << 20;", "bytes.length > MAX_MESSAGE"}},
+		{"## `/.webapps/app.js`", "nobody has been there for 20 minutes", "../rooms/rooms.go", []string{"idleRoom = 20 * time.Minute"}},
+		{"## `/.webapps/app.js`", "At most 1 MiB goes out and 8 MiB comes back, within 30 seconds", "https.go", []string{"r.Body, 1<<20", "readLimit(res.Body, 8<<20)", "timeout = 30 * time.Second"}},
+		{"## `/.webapps/app.js`", "with 64 of the app's requests at once", "../resources/resources.go", []string{"const MaxPerApp = 64", "r.uses[s] >= MaxPerApp"}},
+
+		{"llms-rooms.txt", "without a good one gets 401", "../gates/approvals.go", []string{`http.Error(w, "approver token required", http.StatusUnauthorized)`}},
 		{"## Rooms", "`participants` is 8 and `observers` 4 unless given, and a room has at most 253 members. `code: true` gives it a code of five letters", "../rooms/rooms.go",
 			[]string{"participants: 8, observers: 4", "if n > 253 {", "codeLen = 5"}},
 		{"## Rooms", "up to 24 lowercase letters, digits and dashes, and `name` up to 24 characters", "../rooms/rooms.go", []string{"clean(d.Name, 24)"}},
