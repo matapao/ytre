@@ -1404,17 +1404,17 @@ function renderDock(installers) {
                 continue;
             }
             const label = [icon(icons.download), h("span", { text: name })];
-            const version = of[0]?.version;
+            const version = of.every((i) => i.version === of[0]?.version) ? of[0]?.version : "";
             const title = w("getFor").replace("{os}", name) + (version ? " · " + version : "");
             if (sys === "raspberrypi") {
                 dock.append(h("button", { class: cls, type: "button", title, onclick: () => openCardSheet(of[0]?.url ?? "") }, ...label));
                 continue;
             }
             if (of.length === 1) {
-                dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label));
+                dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label, version ? h("small", { text: version }) : null));
                 continue;
             }
-            const builds = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" }, of.map((i) => h("a", { href: i.url, download: "", text: i.arch ? w(i.arch === "arm64" ? "archArm" : "archX64") : w("fromStore") })));
+            const builds = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" }, ...of.filter((i) => !i.arch).map((i) => h("a", { class: "store", href: i.url }, h("span", {}, w("fromStore"), h("em", { text: w("recommended") })), h("small", { text: i.version ?? "" }))), of.some((i) => !i.arch) && of.some((i) => i.signing === "unsigned") ? h("p", {}, ...marked(w("unsigned"))) : null, ...of.filter((i) => i.arch).map((i) => h("a", { href: i.url, download: "" }, h("span", { text: w(i.arch === "arm64" ? "archArm" : "archX64") }), h("small", { text: i.version ?? "" }))));
             const button = h("button", { class: cls, type: "button", title, popovertarget: builds.id }, ...label);
             aboveIt(button, builds);
             dock.append(button);

@@ -56,9 +56,9 @@ export async function exerciseSteering(phone, { query, check, until }) {
         { system: "linux", arch: "amd64", url: location.origin + "/ytre-linux-amd64.run", signing: "unsigned" },
         { system: "linux", arch: "arm64", url: location.origin + "/ytre-linux-arm64.run", signing: "unsigned" },
         ...(store ? [
-          { system: "windows", url: "https://store.example/app" },
-          { system: "windows", arch: "x64", url: location.origin + "/ytre-windows-x64-setup.exe", signing: "unsigned" },
-          { system: "windows", arch: "arm64", url: location.origin + "/ytre-windows-arm64-setup.exe", signing: "unsigned" },
+          { system: "windows", url: "https://store.example/app", version: "1.0.0" },
+          { system: "windows", arch: "x64", url: location.origin + "/ytre-windows-x64-setup.exe", version: "1.1.0", signing: "unsigned" },
+          { system: "windows", arch: "arm64", url: location.origin + "/ytre-windows-arm64-setup.exe", version: "1.1.0", signing: "unsigned" },
         ] : [{ system: "windows" }]),
       ],
     });
@@ -95,10 +95,12 @@ export async function exerciseSteering(phone, { query, check, until }) {
   check(!query("#to-make, #to-add, #to-preview") && query("#to-settings").hidden, "private controls on public home");
   check(!query("#to-mcp, .mcp-guide"), "public home offered MCP setup");
   if (store) {
-    check(all("#dock-windows a").map((a) => a.textContent + " " + a.getAttribute("href").split("/").pop()).join() ===
-      "Microsoft Store app,Intel or AMD ytre-windows-x64-setup.exe,Arm ytre-windows-arm64-setup.exe", "a store beside the setups of a system");
-    const here = query("#dock .here")?.textContent;
-    check(all("#dock .dock-item").map((b) => b.textContent).join() ===
+    const said = [...query("#dock-windows").children].map((e) => e.tagName + " " + [...e.childNodes].map((n) => n.textContent).join(" "));
+    check(said[0] === "A Microsoft StoreRecommended 1.0.0" && /^P .*isn't signed.*More info.*Run anyway/.test(said[1]) &&
+      said[2] === "A Intel or AMD 1.1.0" && said[3] === "A Arm 1.1.0" && said.length === 4, "the store first, and each version: " + said);
+    check(query('#dock-windows a').getAttribute("href") === "https://store.example/app" && !query("#dock-linux p"), "the store's address");
+    const here = query("#dock .here > span:not(.icon)")?.textContent;
+    check(all("#dock .dock-item > span:not(.icon)").map((b) => b.textContent).join() ===
       [here, ...["Windows", "macOS", "Linux"].filter((name) => name !== here)].filter(Boolean).join(), "order of the systems");
   } else if (mobile) {
     check(!query("#dock a[download], #launch-hint"), "computer downloads on a phone");
@@ -108,7 +110,7 @@ export async function exerciseSteering(phone, { query, check, until }) {
     await until(() => all(".app-frame").length === 2, "shared split link stopped working on a phone");
   } else if (!phone) {
     const mac = query('#dock a[download][href$="/ytre.dmg"]');
-    check(mac?.textContent === "macOS" && mac.title.includes("0.1.5") && mac.querySelector(".icon") && mac.offsetWidth &&
+    check(mac?.querySelector("span:not(.icon)")?.textContent === "macOS" && mac.querySelector("small")?.textContent === "0.1.5" && mac.title.includes("0.1.5") && mac.querySelector(".icon") && mac.offsetWidth &&
       !query("#dock-macos") && all('#dock a[href$=".dmg"]').length === 1, "expected a single direct Mac download");
     const hint = query("#launch-hint");
     check(hint?.offsetWidth && /own window.*local address.*default browser/.test(hint.textContent) &&
