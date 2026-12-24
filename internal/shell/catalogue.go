@@ -94,9 +94,10 @@ type source struct {
 type offer struct {
 	ID      string   `json:"id"`
 	App     AppInfo  `json:"app"`
-	Icon    string   `json:"icon,omitempty"` // its icon, as a data: address
-	Site    string   `json:"site,omitempty"` // the site it came from; none for a file
-	Reaches []string `json:"reaches"`        // the addresses and services it may reach
+	Icon    string   `json:"icon,omitempty"`  // its icon, as a data: address
+	Site    string   `json:"site,omitempty"`  // the site it came from; none for a file
+	Reaches []string `json:"reaches"`         // the addresses and services it may reach
+	Needs   []string `json:"needs,omitempty"` // what a project made an app here must change to work (plain.go)
 	// Installed: the app this shell has with its id, which installing it replaces.
 	Installed   *installedApp     `json:"installed,omitempty"`
 	files       map[string]string // the SHA-256 of each, as they were unpacked
@@ -485,6 +486,7 @@ func readCatalogue(b []byte, addr string) (*catalogue, bool) {
 // several apps to choose from.
 type found struct {
 	pkg  []byte
+	name string // of a file or folder the person gives, which may be no app yet (plain.go)
 	src  *source
 	file string // where an address that isn't a catalogue's led
 	site string
@@ -583,7 +585,7 @@ func zipRoot(zr *zip.Reader) (string, error) {
 			}
 		}
 	}
-	return "", errors.New("a package has its app.json at its root")
+	return "", errNoManifest
 }
 
 func openPackage(pkg []byte) (*zip.Reader, string, error) {
@@ -645,38 +647,50 @@ func contents(zr *zip.Reader, prefix string) ([]packed, error) {
 }
 
 // unpackApp puts a package's files in dir, which is empty, and reads its
-// app.json. It writes nothing of a package it refuses for what it holds.
-func unpackApp(pkg []byte, dir string) (AppInfo, error) {
+// app.json. It writes nothing of a package it refuses for what it holds. With
+// a name, one without an app.json is made an app, and what it needs is told.
+func unpackApp(pkg []byte, dir, name string) (AppInfo, []string, error) {
 	zr, prefix, err := openPackage(pkg)
+	page := ""
+	if name != "" && errors.Is(err, errNoManifest) {
+		prefix, page, err = plainPage(zr)
+	}
 	if err != nil {
-		return AppInfo{}, err
+		return AppInfo{}, nil, err
 	}
 	all, err := contents(zr, prefix)
 	if err != nil {
-		return AppInfo{}, err
+		return AppInfo{}, nil, err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return AppInfo{}, err
+		return AppInfo{}, nil, err
 	}
 	defer func() { _ = root.Close() }()
 	for _, p := range all {
 		if p.file.FileInfo().IsDir() {
 			if err := root.MkdirAll(p.path, 0o755); err != nil {
-				return AppInfo{}, err
+				return AppInfo{}, nil, err
 			}
 			continue
 		}
 		if d := path.Dir(p.path); d != "." {
 			if err := root.MkdirAll(d, 0o755); err != nil {
-				return AppInfo{}, err
+				return AppInfo{}, nil, err
 			}
 		}
 		if err := unzipFile(root, p.path, p.file); err != nil {
-			return AppInfo{}, err
+			return AppInfo{}, nil, err
 		}
 	}
-	return readApp(dir)
+	var needs []string
+	if page != "" {
+		if needs, err = makePlain(root, page, name); err != nil {
+			return AppInfo{}, nil, err
+		}
+	}
+	app, err := readApp(dir)
+	return app, needs, err
 }
 
 func dotted(name string) bool {
@@ -744,7 +758,7 @@ func (s *shell) stage(f found) (*offer, error) {
 			_ = os.RemoveAll(dir)
 		}
 	}()
-	app, err := unpackApp(f.pkg, dir)
+	app, needs, err := unpackApp(f.pkg, dir, f.name)
 	if err != nil {
 		return nil, err
 	}
@@ -761,7 +775,7 @@ func (s *shell) stage(f found) (*offer, error) {
 		return nil, err
 	}
 	staged = true
-	of := &offer{files: files, ID: rand.Text(), App: app, Site: f.site, Reaches: reaches(app), dir: dir, src: f.src}
+	of := &offer{files: files, ID: rand.Text(), App: app, Site: f.site, Reaches: reaches(app), Needs: needs, dir: dir, src: f.src}
 	of.Icon = iconData(dir, app)
 	of.App.Graph, of.App.HTTPS = nil, nil
 	// The replacement decision must describe the exact installation reviewed.
@@ -990,7 +1004,7 @@ func (o Options) InstallFrom(ctx context.Context, what, id string) (AppInfo, err
 		return AppInfo{}, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	app, err := unpackApp(f.pkg, dir)
+	app, _, err := unpackApp(f.pkg, dir, "")
 	if err != nil {
 		return app, err
 	}
@@ -1065,7 +1079,7 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 				writeJSON(w, 400, map[string]any{"error": err.Error()})
 				return
 			}
-			f = found{pkg: b}
+			f = found{pkg: b, name: r.URL.Query().Get("name")}
 		}
 		if f.list != nil {
 			s.mark(f.list)
@@ -1074,6 +1088,10 @@ func (s *shell) catalogueRoutes(mux *http.ServeMux) {
 			return
 		}
 		of, err := s.stage(f)
+		if errors.Is(err, errNoPage) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error()})
+			return
+		}
 		if err != nil {
 			writeJSON(w, 400, map[string]any{"error": err.Error()})
 			return

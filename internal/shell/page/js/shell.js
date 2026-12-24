@@ -32,6 +32,7 @@ import { openStorage } from "./storage.js";
 import { openChoices, showApprovals } from "./choices.js";
 import { sourceLines, sourcePicker } from "./sources.js";
 import { openAdd, sharePackage } from "./catalogue.js";
+import { dropped } from "./pack.js";
 import { promptBox, referenceLink } from "./prompt.js";
 import { showConnectors } from "./connectors.js";
 import { setupOverview } from "./overview.js";
@@ -1255,18 +1256,20 @@ async function start() {
             void readParts?.(); // an agent runtime may have been installed or signed in meanwhile
     });
     const adding = seat ? null : takeAddStart();
-    // A .webapp file dropped on the home is offered as one chosen in Add a web app.
+    // What is dropped on the home is offered as what is chosen in Add a web app.
     if (owns()) {
         document.addEventListener("dragover", (e) => {
             if (view.kind === "home" && e.dataTransfer?.types.includes("Files"))
                 e.preventDefault();
         });
         document.addEventListener("drop", (e) => {
-            const f = e.dataTransfer?.files[0];
-            if (view.kind !== "home" || !f || document.querySelector("dialog[open]"))
+            if (view.kind !== "home" || document.querySelector("dialog[open]"))
+                return;
+            const given = dropped(e.dataTransfer);
+            if (!given)
                 return;
             e.preventDefault();
-            showAdd({ file: f });
+            showAdd({ given });
         });
     }
     route();

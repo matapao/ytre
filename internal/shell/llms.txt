@@ -353,7 +353,7 @@ interface Wires {
 
 ## Adding an app
 
-**In {product}.** **Add a web app** takes a `.webapp` file, the address of one, or the address of a site with a catalogue. The person sees the app and what it reaches before it is installed.
+**In {product}.** **Add a web app** takes a `.webapp` file, the address of one, or the address of a site with a catalogue. It also takes a ZIP, a folder or one HTML file without an `app.json`, and makes that from the page's title. The person sees the app and what it reaches before it is installed.
 
 **Again.** An app that comes again from the address it came from is updated, and keeps its data and permissions. A file doesn't say where it is from. When it has the `id` of an app that is there, the person chooses: it takes that app's place, without its data and permissions, or is kept beside it with an `id` of its own.
 

@@ -4363,6 +4363,10 @@ body.resizing .editor-frame { pointer-events: none; }
   overflow-wrap: anywhere;
 }
 
+.add-dialog .button:is(#build-copy) {
+  align-self: flex-start;
+}
+
 .add-back {
   align-self: flex-start;
 }

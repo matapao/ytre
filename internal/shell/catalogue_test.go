@@ -343,7 +343,7 @@ func TestPackageFolders(t *testing.T) {
 		{"few files in too many folders", wide, false},
 	} {
 		dir := t.TempDir()
-		_, err := unpackApp(zipOf(t, tc.files), dir)
+		_, _, err := unpackApp(zipOf(t, tc.files), dir, "")
 		if made := entryNames(t, dir); (err == nil) != tc.taken || !tc.taken && len(made) != 0 {
 			t.Errorf("%s: %v, and it left %d entries", tc.name, err, len(made))
 		}

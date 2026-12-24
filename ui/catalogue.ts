@@ -1,11 +1,13 @@
 // Adding apps from elsewhere (catalogue.go): the apps a catalogue offers (the shell's own, if it has one, or any site's), any
-// address that leads to one or to a package, a package file picked or dropped, and what came after an installed app
+// address that leads to one or to a package, a file or folder picked or dropped (pack.ts), and what came after an installed app
 // where it came from. Whatever brought it, the app is shown with where it came from and what it may reach, and
 // installed only when the person says so. And an app shared: its package, as a file to send.
 
-import { w } from "./words.js";
+import { site, w } from "./words.js";
 import { api, apiResponse, errorMessage, errorStatus, isRecord, listIn, objectOf, shellReason, text } from "./api.js";
 import { download, h, hostOf, initial } from "./dom.js";
+import { dropped, type Given, packageOf, picked } from "./pack.js";
+import { promptBox } from "./prompt.js";
 
 interface Listing {
   id: string;
@@ -32,6 +34,8 @@ interface Offer {
   icon?: string;
   site?: string;
   reaches: string[];
+  /** What must change before a project that was no app works as one (plain.go). */
+  needs?: string[];
   installed?: { name: string; version?: string; locked?: boolean; same?: boolean; update?: boolean };
 }
 
@@ -51,14 +55,29 @@ interface AddOptions {
   open: (id: string) => void;
 }
 
-/** Where the dialog starts: an address given (a link of the program's own scheme), an offer made, or a file. */
+/** Where the dialog starts: an address given (a link of the program's own scheme), an offer made, or what was dropped on the home. */
 export interface AddStart {
   add?: string;
   offer?: string;
-  file?: File;
+  given?: Given;
 }
 
 let dismiss: (() => void) | undefined;
+
+/** What a web app needs and can use, where an AI chat elsewhere can read it, which it can't on this computer. */
+const reference = `https://${site}/llms.txt`;
+
+const NEEDS: Readonly<Record<string, Parameters<typeof w>[0]>> = { build: "needBuild", outside: "needOutside", root: "needRoot" };
+
+/** What stops a project from working as it is, and the words that have an AI chat mend it. */
+function needsOf(of: Offer): HTMLElement | null {
+  const words = (of.needs ?? []).map((need) => NEEDS[need]).filter((word) => word !== undefined);
+  if (!words.length) return null;
+  return h("section", { class: "add-section add-needs" },
+    h("h3", { text: w("needTitle") }),
+    h("ul", { class: "add-reaches" }, words.map((word) => h("li", { text: w(word) }))),
+    site ? [h("p", { class: "muted small", text: w("needChat") }), ...promptBox(reference)] : null);
+}
 
 function release(of: Offer): void {
   void api("/shell/offers/" + encodeURIComponent(of.id), { method: "DELETE" }).catch(() => undefined);
@@ -106,12 +125,12 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
   };
   dismiss = finish;
   d.addEventListener("close", finish);
-  // A file dropped on it is offered as one picked.
+  // What is dropped on it is offered as what is picked.
   d.addEventListener("dragover", (e) => e.preventDefault());
   d.addEventListener("drop", (e) => {
     e.preventDefault();
-    const f = e.dataTransfer?.files[0];
-    if (f && !installing) void fromFile(f);
+    const given = dropped(e.dataTransfer);
+    if (given && !installing) void fromFile(given);
   });
   document.body.append(d);
   d.showModal();
@@ -150,11 +169,8 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
   }
 
   // What is wrong with a package itself is for its maker, as the shell says it.
-  const fromFile = (file: File): Promise<void> => offerFrom(async () => {
-    const start = await file.slice(0, 4).text().catch(() => ""); // a folder has none
-    if (start !== "PK\x03\x04") throw new Error(w("addNotApp"));
-    return api("/shell/offers", { method: "POST", body: file });
-  });
+  const fromFile = (from: Given): Promise<void> => offerFrom(async () =>
+    api("/shell/offers?name=" + encodeURIComponent(from.name), { method: "POST", body: await packageOf(from), told: { 422: w("addNoPage") } }));
   const fromAddress = (from: string, id = ""): Promise<void> => {
     if (!id) given = from;
     return offerFrom(() => api("/shell/offers", { method: "POST", body: id ? { from, id } : { from }, told: { 502: w("addBadAddress") } }));
@@ -193,17 +209,22 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
       e.preventDefault();
       if (address.value.trim()) void fromAddress(address.value.trim());
     });
-    const picker = h("input", { type: "file", accept: ".webapp,.zip", hidden: true, id: "add-file", "aria-label": w("addFile") });
-    picker.addEventListener("change", () => {
-      const f = picker.files?.[0];
-      if (f) void fromFile(f);
-    });
+    const picker = (id: string, label: string, more: Record<string, string | boolean>) => {
+      const input = h("input", { type: "file", hidden: true, id, "aria-label": label, ...more });
+      input.addEventListener("change", () => {
+        const from = picked(input.files);
+        if (from) void fromFile(from);
+      });
+      return [h("button", { type: "button", class: "button", text: label, onclick: () => input.click() }), input];
+    };
     const file = h("section", { class: "add-section add-file" },
       h("span", { class: "add-label", text: w("addFile") }),
       h("span", { class: "add-address-row" },
-        h("button", { type: "button", class: "button", text: w("addChoose"), onclick: () => picker.click() }), picker,
+        picker("add-file", w("addChoose"), { accept: ".webapp,.zip,.html,.htm" }),
+        "webkitdirectory" in HTMLInputElement.prototype ? picker("add-folder", w("addFolder"), { webkitdirectory: true }) : null,
         h("span", { class: "muted small", text: w("addDrop") })));
     body.append(updates, listed, look, file);
+    if (site) body.append(h("details", { class: "exact add-chat" }, h("summary", { text: w("addChat") }), h("p", { text: w("addChatHow") }), ...promptBox(reference)));
     title.focus();
 
     void api("/shell/updates").then((got) => {
@@ -296,6 +317,7 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
         h("div", { class: "add-names" }, heading,
           a.description ? h("span", { class: "muted small", text: a.description }) : null,
           h("span", { class: "muted small", text: of.site ? w("addFrom", of.site) : w("addFile") }))),
+      needsOf(of),
       declaredServices(of.reaches),
       a.editable === false ? h("p", { class: "note", text: w("addFixed") }) : null,
       has?.same ? h("p", { class: "note",
@@ -309,7 +331,7 @@ export function openAdd(o: AddOptions, start: AddStart = {}): void {
 
   if (start.offer) void offerFrom(() => api("/shell/offers/" + encodeURIComponent(start.offer ?? "")), false);
   else if (start.add) void fromAddress(start.add);
-  else if (start.file) void fromFile(start.file);
+  else if (start.given) void fromFile(start.given);
   else void showStart();
 }
 

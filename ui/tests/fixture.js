@@ -306,7 +306,7 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
     case "/shell/connectors/_you/demo/signin":
       discovery = { signingIn: true };
       return json({ url: "https://fixture.invalid/signin" });
-    case "/shell/offers": return offer.promise;
+    case "/shell/offers": case "/shell/offers?name=chosen": return offer.promise;
     case "/shell/offers/current": return json({ error: "conflict" }, 409);
     case "/shell/offers/busy": return json(working, 423);
     case "/shell/catalogue": return siteAway ? json({ error: "the catalogue could not be reached" }, 502) : json(null);
@@ -907,16 +907,41 @@ async function catalogue() {
   refused({ add: "https://example.invalid" }, "the package isn't the one its catalogue lists");
   await until(says, "a refused package went unseen");
   check(says() === w("addError") + "the package isn't the one its catalogue lists", "a package from an address is told as a bad address: " + says());
+  // What the page does with a file comes once the browser has read it, in its own time.
+  const afterFile = async (condition) => { while (!condition()) await nextTask(); };
   const chosen = async (text, error) => {
     const file = new File([text], "chosen.webapp");
-    refused({ file }, error);
-    await browser(file.slice(0, 4).text()); // as the page reads it, before this
-    await until(says, "a refused file went unseen");
+    refused({ given: { name: "chosen", parts: async () => [{ path: file.name, file }] } }, error);
+    await afterFile(says);
   };
   await chosen("a letter", "not a package");
   check(says() === w("addError") + w("addNotApp"), "wrong words for a file that isn't an app: " + says());
   await chosen("PK\x03\x04", "a package has its app.json at its root");
   check(says() === w("addError") + "a package has its app.json at its root", "a package's maker isn't told what is wrong: " + says());
+  query(".add-dialog").close();
+
+  // A page that was no app yet is sent as one, and beside the offer is what must change, with words for the person's AI chat.
+  offer = Promise.withResolvers();
+  openAdd(options);
+  check(query("#add-file").accept.includes(".html") && query("#add-folder").webkitdirectory, "a page or a folder can't be chosen");
+  check(query(".add-chat textarea").value.includes("https://example.com/llms.txt"), "the words for a chat don't lead to what a web app needs");
+  const data = new DataTransfer(), sent = requests.length;
+  data.items.add(new File(["<title>Sim</title>"], "chosen.html"));
+  query(".add-dialog").dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+  const posted = () => requests.slice(sent).find((r) => r.path === "/shell/offers?name=chosen");
+  await afterFile(posted);
+  const start = posted().body.slice(0, 4).text();
+  await browser(start);
+  check((await start) === "PK\x03\x04", "a page was sent as it is");
+  offer.resolve(json({ offer: { id: "plain", reaches: [], app: app("sim"), needs: ["outside", "root", "unheard of"] } }));
+  await until(() => query(".add-needs"), "what must change went unsaid");
+  check([...query(".add-needs").querySelectorAll("li")].map((li) => li.textContent).join() === [w("needOutside"), w("needRoot")].join(), "wrong words for what must change: " + query(".add-needs").textContent);
+  check(query(".add-needs textarea").value.includes("https://example.com/llms.txt") && go() && !go().disabled, "it can't be mended by a chat, or added as it is");
+  query(".add-dialog").close();
+  const two = ["a.html", "b.html"].map((path) => ({ path, file: new File([path], path) }));
+  refused({ given: { name: "chosen", parts: async () => two } }, "there is no index.html", 422);
+  await afterFile(says);
+  check(says() === w("addError") + w("addNoPage"), "wrong words for a project without a page to open: " + says());
   query(".add-dialog").close();
 }
 

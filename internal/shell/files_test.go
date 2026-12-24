@@ -185,7 +185,7 @@ func TestLinkIsNoFileOfTheApps(t *testing.T) {
 	}
 	ok("PUT", "/shell/apps/demo/lock", `{"locked":false}`, nil)
 	unpacked := t.TempDir()
-	if _, err := unpackApp([]byte(ok("GET", "/shell/apps/demo/package", "", nil)), unpacked); err != nil {
+	if _, _, err := unpackApp([]byte(ok("GET", "/shell/apps/demo/package", "", nil)), unpacked, ""); err != nil {
 		t.Errorf("its package: %v", err)
 	}
 	leftOut("its package", unpacked)

@@ -26,9 +26,10 @@ To remove ytre, drag it to the Trash on a Mac, uninstall it in the settings of W
 
 ## The home screen
 
-- **Add a web app** lists the apps the distribution offers. You can also paste an install link or drop a `.webapp` file.
-  Check the source and network access before installing. Choose **Keep both** to preserve an existing
-  app when the new one comes from another source. Replacing it clears its data, history and grants.
+- **Add a web app** lists the apps the distribution offers. You can also paste an install link, or choose or drop a
+  `.webapp` file, a ZIP, a folder or an HTML page. One that was no web app is named after its page, and what may stop it
+  from working is shown before you add it. Check the source and network access before installing. Choose **Keep both** to
+  preserve an existing app when the new one comes from another source. Replacing it clears its data, history and grants.
 - **Side by side** opens two to four apps. **Save together** keeps the layout as one tile.
   **Back** follows the current history. **All web apps** returns home. In an installed window on a small screen, and
   in a tab in full screen, both are behind the handle at the left edge.
