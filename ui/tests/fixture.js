@@ -198,6 +198,7 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
       return json({ ok: true });
     }
     case "/shell/public": return json({}, 404);
+    case "/llms.txt": return new Response("What it needs.");
     case "/shell/launch":
       check(headers.Authorization === "Bearer single", "wrong launch ticket");
       return json({ token: "fixture" });
@@ -927,6 +928,7 @@ async function catalogue() {
   openAdd(options);
   check(query("#add-file").accept.includes(".html") && query("#add-folder").webkitdirectory, "a page or a folder can't be chosen");
   check(query(".add-chat textarea").value.includes("https://example.com/llms.txt"), "the words for a chat don't lead to what a web app needs");
+  await until(() => query(".add-chat #build-text")?.disabled === false, "what a web app needs can't be copied from Add a web app");
   const data = new DataTransfer(), sent = requests.length;
   data.items.add(new File(["<title>Sim</title>"], "chosen.html"));
   query(".add-dialog").dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
@@ -960,8 +962,8 @@ async function wholeText() {
     copied = text;
   } } });
   try {
-    window.fetch = async () => new Response("What it needs.");
-    box.append(...textCopier("/llms.txt", prompt));
+    window.fetch = async (path) => new Response(path === "/llms.txt" ? "What it needs." : "Another.");
+    box.append(...textCopier(prompt));
     const copy = box.querySelector("#build-text");
     check(copy.disabled, "the text can be copied before it is there");
     await until(() => !copy.disabled, "the text can't be copied");
@@ -978,7 +980,7 @@ async function wholeText() {
     }
     box.replaceChildren();
     window.fetch = async () => new Response("", { status: 500 });
-    box.append(...textCopier("/llms.txt", prompt));
+    box.append(...textCopier(prompt));
     await until(() => !box.childElementCount, "a text that isn't there is offered");
   } finally {
     window.fetch = original;

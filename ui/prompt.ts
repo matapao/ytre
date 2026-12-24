@@ -4,8 +4,8 @@
 import { w } from "./words.js";
 import { h } from "./dom.js";
 
-/** The words and their button, with that text at an address the chat can read. */
-export function promptBox(reference: string): [HTMLTextAreaElement, HTMLElement] {
+/** The words and their buttons, with that text at an address the chat can read. */
+export function promptBox(reference: string): HTMLElement[] {
   const prompt = h("textarea", { id: "build-prompt", class: "prompt-text", rows: 5, spellcheck: "false", "aria-label": w("buildPrompt") });
   prompt.value = w("buildSay").replace("{reference}", reference);
   const copy = h("button", { class: "button", id: "build-copy", type: "button", "aria-live": "polite", text: w("buildCopy") });
@@ -19,15 +19,16 @@ export function promptBox(reference: string): [HTMLTextAreaElement, HTMLElement]
     }
   };
   prompt.oninput = () => { copy.textContent = w("buildCopy"); };
-  return [prompt, copy];
+  const [whole, line] = textCopier(prompt);
+  return [prompt, h("div", { class: "prompt-copies" }, copy, whole), line];
 }
 
-/** Copies the text itself, for a chat that can't open its address. It is fetched as the sheet opens: Safari copies only
- * right after a press. Without it the button and its line go, and the link is left. */
-export function textCopier(reference: string, prompt: HTMLTextAreaElement): [HTMLElement, HTMLElement] {
+/** Copies the text itself, for a chat that can't open its address. It is fetched from this shell as
+ * the words are shown: Safari copies only right after a press. Without it the button and its line go. */
+export function textCopier(prompt: HTMLTextAreaElement): [HTMLElement, HTMLElement] {
   let text = "";
   const copy = h("button", { class: "button", id: "build-text", type: "button", "aria-live": "polite", disabled: true, text: w("buildText") });
-  const line = h("p", { class: "sheet-other", text: w("buildNoAddress") });
+  const line = h("p", { class: "muted small", text: w("buildNoAddress") });
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -38,7 +39,7 @@ export function textCopier(reference: string, prompt: HTMLTextAreaElement): [HTM
       copy.textContent = w("buildSelected");
     }
   };
-  fetch(reference).then(async (r) => {
+  fetch("/llms.txt").then(async (r) => {
     if (!r.ok) throw new Error(String(r.status));
     text = await r.text();
     copy.disabled = false;

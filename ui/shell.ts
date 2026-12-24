@@ -34,7 +34,7 @@ import { openChoices, showApprovals } from "./choices.js";
 import { sourceLines, sourcePicker, type SourcePicker } from "./sources.js";
 import { openAdd, sharePackage, type AddStart } from "./catalogue.js";
 import { dropped } from "./pack.js";
-import { promptBox, referenceLink, textCopier } from "./prompt.js";
+import { promptBox, referenceLink } from "./prompt.js";
 import { showConnectors } from "./connectors.js";
 import { setupOverview } from "./overview.js";
 import { firstSetup, hostSetup, setupNetwork } from "./network.js";
@@ -1460,10 +1460,8 @@ function openAddSheet(here: string, lead = w("addLead")): void {
 /** How to get a web app out of a project in one's own AI chat. */
 function openBuildSheet(): void {
   const reference = location.origin + "/llms.txt";
-  const [prompt, copy] = promptBox(reference);
-  const [whole, line] = textCopier(reference, prompt);
   openSheet(w("buildTitle"), w("buildLead"),
-    prompt, h("div", { class: "sheet-copies" }, copy, whole), line,
+    ...promptBox(reference),
     h("ol", { class: "sheet-steps" }, (["build1", "build2", "build3"] as const).map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))),
     referenceLink(reference));
 }

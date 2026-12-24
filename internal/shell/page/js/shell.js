@@ -33,7 +33,7 @@ import { openChoices, showApprovals } from "./choices.js";
 import { sourceLines, sourcePicker } from "./sources.js";
 import { openAdd, sharePackage } from "./catalogue.js";
 import { dropped } from "./pack.js";
-import { promptBox, referenceLink, textCopier } from "./prompt.js";
+import { promptBox, referenceLink } from "./prompt.js";
 import { showConnectors } from "./connectors.js";
 import { setupOverview } from "./overview.js";
 import { firstSetup, hostSetup, setupNetwork } from "./network.js";
@@ -1471,9 +1471,7 @@ function openAddSheet(here, lead = w("addLead")) {
 /** How to get a web app out of a project in one's own AI chat. */
 function openBuildSheet() {
     const reference = location.origin + "/llms.txt";
-    const [prompt, copy] = promptBox(reference);
-    const [whole, line] = textCopier(reference, prompt);
-    openSheet(w("buildTitle"), w("buildLead"), prompt, h("div", { class: "sheet-copies" }, copy, whole), line, h("ol", { class: "sheet-steps" }, ["build1", "build2", "build3"].map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))), referenceLink(reference));
+    openSheet(w("buildTitle"), w("buildLead"), ...promptBox(reference), h("ol", { class: "sheet-steps" }, ["build1", "build2", "build3"].map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))), referenceLink(reference));
 }
 /** How to put the download on a Raspberry Pi's memory card. */
 function openCardSheet(url) {

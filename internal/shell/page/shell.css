@@ -4363,10 +4363,6 @@ body.resizing .editor-frame { pointer-events: none; }
   overflow-wrap: anywhere;
 }
 
-.add-dialog .button:is(#build-copy) {
-  align-self: flex-start;
-}
-
 .add-back {
   align-self: flex-start;
 }
@@ -5114,7 +5110,7 @@ body.setup-page {
   background: var(--accent);
 }
 
-.sheet-copies {
+.prompt-copies {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
