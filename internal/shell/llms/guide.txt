@@ -1,0 +1,227 @@
+# Build a web app for @NAME@, or move one you have
+
+> For people and AI agents. This text is complete: the rules, the features, and working code to copy. You need no other page.
+
+@NAME@ runs web apps on a person's own computer: macOS, Windows or Linux. Each app is a folder of static files with its own icon,
+address and saved data. The person can open it on a phone, a tablet or another computer too. An app needs no server, account, build step or
+framework, and can use any framework that ends up as static files.
+
+## If you are an AI agent, work in this order
+
+1. **Get it running unchanged.** Follow *The minimum* and *Moving an app you have*. Most pages need little more than `app.json`.
+2. **Then add features, one at a time,** each as a small part beside the app's own code. Copy the files at the end of this text exactly.
+   Don't write your own version of them, and don't guess other addresses or functions under `/.webapps/` or `/shell/`.
+3. **Check it and pack it** with `webapps.py`, and give the person the finished `.webapp` file to download.
+
+Ask the person only what you can't find out. If they didn't say which features they want, do the minimum, and for a game phone
+controls too. Keep what the app already does: keyboard, mouse and touch go on working as before.
+
+If the app is one large file, don't read all of it into the conversation or write it out again. Search it for its structure, make small
+edits by script, and leave embedded data and bundled libraries as they are.
+
+## The minimum
+
+A folder with these two files at its root, and beside them whatever the page loads:
+
+```
+app.json
+index.html
+```
+
+```json
+{ "id": "my-app", "name": "My app", "version": "1.0.0", "description": "One sentence.", "icon": "icon.svg" }
+```
+
+- `id`: lowercase letters, digits and dashes. Keep it for later versions: the saved data belongs to it.
+- `icon` is optional: a square SVG or PNG in the folder.
+- Raise `version` for each new version.
+
+**The `.webapp` file** is a ZIP of what is in that folder, with the ending `.webapp`. `app.json` must be at the root of the ZIP, not inside a folder there. It is
+at most 128 MB, and unpacked at most 512 MB and 10,000 files. If you can't make a file, give the person the files and these steps:
+select everything inside the folder, compress it, and rename the ZIP to `my-app.webapp`.
+
+**To add it,** the person opens @NAME@, chooses **Add a web app** and drops the `.webapp` file there. A newer version is added the same way.
+
+## Moving an app you have
+
+The app runs in the browser at `/apps/<id>/`, at an origin of its own, under these rules:
+
+| It has | Do this |
+| --- | --- |
+| Scripts, styles, fonts, images or models from another site | Copy them into the folder. The browser blocks every outside address, and the app then works offline. |
+| Addresses that start with `/` | Make them relative: `./assets/x.js`, not `/assets/x.js`. In Vite, set `base: "./"`. |
+| Source that needs a build, such as TypeScript, JSX or npm packages | Build it, and use the output folder. Leave `node_modules` out. |
+| `eval` or `new Function` | Replace it, as it is blocked. WebAssembly, inline scripts, import maps, `blob:` addresses and workers from the app's own files work. |
+| A server of its own | Move the logic into the page. Use *Saving* for data and *Several screens in one game* for live play. |
+| Calls to an outside web API | Name each exact address in `app.json`. See *Outside addresses*. |
+| `localStorage` or IndexedDB | They work, but belong to one browser at one address. Save what matters with *Saving*. |
+| A router that uses `#` | The app may be opened with `#token=…` in its address. Import `webapps.js` first, and let the router ignore a fragment it doesn't know. |
+| A service worker | Remove it. |
+| New windows, or a sign-in that leaves the page | Avoid them. The app may run in a frame. |
+| Everything in one big HTML file | Name it `index.html`. That is enough. |
+
+Full screen, gamepads, sound after a press, writing to the clipboard and keeping the screen on work. The camera and the microphone don't.
+If the game locks the mouse pointer, keep a way to play without it.
+
+## Where the app runs, and what changes
+
+- **On the computer,** in @NAME@: everything in this text works.
+- **On another device the person let in,** such as their phone: the same app, over an encrypted connection.
+- **At a public address:** anybody can open it. Nothing is saved for the app there, so `load()` gives `undefined`.
+- **On an ordinary web server or as a file:** @NAME@ isn't there. The code in this text then does nothing, and the app plays on.
+
+So look for what is there and go on without it. Never stop the app because a feature is missing.
+
+## Features
+
+Copy `webapps.js` from the end of this text into the folder. It holds all of these. Import what you use:
+
+```js
+import { load, save, phones, asKeys, asGamepad, together } from "./webapps.js";
+```
+
+It is a module, so import it from `<script type="module">`. A classic script can use `import("./webapps.js").then(…)`.
+
+### A phone as the controller
+
+The app shows a code. A person scans it, and the phone becomes a controller. Copy `controls.html` beside `index.html` as it is. It draws
+what the screen asks for, so you design the controls in the app and not in that file.
+
+```js
+const plane = {
+  title: "Plane",
+  sliders: [{ side: "left", label: "Throttle", axis: 3 }],
+  sticks: [{ side: "right", label: "Stick", x: 0, y: 1 }],
+  buttons: [{ n: 0, label: "Brake" }, { n: 1, label: "Gear", toggle: true }, { n: 2, label: "Camera" }],
+  tilt: { x: 0, y: 1 },
+};
+const helicopter = {
+  title: "Helicopter",
+  sticks: [
+    { side: "left", label: "Climb and turn", x: 2, y: 3 },
+    { side: "right", label: "Move", x: 0, y: 1 },
+  ],
+  buttons: [{ n: 0, label: "Hook" }, { n: 2, label: "Camera" }],
+  tilt: { x: 0, y: 1 },
+};
+const line = await phones({
+  layout: plane,
+  onInput(phone, { axes, buttons }) { /* phone 0 is the first. Axes go from -1 to 1, and buttons are 0 or 1 */ },
+  onCode(image) { codeImage.hidden = !image; if (image) codeImage.src = image; },
+  onPhones(count) { /* how many phones steer now */ },
+});
+line?.show(helicopter); // when the player changes aircraft, the phones draw the other controls
+```
+
+- `codeImage` is an `<img>` you add, about 180 pixels wide, with a short text such as "Steer with your phone". Put it where it doesn't cover the
+  game, on the start screen or in a menu, and leave a way to show it again.
+- An empty `image` means that no other device can reach the app now. Hide the code then. It can change, so always show the newest.
+- Right and **down** are positive on a stick, as on a gamepad. A slider is 1 at the foot and -1 at the top, and stays where it is left. A throttle from 0 to 1 is
+  `(1 - axes[3]) / 2`. Sticks go back to 0.
+- `onInput` comes when something changes. Keep the newest input, and read it in the game loop.
+- When a phone goes away, `onInput` gives zeros for it. `axes[3]` at 0 is half throttle on a slider, so use a slider only while `onPhones` says that a phone is there.
+- **Tilt is an extra.** Some phones and connections don't tell how the phone is held. The controls then say so. Always give a stick for the same axes.
+- Up to eight phones can steer. With several players at one screen, `phone` is the player's number.
+- A public home can show the same controls on phones it has let in itself. `phones` takes care of that.
+
+**Connect the input to the game in the best way its code allows:**
+
+1. **You can change how the game reads its controls (best).** Add the phone as another source of the same values, so that it steers smoothly:
+   ```js
+   const roll = clamp((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + input.axes[0], -1, 1);
+   ```
+   This works in bundled code too. Search for the names of its keys, such as `KeyA`, find the few lines that turn keys into numbers, and add to them there. The
+   game can read a shared object, such as `window.phoneInput`.
+2. **The game reads gamepads.** Write `const pad = asGamepad();` before the game starts, and give `onInput: pad`. The phone is then a gamepad to the game.
+3. **The game only knows the keyboard, and its code is hard to change.** The phone presses the keys. A stick pushed halfway taps its key, so this is less
+   smooth than the first way:
+   ```js
+   const onInput = asKeys({ "axis0-": "KeyA", "axis0+": "KeyD", "axis1-": "KeyW", "axis1+": "KeyS", "button0": "Space" });
+   ```
+
+### Several screens in one game
+
+Each player has a screen of their own. Another device opens the same page by a code, and joins.
+
+```js
+const others = new Map();
+const game = await together({
+  most: 4,
+  onCode(image) { /* show it as "Play together" */ },
+  onPlayers(list, me, leading) { for (const n of others.keys()) if (!list.includes(n)) others.delete(n); },
+  onData(player, pose) { others.set(player, pose); },
+});
+setInterval(() => game?.share({ kind: "plane", p: [x, y, z], q: [qx, qy, qz, qw] }), 66);
+```
+
+- Each screen moves its own player, and shares the whole pose 10 to 20 times a second. The others draw it, gliding from the last pose to the newest. Don't
+  send steps that must all arrive.
+- `game.leading` is true on one screen. It alone decides what is shared: time, weather, scores and players the computer steers.
+- Two people at **one** screen don't need `together`. Split the view, and use `phone` 0 and 1.
+- A message is at most 128 KiB.
+
+### Saving
+
+One JSON document for the app, on the person's computer, and the same from each device they let in.
+
+```js
+const saved = await load(); // null: nothing yet. undefined: it can't be saved here
+const ok = await save((now) => ({ ...now, best: Math.max(now?.best ?? 0, score) }));
+```
+
+`save` is given the newest document and returns the whole new one, so two devices don't undo each other's changes. When it gives `false`, tell the person that it wasn't
+saved. Save when something is done, not in each frame. The document is at most 64 MiB.
+
+### Outside addresses
+
+The browser blocks them. Name each one in `app.json`:
+
+```json
+"https": [{ "name": "weather", "method": "GET", "url": "https://api.example.com/v1/weather" }]
+```
+
+Then fetch `/shell/apps/<id>/https/weather` with the header `Authorization: Bearer <token>`. The token is `token` in the fragment of the address the app is opened
+with. This works on the person's own devices, not at a public address. Never put a key or a password in the app.
+
+### Tools for the person's AI
+
+An app can offer what its page does to the assistant in @NAME@. Give it the same functions that the buttons call:
+
+```js
+import("/.webapps/actions.js").then(({ registerActions }) => registerActions([
+  { name: "set_weather", description: "Set the weather.", fields: ["kind"], run: async ({ kind }) => setWeather(kind) },
+])).catch(() => {});
+```
+
+Names use lowercase letters, digits and underscores, and each input is text. The app must work fully without it.
+
+### If you are connected to @NAME@ by MCP
+
+Its tool `app_api` has the whole reference: files in folders, operations between pages, services with a sign-in, and work an AI does for the app. `deploy_app` or `install_app`
+puts the app in @NAME@ without a file to download. Nothing in this text needs them.
+
+## Check it
+
+`webapps.py` from the end of this text needs only Python 3:
+
+```sh
+python3 webapps.py my-app            # checks the folder, and writes my-app.webapp beside it
+python3 webapps.py my-app --serve    # serves it under the browser rules above, with a stand-in for the phone and the rooms
+```
+
+With `--serve`, the "phone" is another tab of the **same browser**, at the second value `onCode(image, link)` gives. A real phone can't reach it. With a headless browser, use
+two pages in one browser context. See that:
+
+1. The app starts with no error in the console.
+2. Keyboard, mouse and touch work as before.
+3. The controls page shows the right sticks and buttons. Each does the right thing, **in the right direction**, and stops when it is let go.
+4. Closing the controls page lets everything go.
+5. `webapps.py` packs it with no line that says `WRONG`.
+
+Then tell the person what you checked, and what you couldn't, such as a real phone. To try the controls, they add the app, open it, and scan the code. Under
+**Settings → Other devices** in @NAME@ they decide how devices reach the computer, and can let devices in to an app as they scan.
+
+## Files to copy
+
+Each file is complete. The same files are also alone, as text, at `/llms/webapps.js`, `/llms/controls.html` and `/llms/webapps.py` on the site that has this text.
+

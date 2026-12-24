@@ -21,9 +21,12 @@
     <meta name="theme-color" content="#f3f2f7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b0c10" media="(prefers-color-scheme: dark)" />
     <link rel="stylesheet" href="/shell/shell.css" />
+    <!-- How to build a web app, or move one here, for a person or a system that only reads the page. -->
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Build a web app for @NAME@, or move one you have" />
     <script type="module" src="/shell/js/shell.js"></script>
   </head>
   <body>
+    <noscript><p>To build a web app for @NAME@, or move one you have, read <a href="/llms.txt">/llms.txt</a>.</p></noscript>
     <div class="shell" id="shell">
       <!-- The icons: the page's home. Each is a link, so a click opens the app here, Cmd or Ctrl and click opens it in
            a new tab, and the browser's own menu has the rest. -->

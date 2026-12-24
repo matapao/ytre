@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Controls</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #10151f; color: #fff; font: 600 15px system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #pad { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; padding: 12px; box-sizing: border-box; }
+  .side { display: flex; gap: 12px; align-items: end; min-width: 0; } .side.right { justify-content: end; }
+  .stick { position: relative; width: min(44vh, 34vw); aspect-ratio: 1; border-radius: 50%; background: #1d2636; border: 2px solid #3b4a66; }
+  .stick i { position: absolute; left: 50%; top: 50%; width: 38%; aspect-ratio: 1; margin: -19% 0 0 -19%; border-radius: 50%; background: #6ea8ff; }
+  .slider { position: relative; width: 64px; height: 68vh; border-radius: 14px; background: #1d2636; border: 2px solid #3b4a66; }
+  .slider i { position: absolute; left: 4px; right: 4px; bottom: 0; height: 40px; border-radius: 10px; background: #ffb454; }
+  .stick b, .slider b { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); text-align: center; font-size: 12px; white-space: nowrap; }
+  #middle { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; max-width: 34vw; }
+  #buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  button { min-width: 64px; min-height: 52px; padding: 0 14px; border-radius: 14px; border: 2px solid #3b4a66; background: #26324a; color: #fff; font: inherit; }
+  button.on { background: #6ea8ff; color: #08101f; }
+  #say { font-size: 13px; opacity: .8; text-align: center; }
+</style>
+<div id="pad"><div class="side" id="left"></div><div id="middle"><strong id="title"></strong><span id="say">Connecting…</span><div id="buttons"></div><button id="tilt" hidden>Tilt</button></div><div class="side right" id="right"></div></div>
+<script type="module">
+// A phone's controls, drawn as the screen asks (phones({layout}) in webapps.js):
+// {title, sticks: [{side: "left", label, x: axis, y: axis}], sliders: [{side, label, axis}], buttons: [{n, label, toggle?}], tilt?: {x: axis, y: axis}}
+// Axes are -1 to 1: right and down are positive, as on a gamepad. A slider goes from 1 at the foot to -1 at the top, and stays.
+import { steering } from "./webapps.js";
+const $ = (id) => document.getElementById(id);
+const input = { axes: [0, 0, 0, 0], buttons: [] };
+let line, last = "", sent = 0, timer = 0, drawn = "";
+// Everything it holds, whole, when that changes: 30 times a second at most.
+function send() {
+  clearTimeout(timer);
+  const text = JSON.stringify(input), wait = sent + 33 - performance.now();
+  if (text === last || !line) return;
+  if (wait > 0) { timer = setTimeout(send, wait); return; }
+  last = text; sent = performance.now(); line.send(input);
+}
+const axis = (n, v) => { if (n !== undefined) input.axes[n] = Math.round(Math.max(-1, Math.min(1, v)) * 100) / 100; };
+/** follow(x, y) with where the finger is, 0 to 1 in the element, and end() as it lifts. */
+function finger(el, follow, end) {
+  let id;
+  const at = (e) => { const r = el.getBoundingClientRect(); follow((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); send(); };
+  el.onpointerdown = (e) => { e.preventDefault(); if (id !== undefined) return; id = e.pointerId; el.setPointerCapture(id); awake(); at(e); };
+  el.onpointermove = (e) => { if (e.pointerId === id) at(e); };
+  el.onpointerup = el.onpointercancel = (e) => { if (e.pointerId === id) { id = undefined; end(); send(); } };
+}
+const make = (into, kind, label) => { const el = document.createElement(kind === "button" ? "button" : "div"); if (kind !== "button") { el.className = kind; el.append(document.createElement("i")); const b = document.createElement("b"); b.textContent = label ?? ""; el.append(b); } else el.textContent = label; into.append(el); return el; };
+function draw(layout) {
+  if (JSON.stringify(layout) === drawn) return;
+  drawn = JSON.stringify(layout);
+  input.axes = [0, 0, 0, 0]; input.buttons = [];
+  for (const id of ["left", "right", "buttons"]) $(id).replaceChildren();
+  $("title").textContent = layout.title ?? "";
+  for (const s of layout.sliders ?? []) {
+    const el = make($(s.side ?? "left"), "slider", s.label), knob = el.firstChild;
+    const set = (v) => { axis(s.axis, 1 - 2 * v); knob.style.bottom = `calc(${v} * (100% - 40px))`; };
+    set(0);
+    finger(el, (_, y) => set(Math.max(0, Math.min(1, 1 - y))), () => {});
+  }
+  for (const s of layout.sticks ?? []) {
+    const el = make($(s.side ?? "right"), "stick", s.label), knob = el.firstChild;
+    const set = (x, y) => { const far = Math.max(1, Math.hypot(x, y)); x /= far; y /= far; axis(s.x, x); axis(s.y, y); knob.style.transform = `translate(${x * 90}%, ${y * 90}%)`; };
+    finger(el, (x, y) => set(x * 2.4 - 1.2, y * 2.4 - 1.2), () => set(0, 0));
+  }
+  for (const b of layout.buttons ?? []) {
+    const el = make($("buttons"), "button", b.label);
+    const set = (v) => { input.buttons[b.n] = v; for (let i = 0; i < b.n; i++) input.buttons[i] ??= 0; el.classList.toggle("on", !!v); };
+    set(0);
+    let down = false;
+    finger(el, () => { if (!down) set(b.toggle && input.buttons[b.n] ? 0 : 1); down = true; }, () => { down = false; if (!b.toggle) set(0); });
+  }
+  untilt();
+  $("tilt").hidden = !layout.tilt || !window.DeviceOrientationEvent;
+  $("tilt").onclick = () => (tilting ? untilt() : tilt(layout.tilt));
+  send();
+}
+// Tilt: how it is held as it is turned on is the middle. Asked for from a press, as an iPhone wants.
+let tilting = null;
+function untilt() {
+  if (!tilting) return;
+  removeEventListener("deviceorientation", tilting.hear);
+  axis(tilting.axes.x, 0); axis(tilting.axes.y, 0); tilting = null; $("tilt").classList.remove("on"); send();
+}
+async function tilt(axes) {
+  const no = () => { untilt(); $("tilt").hidden = true; $("say").textContent = "This phone doesn't share how it is held here. Use the stick."; };
+  try { if (DeviceOrientationEvent.requestPermission && (await DeviceOrientationEvent.requestPermission()) !== "granted") return no(); } catch { return no(); }
+  let middle;
+  const hear = ({ beta, gamma }) => {
+    if (beta === null) return;
+    const turned = screen.orientation?.angle ?? window.orientation ?? 0;
+    // Held sideways: beta is the roll and gamma the pitch, which way depends on which side is up.
+    let x = gamma, y = beta;
+    if (turned === 90) [x, y] = [beta, -gamma]; else if (turned === 270 || turned === -90) [x, y] = [-beta, gamma];
+    middle ??= [x, y];
+    const off = (v) => ((v + 540) % 360) - 180; // the short way round
+    axis(axes.x, off(x - middle[0]) / 30); axis(axes.y, off(y - middle[1]) / 25); send();
+  };
+  tilting = { hear, axes }; $("tilt").classList.add("on");
+  addEventListener("deviceorientation", hear);
+  setTimeout(() => { if (tilting?.hear === hear && !middle) no(); }, 1500);
+}
+let lock;
+async function awake() { if (!lock) { lock = true; try { const l = await navigator.wakeLock.request("screen"); l.addEventListener("release", () => (lock = undefined)); } catch { /* it isn't given everywhere */ } } }
+const SAY = { on: "", waiting: "Waiting for the screen…", ended: "This game has ended. Scan the code on the screen again." };
+document.addEventListener("visibilitychange", () => { if (document.hidden) { untilt(); } else { last = ""; send(); } });
+addEventListener("contextmenu", (e) => e.preventDefault());
+try {
+  line = await steering({ onLayout: draw, onState(s) { $("say").textContent = SAY[s]; if (s === "on") { last = ""; send(); } } });
+  if (line) send(); else $("say").textContent = "Scan the code on the screen.";
+} catch { $("say").textContent = "The screen can't be reached. Scan its code again."; }
+</script>
+</html>

@@ -889,6 +889,8 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	page, _ := fs.Sub(pageFiles, "page")
 	files := http.FileServer(http.FS(page))
 	mux.Handle("GET /{$}", servePage("/", files))
+	mux.HandleFunc("GET /llms.txt", serveLLMs)
+	mux.HandleFunc("GET /llms/{file}", serveLLMs)
 	// The shell's page shares /shell/ with its API, which an app's origin is
 	// served: the page itself is the shell's origin's alone.
 	shellPage := servePage("/shell/", files)

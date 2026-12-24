@@ -1446,9 +1446,9 @@ function aboveIt(button, over) {
         window.addEventListener("resize", place);
     });
 }
-/** At the foot of a public home: the distribution's privacy policy and terms, if it has them, and ytre's license (license.html). */
+/** At the foot of a public home: how to build a web app, the distribution's privacy policy and terms, if it has them, and ytre's license (license.html). */
 function renderFoot() {
-    $("home-foot").append(h("p", { class: "foot-links" }, ...textLinks("foot-line"), h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine"))));
+    $("home-foot").append(h("p", { class: "foot-links" }, h("button", { class: "foot-line", id: "build-line", type: "button", text: w("buildLine"), onclick: openBuildSheet }), ...textLinks("foot-line"), h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine"))));
 }
 /** Links to the distribution's privacy policy and terms, those it has. */
 function textLinks(look, tab) {
@@ -1463,6 +1463,25 @@ function marked(words) {
 function openAddSheet(here, lead = w("addLead")) {
     const steps = here === "ios" ? ["addIos1", "addIos2", "addIos3"] : ["addAndroid1", "addAndroid2", "addAndroid3"];
     openSheet(w("addHome"), lead, h("ol", { class: "sheet-steps" }, steps.map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))), h("p", { class: "sheet-other", text: w("addOther") }));
+}
+/** What to say in one's own chat to get a web app out of what it has: words to change and copy, and the guide they lead to. */
+function openBuildSheet() {
+    const guide = location.origin + "/llms.txt";
+    const prompt = h("textarea", { id: "build-prompt", class: "sheet-prompt", rows: 7, spellcheck: false, "aria-label": w("buildPrompt") });
+    prompt.value = w("buildSay").replace("{guide}", guide);
+    const copy = h("button", { class: "button", id: "build-copy", type: "button", "aria-live": "polite", text: w("buildCopy") });
+    copy.onclick = async () => {
+        try {
+            await navigator.clipboard.writeText(prompt.value);
+            copy.textContent = w("aiCopied");
+        }
+        catch {
+            prompt.select();
+            copy.textContent = w("buildSelected");
+        }
+    };
+    prompt.oninput = () => { copy.textContent = w("buildCopy"); };
+    openSheet(w("buildTitle"), w("buildLead"), prompt, copy, h("ol", { class: "sheet-steps" }, ["build1", "build2", "build3"].map((k) => h("li", {}, h("span", {}, ...marked(w(k)))))), h("p", { class: "sheet-other" }, w("buildGuide") + " ", h("a", { id: "build-guide", href: guide, target: "_blank", rel: "noopener", text: "llms.txt" })));
 }
 /** How to put the download on a Raspberry Pi's memory card. */
 function openCardSheet(url) {

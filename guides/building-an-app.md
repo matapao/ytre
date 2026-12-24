@@ -1,5 +1,8 @@
 # Building an app
 
+A computer and a public home serve [one text](../internal/shell/llms/guide.txt) at `/llms.txt`, for whoever builds an app
+or moves one here without this repository. It has code to copy for a phone that steers the app, several screens and saving.
+
 An app is a folder with `index.html`, its local assets and an `app.json` manifest. Links in it, and names that start
 with a dot or hold `\` or `:`, are left out. A package made elsewhere with `\` or `:` in a name is refused.
 

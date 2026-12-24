@@ -19,6 +19,7 @@ The shell listens on the computer. Its own page has the person's token. Each app
 | Views, and layouts saved as tiles | [webviews.go](webviews.go), [views.go](views.go) |
 | Live rooms, operations and public pages | [rooms.go](rooms.go), [operations.go](operations.go), [public.go](public.go) |
 | What a browser is served: the interface, the setup page, the page of kept apps, and the licenses | [page](page): its `js` is compiled from [ui](../../ui/README.md), its `notices.txt` lists the dependencies' licenses, and the rest is edited by hand. [page.go](page.go) puts the distribution's name and addresses where a page has `@NAME@` and the like |
+| The guide at `/llms.txt` to building a web app or moving one here, in one text for a person or a system that reads nothing else | [llms.go](llms.go) puts it together from [llms](llms): the guide itself and the files an app copies from it, each also alone at `/llms/<file>`. A public home serves it too |
 
 **Promises**
 
