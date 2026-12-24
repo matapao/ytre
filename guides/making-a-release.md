@@ -60,7 +60,7 @@ fields. If one of them is wrong, the home offers none.
 
 | Field | |
 | --- | --- |
-| `system`, `arch` | as in the table above. A link to a store needs no `arch` |
+| `system`, `arch` | as in the table above. A link to a store has no `arch`, and is shown first in its system’s menu, as recommended |
 | `url` | an HTTPS address: the home’s with the file’s name, or one elsewhere, such as a store’s. Without it, the system is shown as coming soon |
 | `version` | the version people see |
 | `signing` | `notarized` for a Mac download that Apple has accepted, `unsigned`, or nothing |

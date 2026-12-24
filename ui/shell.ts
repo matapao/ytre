@@ -1322,16 +1322,17 @@ function showTour(): void {
   go({ kind: "home" });
 }
 
-/** One of ytre's own installers a public home offers: for a system, and the processors it runs on; without an
+/** One of ytre's own installers a public home offers: for a system, and the processors it runs on, or a store's page; without an
  *  address, the system is coming soon. */
 interface Installer {
   system: string;
   arch?: string;
   url?: string; // none: coming soon
   version?: string;
+  signing?: string;
 }
 
-const SYSTEMS: Record<string, string> = { macos: "macOS", linux: "Linux", windows: "Windows", raspberrypi: "Raspberry Pi" };
+const SYSTEMS: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux", raspberrypi: "Raspberry Pi" };
 
 /** The system this browser runs on, as the installers name it, or ios or android on a phone or tablet. */
 function systemHere(): string {
@@ -1378,18 +1379,22 @@ function renderDock(installers: readonly Installer[]): void {
         continue;
       }
       const label = [icon(icons.download), h("span", { text: name })];
-      const version = of[0]?.version;
+      const version = of.every((i) => i.version === of[0]?.version) ? of[0]?.version : "";
       const title = w("getFor").replace("{os}", name) + (version ? " · " + version : "");
       if (sys === "raspberrypi") {
         dock.append(h("button", { class: cls, type: "button", title, onclick: () => openCardSheet(of[0]?.url ?? "") }, ...label));
         continue;
       }
       if (of.length === 1) {
-        dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label));
+        dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label, version ? h("small", { text: version }) : null));
         continue;
       }
       const builds = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" },
-        of.map((i) => h("a", { href: i.url, download: "", text: i.arch === "arm64" ? w("archArm") : w("archX64") })));
+        ...of.filter((i) => !i.arch).map((i) => h("a", { class: "store", href: i.url },
+          h("span", {}, w("fromStore"), h("em", { text: w("recommended") })), h("small", { text: i.version ?? "" }))),
+        of.some((i) => !i.arch) && of.some((i) => i.signing === "unsigned") ? h("p", {}, ...marked(w("unsigned"))) : null,
+        ...of.filter((i) => i.arch).map((i) => h("a", { href: i.url, download: "" },
+          h("span", { text: w(i.arch === "arm64" ? "archArm" : "archX64") }), h("small", { text: i.version ?? "" }))));
       const button = h("button", { class: cls, type: "button", title, popovertarget: builds.id }, ...label);
       aboveIt(button, builds);
       dock.append(button);

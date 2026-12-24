@@ -4866,6 +4866,42 @@ body.resizing .editor-frame { pointer-events: none; }
   background: var(--glass);
 }
 
+.dock-menu a:has(small) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dock-menu:has(.store) {
+  --menu-width: min(290px, 100vw - 24px);
+}
+
+.dock-menu .store {
+  font-weight: 600;
+  background: rgb(var(--wall-ink-rgb) / 8%);
+}
+
+.dock-menu em {
+  display: block;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.dock-menu p {
+  margin: 6px 0 2px;
+  padding: 8px 14px 4px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+:is(.dock-item, .dock-menu) small {
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
 .dock-note {
   --menu-width: 130px;
   padding: 8px 12px;
