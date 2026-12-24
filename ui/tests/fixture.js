@@ -2079,6 +2079,12 @@ async function focusedWork() {
   }
   await open("app=a", "a");
   await changed(() => launcher("a"), "single app actions unavailable");
+  // At an address of its own too: a phone steers by how it is held.
+  const { featurePolicy } = frame("a");
+  for (const use of ["accelerometer", "gyroscope", "gamepad", "fullscreen", "autoplay", "screen-wake-lock"]) {
+    check(featurePolicy.allowsFeature(use), "an app's page can't use " + use);
+  }
+  check(!featurePolicy.allowsFeature("camera") && !featurePolicy.allowsFeature("microphone"), "an app's page was given a camera or microphone");
   // With a call waiting, the handle says so and opens on it.
   cards = [{ id: "held-a", box: "outbox", status: "pending", created: "2026-01-01", node: "fixture", app: "a",
     request: { effect: "write", action: "Send", digest: "a", payload: {} }, flags: [] }];

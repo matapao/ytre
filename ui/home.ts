@@ -22,9 +22,9 @@ export interface App extends AppIdentity {
   status?: AppStatus;
 }
 
-/** What an app's frame may do: fill the screen, take a gamepad, play sound, copy to the clipboard and share, as it can in
- *  a tab of its own. */
-const APP_ALLOW = "fullscreen; gamepad; autoplay; screen-wake-lock; clipboard-write; web-share";
+/** What an app's frame may do: fill the screen, take a gamepad, read how the device is held and moved, play sound, keep
+ *  the screen on, copy to the clipboard and share, as it can in a tab of its own. */
+const APP_ALLOW = "fullscreen; gamepad; accelerometer; gyroscope; autoplay; screen-wake-lock; clipboard-write; web-share";
 
 /** The frame an app's page shows in, wherever that is. */
 export const appFrame = (title: string, attrs: { class?: string; src?: string; hidden?: boolean; dataset?: Record<string, string> } = {}): HTMLIFrameElement =>
