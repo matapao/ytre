@@ -16,15 +16,29 @@ const (
 	maxPending = 512
 	maxActive  = 128
 	maxBytes   = 128 << 20
+	soon       = 10 * time.Second
 	lifetime   = 45 * time.Second
 	overhead   = 1 + sha256.Size + pointSize + sigSize + tagSize
 	overhead2  = overhead + mlkem.CiphertextSize768
 )
 
+// A challenge's age counts by two clocks: made's stands still while the
+// computer sleeps, and wall's can be set.
 type pending struct {
 	*exchange
-	until time.Time
-	timer *time.Timer
+	made, wall time.Time
+	timer      *time.Timer
+}
+
+// arrival is the time a request of n bytes has: what a person does is small,
+// and held back on the way it must not be done at a later moment, while a
+// large one needs the time to be sent. Its size is sealed, so nothing on the
+// way can choose the longer time for it.
+func arrival(n int64) time.Duration {
+	if n <= overhead2+recordSize {
+		return soon
+	}
+	return lifetime
 }
 
 // Server holds single-use, short-lived challenges. Its zero value is ready
@@ -45,7 +59,8 @@ func (s *Server) remember(id digest, x *exchange) bool {
 	if len(s.waiting) >= maxPending || s.waiting[id] != nil {
 		return false
 	}
-	p := &pending{exchange: x, until: time.Now().Add(lifetime)}
+	now := time.Now()
+	p := &pending{exchange: x, made: now, wall: now.Round(0)}
 	p.timer = time.AfterFunc(lifetime, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -58,8 +73,9 @@ func (s *Server) remember(id digest, x *exchange) bool {
 }
 
 // Consume before authentication. No two requests can use the same reply
-// nonce, even if an observer races two copies of a valid request.
-func (s *Server) take(id, bound digest) *exchange {
+// nonce, even if an observer races two copies of a valid request. One that
+// is here later than within its challenge gets nothing.
+func (s *Server) take(id, bound digest, within time.Duration) *exchange {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.waiting[id]
@@ -68,7 +84,7 @@ func (s *Server) take(id, bound digest) *exchange {
 	}
 	delete(s.waiting, id)
 	p.timer.Stop()
-	if !time.Now().Before(p.until) {
+	if now := time.Now(); now.Sub(p.made) >= within || now.Round(0).Sub(p.wall) >= within {
 		return nil
 	}
 	return p.exchange
@@ -108,7 +124,7 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, key *ecdsa.Privat
 		s.mu.Unlock()
 	}()
 	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(lifetime))
+	_ = rc.SetReadDeadline(time.Now().Add(arrival(n)))
 	body := make([]byte, n)
 	_, err := io.ReadFull(r.Body, body)
 	_ = rc.SetReadDeadline(time.Time{})
@@ -134,7 +150,7 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, key *ecdsa.Privat
 		// The only clear response is fresh public keys and a signature.
 		// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 		if _, err := w.Write(answer); err != nil { //nolint:gosec // G705: fixed binary handshake, nosniff, no reflected input
-			s.take(id, bound)
+			s.take(id, bound, 0)
 		}
 		return
 	}
@@ -144,7 +160,7 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, key *ecdsa.Privat
 		return
 	}
 	id := digest(body[1:])
-	x := s.take(id, bound)
+	x := s.take(id, bound, arrival(n))
 	if x == nil {
 		reject()
 		return
