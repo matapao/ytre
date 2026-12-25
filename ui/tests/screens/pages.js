@@ -54,7 +54,7 @@ function draw(now) {
 }
 
 let screens = { n: 0, send: () => false };
-screens = await openScreens({ scenes, draw, steer: true });
+screens = await openScreens({ scenes, draw, steer: true, ...globalThis.sampleOptions });
 screens.on("message", ({ data }) => {
   for (const [id, page] of Object.entries(data)) if (pages[id] && later(page, pages[id])) Object.assign(pages[id], page), show(id);
 });

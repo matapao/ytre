@@ -20,12 +20,15 @@ globalThis.RoomSocket = class {
     const answer = (to, data) => this.tell(to, data, { inreplyto: e.id, source: "/apps/pages/rooms" });
     if (type === "open") {
       const room = "room" + (rooms.size + 1);
-      rooms.set(room, { members: new Map(), leader: 0 });
+      rooms.set(room, { members: new Map(), leader: 0, ...e.data });
       answer("opened", { room, owner: "owner", invite: "invite", code: "" });
+    } else if (type === "list") {
+      answer("rooms", { rooms: [...rooms].filter(([, r]) => r.listed).map(([room, r]) => ({ room, open: r.open, meta: r.meta, participants: r.participants,
+        players: [...r.members.values()].filter((m) => m.socket).length })) });
     } else if (type === "join") {
       const room = rooms.get(e.data.room);
       const back = room && [...room.members.values()].find((m) => m.resume === e.data.resume);
-      if (!room || e.data.resume && !back || !e.data.resume && e.data.owner !== "owner" && e.data.invite !== "invite") return answer("error", { code: "gone", message: "no such room" });
+      if (!room || e.data.resume && !back || !e.data.resume && !room.open && e.data.owner !== "owner" && e.data.invite !== "invite") return answer("error", { code: "gone", message: "no such room" });
       this.room = room;
       let n = back?.n ?? 1;
       while (!back && room.members.has(n)) n++;
@@ -89,6 +92,11 @@ async function open(address, width = 900, height = 600) {
   frames.push(one);
   return one;
 }
+/** As in a tab of its own: these frames are in one, and share its storage. */
+const another = (...how) => {
+  sessionStorage.clear();
+  return open(...how);
+};
 const assert = (is, what) => { if (!is) throw new Error(what); };
 const clear = () => { while (frames.length) frames.pop().frame.remove(); };
 
@@ -158,6 +166,80 @@ const cases = {
     await new Promise((r) => setTimeout(r, 60));
     assert(one.screens.all.find((m) => m.n === whole.screens.n).screen.shape === 0.57, "a hidden page keeps its shape");
   },
+  async "another of the person's devices finds the screen that waits, with no code"() {
+    const one = await open("/apps/pages/places.html");
+    await one.link();
+    const two = await another("/apps/pages/places.html"), button = two.root().querySelector(".open");
+    await two.is("1:here");
+    await until("it is offered to join", () => button.textContent === "Join" || button.textContent);
+    button.click();
+    await two.hit("here");
+    await two.is("2:here");
+    await one.is("1:here");
+    // One that would go on by itself does, and has a room of its own then.
+    const three = await another("/apps/pages/places.html");
+    await until("it is offered to join", () => three.root().querySelector(".open").textContent === "Join");
+    three.root().querySelector(".open").click();
+    await three.hit("alone");
+    await three.is("1:here");
+    assert(three.screens.n === 0 && !three.root().querySelector("dialog").open, "it is by itself, and nothing is in the way");
+    await three.link();
+    assert(rooms.size === 2 && one.screens.others.length === 1, "it has a room of its own");
+  },
+  async "a phone takes up the place nobody uses at a screen, and else a place of its own"() {
+    const one = await open("/apps/pages/places.html"), link = await one.link();
+    const phone = await open(link, 390, 700);
+    await phone.hit("steer");
+    await one.is("1:here device:2");
+    const next = await open(link, 390, 700);
+    await next.hit("steer");
+    await one.is("1:here device:2 2:device:3");
+    phone.gone();
+    await one.is("1:here 2:device:3");
+    one.frame.contentWindow.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    const late = await open(link, 390, 700);
+    await late.hit("steer");
+    await one.is("1:here 2:device:3 3:device:2");
+  },
+  async "an app says what a screen is for: no looking on, no sharing, no scene too small to see"() {
+    globalThis.optionsNext = { watch: false, share: false, least: 400 };
+    const one = await open("/apps/pages/places.html", 900, 600), link = await one.link();
+    let sheets = 0;
+    one.screens.on("sheet", () => sheets++);
+    await one.hit("add");
+    await until("no second person at the same keys", () => !!one.key("device") && !one.key("here"));
+    one.key("device").click();
+    const others = [];
+    for (let n = 2; n < 5; n++) others.push(await open(link, 700, 500)), await others.at(-1).hit("here");
+    await one.link();
+    await until("it is full", () => one.screens.free.length === 0);
+    await one.hit("show-page-2");
+    await one.is("1:here 2:");
+    assert(!one.key("show-page-3"), "a third would be too small here");
+    one.frame.width = 500;
+    await one.is("1:here");
+    const late = await open(link);
+    await until("every place is taken", () => late.root().querySelector("dialog").textContent.includes("Every place is taken"));
+    assert(!late.key("here"), "it isn't offered to look on");
+    // Its places close up when the first goes.
+    one.screens.button = false;
+    assert(one.root().querySelector(".open").hidden, "the app needs its corner");
+    one.gone();
+    await until("the first is free", () => others[0].screens.free.includes("page-1"));
+    assert(others[0].screens.take("page-1") && !others[0].screens.take("page-3"), "a place that is free, and no other");
+    await others[0].is("1:here");
+    assert(sheets === 0, "the sheet stayed open");
+    globalThis.optionsNext = undefined;
+  },
+  async "at a public home, its phones are told how to steer"() {
+    const heard = new Promise((done) => addEventListener("message", ({ data }) => data.type === "webapps.controller" && done(data.url), { once: true }));
+    const one = await open("/apps/pages/places.html?public");
+    const url = await Promise.race([heard, new Promise((r) => setTimeout(r, 3000, "nothing was told"))]);
+    assert(/\/apps\/pages\/places\.html#webapps\.screens=[!-~]+~steer$/.test(url), url);
+    const phone = await open(url, 390, 700);
+    await one.is("1:here device:2");
+    assert(phone.screens.now().steers === "page-1" && !phone.root().querySelector("dialog").open, "it steers without being asked");
+  },
   async "two that take the same place at once end up with one each"() {
     const one = await open("/apps/pages/places.html"), link = await one.link();
     await one.is("1:here");
@@ -169,6 +251,7 @@ const cases = {
     await three.is("3:here");
     await one.hit("show-all");
     await one.is("1:here 2: 3:");
+    one.frame.contentWindow.dispatchEvent(new KeyboardEvent("keydown", { key: "a" })); // somebody plays there
     const phone = await open(link, 390, 700);
     await phone.hit("steer");
     await one.is("1:here 2: 3: 4:device:4");

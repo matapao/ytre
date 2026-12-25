@@ -209,6 +209,18 @@ func TestRooms(t *testing.T) {
 	if len(got.Rooms) != 1 || got.Rooms[0].Room != o.Room {
 		t.Fatalf("its list: %v", got)
 	}
+	// What the owner's own pages find and enter without an invite, a visitor does not, nor the other way round.
+	other := r.s.appOrigin("other")
+	mine, _ := roomsAt(t, local, "ws"+strings.TrimPrefix(other, "http")+web.Rooms, other)
+	own := say(t, mine, rooms.TypeOpen, map[string]any{"listed": true, "open": true}, rooms.TypeOpened)
+	if got = say(t, visitor, rooms.TypeList, nil, rooms.TypeRooms); len(got.Rooms) != 1 || got.Rooms[0].Room != o.Room {
+		t.Fatalf("a visitor's list: %v", got)
+	}
+	if got = say(t, mine, rooms.TypeList, nil, rooms.TypeRooms); len(got.Rooms) != 1 || got.Rooms[0].Room != own.Room {
+		t.Fatalf("the owner's list: %v", got)
+	}
+	say(t, visitor, rooms.TypeJoin, map[string]any{"room": own.Room}, rooms.TypeError)
+	say(t, visitor, rooms.TypeJoin, map[string]any{"room": own.Room, "invite": own.Invite}, rooms.TypeWelcome)
 }
 
 func TestRoomAdmissionDuringReplacement(t *testing.T) {

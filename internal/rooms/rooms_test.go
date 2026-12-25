@@ -1086,7 +1086,7 @@ func TestRoomOrder(t *testing.T) {
 		id := strconv.Itoa(i)
 		a.rooms[id] = &room{id: id, listed: true, created: time.Unix(10, int64(i))}
 	}
-	for i, v := range m.listLocked("games") {
+	for i, v := range m.listLocked("games", false) {
 		if v.Room != strconv.Itoa(15-i) {
 			t.Fatalf("room %d is %s, want newest first", i, v.Room)
 		}
