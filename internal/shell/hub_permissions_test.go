@@ -52,6 +52,8 @@ type operatorHub struct {
 	users       map[string]nats.Option
 	channel     *EnrollmentSigner
 	public      map[string]string
+	cert        tls.Certificate // its own, by the CA in caFile
+	*hubDoor                    // nil: computers and services go straight to it
 }
 
 // Each test owns the hub's CA, operator, system and application accounts.
@@ -62,6 +64,11 @@ func newOperatorHub(t *testing.T) *operatorHub {
 }
 
 func testOperatorHub(t *testing.T, withChannel bool) *operatorHub {
+	t.Helper()
+	return operatorHubWith(t, withChannel, nil)
+}
+
+func operatorHubWith(t *testing.T, withChannel bool, door *hubDoor) *operatorHub {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	checkHubOperation(t, err)
@@ -83,7 +90,8 @@ func testOperatorHub(t *testing.T, withChannel bool) *operatorHub {
 	claims.SystemAccount = sysID
 	opJWT, err := claims.Encode(op)
 	checkHubOperation(t, err)
-	h := &operatorHub{caFile: caFile, account: account, users: make(map[string]nats.Option), public: make(map[string]string)}
+	h := &operatorHub{caFile: caFile, account: account, users: make(map[string]nats.Option), public: make(map[string]string),
+		cert: tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, hubDoor: door}
 	roles := []string{"gateway", "control-gateway", "enroll-public", "enroll-service", "tap"}
 	ac := jwt.NewAccountClaims(accountID)
 	var signer nkeys.KeyPair
@@ -104,11 +112,15 @@ func testOperatorHub(t *testing.T, withChannel bool) *operatorHub {
 		h.channel, err = NewEnrollmentSigner(signer, accountID, testJWTFile(t, opJWT), testJWTFile(t, accountJWT))
 		checkHubOperation(t, err)
 	}
-	ns, err := server.NewServer(&server.Options{
+	opts := &server.Options{
 		Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true, TLS: true,
-		TLSConfig:        &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12},
+		TLSConfig:        &tls.Config{Certificates: []tls.Certificate{h.cert}, MinVersion: tls.VersionTLS12},
 		TrustedOperators: []*jwt.OperatorClaims{claims}, SystemAccount: sysID, AccountResolver: resolver,
-	})
+	}
+	if door != nil {
+		door.keep(opts)
+	}
+	ns, err := server.NewServer(opts)
 	checkHubOperation(t, err)
 	t.Cleanup(ns.Shutdown)
 	go ns.Start()
@@ -116,6 +128,9 @@ func testOperatorHub(t *testing.T, withChannel bool) *operatorHub {
 		t.Fatal("operator hub did not start")
 	}
 	h.server, h.url = ns, strings.Replace(ns.ClientURL(), "nats://", "tls://", 1)
+	if door != nil {
+		door.open(t, h)
+	}
 	for _, role := range roles {
 		key, id := hubKey(t, nkeys.CreateUser)
 		user := jwt.NewUserClaims(id)
@@ -163,7 +178,8 @@ func (h *operatorHub) connect(t *testing.T, role string) *nats.Conn {
 		t.Fatalf("no user for %s", role)
 	}
 	inbox := "_INBOX." + strings.TrimSuffix(role, "-gateway")
-	nc, err := transport.ConnectHub(h.url, h.users[role], nats.NoReconnect(), nats.RootCAs(h.caFile), nats.CustomInboxPrefix(inbox))
+	opts := append(h.shown(), h.users[role], nats.NoReconnect(), nats.RootCAs(h.caFile), nats.CustomInboxPrefix(inbox))
+	nc, err := transport.ConnectHub(h.url, opts...)
 	checkHubOperation(t, err)
 	t.Cleanup(nc.Close)
 	return nc

@@ -9,7 +9,9 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -39,16 +41,16 @@ func check(t *testing.T, err error) {
 
 func TestOfflineFiles(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "new")
-	const ip = "10.25.0.7"
-	for _, tt := range []struct{ domain, ip string }{
-		{"bad.example\nEXTRA_ROUTES=bad", ip}, {"*.example", ip}, {"infra.example", "192.0.2.1"},
+	for _, p := range []plan{
+		{domain: "bad.example\nEXTRA_ROUTES=bad", private: ip}, {domain: "*.example", private: ip}, {domain: "infra.example", private: "192.0.2.1"},
+		{domain: "infra.example"}, {domain: "infra.example", wrap: "p.product.example"}, {domain: "infra.example", private: ip, lab: true},
 	} {
-		if err := issue(out, tt.domain, "", "", tt.ip, false, false); err == nil {
-			t.Fatalf("accepted %q or %q", tt.domain, tt.ip)
+		if err := issue(out, p); err == nil {
+			t.Fatalf("accepted %+v", p)
 		}
 	}
-	check(t, issue(out, "infra.example", "", "", ip, false, false))
-	if err := issue(out, "infra.example", "", "", ip, false, false); !errors.Is(err, os.ErrExist) {
+	check(t, issue(out, plan{domain: "infra.example", private: ip}))
+	if err := issue(out, plan{domain: "infra.example", private: ip}); !errors.Is(err, os.ErrExist) {
 		t.Fatal("issuer must refuse an existing destination", err)
 	}
 	root, err := os.OpenRoot(out)
@@ -62,13 +64,9 @@ func TestOfflineFiles(t *testing.T) {
 	}))
 	ec, err := shell.ReadEnroll(filepath.Join(out, "installer", "enroll.json"))
 	check(t, err)
-	if ec.Hub != "tls://hub.infra.example:4222" || !ec.Own || !ec.Control || ec.Zone != "d.infra.example" ||
+	if ec.Hub != "tls://hub.infra.example:4222" || ec.Door != "tls://hub.infra.example:443" || !ec.Own || !ec.Control || ec.Zone != "d.infra.example" ||
 		ec.Pair != "pair.infra.example" || ec.ConnZone != "c.infra.example" {
 		t.Fatal("installer must select sealed names and control streams")
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM([]byte(ec.CA)) {
-		t.Fatal("missing installer trust root")
 	}
 	// The renewal hook publishes one private PEM bundle. Check that the
 	// gateway can open a certificate and key from that same path.
@@ -78,29 +76,124 @@ func TestOfflineFiles(t *testing.T) {
 	check(t, err)
 	check(t, root.WriteFile("edge-bundle.pem", append(chain, key...), 0o600))
 	bundle := filepath.Join(out, "edge-bundle.pem")
-	cert, err := transport.CertFiles(bundle, bundle)(nil)
+	_, err = transport.CertFiles(bundle, bundle)(nil)
 	check(t, err)
-	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+}
+
+// ip is a hub's private address.
+const ip = "10.25.0.7"
+
+// leaf is the certificate at base in out, if the key beside it is its own.
+func leaf(t *testing.T, out, base string) *x509.Certificate {
+	t.Helper()
+	pair, err := tls.LoadX509KeyPair(filepath.Join(out, base+".pem"), filepath.Join(out, base+"-key.pem"))
 	check(t, err)
-	for _, name := range []string{"hub.infra.example", ip, "127.0.0.1"} {
-		_, err := leaf.Verify(x509.VerifyOptions{Roots: pool, DNSName: name})
+	return pair.Leaf
+}
+
+// Each certificate does one thing, by the CA that whoever meets it knows, and lasts as long as the hub, but for the
+// hub's own two.
+func TestCertificates(t *testing.T) {
+	for _, wrap := range []string{"", "p.product.example"} {
+		out := filepath.Join(t.TempDir(), "new")
+		check(t, issue(out, plan{domain: "infra.example", wrap: wrap, private: ip}))
+		ec, err := shell.ReadEnroll(filepath.Join(out, "installer", "enroll.json"))
 		check(t, err)
+		hub, computers := leaf(t, out, hubCA), leaf(t, out, computersCA)
+		by := func(ca *x509.Certificate) *x509.CertPool {
+			pool := x509.NewCertPool()
+			pool.AddCert(ca)
+			return pool
+		}
+		sameFile := func(want string, names ...string) {
+			t.Helper()
+			first, err := os.ReadFile(filepath.Join(out, want)) //nolint:gosec // in the test's own folder
+			check(t, err)
+			for _, name := range names {
+				if b, err := os.ReadFile(filepath.Join(out, name)); err != nil || !bytes.Equal(b, first) { //nolint:gosec // in the test's own folder
+					t.Errorf("%s isn't %s: %v", name, want, err)
+				}
+			}
+		}
+		services := []string{"haproxy", "enroll-service", "control-gateway"}
+		if wrap == "" {
+			services = append(services, "gateway")
+		}
+		for _, service := range append(services, "nats") {
+			sameFile("offline/hub-ca.pem", service+"/hub-ca.pem")
+		}
+		sameFile("enroll-service/computers-ca.pem", "haproxy/computers-ca.pem")
+		if ca, _ := pem.Decode([]byte(ec.CA)); ca == nil || !bytes.Equal(ca.Bytes, hub.Raw) {
+			t.Error("an installer knows another CA")
+		}
+
+		joining, _ := pem.Decode([]byte(ec.Cert))
+		if joining == nil {
+			t.Fatal("an installer has no certificate for joining")
+		}
+		join, err := x509.ParseCertificate(joining.Bytes)
+		check(t, err)
+		type use struct {
+			cert *x509.Certificate
+			ca   *x509.Certificate
+			does x509.ExtKeyUsage
+			ends time.Time
+			name string
+		}
+		year := time.Now().AddDate(0, 0, hubDays)
+		uses := map[string]use{
+			"nats/hub":      {leaf(t, out, "nats/hub"), hub, x509.ExtKeyUsageServerAuth, year, ""},
+			"haproxy/hub":   {leaf(t, out, "haproxy/hub"), hub, x509.ExtKeyUsageServerAuth, year, ""},
+			"the installer": {join, computers, x509.ExtKeyUsageClientAuth, computers.NotAfter, shell.Joining},
+		}
+		for _, service := range services {
+			uses[service+"/client"] = use{leaf(t, out, service+"/client"), hub, x509.ExtKeyUsageClientAuth, hub.NotAfter, service}
+		}
+		keys := map[string]string{string(hub.RawSubjectPublicKeyInfo): hubCA, string(computers.RawSubjectPublicKeyInfo): computersCA}
+		if !hub.NotAfter.Equal(computers.NotAfter) || time.Until(hub.NotAfter) < 9*365*24*time.Hour {
+			t.Errorf("the CAs end at %s and %s", hub.NotAfter, computers.NotAfter)
+		}
+		for what, u := range uses {
+			_, err := u.cert.Verify(x509.VerifyOptions{Roots: by(u.ca), KeyUsages: []x509.ExtKeyUsage{u.does}})
+			if other := map[bool]*x509.Certificate{true: computers, false: hub}[u.ca == hub]; err == nil {
+				if _, wrong := u.cert.Verify(x509.VerifyOptions{Roots: by(other), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); wrong == nil {
+					err = errors.New("the other CA signed it too")
+				}
+			}
+			if err != nil || u.cert.IsCA || len(u.cert.ExtKeyUsage) != 1 || u.cert.Subject.CommonName != u.name || u.cert.NotAfter.Sub(u.ends).Abs() > time.Minute {
+				t.Errorf("%s: for %v, called %q, until %s: %v", what, u.cert.ExtKeyUsage, u.cert.Subject.CommonName, u.cert.NotAfter, err)
+			}
+			if first := keys[string(u.cert.RawSubjectPublicKeyInfo)]; first != "" {
+				t.Errorf("%s has the key of %s", what, first)
+			}
+			keys[string(u.cert.RawSubjectPublicKeyInfo)] = what
+		}
+		for _, name := range []string{"hub.infra.example", ip, "127.0.0.1"} {
+			check(t, uses["nats/hub"].cert.VerifyHostname(name))
+		}
+		check(t, uses["haproxy/hub"].cert.VerifyHostname("hub.infra.example"))
+		if c := uses["haproxy/hub"].cert; len(c.DNSNames) != 1 || len(c.IPAddresses) != 0 {
+			t.Errorf("HAProxy is %v and %v", c.DNSNames, c.IPAddresses)
+		}
+		if pin := sha256.Sum256(uses["control-gateway/client"].cert.RawSubjectPublicKeyInfo); wrap != "" && hex.EncodeToString(pin[:]) != ec.GatewayPin {
+			t.Error("an installer pins another gateway")
+		}
 	}
 }
 
 func TestConnectorZone(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "new")
-	const domain, ip = "infra.example", "10.25.0.7"
-	if err := issue(out, "shared.infra.example", domain, "", ip, false, true); err == nil {
+	const domain = "infra.example"
+	if err := issue(out, plan{domain: "shared.infra.example", connZone: domain, private: ip, apex: true}); err == nil {
 		t.Fatal("connector wildcard would cover the hub")
 	}
 	for _, zone := range []string{"*.product.example", "bad.example\nHUB=other", domain, "hub.infra.example",
 		"pair.infra.example", "d.infra.example", "connect.d.infra.example"} {
-		if err := issue(out, domain, zone, "", ip, false, true); err == nil {
+		if err := issue(out, plan{domain: domain, connZone: zone, private: ip, apex: true}); err == nil {
 			t.Fatalf("accepted connector zone %q", zone)
 		}
 	}
-	check(t, issue(out, domain, "connect.product.example", "", ip, false, true))
+	check(t, issue(out, plan{domain: domain, connZone: "connect.product.example", private: ip, apex: true}))
 	ec, err := shell.ReadEnroll(filepath.Join(out, "installer", "enroll.json"))
 	check(t, err)
 	if !ec.Control || ec.ConnZone != "connect.product.example" || ec.Hub != "tls://infra.example:4222" ||
@@ -112,7 +205,7 @@ func TestConnectorZone(t *testing.T) {
 	defer func() { _ = root.Close() }()
 	for name, want := range map[string]string{
 		"control-gateway": "HUB=tls://10.25.0.7:4222\nZONE=connect.product.example\n",
-		"gateway":         "ZONE=d.infra.example\nPAIR=pair.infra.example\nEXTRA_ROUTES=\n",
+		"gateway":         "HUB=tls://10.25.0.7:4222\nZONE=d.infra.example\nPAIR=pair.infra.example\nEXTRA_ROUTES=\n",
 	} {
 		got, err := root.ReadFile(filepath.Join(name, "settings"))
 		check(t, err)
@@ -124,46 +217,140 @@ func TestConnectorZone(t *testing.T) {
 
 func TestApexHub(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "apex")
-	check(t, issue(out, "infra.example", "", "", "10.25.0.7", false, true))
+	check(t, issue(out, plan{domain: "infra.example", private: ip, apex: true}))
 	ec, err := shell.ReadEnroll(filepath.Join(out, "installer", "enroll.json"))
 	check(t, err)
-	if ec.Hub != "tls://infra.example:4222" || ec.Zone != "d.infra.example" ||
+	if ec.Hub != "tls://infra.example:4222" || ec.Door != "tls://infra.example:443" || ec.Zone != "d.infra.example" ||
 		ec.Pair != "pair.infra.example" || ec.ConnZone != "c.infra.example" {
 		t.Fatal("apex mode must change only the hub address")
 	}
-	cert, err := transport.CertFiles(filepath.Join(out, "nats", "hub.pem"), filepath.Join(out, "nats", "hub-key.pem"))(nil)
-	check(t, err)
-	leaf, err := x509.ParseCertificate(cert.Certificate[0])
-	check(t, err)
-	check(t, leaf.VerifyHostname("infra.example"))
-	if leaf.VerifyHostname("hub.infra.example") == nil {
-		t.Fatal("unexpected extra name on hub certificate")
+	for _, base := range []string{"nats/hub", "haproxy/hub"} {
+		cert := leaf(t, out, base)
+		check(t, cert.VerifyHostname("infra.example"))
+		if cert.VerifyHostname("hub.infra.example") == nil {
+			t.Fatal("unexpected extra name on hub certificate")
+		}
 	}
 }
 
-func TestWrappedGatewayUsesHubDNS(t *testing.T) {
-	const domain, wrap = "infra.example", "p.product.example"
-	out := filepath.Join(t.TempDir(), "dns")
-	if issue(out, domain, "", "", "", false, true) == nil || issue(out, domain, "", wrap, "192.0.2.1", false, true) == nil {
-		t.Fatal("missing legacy private address or invalid override accepted")
+// earlier is a folder as this tool made it before a hub had a door, of the hub in out.
+func earlier(t *testing.T, out string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "earlier")
+	check(t, os.CopyFS(dir, os.DirFS(out)))
+	root, err := os.OpenRoot(dir)
+	check(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+	check(t, root.RemoveAll("haproxy"))
+	for _, name := range []string{"enroll-service/computers-ca", "enroll-service/client", "gateway/client"} {
+		for _, file := range []string{name + ".pem", name + "-key.pem"} {
+			if err := root.Remove(file); !errors.Is(err, os.ErrNotExist) {
+				check(t, err)
+			}
+		}
 	}
-	check(t, issue(out, domain, "", wrap, "", false, true))
-	root, err := os.OpenRoot(out)
+	check(t, root.Remove("nats/hub-ca.pem"))
+	b, err := root.ReadFile("installer/enroll.json")
 	check(t, err)
-	defer func() { _ = root.Close() }()
-	settings, err := root.ReadFile("control-gateway/settings")
+	var ec map[string]any
+	check(t, json.Unmarshal(b, &ec))
+	delete(ec, "door")
+	delete(ec, "cert")
+	b, err = json.Marshal(ec)
 	check(t, err)
-	if !strings.HasPrefix(string(settings), "HUB=tls://infra.example:4222\n") {
-		t.Fatal("gateway must use the public hub name")
-	}
-	cert, err := tls.LoadX509KeyPair(filepath.Join(out, "nats", "hub.pem"), filepath.Join(out, "nats", "hub-key.pem"))
-	check(t, err)
-	leaf, err := x509.ParseCertificate(cert.Certificate[0])
-	check(t, err)
-	check(t, leaf.VerifyHostname(domain))
-	check(t, leaf.VerifyHostname("127.0.0.1"))
-	if len(leaf.IPAddresses) != 1 || len(leaf.DNSNames) != 1 {
-		t.Fatal("certificate must cover only hub DNS and local enrollment")
+	check(t, root.WriteFile("installer/enroll.json", b, 0o600))
+	return dir
+}
+
+// tree is what is in the folder, by name.
+func tree(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	all := map[string]string{}
+	check(t, fs.WalkDir(os.DirFS(dir), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // in the test's own folder
+		all[name] = string(b)
+		return err
+	}))
+	return all
+}
+
+// A hub made before it had a door gets one in a new folder. It is the same hub: every key and name that somebody
+// knows it by stays, and the folder it had is left as it was.
+func TestEarlierHub(t *testing.T) {
+	const pages = "p.product.example"
+	for _, c := range []struct {
+		wrap string
+		data bool // a data gateway beside -wrap, for a public home
+	}{{"", false}, {pages, false}, {pages, true}} {
+		made := filepath.Join(t.TempDir(), "made")
+		check(t, issue(made, plan{domain: "infra.example", connZone: "connect.product.example", wrap: c.wrap, private: ip, apex: true}))
+		if c.data {
+			check(t, os.Mkdir(filepath.Join(made, "gateway"), 0o700))
+			check(t, os.WriteFile(filepath.Join(made, "gateway", "gateway.creds"), []byte("its credentials"), 0o600))
+		}
+		from := earlier(t, made)
+		before, out := tree(t, from), filepath.Join(t.TempDir(), "new")
+		for _, p := range []plan{
+			{from: from}, {from: from, private: "192.0.2.1"}, {from: from, private: ip, lab: true}, {from: from, private: ip, apex: true},
+			{from: from, private: ip, domain: "infra.example"}, {from: from, private: ip, wrap: "p.example"}, {from: made + "-none", private: ip},
+		} {
+			if issue(out, p) == nil {
+				t.Fatalf("accepted %+v", p)
+			}
+		}
+		check(t, issue(out, plan{from: from, private: "10.25.0.8"}))
+		if !maps.Equal(tree(t, from), before) {
+			t.Error("the earlier folder changed")
+		}
+		after, whole := tree(t, out), tree(t, made)
+		if c.data {
+			for _, name := range []string{"client.pem", "client-key.pem", "hub-ca.pem", "settings"} {
+				whole["gateway/"+name] = ""
+			}
+		}
+		if leads := strings.Contains(after["haproxy/haproxy.cfg"], "server gateway "); leads != (c.data || c.wrap == "") {
+			t.Errorf("%+v: HAProxy leads to a data gateway: %v", c, leads)
+		}
+		if a, b := slices.Sorted(maps.Keys(after)), slices.Sorted(maps.Keys(whole)); !slices.Equal(a, b) {
+			t.Errorf("it has %v, and a hub made now %v", a, b)
+		}
+		changes := []string{"nats/hub.pem", "nats/nats.conf", "enroll-service/settings", "control-gateway/settings", "gateway/settings", "installer/enroll.json"}
+		for name, b := range before {
+			if after[name] != b && !slices.Contains(changes, name) {
+				t.Errorf("%s changed", name)
+			}
+		}
+		was, err := shell.ReadEnroll(filepath.Join(from, "installer", "enroll.json"))
+		check(t, err)
+		now, err := shell.ReadEnroll(filepath.Join(out, "installer", "enroll.json"))
+		check(t, err)
+		if now.Door != "tls://infra.example:443" || now.Cert == "" {
+			t.Errorf("computers go to %q", now.Door)
+		}
+		now.Door, now.Cert = "", ""
+		if !reflect.DeepEqual(was, now) {
+			t.Error("computers know another hub")
+		}
+		check(t, leaf(t, out, "nats/hub").VerifyHostname("10.25.0.8"))
+		for name, want := range map[string]string{"nats/nats.conf": `listen: "10.25.0.8:4222"`, "enroll-service/settings": "HUB=tls://10.25.0.8:4222\n",
+			"control-gateway/settings": "HUB=tls://10.25.0.8:4222\n", "haproxy/haproxy.cfg": "server nats 10.25.0.8:4222 "} {
+			if !strings.Contains(after[name], want) {
+				t.Errorf("%s has no %q", name, want)
+			}
+		}
+
+		// Then that folder is a hub's like any other.
+		again := filepath.Join(t.TempDir(), "again")
+		check(t, os.WriteFile(filepath.Join(out, "haproxy", "blocked"), []byte("somecomputer\n"), 0o600))
+		check(t, issue(again, plan{from: out, private: "10.25.0.8"}))
+		for name, b := range tree(t, out) {
+			if after := tree(t, again)[name]; after != b && !slices.Contains([]string{"nats/hub.pem", "haproxy/hub.pem", "installer/enroll.json"}, name) {
+				t.Errorf("made again, %s changed", name)
+			}
+		}
 	}
 }
 
@@ -174,6 +361,12 @@ func hubOptions(t *testing.T, out string) *server.Options {
 	check(t, err)
 	opts.Port, opts.HTTPPort, opts.NoSigs = -1, 0, true
 	return opts
+}
+
+// shown is what the service whose folder this is shows the hub, before anything else.
+func shown(out, service string) []nats.Option {
+	return []nats.Option{nats.TLSHandshakeFirst(), nats.RootCAs(filepath.Join(out, service, "hub-ca.pem")),
+		nats.ClientCert(filepath.Join(out, service, "client.pem"), filepath.Join(out, service, "client-key.pem"))}
 }
 
 func startHub(t *testing.T, opts *server.Options, log server.Logger) *server.Server {
@@ -191,17 +384,16 @@ func startHub(t *testing.T, opts *server.Options, log server.Logger) *server.Ser
 	return ns
 }
 
-// The hub's certificate is renewed with the key it has, and a hub that runs takes it.
+// The hub's certificates are renewed with the keys they have, and a hub that runs takes its own.
 func TestRenewHubCertificate(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "lab")
-	check(t, issue(out, "infra.example", "", "", "", true, false))
+	check(t, issue(out, plan{domain: "infra.example", lab: true}))
 	opts := hubOptions(t, out)
 	ns := startHub(t, opts, nil)
 	connect := func() (*nats.Conn, *x509.Certificate) {
 		t.Helper()
-		nc, err := transport.ConnectHub(strings.Replace(ns.ClientURL(), "nats:", "tls:", 1), nats.NoReconnect(),
-			nats.UserCredentials(filepath.Join(out, "gateway", "gateway.creds")), nats.CustomInboxPrefix("_INBOX.gateway"),
-			nats.RootCAs(filepath.Join(out, "offline", "hub-ca.pem")))
+		nc, err := transport.ConnectHub(strings.Replace(ns.ClientURL(), "nats:", "tls:", 1), append(shown(out, "gateway"), nats.NoReconnect(),
+			nats.UserCredentials(filepath.Join(out, "gateway", "gateway.creds")), nats.CustomInboxPrefix("_INBOX.gateway"))...)
 		check(t, err)
 		t.Cleanup(nc.Close)
 		state, err := nc.TLSConnectionState()
@@ -209,42 +401,58 @@ func TestRenewHubCertificate(t *testing.T) {
 		return nc, state.PeerCertificates[0]
 	}
 	before, old := connect()
+	first, others := leaf(t, out, "haproxy/hub"), tree(t, out)
 
 	check(t, renewHub(out))
+	for name, b := range tree(t, out) {
+		if changed := name == "nats/hub.pem" || name == "haproxy/hub.pem"; changed == (others[name] == b) {
+			t.Errorf("%s: changed is %v", name, !changed)
+		}
+	}
 	again := hubOptions(t, out)
 	again.AccountResolver.Close()
 	again.AccountResolver = opts.AccountResolver // the server compares another one while it runs, which is a race of its own
 	check(t, ns.ReloadOptions(again))
 	_, renewed := connect()
-	if renewed.SerialNumber.Cmp(old.SerialNumber) == 0 || !bytes.Equal(renewed.RawSubjectPublicKeyInfo, old.RawSubjectPublicKeyInfo) ||
-		!slices.Equal(renewed.DNSNames, old.DNSNames) || !reflect.DeepEqual(renewed.IPAddresses, old.IPAddresses) ||
-		!slices.Equal(renewed.ExtKeyUsage, old.ExtKeyUsage) || renewed.SignatureAlgorithm != x509.ECDSAWithSHA256 {
-		t.Error("the renewed certificate has another key, name or use")
-	}
-	if left := time.Until(renewed.NotAfter); left < 363*24*time.Hour || left > 364*24*time.Hour {
-		t.Error("the renewed certificate lasts", left)
+	for _, c := range [][2]*x509.Certificate{{old, renewed}, {first, leaf(t, out, "haproxy/hub")}} {
+		old, renewed := c[0], c[1]
+		if renewed.SerialNumber.Cmp(old.SerialNumber) == 0 || !bytes.Equal(renewed.RawSubjectPublicKeyInfo, old.RawSubjectPublicKeyInfo) ||
+			!slices.Equal(renewed.DNSNames, old.DNSNames) || !reflect.DeepEqual(renewed.IPAddresses, old.IPAddresses) ||
+			!slices.Equal(renewed.ExtKeyUsage, old.ExtKeyUsage) || renewed.SignatureAlgorithm != x509.ECDSAWithSHA256 {
+			t.Error("the renewed certificate has another key, name or use")
+		}
+		if left := time.Until(renewed.NotAfter); left < 363*24*time.Hour || left > 364*24*time.Hour {
+			t.Error("the renewed certificate lasts", left)
+		}
 	}
 	check(t, before.FlushTimeout(5*time.Second)) // still connected
 
+	// A hub made before it had a door has one certificate.
+	from := earlier(t, out)
+	one := leaf(t, from, "nats/hub")
+	check(t, renewHub(from))
+	if leaf(t, from, "nats/hub").Equal(one) {
+		t.Error("the certificate of an earlier hub wasn't renewed")
+	}
+
 	// Another hub's CA, put back by mistake, signs none: no computer that joined would know the hub.
-	other, kept := filepath.Join(t.TempDir(), "other"), filepath.Join(out, "nats", "hub.pem")
-	check(t, issue(other, "infra.example", "", "", "", true, false))
-	was, err := os.ReadFile(kept) //nolint:gosec // in the test's own folder
-	check(t, err)
+	other := filepath.Join(t.TempDir(), "other")
+	check(t, issue(other, plan{domain: "infra.example", lab: true}))
 	check(t, os.RemoveAll(filepath.Join(out, "offline")))
 	check(t, os.Rename(filepath.Join(other, "offline"), filepath.Join(out, "offline")))
+	was := tree(t, out)
 	if renewHub(out) == nil {
-		t.Error("another hub's CA renewed the certificate")
+		t.Error("another hub's CA renewed the certificates")
 	}
-	if now, err := os.ReadFile(kept); err != nil || !bytes.Equal(now, was) { //nolint:gosec // in the test's own folder
-		t.Error("the certificate isn't as it was", err)
+	if !maps.Equal(tree(t, out), was) {
+		t.Error("the certificates aren't as they were")
 	}
 }
 
 // The guide gives each folder to the account whose service reads it, and the tool makes what the service reads there.
 func TestGuideSetsUpServices(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "new")
-	check(t, issue(out, "infra.example", "", "", "10.25.0.7", false, false))
+	check(t, issue(out, plan{domain: "infra.example", private: ip}))
 	made, err := os.OpenRoot(out)
 	check(t, err)
 	defer func() { _ = made.Close() }()
@@ -287,17 +495,18 @@ func TestGuideStartsServices(t *testing.T) {
 	guide, err := os.ReadFile("../guides/running-a-hub.md")
 	check(t, err)
 	for _, wrap := range []string{"", "p.product.example"} {
-		out, private := filepath.Join(t.TempDir(), "new"), "10.25.0.7"
-		if wrap != "" {
-			private = ""
-		}
-		check(t, issue(out, "infra.example", "", wrap, private, false, false))
+		out := filepath.Join(t.TempDir(), "new")
+		check(t, issue(out, plan{domain: "infra.example", wrap: wrap, private: ip}))
 		started := map[string]bool{"installer": true, "offline": true} // for no server
-		for _, m := range regexp.MustCompile(`(?m)^systemctl enable --now ([^#\n]+)(.*)$`).FindAllStringSubmatch(string(guide), -1) {
+		for _, m := range regexp.MustCompile(`(?m)^systemctl (?:enable --now|restart) ([^#\n]+)(.*)$`).FindAllStringSubmatch(string(guide), -1) {
 			if wrap != "" && strings.Contains(m[2], "without -wrap") {
 				continue
 			}
 			for unit := range strings.FieldsSeq(m[1]) {
+				if unit == "haproxy" { // the system's own
+					started[unit] = true
+					continue
+				}
 				b, err := os.ReadFile(unit + ".service") //nolint:gosec // a service of this folder
 				check(t, err)
 				for _, of := range regexp.MustCompile(`/etc/webapps/([a-z-]+)/`).FindAllStringSubmatch(string(b), -1) {
@@ -388,7 +597,7 @@ func checkAuthority(t *testing.T, root *os.Root, ec *shell.EnrollConf, account s
 
 func testLabHub(t *testing.T, wrap string) {
 	out := filepath.Join(t.TempDir(), "lab")
-	check(t, issue(out, "infra.example", "", wrap, "", true, false))
+	check(t, issue(out, plan{domain: "infra.example", wrap: wrap, lab: true}))
 	opts := hubOptions(t, out)
 	if opts.Host != "127.0.0.1" || opts.HTTPHost != "127.0.0.1" || opts.TLSConfig == nil || len(opts.TrustedOperators) != 1 {
 		t.Fatal("expected an isolated TLS operator hub")
@@ -396,19 +605,30 @@ func testLabHub(t *testing.T, wrap string) {
 	ns := startHub(t, opts, nil)
 	ec, err := shell.ReadEnroll(filepath.Join(out, "installer", "enroll.json"))
 	check(t, err)
-	if ec.Hub != "tls://127.0.0.1:4222" {
+	if ec.Hub != "tls://127.0.0.1:4222" || ec.Door != "tls://localhost:4443" {
 		t.Fatal("lab enrollment must stay on loopback")
 	}
-	connect := func(auth nats.Option, inbox string) *nats.Conn {
+	hub := strings.Replace(ns.ClientURL(), "nats:", "tls:", 1)
+	by := func(service string, auth nats.Option, inbox string) *nats.Conn {
 		t.Helper()
-		nc, err := transport.ConnectHub(strings.Replace(ns.ClientURL(), "nats:", "tls:", 1), auth,
-			nats.RootCAs(filepath.Join(out, "offline", "hub-ca.pem")), nats.NoReconnect(), nats.CustomInboxPrefix("_INBOX."+inbox))
+		nc, err := transport.ConnectHub(hub, append(shown(out, service), auth, nats.NoReconnect(), nats.CustomInboxPrefix("_INBOX."+inbox))...)
 		check(t, err)
 		t.Cleanup(nc.Close)
 		return nc
 	}
+	// Whoever comes in at HAProxy meets the hub with HAProxy's certificate.
+	connect := func(auth nats.Option, inbox string) *nats.Conn { return by("haproxy", auth, inbox) }
 	service := func(role, inbox string) *nats.Conn {
-		return connect(nats.UserCredentials(filepath.Join(out, role, role+".creds")), inbox)
+		return by(role, nats.UserCredentials(filepath.Join(out, role, role+".creds")), inbox)
+	}
+	// Credentials alone are not heard.
+	for role, options := range map[string][]nats.Option{"TLS first": {nats.TLSHandshakeFirst()}, "the hub first": nil} {
+		nc, err := transport.ConnectHub(hub, append(options, nats.UserCredentials(filepath.Join(out, "control-gateway", "control-gateway.creds")),
+			nats.RootCAs(filepath.Join(out, "offline", "hub-ca.pem")), nats.NoReconnect(), nats.Timeout(200*time.Millisecond))...)
+		if err == nil {
+			nc.Close()
+			t.Fatal("the hub took a service without its certificate:", role)
+		}
 	}
 	root, err := os.OpenRoot(out)
 	check(t, err)
@@ -421,8 +641,8 @@ func testLabHub(t *testing.T, wrap string) {
 	defer signer.Wipe()
 	settings, err := root.ReadFile("enroll-service/settings")
 	check(t, err)
-	first, _, _ := strings.Cut(string(settings), "\n")
-	account := strings.TrimPrefix(first, "ACCOUNT=")
+	_, account, _ := strings.Cut(string(settings), "\nACCOUNT=")
+	account, _, _ = strings.Cut(account, "\n")
 	principal := checkAuthority(t, root, ec, account)
 	if !strings.Contains(string(settings), "ENROLL_POLICY=") {
 		t.Fatal("missing enrollment signing policy")
@@ -451,19 +671,12 @@ func testLabHub(t *testing.T, wrap string) {
 		if !strings.Contains(string(gateway), "CLIENT_IDENTITY=") {
 			t.Fatal("missing gateway authentication")
 		}
-		cert, err := tls.LoadX509KeyPair(filepath.Join(out, "control-gateway", "client.pem"), filepath.Join(out, "control-gateway", "client-key.pem"))
-		check(t, err)
-		leaf, err := x509.ParseCertificate(cert.Certificate[0])
-		check(t, err)
-		digest := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
-		if hex.EncodeToString(digest[:]) != ec.GatewayPin {
-			t.Fatal("installer does not pin the generated gateway identity")
-		}
 	}
 	operatorFile := filepath.Join(out, "enroll-service", "operator.jwt")
 	accountFile := filepath.Join(out, "enroll-service", "account.jwt")
 	grant, err := shell.NewEnrollmentSigner(signer, account, operatorFile, accountFile)
 	check(t, err)
+	check(t, grant.Certify(filepath.Join(out, "enroll-service", "computers-ca.pem"), filepath.Join(out, "enroll-service", "computers-ca-key.pem")))
 	svc := service("enroll-service", "service")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	done := make(chan error, 1)
@@ -485,9 +698,8 @@ func testLabHub(t *testing.T, wrap string) {
 	// A valid signature from the account identity itself must be refused.
 	direct, err := jwt.NewUserClaims(id).Encode(principal)
 	check(t, err)
-	nc, err := transport.ConnectHub(strings.Replace(ns.ClientURL(), "nats:", "tls:", 1),
-		nats.UserJWT(func() (string, error) { return direct, nil }, key.Sign), nats.NoReconnect(),
-		nats.RootCAs(filepath.Join(out, "offline", "hub-ca.pem")))
+	nc, err := transport.ConnectHub(hub, append(shown(out, "haproxy"),
+		nats.UserJWT(func() (string, error) { return direct, nil }, key.Sign), nats.NoReconnect())...)
 	if nc != nil {
 		nc.Close()
 	}
@@ -504,7 +716,7 @@ func testLabHub(t *testing.T, wrap string) {
 		}
 	}
 	check(t, err)
-	var issued struct{ JWT string }
+	var issued struct{ JWT, Cert string }
 	check(t, json.Unmarshal(reply.Data, &issued))
 	claim, err := jwt.DecodeUserClaims(issued.JWT)
 	check(t, err)
@@ -520,10 +732,12 @@ func testLabHub(t *testing.T, wrap string) {
 	defer clear(creds)
 	hostFile := filepath.Join(t.TempDir(), "host.creds")
 	check(t, os.WriteFile(hostFile, creds, 0o600))
+	certFile := filepath.Join(t.TempDir(), "host.pem")
+	check(t, os.WriteFile(certFile, []byte(issued.Cert), 0o600))
 	joined, err := shell.RemoteJoin(t.TempDir(), shell.RemoteConf{
-		Hub: ec.Hub, Zone: ec.Zone, Own: ec.Own, Pair: ec.Pair, ConnZone: ec.ConnZone,
+		Hub: ec.Hub, Door: ec.Door, Zone: ec.Zone, Own: ec.Own, Pair: ec.Pair, ConnZone: ec.ConnZone,
 		Control: ec.Control, Wrap: ec.Wrap, GatewayPin: ec.GatewayPin, HostSigner: ec.HostSigner,
-	}, hostFile, filepath.Join(out, "offline", "hub-ca.pem"))
+	}, hostFile, filepath.Join(out, "offline", "hub-ca.pem"), certFile)
 	check(t, err)
 	if joined.Host != claim.Name || !joined.Pinned {
 		t.Fatal("shell did not retain the host and hub trust root")

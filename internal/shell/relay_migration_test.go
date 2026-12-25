@@ -95,7 +95,7 @@ func TestMixedRelayMigration(t *testing.T) {
 	before.switching.Lock()
 	before.disconnect()
 	before.switching.Unlock()
-	_, err = RemoteJoin(legacy.data, RemoteConf{Hub: h.url, Zone: "d." + zone, Pair: "pair." + zone, Own: true, Control: true, ConnZone: controlZone}, h.hostCreds(t, legacyHost), h.caFile)
+	_, err = RemoteJoin(legacy.data, RemoteConf{Hub: h.url, Zone: "d." + zone, Pair: "pair." + zone, Own: true, Control: true, ConnZone: controlZone}, h.hostCreds(t, legacyHost), h.caFile, "")
 	checkHubOperation(t, err)
 	after, err := openRemote(legacy.s)
 	checkHubOperation(t, err)

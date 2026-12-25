@@ -102,6 +102,9 @@ type RemoteConf struct {
 	// TLS from the control edge pinned to its name (control.go); ConnZone is
 	// then the control edge's zone.
 	Control bool `json:"control,omitempty"`
+	// Door is where this computer goes in to the hub, when that isn't Hub
+	// (hubdoor.go).
+	Door string `json:"door,omitempty"`
 }
 
 // connectorZone is the domain the AI chats' connector is named under, one

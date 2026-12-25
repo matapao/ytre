@@ -191,6 +191,8 @@ func gateway(args []string) error {
 	hub := fs.String("hub", "", "the NATS hub's URL")
 	creds := fs.String("creds", "", "the gateway's NATS credentials file")
 	ca := fs.String("ca", "", "the hub's own CA (PEM): trusted alone for the hub's TLS")
+	hubCert := fs.String("hub-cert", "", hubCertUsage)
+	hubKey := fs.String("hub-key", "", "its private key (PEM)")
 	conf := transport.GatewayConf{Routes: map[string]string{}}
 	pairs(fs, "route", "NAME=HOST: a fixed name and the host it routes to, its TLS unread (again for more)", conf.Routes)
 	conf.Edge = map[string]string{}
@@ -205,10 +207,10 @@ func gateway(args []string) error {
 	key := fs.String("key", "", "its private key (PEM)")
 	_ = fs.Parse(reorder(args))
 	conf.Zone, conf.ConnZone = strings.ToLower(conf.Zone), strings.ToLower(conf.ConnZone)
-	wrong := usage("%s gateway -hub URL -creds FILE [-route NAME=HOST] [-edge NAME=HOST] [-pair NAME] [-zone DOMAIN] [-connector-zone DOMAIN] [-cert FILE -key FILE] [-ca FILE] [-listen :443]\n" +
-		"       %s gateway -control -hub URL -creds FILE -connector-zone DOMAIN -cert FILE -key FILE [-client-cert FILE -client-key FILE] [-ca FILE] [-listen :443]")
+	wrong := usage("%s gateway -hub URL -creds FILE [-route NAME=HOST] [-edge NAME=HOST] [-pair NAME] [-zone DOMAIN] [-connector-zone DOMAIN] [-cert FILE -key FILE] [-ca FILE] [-hub-cert FILE -hub-key FILE] [-listen :443]\n" +
+		"       %s gateway -control -hub URL -creds FILE -connector-zone DOMAIN -cert FILE -key FILE [-client-cert FILE -client-key FILE] [-ca FILE] [-hub-cert FILE -hub-key FILE] [-listen :443]")
 	terminatesTLS := conf.Zone != "" || len(conf.Edge) > 0 || *pair != "" || conf.ConnZone != ""
-	if fs.NArg() != 0 || *hub == "" || *creds == "" || terminatesTLS != (*cert != "") || terminatesTLS != (*key != "") {
+	if fs.NArg() != 0 || *hub == "" || *creds == "" || terminatesTLS != (*cert != "") || terminatesTLS != (*key != "") || (*hubCert == "") != (*hubKey == "") {
 		return wrong
 	}
 	if conf.Control {
@@ -242,7 +244,7 @@ func gateway(args []string) error {
 	if conf.Control {
 		inbox, name = "_INBOX.control", "control-gateway" // its NATS user is allowed these alone
 	}
-	return atHub(*hub, *ca, []nats.Option{nats.UserCredentials(*creds), nats.CustomInboxPrefix(inbox), nats.Name(name)},
+	return atHub(*hub, *ca, append(showing(*hubCert, *hubKey), nats.UserCredentials(*creds), nats.CustomInboxPrefix(inbox), nats.Name(name)),
 		func(ctx context.Context, nc *nats.Conn) error {
 			ln, err := reach.Listen(ctx, *listen, 16384, nil)
 			if err != nil {
@@ -251,6 +253,17 @@ func gateway(args []string) error {
 			slog.Info("gateway", "listen", *listen)
 			return transport.Gateway(ctx, ln, nc, conf)
 		})
+}
+
+const hubCertUsage = "this service's certificate at the hub (PEM), for a hub that asks for one before anything else"
+
+// showing has a service show its certificate to the hub, if it has one. TLS
+// then comes first, as such a hub says nothing before it.
+func showing(cert, key string) []nats.Option {
+	if cert == "" {
+		return nil
+	}
+	return []nats.Option{nats.ClientCert(cert, key), nats.TLSHandshakeFirst()}
 }
 
 // atHub serves with a connection to the hub until a signal comes. A hub that
@@ -286,9 +299,13 @@ func enrollService(args []string) error {
 	operatorJWT := fs.String("operator-jwt", "", "trusted operator JWT for scoped enrollment")
 	accountJWT := fs.String("account-jwt", "", "deployed account JWT with the scoped host signer, requires -operator-jwt")
 	ca := fs.String("ca", "", "the hub's own CA (PEM)")
+	hubCert := fs.String("hub-cert", "", hubCertUsage)
+	hubKey := fs.String("hub-key", "", "its private key (PEM)")
+	computersCA := fs.String("computers-ca", "", "the CA that signs each computer's certificate for the hub's door (PEM), for a hub that has one")
+	computersKey := fs.String("computers-key", "", "its private key (PEM)")
 	_ = fs.Parse(reorder(args))
-	if fs.NArg() != 0 || *hub == "" || *creds == "" || *signer == "" {
-		return usage("%s enroll-service -hub URL -creds FILE -signer FILE [-account KEY] [-operator-jwt FILE -account-jwt FILE] [-ca FILE]")
+	if fs.NArg() != 0 || *hub == "" || *creds == "" || *signer == "" || (*hubCert == "") != (*hubKey == "") || (*computersCA == "") != (*computersKey == "") {
+		return usage("%s enroll-service -hub URL -creds FILE -signer FILE [-account KEY] [-operator-jwt FILE -account-jwt FILE] [-ca FILE] [-hub-cert FILE -hub-key FILE] [-computers-ca FILE -computers-key FILE]")
 	}
 	seed, err := os.ReadFile(*signer)
 	if err != nil {
@@ -304,11 +321,16 @@ func enrollService(args []string) error {
 	if err != nil {
 		return err
 	}
-	return atHub(*hub, *ca, []nats.Option{nats.UserCredentials(*creds), nats.Name("enroll")}, service.Serve)
+	if *computersCA != "" {
+		if err := service.Certify(*computersCA, *computersKey); err != nil {
+			return fmt.Errorf("the computers' CA: %w", err)
+		}
+	}
+	return atHub(*hub, *ca, append(showing(*hubCert, *hubKey), nats.UserCredentials(*creds), nats.Name("enroll")), service.Serve)
 }
 
-const joinUsage = "%s remote join -hub URL -creds FILE [-zone DOMAIN [-own [-pair NAME]]] [-connector-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-data D]\n" +
-	"       %s remote join -hub URL -creds FILE -control -connector-zone DOMAIN -wrap PAGES -gateway-pin HEX -host-signer KEY [-ca FILE] [-data D]"
+const joinUsage = "%s remote join -hub URL -creds FILE [-zone DOMAIN [-own [-pair NAME]]] [-connector-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-door URL -door-cert FILE] [-data D]\n" +
+	"       %s remote join -hub URL -creds FILE -control -connector-zone DOMAIN -wrap PAGES -gateway-pin HEX -host-signer KEY [-ca FILE] [-door URL -door-cert FILE] [-data D]"
 
 // remoteJoin keeps the hub and this shell's credentials, for remote devices.
 func remoteJoin(args []string) error {
@@ -316,8 +338,10 @@ func remoteJoin(args []string) error {
 	data := fs.String("data", shell.DefaultData(), "the shell's data folder")
 	creds := fs.String("creds", "", "this shell's NATS credentials file (its user is its name at the hub)")
 	ca := fs.String("ca", "", "the hub's own CA (PEM): trusted alone for the hub's TLS")
+	cert := fs.String("door-cert", "", "this shell's certificate at the hub's door (PEM)")
 	var conf shell.RemoteConf
 	fs.StringVar(&conf.Hub, "hub", "", "the NATS hub's URL")
+	fs.StringVar(&conf.Door, "door", "", "the URL where computers go in to the hub, when that isn't -hub: a door that takes those with a certificate")
 	fs.StringVar(&conf.Zone, "zone", "", "the gateway's domain for random names: each app turned on gets one, and the AI chats' connector")
 	conf.Public = map[string]string{}
 	pairs(fs, "public", "NAME=APP: the name an app is reached by from anywhere, as its files alone (again for more)", conf.Public)
@@ -334,10 +358,10 @@ func remoteJoin(args []string) error {
 		return errors.New("-control needs -connector-zone: the control edge's domain")
 	}
 	conf.Home, conf.Zone, conf.ConnZone = strings.ToLower(conf.Home), strings.ToLower(conf.Zone), strings.ToLower(conf.ConnZone)
-	if fs.NArg() != 0 || conf.Hub == "" || *creds == "" || len(conf.Public) == 0 && conf.Home == "" && conf.Zone == "" && conf.Wrap == "" {
+	if fs.NArg() != 0 || conf.Hub == "" || *creds == "" || len(conf.Public) == 0 && conf.Home == "" && conf.Zone == "" && conf.Wrap == "" || (conf.Door == "") != (*cert == "") {
 		return usage(joinUsage)
 	}
-	got, err := shell.RemoteJoin(*data, conf, *creds, *ca)
+	got, err := shell.RemoteJoin(*data, conf, *creds, *ca, *cert)
 	if err != nil {
 		return err
 	}

@@ -367,7 +367,11 @@ func newRemoteOn(t *testing.T, h *operatorHub, host string, rc RemoteConf) *remo
 	if rc.Control {
 		rc.ConnZone = strings.ToUpper(controlZone) // enrollments may spell DNS names in mixed case
 	}
-	conf, err := RemoteJoin(e.data, rc, h.hostCreds(t, host), h.caFile)
+	creds, atDoor := h.hostCreds(t, host), ""
+	if h.hubDoor != nil {
+		rc.Door, atDoor = h.door, h.hostCert(t, host, creds)
+	}
+	conf, err := RemoteJoin(e.data, rc, creds, h.caFile, atDoor)
 	if err != nil || conf.Host != host {
 		t.Fatalf("join: %v", err)
 	}
@@ -903,10 +907,10 @@ func TestRemoteJoinAndBadState(t *testing.T) {
 	creds, _ := jwt.FormatUserConfig(ujwt, seed)
 	file := filepath.Join(t.TempDir(), "x.creds")
 	_ = os.WriteFile(file, creds, 0o600)
-	if _, err := RemoteJoin(e.data, RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "a.test"}, file, ""); err == nil {
+	if _, err := RemoteJoin(e.data, RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "a.test"}, file, "", ""); err == nil {
 		t.Fatal("joined as a name that isn't a host's")
 	}
-	if _, err := RemoteJoin(e.data, RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "a.test"}, file, file); err == nil {
+	if _, err := RemoteJoin(e.data, RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "a.test"}, file, file, ""); err == nil {
 		t.Fatal("joined with a CA that is no certificate")
 	}
 	dir := remoteDir(e.data)

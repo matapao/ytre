@@ -37,7 +37,7 @@ func TestHubLogAddresses(t *testing.T) {
 	left := regexp.MustCompile(string(m[1]))
 
 	out := filepath.Join(t.TempDir(), "lab")
-	check(t, issue(out, "infra.example", "", "", "", true, false))
+	check(t, issue(out, plan{domain: "infra.example", lab: true}))
 	lines := make(hubLog, 1024)
 	ns := startHub(t, hubOptions(t, out), lines)
 	// logged waits for a line about the client at address, and checks that it is one of those left out.
@@ -60,7 +60,7 @@ func TestHubLogAddresses(t *testing.T) {
 		}
 	}
 
-	// A client that doesn't trust the hub, as one set up for another hub is.
+	// A client that shows no certificate and doesn't trust the hub, as one set up for another hub is.
 	var raw net.Conn
 	dial := func(network, at string) (net.Conn, error) {
 		c, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(t.Context(), network, at)
@@ -68,7 +68,7 @@ func TestHubLogAddresses(t *testing.T) {
 		return c, err
 	}
 	url := "tls://" + ns.Addr().String()
-	if nc, err := nats.Connect(url, nats.SetCustomDialer(dialFunc(dial)), nats.NoReconnect()); err == nil {
+	if nc, err := nats.Connect(url, nats.SetCustomDialer(dialFunc(dial)), nats.NoReconnect(), nats.TLSHandshakeFirst()); err == nil {
 		nc.Close()
 		t.Fatal("the hub's own root is trusted by the system")
 	}
@@ -76,15 +76,14 @@ func TestHubLogAddresses(t *testing.T) {
 
 	// One that asks for what its role may not have.
 	refused := make(chan struct{}, 1)
-	nc, err := nats.Connect(url, nats.SetCustomDialer(dialFunc(dial)), nats.NoReconnect(),
-		nats.RootCAs(filepath.Join(out, "offline", "hub-ca.pem")),
+	nc, err := nats.Connect(url, append(shown(out, "enroll-service"), nats.SetCustomDialer(dialFunc(dial)), nats.NoReconnect(),
 		nats.UserCredentials(filepath.Join(out, "enroll-service", hubconfig.EnrollmentFor(false).Service+".creds")),
 		nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {
 			select {
 			case refused <- struct{}{}:
 			default:
 			}
-		}))
+		}))...)
 	check(t, err)
 	defer nc.Close()
 	_, err = nc.SubscribeSync("tunnel.>")

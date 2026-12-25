@@ -47,7 +47,7 @@ func TestWrappedJoinNeedsScopedHost(t *testing.T) {
 	old, broad := manualHost(t, false)
 	pinned, scoped := manualHost(t, true)
 	legacy := RemoteConf{Hub: conf.Hub, Control: true, Zone: zone, ConnZone: conf.ConnZone}
-	_, err := RemoteJoin(data, legacy, broad, "")
+	_, err := RemoteJoin(data, legacy, broad, "", "")
 	checkHubOperation(t, err)
 	// Invalid joins must not even stage credentials in the inactive slot.
 	snapshot := func() map[string][sha256.Size]byte {
@@ -66,12 +66,12 @@ func TestWrappedJoinNeedsScopedHost(t *testing.T) {
 	before := snapshot()
 	for _, tc := range []struct{ signer, path string }{{"", broad}, {"", scoped}, {old, broad}, {old, scoped}} {
 		conf.HostSigner = tc.signer
-		if _, err := RemoteJoin(data, conf, tc.path, ""); err == nil || !maps.Equal(snapshot(), before) {
+		if _, err := RemoteJoin(data, conf, tc.path, "", ""); err == nil || !maps.Equal(snapshot(), before) {
 			t.Fatal("accepted invalid wrapped credentials or altered existing settings")
 		}
 	}
 	conf.HostSigner = pinned
-	_, err = RemoteJoin(data, conf, scoped, "")
+	_, err = RemoteJoin(data, conf, scoped, "", "")
 	checkHubOperation(t, err)
 	_, err = openRemote(&shell{data: data})
 	checkHubOperation(t, err)
@@ -114,7 +114,7 @@ func TestWrappedChatGrantRetirement(t *testing.T) {
 			s := &shell{data: t.TempDir()}
 			rejoin := func(j join) *remote {
 				t.Helper()
-				_, err := RemoteJoin(s.data, j.conf, j.file, "")
+				_, err := RemoteJoin(s.data, j.conf, j.file, "", "")
 				checkHubOperation(t, err)
 				rm, err := openRemote(s)
 				checkHubOperation(t, err)
@@ -136,7 +136,7 @@ func TestWrappedChatGrantRetirement(t *testing.T) {
 				}
 			}
 			if tc.offline {
-				_, err := RemoteJoin(s.data, tc.to.conf, tc.to.file, "")
+				_, err := RemoteJoin(s.data, tc.to.conf, tc.to.file, "", "")
 				checkHubOperation(t, err)
 				retired(rejoin(tc.from))
 				return

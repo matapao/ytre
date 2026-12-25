@@ -61,6 +61,11 @@ type EnrollConf struct {
 	GatewayPin string `json:"gatewayPin,omitempty"`
 	// HostSigner pins the service's dedicated signing key for new hosts.
 	HostSigner string `json:"hostSigner,omitempty"`
+	// Door is where computers go in to the hub, when that isn't Hub, which is
+	// still what the hub is known by (hubdoor.go). Cert is the certificate for
+	// joining there, for the key in Creds (PEM).
+	Door string `json:"door,omitempty"`
+	Cert string `json:"cert,omitempty"`
 }
 
 // ReadEnroll reads an EnrollConf from its file.
@@ -121,13 +126,21 @@ func (ec *EnrollConf) check() error {
 	if (ec.Wrap != "" || ec.HostSigner != "") && !nkeys.IsValidPublicAccountKey(ec.HostSigner) {
 		return errors.New("hostSigner must be a public account key")
 	}
+	if ec.Door != "" || ec.Cert != "" {
+		if err := checkDoor(ec.Door); err != nil {
+			return err
+		}
+		if _, err := doorPair([]byte(ec.Creds), []byte(ec.Cert)); err != nil {
+			return err
+		}
+	}
 	ec.Zone = strings.ToLower(ec.Zone)
 	return ec.remoteConf().checkChannel()
 }
 
 func (ec *EnrollConf) remoteConf() RemoteConf {
 	return RemoteConf{Hub: ec.Hub, Zone: ec.Zone, Own: ec.Own, Pair: ec.Pair, ConnZone: ec.ConnZone,
-		Control: ec.Control, Wrap: ec.Wrap, GatewayPin: ec.GatewayPin, HostSigner: ec.HostSigner}
+		Control: ec.Control, Wrap: ec.Wrap, GatewayPin: ec.GatewayPin, HostSigner: ec.HostSigner, Door: ec.Door}
 }
 
 var errNoEnroll = errors.New("this shell has no hub to join: " + identity.This.Program + " remote join")
@@ -207,7 +220,61 @@ func InstallerEnrollment(b []byte) ([]byte, error) {
 	if err != nil || string(creds) != ec.Creds {
 		return nil, invalid
 	}
+	if ec.Cert != "" {
+		pair, err := doorPair(creds, []byte(ec.Cert))
+		if err != nil || pair.Leaf.IsCA || pair.Leaf.Subject.CommonName != Joining ||
+			!slices.Equal(pair.Leaf.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}) {
+			return nil, invalid
+		}
+		ec.Cert = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pair.Leaf.Raw}))
+	}
 	return json.Marshal(ec)
+}
+
+// connect goes to the hub as the user of creds, at its door with cert.
+func (ec *EnrollConf) connect(creds, cert []byte, opts ...nats.Option) (*nats.Conn, error) {
+	opts = append(opts, nats.Name("ytre"), nats.UserCredentialBytes(creds))
+	if ec.CA != "" {
+		o, err := hubTLS([]byte(ec.CA))
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, o)
+	}
+	if ec.Door == "" {
+		return transport.ConnectHub(ec.Hub, opts...)
+	}
+	return transport.ConnectHub(ec.Door, append(opts, showing(func() (tls.Certificate, error) { return doorPair(creds, cert) })...)...)
+}
+
+// enrolled is what the enrollment service answers: credentials for a new host,
+// at a hub with a door its certificate there too, or why it gives none.
+type enrolled struct {
+	JWT   string `json:"jwt,omitempty"`
+	Cert  string `json:"cert,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// ask puts a question to the hub's enrollment service, as anyone who joins may.
+func (ec *EnrollConf) ask(ctx context.Context, connecting time.Duration, question map[string]string) (enrolled, error) {
+	var got enrolled
+	route := hubconfig.EnrollmentFor(ec.Wrap != "")
+	nc, err := ec.connect([]byte(ec.Creds), []byte(ec.Cert), nats.Timeout(connecting), nats.CustomInboxPrefix(route.Inbox()))
+	if err != nil {
+		return got, fmt.Errorf("the hub: %w", err)
+	}
+	defer nc.Close()
+	b, _ := json.Marshal(question)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	msg, err := nc.RequestWithContext(ctx, route.Subject, b)
+	if err != nil {
+		return got, fmt.Errorf("the hub's enrollment: %w", err)
+	}
+	if json.Unmarshal(msg.Data, &got) != nil || got.Error != "" {
+		return got, errors.New("the hub refused enrollment")
+	}
+	return got, nil
 }
 
 // enroll joins the hub ec names, as a new host.
@@ -219,25 +286,11 @@ func (rm *remote) enroll(ctx context.Context, ec *EnrollConf) error {
 	if err != nil {
 		return err
 	}
-	defer clear(pubSeed)
+	clear(pubSeed)
 	channelUser := enrollmentClaims(tok, hubconfig.EnrollmentFor(true).Public)
 	if (channelUser != nil) != (ec.Wrap != "") {
 		return errors.New("public credential does not match the enrollment route")
 	}
-	route := hubconfig.EnrollmentFor(ec.Wrap != "")
-	opts := []nats.Option{nats.Name("ytre"), nats.Timeout(15 * time.Second)}
-	if ec.CA != "" {
-		o, err := hubTLS([]byte(ec.CA))
-		if err != nil {
-			return err
-		}
-		opts = append(opts, o)
-	}
-	nc, err := transport.ConnectHub(ec.Hub, append(opts, nats.UserJWTAndSeed(tok, string(pubSeed)), nats.CustomInboxPrefix(route.Inbox()))...)
-	if err != nil {
-		return fmt.Errorf("the hub: %w", err)
-	}
-	defer nc.Close()
 	user, err := nkeys.CreateUser()
 	if err != nil {
 		return err
@@ -252,33 +305,27 @@ func (rm *remote) enroll(ctx context.Context, ec *EnrollConf) error {
 		return errors.New("cannot create enrollment seed")
 	}
 	defer clear(seed)
-	ask, _ := json.Marshal(map[string]string{"key": pub})
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	msg, err := nc.RequestWithContext(ctx, route.Subject, ask)
+	const connecting = 15 * time.Second
+	got, err := ec.ask(ctx, connecting, map[string]string{"key": pub})
 	if err != nil {
-		return fmt.Errorf("the hub's enrollment: %w", err)
-	}
-	var got struct {
-		JWT   string `json:"jwt"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(msg.Data, &got); err != nil || got.Error != "" || got.JWT == "" {
-		return errors.New("the hub refused enrollment")
+		return err
 	}
 	creds, err := jwt.FormatUserConfig(got.JWT, seed)
 	if err != nil {
 		return errors.New("the hub returned invalid credentials")
 	}
 	defer clear(creds)
-	var ca []byte
+	var ca, cert []byte
 	if ec.CA != "" {
 		ca = []byte(ec.CA)
+	}
+	if ec.Door != "" {
+		cert = []byte(got.Cert)
 	}
 	if rm.reconnect != "" {
 		// Prove the broker accepts the new host before replacing a saved
 		// identity. The normal relay connection can retry in the background.
-		probe, err := transport.ConnectHub(ec.Hub, append(opts, nats.UserJWTAndSeed(got.JWT, string(seed)), nats.NoReconnect())...)
+		probe, err := ec.connect(creds, cert, nats.Timeout(connecting), nats.NoReconnect())
 		if err != nil {
 			return errors.New("the hub refused the new host")
 		}
@@ -297,7 +344,7 @@ func (rm *remote) enroll(ctx context.Context, ec *EnrollConf) error {
 			return err
 		}
 	}
-	conf, err := joinWith(rm.s.data, ec.remoteConf(), creds, ca)
+	conf, err := joinWith(rm.s.data, ec.remoteConf(), creds, ca, cert)
 	if err != nil {
 		return err
 	}
@@ -389,6 +436,22 @@ type EnrollmentSigner struct {
 	scoped  bool
 	wrapped bool
 	expires int64
+	// computers signs a certificate for each computer, at a hub with a door.
+	computers tls.Certificate
+}
+
+// Certify has s give each computer a certificate for the hub's door too, signed
+// by the CA in these two files (PEM).
+func (s *EnrollmentSigner) Certify(certFile, keyFile string) error {
+	ca, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return err
+	}
+	if !ca.Leaf.IsCA {
+		return errors.New("the certificate for signing computers' is no CA's")
+	}
+	s.computers = ca
+	return nil
 }
 
 // NewEnrollmentSigner uses explicit permissions unless both trusted local JWT
@@ -488,7 +551,7 @@ func (s *EnrollmentSigner) Serve(ctx context.Context, nc *nats.Conn) error {
 		case err == nil:
 			// The asker names where the answer goes, and may listen in one place alone. The service may send to more.
 			if strings.HasPrefix(m.Reply, route.Inbox()+".") {
-				b, _ := json.Marshal(s.answer(m.Data))
+				b, _ := json.Marshal(s.answer(m.Data)) //nolint:gosec // G117: no secret, the key to it stays with whoever asked
 				_ = m.Respond(b)
 			}
 		case errors.Is(err, nats.ErrTimeout):
@@ -500,29 +563,67 @@ func (s *EnrollmentSigner) Serve(ctx context.Context, nc *nats.Conn) error {
 	}
 }
 
-// answer is what an ask gets: a new host's credentials, or why not.
-func (s *EnrollmentSigner) answer(b []byte) map[string]string {
-	refuse := func(why string) map[string]string { return map[string]string{"error": why} }
+// host is the computer whose credentials token is, if s signed them.
+func (s *EnrollmentSigner) host(token string) *jwt.UserClaims {
+	uc, err := jwt.DecodeUserClaims(token)
+	if err != nil {
+		return nil
+	}
+	results := jwt.CreateValidationResults()
+	uc.Validate(results)
+	if pub, err := s.key.PublicKey(); err != nil || uc.Issuer != pub || !transport.ValidHost(uc.Name) || results.IsBlocking(true) {
+		return nil
+	}
+	return uc
+}
+
+// answer is what an ask gets: a new host's credentials, or why not. A computer
+// that joined before the hub had a door shows the credentials it has, and gets
+// the certificate for them. Neither is of use without the computer's key, so
+// nothing has to prove here who asks.
+func (s *EnrollmentSigner) answer(b []byte) enrolled {
+	refuse := func(why string) enrolled { return enrolled{Error: why} }
 	var ask struct {
 		Key string `json:"key"`
+		JWT string `json:"jwt"`
 	}
-	if json.Unmarshal(b, &ask) != nil || !nkeys.IsValidPublicUserKey(ask.Key) {
+	if json.Unmarshal(b, &ask) != nil {
 		return refuse("send a user's public key")
 	}
-	uc := hostClaims(ask.Key, newHost())
-	if s.scoped {
-		if s.expires != 0 && time.Now().Unix() >= s.expires {
-			return refuse("enrollment authority expired")
+	got, name, key := enrolled{}, "", ask.Key
+	if ask.JWT != "" {
+		uc := s.host(ask.JWT)
+		if uc == nil || s.computers.Leaf == nil {
+			return refuse("no certificate for these credentials")
 		}
-		uc.SetScoped(true)
-		uc.Expires = s.expires
+		name, key = uc.Name, uc.Subject
+	} else {
+		if !nkeys.IsValidPublicUserKey(key) {
+			return refuse("send a user's public key")
+		}
+		uc := hostClaims(key, newHost())
+		if s.scoped {
+			if s.expires != 0 && time.Now().Unix() >= s.expires {
+				return refuse("enrollment authority expired")
+			}
+			uc.SetScoped(true)
+			uc.Expires = s.expires
+		}
+		if pub, _ := s.key.PublicKey(); s.account != "" && s.account != pub {
+			uc.IssuerAccount = s.account
+		}
+		tok, err := uc.Encode(s.key)
+		if err != nil {
+			return refuse("couldn't sign")
+		}
+		got.JWT, name = tok, uc.Name
 	}
-	if pub, _ := s.key.PublicKey(); s.account != "" && s.account != pub {
-		uc.IssuerAccount = s.account
+	if s.computers.Leaf != nil {
+		cert, err := SignComputer(s.computers, name, key)
+		if err != nil {
+			return refuse("couldn't sign")
+		}
+		got.Cert = string(cert)
 	}
-	tok, err := uc.Encode(s.key)
-	if err != nil {
-		return refuse("couldn't sign")
-	}
-	return map[string]string{"jwt": tok}
+	return got
 }

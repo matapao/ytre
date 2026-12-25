@@ -24,9 +24,10 @@ export DISTRIBUTION=distributions/webapps.sh VERSION=1.2.0 ENROLL_FILE=/absolute
 installers/build.sh macos windows linux raspberrypi msix
 ```
 
-- `ENROLL_FILE` is `installer/enroll.json` from the distribution’s [hub](running-a-hub.md). It lets what is installed ask
-  the hub for a name, and nothing else: the build refuses a file with more in it. Leave it out for a distribution without
-  a hub. Keep the file outside the repository, where the build refuses it, and out of the workflows.
+- `ENROLL_FILE` is `installer/enroll.json` from the distribution’s [hub](running-a-hub.md). It lets what is installed
+  ask the hub for a name and a certificate, and nothing else: the build refuses a file with more in it. Leave it out for
+  a distribution without a hub. Keep the file outside the repository, where the build refuses it, and out of the
+  workflows.
 - `macos` needs a Mac. `MAC_SIGN` names the identity that signs the download, and `MAC_NOTARY` the profile that sends it
   to Apple. The build checks both first, and gives the download once Apple has accepted it. Without them, the download is
   for the Mac that built it.

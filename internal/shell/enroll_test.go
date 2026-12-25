@@ -37,6 +37,9 @@ func (h *operatorHub) enrollment(t *testing.T, client *tls.Certificate) *EnrollC
 		checkHubOperation(t, err)
 		ec.Creds = h.public["channel-enroll-public"]
 	}
+	if h.hubDoor != nil {
+		ec.Door, ec.Cert = h.door, h.certificate(t, Joining, []byte(ec.Creds))
+	}
 	checkHubOperation(t, ec.check())
 	return ec
 }
@@ -46,6 +49,9 @@ func (h *operatorHub) startEnrollment(t *testing.T, wrapped bool) {
 	service, signer := "enroll-service", &EnrollmentSigner{key: h.account}
 	if wrapped {
 		service, signer = "channel-enroll-service", h.channel
+	}
+	if h.hubDoor != nil {
+		signer.computers = h.computers
 	}
 	nc := h.connect(t, service)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -156,13 +162,18 @@ func TestReplacementEligibility(t *testing.T) {
 }
 
 func TestConfirmHubReplacement(t *testing.T) {
-	h := testOperatorHub(t, true)
+	t.Run("a hub", func(t *testing.T) { confirmHubReplacement(t, testOperatorHub(t, true)) })
+	t.Run("a hub with a door", func(t *testing.T) { confirmHubReplacement(t, testHubDoor(t)) })
+}
+
+func confirmHubReplacement(t *testing.T, h *operatorHub) {
+	t.Helper()
 	h.startEnrollment(t, true)
 	ec := h.enrollment(t, channelCertificate(t, x509.ExtKeyUsageClientAuth))
 	enrollShell(t, newShell(t).s.remote, ec) // wait for the service subscription
 	e := newShell(t)
 	_, file := manualHost(t, false)
-	old, err := RemoteJoin(e.data, RemoteConf{Hub: "tls://127.0.0.1:1", Control: true, ConnZone: ec.ConnZone, Zone: zone}, file, "")
+	old, err := RemoteJoin(e.data, RemoteConf{Hub: "tls://127.0.0.1:1", Control: true, ConnZone: ec.ConnZone, Zone: zone}, file, "", "")
 	checkHubOperation(t, err)
 	rm, err := openRemote(e.s)
 	checkHubOperation(t, err)
@@ -424,7 +435,7 @@ func TestJoinKeepsWorkingCredentials(t *testing.T) {
 	old, _, oldSeed := makeCredentials("firsthost")
 	next, token, nextSeed := makeCredentials("secondhost")
 	conf := RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "Test.Example"}
-	initial, err := joinWith(data, conf, old, nil)
+	initial, err := joinWith(data, conf, old, nil, nil)
 	if initial.Zone != "test.example" {
 		t.Error("zone not normalized")
 	}
@@ -454,7 +465,7 @@ func TestJoinKeepsWorkingCredentials(t *testing.T) {
 		}
 	}
 	for _, bad := range [][]byte{[]byte(token), bytes.Replace(next, nextSeed, oldSeed, 1)} {
-		if _, err := joinWith(data, conf, bad, nil); err == nil {
+		if _, err := joinWith(data, conf, bad, nil, nil); err == nil {
 			t.Fatal("accepted absent or mismatched private key")
 		}
 		check(initial, old)
@@ -463,7 +474,7 @@ func TestJoinKeepsWorkingCredentials(t *testing.T) {
 	if err := os.Mkdir(blocked, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := joinWith(data, conf, next, nil); err == nil {
+	if _, err := joinWith(data, conf, next, nil, nil); err == nil {
 		t.Fatal("ignored an invalid CA destination")
 	}
 	check(initial, old)
@@ -475,7 +486,7 @@ func TestJoinKeepsWorkingCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(initial, old)
-	rejoined, err := joinWith(data, conf, next, nil)
+	rejoined, err := joinWith(data, conf, next, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +494,7 @@ func TestJoinKeepsWorkingCredentials(t *testing.T) {
 	if rejoined.Host != "secondhost" || !rejoined.Alternate {
 		t.Fatal("new version did not become active")
 	}
-	rejoined, err = joinWith(data, conf, old, nil)
+	rejoined, err = joinWith(data, conf, old, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

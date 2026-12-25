@@ -18,7 +18,7 @@ func TestWrappedIdentityRotation(t *testing.T) {
 			cfg.Hub = "nats://127.0.0.1:4222"
 			signer, creds := manualHost(t, true)
 			cfg.HostSigner = signer
-			conf, err := RemoteJoin(s.data, cfg, creds, "")
+			conf, err := RemoteJoin(s.data, cfg, creds, "", "")
 			checkHubOperation(t, err)
 			open := func() *remote {
 				t.Helper()

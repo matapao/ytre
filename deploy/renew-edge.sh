@@ -1,5 +1,5 @@
 #!/bin/sh
-# Certbot deploy hook. Keep the data and control lineages on different servers.
+# Certbot deploy hook. Each gateway gets its own lineage alone.
 set -eu
 umask 077
 case ${RENEWED_LINEAGE:-} in

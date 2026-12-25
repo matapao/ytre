@@ -63,8 +63,9 @@ func (rm *remote) atHubLocked() bool {
 // RemoteJoin keeps the hub's address, the apps' names and this shell's
 // credentials, for the shell to connect as it starts. The shell's name at the
 // hub is its credentials' user. caFile, if given, is the hub's own CA: then it
-// alone is trusted for the hub's TLS, not the system's.
-func RemoteJoin(data string, conf RemoteConf, credsFile, caFile string) (RemoteConf, error) {
+// alone is trusted for the hub's TLS, not the system's. certFile is the shell's
+// certificate at the hub's door, for a hub that has one.
+func RemoteJoin(data string, conf RemoteConf, credsFile, caFile, certFile string) (RemoteConf, error) {
 	lock, err := lockProfile(data)
 	if err != nil {
 		return conf, err
@@ -75,19 +76,32 @@ func RemoteJoin(data string, conf RemoteConf, credsFile, caFile string) (RemoteC
 		return conf, err
 	}
 	defer clear(creds)
-	var ca []byte
+	var ca, cert []byte
 	if caFile != "" {
 		if ca, err = os.ReadFile(caFile); err != nil { //nolint:gosec // the file the person names
 			return conf, err
 		}
 	}
-	return joinWith(data, conf, creds, ca)
+	if certFile != "" {
+		if cert, err = os.ReadFile(certFile); err != nil { //nolint:gosec // the file the person names
+			return conf, err
+		}
+	}
+	return joinWith(data, conf, creds, ca, cert)
 }
 
-// joinWith is RemoteJoin with the credentials and the CA as they are.
-func joinWith(data string, conf RemoteConf, creds, ca []byte) (RemoteConf, error) {
+// joinWith is RemoteJoin with what is in the files.
+func joinWith(data string, conf RemoteConf, creds, ca, cert []byte) (RemoteConf, error) {
 	if err := transport.CheckHub(conf.Hub); err != nil {
 		return conf, err
+	}
+	if conf.Door != "" || cert != nil {
+		if err := checkDoor(conf.Door); err != nil {
+			return conf, err
+		}
+		if _, err := doorPair(creds, cert); err != nil {
+			return conf, err
+		}
 	}
 	if err := conf.checkChannel(); err != nil {
 		return conf, err
@@ -162,7 +176,7 @@ func joinWith(data string, conf RemoteConf, creds, ca []byte) (RemoteConf, error
 		conf.GrantID = randID()
 	}
 	for _, pair := range []RemoteConf{old, conf} {
-		for _, file := range []string{"host.creds", hubCA} {
+		for _, file := range []string{"host.creds", hubCA, hostCert} {
 			fi, err := os.Lstat(pair.hubFile(dir, file))
 			if errors.Is(err, os.ErrNotExist) {
 				continue
@@ -185,13 +199,16 @@ func joinWith(data string, conf RemoteConf, creds, ca []byte) (RemoteConf, error
 	if err := writeAtomic(conf.hubFile(dir, "host.creds"), creds); err != nil {
 		return conf, err
 	}
-	pin := conf.hubFile(dir, hubCA)
-	if ca != nil {
-		if err := writeAtomic(pin, ca); err != nil {
+	for name, b := range map[string][]byte{hubCA: ca, hostCert: cert} {
+		file := conf.hubFile(dir, name)
+		if b != nil {
+			err = writeAtomic(file, b)
+		} else if err = os.Remove(file); errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		if err != nil {
 			return conf, err
 		}
-	} else if err := os.Remove(pin); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return conf, err
 	}
 	b, err = json.MarshalIndent(conf, "", "  ")
 	if err != nil {
@@ -213,6 +230,11 @@ func (rm *remote) checkHub() error {
 	rm.conf.Zone = strings.ToLower(rm.conf.Zone)
 	if err := transport.CheckHub(rm.conf.Hub); err != nil {
 		return err
+	}
+	if rm.conf.Door != "" {
+		if err := checkDoor(rm.conf.Door); err != nil {
+			return err
+		}
 	}
 	if err := rm.conf.checkChannel(); err != nil {
 		return err
@@ -417,6 +439,13 @@ func (rm *remote) connect(ctx context.Context) error {
 	} else if conf.Pinned || !errors.Is(err, os.ErrNotExist) {
 		return errors.New("cannot read the hub's CA")
 	}
+	address, certified := conf.Hub, true
+	door := rm.door(conf)
+	if door != "" {
+		_, err := conf.doorPair(rm.dir)
+		address, certified = door, err == nil
+		opts = append(opts, showing(func() (tls.Certificate, error) { return conf.doorPair(rm.dir) })...)
+	}
 	roads, err := rm.roads(conf)
 	if err != nil {
 		return err
@@ -434,8 +463,17 @@ func (rm *remote) connect(ctx context.Context) error {
 		rm.changedLocked()
 		rm.mu.Unlock()
 	}
+	var certifying sync.Mutex // one certificate, whichever road asks first
 	take := func(i int) (*transport.Listener, *nats.Conn, error) {
-		nc, err := transport.ConnectHub(conf.Hub, opts...)
+		if door != "" {
+			certifying.Lock()
+			err := rm.certified(relayCtx, conf)
+			certifying.Unlock()
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		nc, err := transport.ConnectHub(address, opts...)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -449,8 +487,16 @@ func (rm *remote) connect(ctx context.Context) error {
 	}
 	var serving sync.WaitGroup
 	for i, r := range roads {
-		l, nc, err := take(i) // here, so what connect was called for can be asked of the shell at once
+		var l *transport.Listener
+		var nc *nats.Conn
+		var err error
+		if certified {
+			l, nc, err = take(i) // here, so what connect was called for can be asked of the shell at once
+		}
 		serving.Go(func() {
+			if !certified {
+				l, nc, err = take(i) // here, so that the shell starts without waiting for its certificate
+			}
 			said, when := "", time.Time{}
 			for ; ; l, nc, err = take(i) {
 				if err == nil {
