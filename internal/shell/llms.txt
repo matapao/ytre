@@ -38,6 +38,8 @@ One JSON object. Only `id` is required.
 
 **What the browser lets a page do.** On any device, the page runs in a frame of {product's} own page or alone in a tab. The frame allows `fullscreen`, `gamepad`, `accelerometer`, `gyroscope`, `autoplay`, `screen-wake-lock`, `clipboard-write` and `web-share`. It allows no camera, microphone or position. The page isn't cross-origin isolated, so it has no `SharedArrayBuffer`.
 
+**Size.** The page's area is the whole window or one pane of a split beside other apps, and can change while the page runs. The page isn't told which it is. `innerWidth`, `innerHeight`, `vw`, `vh`, media queries for width and height, and `resize` go by that area. `window.screen` describes the whole display.
+
 **Storage.** `localStorage` and IndexedDB belong to one browser at one origin, so the computer and each other device have their own. What `app.js` saves is the same on all of them.
 
 **Service workers.** On a device that comes through a hub, the service worker at the app's origin is {product's} own, and registering another fails.
