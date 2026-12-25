@@ -25,6 +25,15 @@ export interface Scene {
   single?: boolean;
 }
 
+/** One of the things whoever takes a single scene picks among, such as a car or a figure. */
+export interface Choice {
+  /** Up to 24 of a-z, 0-9 and dashes. */
+  id: string;
+  name: string;
+  /** Its picture's address. */
+  picture?: string;
+}
+
 /** Where the app draws a scene, in the page's own pixels. */
 export interface Place {
   scene: string;
@@ -36,6 +45,8 @@ export interface Place {
   acts: boolean;
   /** What acts in it here: "here", "here:2" for the next at the same device, "pad:0" for the browser's gamepad 0, "device:3" for member 3. */
   by: string[];
+  /** The one of Options.choices that whoever has it picked. */
+  choice: string | null;
 }
 
 export interface Now {
@@ -46,6 +57,11 @@ export interface Now {
 
 export interface Options {
   scenes: Scene[];
+  /**
+   * What each single scene is given one of, at once: the one last picked on
+   * that device, or else the next nobody has. The sheet changes it.
+   */
+  choices?: Choice[];
   /** Called at once, and whenever a place, a scene or an input changes. */
   draw: (now: Now) => void;
   /** The app has controls to draw for a device that steers another screen. */
@@ -90,7 +106,7 @@ const WORDS = {
     scan: "Scan to join", share: "Share link", copied: "Link copied", bigger: "Show the code larger", smaller: "Show the code smaller",
     noReach: "Other devices can’t reach this app yet. Turn them on under Settings, Other devices.", noRoom: "Other devices can’t join now.",
     again: "Try again", full: "Every place is taken", addPad: "Gamepad: press any button", addDevice: "Phone: scan the code", addHere: "Share this device",
-    withDevice: "Steer it from a phone", remove: "Leave this place", leave: "Leave", screen: "Screen",
+    withDevice: "Steer it from a phone", remove: "Leave this place", before: "Previous", after: "Next", leave: "Leave", screen: "Screen",
     cut: "Connecting again …", ended: "The others are gone. You go on by yourself.", other: "on another screen", loading: "Making a code …",
   },
   nb: {
@@ -100,7 +116,7 @@ const WORDS = {
     scan: "Skann for å bli med", share: "Del lenke", copied: "Lenken er kopiert", bigger: "Vis koden større", smaller: "Vis koden mindre",
     noReach: "Andre enheter når ikke denne appen ennå. Slå dem på under Innstillinger, Andre enheter.", noRoom: "Andre enheter kan ikke bli med nå.",
     again: "Prøv igjen", full: "Alle plassene er tatt", addPad: "Spillkontroll: trykk på en knapp", addDevice: "Telefon: skann koden", addHere: "Del denne enheten",
-    withDevice: "Styr den fra en telefon", remove: "Forlat plassen", leave: "Forlat", screen: "Skjerm",
+    withDevice: "Styr den fra en telefon", remove: "Forlat plassen", before: "Forrige", after: "Neste", leave: "Forlat", screen: "Skjerm",
     cut: "Kobler til igjen …", ended: "De andre er borte. Du fortsetter alene.", other: "på en annen skjerm", loading: "Lager en kode …",
   },
 };
@@ -109,9 +125,10 @@ const COLORS = ["#6cb2ff", "#ffb24d", "#5fd99a", "#ff8fb8", "#c3a2ff", "#f2dc5d"
 
 // ---- What each screen tells the others: the whole of it, each time ----
 
-interface Hold { scene: string; by: string }
+interface Hold { scene: string; by: string; choice?: string }
 interface Steers {
   scene: string;
+  choice?: string;
   /** The member whose screen it steers. */
   of: number;
   /** Beside what acts in the scene there already. */
@@ -144,8 +161,9 @@ export function screenOf(told: unknown): Screen | null {
   return {
     shows: shows === "all" ? "all" : (shows as unknown[]).filter(isID).slice(0, MOST_SCENES),
     holds: holds.map(record).filter((h): h is Record<string, unknown> & Hold => isID(h["scene"]) && typeof h["by"] === "string" && BY.test(h["by"]))
-      .slice(0, MAX_PANES).map(({ scene, by }) => ({ scene, by })),
-    steers: isID(s["scene"]) && Number.isInteger(s["of"]) ? { scene: s["scene"], of: s["of"] as number, beside: s["beside"] === true } : null,
+      .slice(0, MAX_PANES).map(({ scene, by, choice }) => ({ scene, by, ...(isID(choice) ? { choice } : {}) })),
+    steers: isID(s["scene"]) && Number.isInteger(s["of"])
+      ? { scene: s["scene"], of: s["of"] as number, beside: s["beside"] === true, ...(isID(s["choice"]) ? { choice: s["choice"] } : {}) } : null,
     shape: typeof shape === "number" && shape > 0.1 && shape < 10 ? shape : 1.6,
     used: used === true,
   };
@@ -172,6 +190,24 @@ export function holders(all: readonly Told[], scenes: readonly Scene[]): Map<str
     for (const id of claims) if (single.has(id) && !held.has(id)) held.set(id, n);
   }
   return held;
+}
+
+/** What whoever has each single scene picked for it. */
+export function chosen(all: readonly Told[], scenes: readonly Scene[]): Map<string, string> {
+  const picks = new Map<string, string>();
+  for (const [scene, n] of holders(all, scenes)) {
+    const screen = all.find((m) => m.n === n)?.screen;
+    const choice = screen?.holds.find((h) => h.scene === scene)?.choice ?? (screen?.steers?.scene === scene ? screen.steers.choice : undefined);
+    if (choice) picks.set(scene, choice);
+  }
+  return picks;
+}
+
+/** The next choice from one, that way round, that no other scene has. Where each is taken it is just the next. */
+export function nextChoice(choices: readonly Choice[], from: string, way: 1 | -1, taken: ReadonlySet<string>): string {
+  const at = choices.findIndex((c) => c.id === from);
+  const round = choices.map((_, i) => choices[(at + way * (i + 1) + choices.length * 2) % choices.length]?.id ?? "").filter((id) => id !== from);
+  return round.find((id) => !taken.has(id)) ?? round[0] ?? from;
 }
 
 /** The single scenes nobody has, in the app's order. */
@@ -265,6 +301,17 @@ function keep(k: Kept | null): void {
   }
 }
 
+/** The choice last made on this device, in this app. */
+const LAST = () => KEY + ".choice:" + location.pathname;
+function last(choice?: string): string {
+  try {
+    if (choice) localStorage.setItem(LAST(), choice);
+    return choice ?? localStorage.getItem(LAST()) ?? "";
+  } catch {
+    return ""; // without storage the next that is free is given
+  }
+}
+
 /** Screens in one room, with the devices that steer them. */
 const MOST = 16;
 /** Seconds the place of one that is away is kept: who sends a link from a phone leaves the page for a while. */
@@ -300,6 +347,8 @@ export class Screens {
   constructor(o: Options) {
     this.#o = o;
     this.#check(o.scenes);
+    if (o.choices && (o.choices.length > MOST_SCENES || !o.choices.every((c) => ID.test(c.id))))
+      throw new RoomsError("invalid", "An app has up to 32 choices, each with an id of up to 24 of a-z, 0-9 and dashes.");
     this.#screen = { shows: [], holds: [], steers: null, shape: this.#shape(), used: false };
     this.#openHere();
     this.#sheet = new Sheet(this, { ...WORDS[language()], ...o.words }, o.button !== false);
@@ -426,6 +475,19 @@ export class Screens {
     return true;
   }
 
+  /** Picks one of the choices for a scene this device acts in, as the sheet does. The app calls it where it has a way of its own to pick. */
+  choose(scene: string, choice: string): boolean {
+    const { holds, steers } = this.#screen;
+    if (!this.choices.some((c) => c.id === choice)) return false;
+    const own = holds.find((h) => h.scene === scene) ?? (steers?.scene === scene && !steers.beside ? steers : null);
+    if (own) own.choice = choice;
+    // The scene is the other screen's: it is asked.
+    else if (steers?.scene !== scene || !this.#post({ choice }, screenAt(this.all, this.n))) return false;
+    last(choice);
+    this.#changed();
+    return true;
+  }
+
   /** The sheet lies over the app, or no longer does. */
   over(open: boolean): void { this.#emit("sheet", { open }); }
 
@@ -495,6 +557,22 @@ export class Screens {
   /** There is a place for one more: a single scene that is free, or any that all may use. */
   get room(): boolean { return this.free.length > 0 || this.#scenes.some((s) => !s.single); }
 
+  get choices(): Choice[] { return this.#o.choices ?? []; }
+  /** The scenes this device acts in, each with something to pick. */
+  get picks(): { scene: string; choice: string }[] {
+    if (this.choices.length < 2 || this.#asks) return [];
+    const picks = chosen(this.all, this.#scenes);
+    const { holds, steers } = this.#screen;
+    return (steers ? [steers] : holds).map(({ scene }) => ({ scene, choice: picks.get(scene) ?? "" })).filter((p) => p.choice);
+  }
+  #taken(scene: string): Set<string> {
+    return new Set([...chosen(this.all, this.#scenes)].filter(([id]) => id !== scene).map(([, choice]) => choice));
+  }
+  /** The next choice that is free, one way or the other. */
+  step(scene: string, way: 1 | -1): void {
+    this.choose(scene, nextChoice(this.choices, chosen(this.all, this.#scenes).get(scene) ?? "", way, this.#taken(scene)));
+  }
+
   /** Shows what this device opens on by itself. */
   #openHere(): void {
     const [free] = this.free;
@@ -506,6 +584,7 @@ export class Screens {
   /** This device is a screen of its own, or steers another. */
   be(what: "here" | "steer"): void {
     const way = this.#asks;
+    let wants = "";
     if (what === "steer") {
       const { all } = this;
       const screens = all.filter((m) => m.n !== this.n && m.screen && !m.screen.steers).map((m) => m.n);
@@ -517,11 +596,14 @@ export class Screens {
       const own = named || idle || this.#screen.holds[0]?.scene || this.free[0];
       const scene = own ?? shownOn(all, this.#scenes, of)[0];
       if (!scene) return;
-      this.#screen.steers = { scene, of, beside: !!named || !!idle || !own };
+      const { choice = "" } = this.#screen.holds[0] ?? {};
+      this.#screen.steers = { scene, of, beside: !!named || !!idle || !own, ...(choice && own ? { choice } : {}) };
       this.#screen.holds = [];
+      // Whoever takes up a place nobody used brings what they picked last.
+      if (idle && last() && !this.#taken(scene).has(last())) wants = last();
     } else {
       const { steers } = this.#screen;
-      if (steers && !steers.beside && this.#scenes.some((s) => s.id === steers.scene && s.single)) this.#screen.holds = [{ scene: steers.scene, by: "here" }];
+      if (steers && !steers.beside && this.#scenes.some((s) => s.id === steers.scene && s.single)) this.#screen.holds = [{ ...(steers.choice ? { choice: steers.choice } : {}), scene: steers.scene, by: "here" }];
       this.#screen.steers = null;
       if (!this.#screen.holds.length) this.#screen.shows = [];
       this.#asks = null;
@@ -529,6 +611,7 @@ export class Screens {
     }
     this.#asks = null;
     this.#changed();
+    if (wants && this.#screen.steers) this.choose(this.#screen.steers.scene, wants);
   }
   /** Shows a scene here beside its own, no longer shows it, or shows all. */
   show(id: string | "all"): void {
@@ -645,8 +728,12 @@ export class Screens {
   #heard(from: number, data: Record<string, unknown>): void {
     if ("app" in data) return this.#emit("message", { from, data: data["app"] });
     // Which scene a device steers is what the room has of it, never what the message says.
-    const scene = "steer" in data && this.#scenes.find((s) => inputs(this.all, this.#scenes, this.n, s.id).includes("device:" + from));
-    if (scene) this.#emit("steer", { from, scene: scene.id, data: data["steer"] });
+    const scene = this.#scenes.find((s) => inputs(this.all, this.#scenes, this.n, s.id).includes("device:" + from));
+    const own = "choice" in data && this.choices.some((c) => c.id === data["choice"]) && this.#screen.holds.find((h) => h.scene === scene?.id);
+    if (own) {
+      own.choice = data["choice"] as string;
+      this.#changed();
+    } else if (scene && "steer" in data) this.#emit("steer", { from, scene: scene.id, data: data["steer"] });
   }
   #lost(): void {
     this.#rooms = null;
@@ -705,6 +792,14 @@ export class Screens {
       return;
     }
     if (!s.steers && !shownOn(this.all, this.#scenes, this.n).length) s.shows = "all";
+    // Whoever has a place has a choice from the start.
+    const { choices } = this;
+    for (const own of s.steers ? s.steers.beside ? [] : [s.steers] : s.holds) {
+      if (!choices.length || choices.some((c) => c.id === own.choice)) continue;
+      const taken = this.#taken(own.scene);
+      own.choice = [last(), ...choices.map((c) => c.id)].find((id) => choices.some((c) => c.id === id) && !taken.has(id))
+        ?? choices[this.#scenes.findIndex((one) => one.id === own.scene) % choices.length]?.id ?? "";
+    }
   }
   #tell(): void {
     const rooms = this.#rooms;
@@ -747,6 +842,7 @@ export class Screens {
       shown.splice(last, 1);
     }
     // Whole pixels, with no gap where two places meet.
+    const picks = chosen(all, this.#scenes);
     const px = (percent: number, of: number): number => Math.round(percent * of / 100);
     return {
       steers: null,
@@ -754,7 +850,7 @@ export class Screens {
         const scene = shown[i] ?? "";
         const by = inputs(all, this.#scenes, n, scene);
         const x = px(r.x, innerWidth), y = px(r.y, innerHeight);
-        return { scene, x, y, width: px(r.x + r.w, innerWidth) - x, height: px(r.y + r.h, innerHeight) - y, acts: by.length > 0, by };
+        return { scene, x, y, width: px(r.x + r.w, innerWidth) - x, height: px(r.y + r.h, innerHeight) - y, acts: by.length > 0, by, choice: picks.get(scene) ?? null };
       }),
     };
   }
@@ -781,6 +877,8 @@ const ICONS = {
   device: "M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 19h2",
   look: "M2 12s4-6.5 10-6.5S22 12 22 12s-4 6.5-10 6.5S2 12 2 12zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z",
   add: "M12 5v14M5 12h14",
+  before: "M14.5 6L8.500 12l6 6",
+  after: "M9.500 6l6 6-6 6",
   close: "M6 6l12 12M18 6L6 18",
   screens: "M3 5h12v9H3zM17 9h4v11h-6v-4M7 18h5",
 };
@@ -803,6 +901,11 @@ dialog::backdrop{background:rgba(12,14,18,.42)}
 dialog>*{flex:none}
 .head{display:flex;align-items:center;gap:10px;min-height:26px}
 h2{font-size:18px;font-weight:650}
+.pick{display:flex;min-width:220px;align-items:center;justify-content:space-between;gap:4px;border-radius:12px;background:#262931}
+.pick button{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:12px}
+.pick button:hover{background:#343843}
+.pick>span{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick img{height:32px;max-width:64px;object-fit:contain}
 .dim{color:#a9afba;font-size:14px}
 .x{margin:-10px -12px -10px auto;width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
 .x:hover,.opt:hover{background:rgba(255,255,255,.1)}
@@ -1148,7 +1251,7 @@ class Sheet {
       this.#status,
       ...(this.#s.guest && this.#s.steers && screen.holds.length < 2 ? [el("div", { class: "seg", role: "group", "aria-label": w.device }, be("here", w.here), be("steer", w.steer))] : []),
       el("div", { class: "body" },
-        el("div", { class: "screens" }, !screen.steers && this.#mini({ n, connected: true, screen }, true), ...screens.map((m) => this.#mini(m, false))),
+        el("div", { class: "screens" }, screen.steers ? this.#picks().length > 0 && el("div", { class: "screen me" }, ...this.#picks()) : this.#mini({ n, connected: true, screen }, true), ...screens.map((m) => this.#mini(m, false))),
         this.#joining()),
       el("div", { style: "display:flex;gap:10px" },
         this.#s.guest && el("button", { class: "wide", type: "button", "data-k": "leave", click: () => {
@@ -1157,6 +1260,19 @@ class Sheet {
         } }, w.leave),
         el("button", { class: "go", style: "flex:1", type: "button", "data-k": "go", click: () => this.close() }, w.done)),
     ];
+  }
+
+  /** What each player at this device has picked, with the way to another. */
+  #picks(): HTMLElement[] {
+    const w = this.#w;
+    const { picks, choices } = this.#s;
+    return picks.map(({ scene, choice }) => {
+      const { name = choice, picture: image } = choices.find((c) => c.id === choice) ?? {};
+      const arrow = (key: "before" | "after", way: 1 | -1): HTMLElement =>
+        el("button", { type: "button", "data-k": key + "-" + scene, "aria-label": w[key], click: () => this.#s.step(scene, way) }, picture(key));
+      return el("div", { class: "pick", role: "group", "aria-label": this.#scene(scene).name }, arrow("before", -1),
+        el("span", { "aria-live": "polite" }, picks.length > 1 && this.#mark(this.#scene(scene)), image && el("img", { src: image, alt: "" }), name), arrow("after", 1));
+    });
   }
 
   /** A screen drawn small, split as it is. */
@@ -1187,7 +1303,7 @@ class Sheet {
     const choice = scenes.filter((s) => !s.single || held.has(s.id));
     const own = choice.filter((s) => s.single && inputs(all, scenes, m.n, s.id).length);
     const look = screen.shows === "all";
-    return el("div", { class: "screen me" }, mini,
+    return el("div", { class: "screen me" }, mini, ...this.#picks(),
       this.#s.free.length > 0 && screen.holds.length < MAX_PANES && el("button", { class: "wide", type: "button", "data-k": "add", click: () => {
         this.#pop = "add";
         this.draw();

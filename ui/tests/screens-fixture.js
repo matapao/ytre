@@ -201,6 +201,57 @@ const cases = {
     await late.hit("steer");
     await one.is("1:here 2:device:3 3:device:2");
   },
+  async "everyone has something of their own to play as, and picks another in the sheet"() {
+    globalThis.optionsNext = { choices: [["red", "Red car"], ["blue", "Blue car"], ["green", "Green car"]].map(([id, name]) => ({ id, name, picture: "data:," + id })) };
+    const one = await open("/apps/pages/places.html"), link = await one.link();
+    const has = (screen, want) => until("the choices are " + want, () => {
+      const got = screen.screens.now().places.map((p) => p.scene.slice(-1) + ":" + p.choice).join(" ");
+      return got === want || got;
+    });
+    const name = (screen, scene) => screen.key("after-page-" + scene)?.closest(".pick").textContent;
+    await has(one, "1:red");
+    await one.hit("after-page-1");
+    await has(one, "1:blue");
+    await until("the sheet says which", () => name(one, 1) === "Blue car" || name(one, 1));
+    // The next to come has what is free, and the arrows pass over what is taken.
+    const two = await open(link);
+    await two.hit("here");
+    await has(two, "2:red");
+    await two.link();
+    await two.hit("after-page-2");
+    await has(two, "2:green");
+    await one.hit("show-all");
+    await has(one, "1:blue 2:green");
+    // The app's own way to pick is told in the sheet, and may be what another has.
+    assert(one.screens.choose("page-1", "green") && !one.screens.choose("page-1", "none") && !one.screens.choose("page-2", "red"), "a choice of its own, and no other");
+    await has(one, "1:green 2:green");
+    two.gone();
+    // A phone with a place of its own picks for it, and one that shares a place picks for that.
+    one.frame.contentWindow.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    const phone = await open(link, 390, 700);
+    await phone.hit("steer");
+    await has(one, "1:green 2:red");
+    await phone.link();
+    await phone.hit("before-page-2");
+    await has(one, "1:green 2:blue");
+    phone.gone();
+    globalThis.optionsNext = undefined;
+  },
+  async "who takes up a place nobody used brings what they picked last"() {
+    globalThis.optionsNext = { choices: ["red", "blue"].map((id) => ({ id, name: id })) };
+    const one = await open("/apps/pages/places.html"), link = await one.link();
+    const has = (want) => until("the choice is " + want, () => one.screens.now().places[0].choice === want || one.screens.now().places[0].choice);
+    await has("red");
+    localStorage.setItem("webapps.screens.choice:/apps/pages/places.html", "blue");
+    const phone = await open(link, 390, 700);
+    await phone.hit("steer");
+    await one.is("1:here device:2");
+    await has("blue");
+    await phone.link();
+    await phone.hit("after-page-1");
+    await has("red");
+    globalThis.optionsNext = undefined;
+  },
   async "an app says what a screen is for: no looking on, no sharing, no scene too small to see"() {
     globalThis.optionsNext = { watch: false, share: false, least: 400 };
     const one = await open("/apps/pages/places.html", 900, 600), link = await one.link();
@@ -346,6 +397,7 @@ try {
   for (const [name, run] of Object.entries(cases)) {
     doing = name;
     sessionStorage.clear();
+    localStorage.clear();
     await run();
     clear();
     rooms.clear();

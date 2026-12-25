@@ -18,7 +18,7 @@ var __classPrivateFieldGet = (this && this.__classPrivateFieldGet) || function (
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
     return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
 };
-var _Screens_instances, _Screens_o, _Screens_sheet, _Screens_scenes, _Screens_rooms, _Screens_opening, _Screens_way, _Screens_guest, _Screens_asks, _Screens_cut, _Screens_turn, _Screens_near, _Screens_screen, _Screens_state, _Screens_sent, _Screens_drawn, _Screens_handlers, _Screens_announce, _Screens_check, _Screens_post, _Screens_emit, _Screens_fits, _Screens_openHere, _Screens_open, _Screens_join, _Screens_enter, _Screens_resume, _Screens_heard, _Screens_lost, _Screens_alone, _Screens_settle, _Screens_tell, _Screens_changed, _Screens_shape, _Sheet_instances, _Sheet_s, _Sheet_w, _Sheet_root, _Sheet_button, _Sheet_dialog, _Sheet_status, _Sheet_pop, _Sheet_failed, _Sheet_link, _Sheet_typed, _Sheet_offered, _Sheet_stop, _Sheet_note, _Sheet_pads, _Sheet_polling, _Sheet_apart, _Sheet_told, _Sheet_gather, _Sheet_back, _Sheet_outside, _Sheet_focus, _Sheet_move, _Sheet_poll, _Sheet_scene, _Sheet_mark, _Sheet_offer, _Sheet_share, _Sheet_head, _Sheet_asking, _Sheet_popped, _Sheet_whole, _Sheet_mini, _Sheet_joining, _Sheet_field, _Sheet_code;
+var _Screens_instances, _Screens_o, _Screens_sheet, _Screens_scenes, _Screens_rooms, _Screens_opening, _Screens_way, _Screens_guest, _Screens_asks, _Screens_cut, _Screens_turn, _Screens_near, _Screens_screen, _Screens_state, _Screens_sent, _Screens_drawn, _Screens_handlers, _Screens_announce, _Screens_check, _Screens_post, _Screens_emit, _Screens_fits, _Screens_taken, _Screens_openHere, _Screens_open, _Screens_join, _Screens_enter, _Screens_resume, _Screens_heard, _Screens_lost, _Screens_alone, _Screens_settle, _Screens_tell, _Screens_changed, _Screens_shape, _Sheet_instances, _Sheet_s, _Sheet_w, _Sheet_root, _Sheet_button, _Sheet_dialog, _Sheet_status, _Sheet_pop, _Sheet_failed, _Sheet_link, _Sheet_typed, _Sheet_offered, _Sheet_stop, _Sheet_note, _Sheet_pads, _Sheet_polling, _Sheet_apart, _Sheet_told, _Sheet_gather, _Sheet_back, _Sheet_outside, _Sheet_focus, _Sheet_move, _Sheet_poll, _Sheet_scene, _Sheet_mark, _Sheet_offer, _Sheet_share, _Sheet_head, _Sheet_asking, _Sheet_popped, _Sheet_whole, _Sheet_picks, _Sheet_mini, _Sheet_joining, _Sheet_field, _Sheet_code;
 import { arrange, MAX_PANES } from "./layout.js";
 import { qrImage } from "./qr.js";
 import { canSeal, connect, offer, RoomsError } from "./rooms.js";
@@ -30,7 +30,7 @@ const WORDS = {
         scan: "Scan to join", share: "Share link", copied: "Link copied", bigger: "Show the code larger", smaller: "Show the code smaller",
         noReach: "Other devices can’t reach this app yet. Turn them on under Settings, Other devices.", noRoom: "Other devices can’t join now.",
         again: "Try again", full: "Every place is taken", addPad: "Gamepad: press any button", addDevice: "Phone: scan the code", addHere: "Share this device",
-        withDevice: "Steer it from a phone", remove: "Leave this place", leave: "Leave", screen: "Screen",
+        withDevice: "Steer it from a phone", remove: "Leave this place", before: "Previous", after: "Next", leave: "Leave", screen: "Screen",
         cut: "Connecting again …", ended: "The others are gone. You go on by yourself.", other: "on another screen", loading: "Making a code …",
     },
     nb: {
@@ -40,7 +40,7 @@ const WORDS = {
         scan: "Skann for å bli med", share: "Del lenke", copied: "Lenken er kopiert", bigger: "Vis koden større", smaller: "Vis koden mindre",
         noReach: "Andre enheter når ikke denne appen ennå. Slå dem på under Innstillinger, Andre enheter.", noRoom: "Andre enheter kan ikke bli med nå.",
         again: "Prøv igjen", full: "Alle plassene er tatt", addPad: "Spillkontroll: trykk på en knapp", addDevice: "Telefon: skann koden", addHere: "Del denne enheten",
-        withDevice: "Styr den fra en telefon", remove: "Forlat plassen", leave: "Forlat", screen: "Skjerm",
+        withDevice: "Styr den fra en telefon", remove: "Forlat plassen", before: "Forrige", after: "Neste", leave: "Forlat", screen: "Skjerm",
         cut: "Kobler til igjen …", ended: "De andre er borte. Du fortsetter alene.", other: "på en annen skjerm", loading: "Lager en kode …",
     },
 };
@@ -59,8 +59,9 @@ export function screenOf(told) {
     return {
         shows: shows === "all" ? "all" : shows.filter(isID).slice(0, MOST_SCENES),
         holds: holds.map(record).filter((h) => isID(h["scene"]) && typeof h["by"] === "string" && BY.test(h["by"]))
-            .slice(0, MAX_PANES).map(({ scene, by }) => ({ scene, by })),
-        steers: isID(s["scene"]) && Number.isInteger(s["of"]) ? { scene: s["scene"], of: s["of"], beside: s["beside"] === true } : null,
+            .slice(0, MAX_PANES).map(({ scene, by, choice }) => (Object.assign({ scene, by }, (isID(choice) ? { choice } : {})))),
+        steers: isID(s["scene"]) && Number.isInteger(s["of"])
+            ? Object.assign({ scene: s["scene"], of: s["of"], beside: s["beside"] === true }, (isID(s["choice"]) ? { choice: s["choice"] } : {})) : null,
         shape: typeof shape === "number" && shape > 0.1 && shape < 10 ? shape : 1.6,
         used: used === true,
     };
@@ -91,6 +92,26 @@ export function holders(all, scenes) {
                 held.set(id, n);
     }
     return held;
+}
+/** What whoever has each single scene picked for it. */
+export function chosen(all, scenes) {
+    var _a, _b, _c;
+    var _d;
+    const picks = new Map();
+    for (const [scene, n] of holders(all, scenes)) {
+        const screen = (_a = all.find((m) => m.n === n)) === null || _a === void 0 ? void 0 : _a.screen;
+        const choice = (_d = (_b = screen === null || screen === void 0 ? void 0 : screen.holds.find((h) => h.scene === scene)) === null || _b === void 0 ? void 0 : _b.choice) !== null && _d !== void 0 ? _d : (((_c = screen === null || screen === void 0 ? void 0 : screen.steers) === null || _c === void 0 ? void 0 : _c.scene) === scene ? screen.steers.choice : undefined);
+        if (choice)
+            picks.set(scene, choice);
+    }
+    return picks;
+}
+/** The next choice from one, that way round, that no other scene has. Where each is taken it is just the next. */
+export function nextChoice(choices, from, way, taken) {
+    var _a, _b;
+    const at = choices.findIndex((c) => c.id === from);
+    const round = choices.map((_, i) => { var _a; var _b; return (_b = (_a = choices[(at + way * (i + 1) + choices.length * 2) % choices.length]) === null || _a === void 0 ? void 0 : _a.id) !== null && _b !== void 0 ? _b : ""; }).filter((id) => id !== from);
+    return (_b = (_a = round.find((id) => !taken.has(id))) !== null && _a !== void 0 ? _a : round[0]) !== null && _b !== void 0 ? _b : from;
 }
 /** The single scenes nobody has, in the app's order. */
 export function freeScenes(all, scenes) {
@@ -185,6 +206,19 @@ function keep(k) {
         // Without storage a page loaded again starts by itself.
     }
 }
+/** The choice last made on this device, in this app. */
+const LAST = () => KEY + ".choice:" + location.pathname;
+function last(choice) {
+    var _a;
+    try {
+        if (choice)
+            localStorage.setItem(LAST(), choice);
+        return (_a = choice !== null && choice !== void 0 ? choice : localStorage.getItem(LAST())) !== null && _a !== void 0 ? _a : "";
+    }
+    catch (_b) {
+        return ""; // without storage the next that is free is given
+    }
+}
 /** Screens in one room, with the devices that steer them. */
 const MOST = 16;
 /** Seconds the place of one that is away is kept: who sends a link from a phone leaves the page for a while. */
@@ -218,6 +252,8 @@ export class Screens {
         _Screens_resume.set(this, "");
         __classPrivateFieldSet(this, _Screens_o, o, "f");
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_check).call(this, o.scenes);
+        if (o.choices && (o.choices.length > MOST_SCENES || !o.choices.every((c) => ID.test(c.id))))
+            throw new RoomsError("invalid", "An app has up to 32 choices, each with an id of up to 24 of a-z, 0-9 and dashes.");
         __classPrivateFieldSet(this, _Screens_screen, { shows: [], holds: [], steers: null, shape: __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_shape).call(this), used: false }, "f");
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_openHere).call(this);
         __classPrivateFieldSet(this, _Screens_sheet, new Sheet(this, Object.assign(Object.assign({}, WORDS[language()]), o.words), o.button !== false), "f");
@@ -345,6 +381,22 @@ export class Screens {
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
         return true;
     }
+    /** Picks one of the choices for a scene this device acts in, as the sheet does. The app calls it where it has a way of its own to pick. */
+    choose(scene, choice) {
+        var _a;
+        const { holds, steers } = __classPrivateFieldGet(this, _Screens_screen, "f");
+        if (!this.choices.some((c) => c.id === choice))
+            return false;
+        const own = (_a = holds.find((h) => h.scene === scene)) !== null && _a !== void 0 ? _a : ((steers === null || steers === void 0 ? void 0 : steers.scene) === scene && !steers.beside ? steers : null);
+        if (own)
+            own.choice = choice;
+        // The scene is the other screen's: it is asked.
+        else if ((steers === null || steers === void 0 ? void 0 : steers.scene) !== scene || !__classPrivateFieldGet(this, _Screens_instances, "m", _Screens_post).call(this, { choice }, screenAt(this.all, this.n)))
+            return false;
+        last(choice);
+        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
+        return true;
+    }
     /** The sheet lies over the app, or no longer does. */
     over(open) { __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "sheet", { open }); }
     // ---- What the sheet shows and does ----
@@ -392,10 +444,26 @@ export class Screens {
     get free() { return freeScenes(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f")); }
     /** There is a place for one more: a single scene that is free, or any that all may use. */
     get room() { return this.free.length > 0 || __classPrivateFieldGet(this, _Screens_scenes, "f").some((s) => !s.single); }
+    get choices() { var _a; return (_a = __classPrivateFieldGet(this, _Screens_o, "f").choices) !== null && _a !== void 0 ? _a : []; }
+    /** The scenes this device acts in, each with something to pick. */
+    get picks() {
+        if (this.choices.length < 2 || __classPrivateFieldGet(this, _Screens_asks, "f"))
+            return [];
+        const picks = chosen(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"));
+        const { holds, steers } = __classPrivateFieldGet(this, _Screens_screen, "f");
+        return (steers ? [steers] : holds).map(({ scene }) => { var _a; return ({ scene, choice: (_a = picks.get(scene)) !== null && _a !== void 0 ? _a : "" }); }).filter((p) => p.choice);
+    }
+    /** The next choice that is free, one way or the other. */
+    step(scene, way) {
+        var _a;
+        this.choose(scene, nextChoice(this.choices, (_a = chosen(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f")).get(scene)) !== null && _a !== void 0 ? _a : "", way, __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_taken).call(this, scene)));
+    }
     /** This device is a screen of its own, or steers another. */
     be(what) {
         var _a;
+        var _b;
         const way = __classPrivateFieldGet(this, _Screens_asks, "f");
+        let wants = "";
         if (what === "steer") {
             const { all } = this;
             const screens = all.filter((m) => m.n !== this.n && m.screen && !m.screen.steers).map((m) => m.n);
@@ -409,13 +477,17 @@ export class Screens {
             const scene = own !== null && own !== void 0 ? own : shownOn(all, __classPrivateFieldGet(this, _Screens_scenes, "f"), of)[0];
             if (!scene)
                 return;
-            __classPrivateFieldGet(this, _Screens_screen, "f").steers = { scene, of, beside: !!named || !!idle || !own };
+            const { choice = "" } = (_b = __classPrivateFieldGet(this, _Screens_screen, "f").holds[0]) !== null && _b !== void 0 ? _b : {};
+            __classPrivateFieldGet(this, _Screens_screen, "f").steers = Object.assign({ scene, of, beside: !!named || !!idle || !own }, (choice && own ? { choice } : {}));
             __classPrivateFieldGet(this, _Screens_screen, "f").holds = [];
+            // Whoever takes up a place nobody used brings what they picked last.
+            if (idle && last() && !__classPrivateFieldGet(this, _Screens_instances, "m", _Screens_taken).call(this, scene).has(last()))
+                wants = last();
         }
         else {
             const { steers } = __classPrivateFieldGet(this, _Screens_screen, "f");
             if (steers && !steers.beside && __classPrivateFieldGet(this, _Screens_scenes, "f").some((s) => s.id === steers.scene && s.single))
-                __classPrivateFieldGet(this, _Screens_screen, "f").holds = [{ scene: steers.scene, by: "here" }];
+                __classPrivateFieldGet(this, _Screens_screen, "f").holds = [Object.assign(Object.assign({}, (steers.choice ? { choice: steers.choice } : {})), { scene: steers.scene, by: "here" })];
             __classPrivateFieldGet(this, _Screens_screen, "f").steers = null;
             if (!__classPrivateFieldGet(this, _Screens_screen, "f").holds.length)
                 __classPrivateFieldGet(this, _Screens_screen, "f").shows = [];
@@ -424,6 +496,8 @@ export class Screens {
         }
         __classPrivateFieldSet(this, _Screens_asks, null, "f");
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
+        if (wants && __classPrivateFieldGet(this, _Screens_screen, "f").steers)
+            this.choose(__classPrivateFieldGet(this, _Screens_screen, "f").steers.scene, wants);
     }
     /** Shows a scene here beside its own, no longer shows it, or shows all. */
     show(id) {
@@ -496,15 +570,16 @@ export class Screens {
             shown.splice(last, 1);
         }
         // Whole pixels, with no gap where two places meet.
+        const picks = chosen(all, __classPrivateFieldGet(this, _Screens_scenes, "f"));
         const px = (percent, of) => Math.round(percent * of / 100);
         return {
             steers: null,
             places: split(shown.length, innerWidth / Math.max(1, innerHeight)).map((r, i) => {
-                var _a;
+                var _a, _b;
                 const scene = (_a = shown[i]) !== null && _a !== void 0 ? _a : "";
                 const by = inputs(all, __classPrivateFieldGet(this, _Screens_scenes, "f"), n, scene);
                 const x = px(r.x, innerWidth), y = px(r.y, innerHeight);
-                return { scene, x, y, width: px(r.x + r.w, innerWidth) - x, height: px(r.y + r.h, innerHeight) - y, acts: by.length > 0, by };
+                return { scene, x, y, width: px(r.x + r.w, innerWidth) - x, height: px(r.y + r.h, innerHeight) - y, acts: by.length > 0, by, choice: (_b = picks.get(scene)) !== null && _b !== void 0 ? _b : null };
             }),
         };
     }
@@ -548,6 +623,8 @@ async function _Screens_announce() {
 }, _Screens_fits = function _Screens_fits(count) {
     const { least = 0 } = __classPrivateFieldGet(this, _Screens_o, "f");
     return split(count, innerWidth / Math.max(1, innerHeight)).every((r) => r.w * innerWidth >= least * 100 && r.h * innerHeight >= least * 100);
+}, _Screens_taken = function _Screens_taken(scene) {
+    return new Set([...chosen(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"))].filter(([id]) => id !== scene).map(([, choice]) => choice));
 }, _Screens_openHere = function _Screens_openHere() {
     const [free] = this.free;
     __classPrivateFieldGet(this, _Screens_screen, "f").steers = null;
@@ -630,8 +707,13 @@ async function _Screens_open() {
     if ("app" in data)
         return __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "message", { from, data: data["app"] });
     // Which scene a device steers is what the room has of it, never what the message says.
-    const scene = "steer" in data && __classPrivateFieldGet(this, _Screens_scenes, "f").find((s) => inputs(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"), this.n, s.id).includes("device:" + from));
-    if (scene)
+    const scene = __classPrivateFieldGet(this, _Screens_scenes, "f").find((s) => inputs(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"), this.n, s.id).includes("device:" + from));
+    const own = "choice" in data && this.choices.some((c) => c.id === data["choice"]) && __classPrivateFieldGet(this, _Screens_screen, "f").holds.find((h) => h.scene === (scene === null || scene === void 0 ? void 0 : scene.id));
+    if (own) {
+        own.choice = data["choice"];
+        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
+    }
+    else if (scene && "steer" in data)
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "steer", { from, scene: scene.id, data: data["steer"] });
 }, _Screens_lost = function _Screens_lost() {
     __classPrivateFieldSet(this, _Screens_rooms, null, "f");
@@ -654,8 +736,8 @@ async function _Screens_open() {
     if (asked)
         __classPrivateFieldGet(this, _Screens_sheet, "f").say("noRoom");
 }, _Screens_settle = function _Screens_settle() {
-    var _a;
-    var _b;
+    var _a, _b;
+    var _c, _d, _e;
     const s = __classPrivateFieldGet(this, _Screens_screen, "f");
     if (__classPrivateFieldGet(this, _Screens_asks, "f")) {
         if (__classPrivateFieldGet(this, _Screens_asks, "f").as === "steer" && this.steers)
@@ -690,11 +772,19 @@ async function _Screens_open() {
     }
     // Every place is taken, and its app has nothing for who only looks on: the person says what this device is to be.
     if (!s.steers && !s.holds.length && this.n && !this.watches) {
-        __classPrivateFieldSet(this, _Screens_asks, Object.assign(Object.assign({}, ((_b = __classPrivateFieldGet(this, _Screens_way, "f")) !== null && _b !== void 0 ? _b : { room: "", invite: "", key: "" })), { of: 0, scene: "", as: "" }), "f");
+        __classPrivateFieldSet(this, _Screens_asks, Object.assign(Object.assign({}, ((_c = __classPrivateFieldGet(this, _Screens_way, "f")) !== null && _c !== void 0 ? _c : { room: "", invite: "", key: "" })), { of: 0, scene: "", as: "" }), "f");
         return;
     }
     if (!s.steers && !shownOn(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"), this.n).length)
         s.shows = "all";
+    // Whoever has a place has a choice from the start.
+    const { choices } = this;
+    for (const own of s.steers ? s.steers.beside ? [] : [s.steers] : s.holds) {
+        if (!choices.length || choices.some((c) => c.id === own.choice))
+            continue;
+        const taken = __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_taken).call(this, own.scene);
+        own.choice = (_e = (_d = [last(), ...choices.map((c) => c.id)].find((id) => choices.some((c) => c.id === id) && !taken.has(id))) !== null && _d !== void 0 ? _d : (_b = choices[__classPrivateFieldGet(this, _Screens_scenes, "f").findIndex((one) => one.id === own.scene) % choices.length]) === null || _b === void 0 ? void 0 : _b.id) !== null && _e !== void 0 ? _e : "";
+    }
 }, _Screens_tell = function _Screens_tell() {
     const rooms = __classPrivateFieldGet(this, _Screens_rooms, "f");
     if (!(rooms === null || rooms === void 0 ? void 0 : rooms.you))
@@ -743,6 +833,8 @@ const ICONS = {
     device: "M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 19h2",
     look: "M2 12s4-6.5 10-6.5S22 12 22 12s-4 6.5-10 6.5S2 12 2 12zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z",
     add: "M12 5v14M5 12h14",
+    before: "M14.5 6L8.500 12l6 6",
+    after: "M9.500 6l6 6-6 6",
     close: "M6 6l12 12M18 6L6 18",
     screens: "M3 5h12v9H3zM17 9h4v11h-6v-4M7 18h5",
 };
@@ -764,6 +856,11 @@ dialog::backdrop{background:rgba(12,14,18,.42)}
 dialog>*{flex:none}
 .head{display:flex;align-items:center;gap:10px;min-height:26px}
 h2{font-size:18px;font-weight:650}
+.pick{display:flex;min-width:220px;align-items:center;justify-content:space-between;gap:4px;border-radius:12px;background:#262931}
+.pick button{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:12px}
+.pick button:hover{background:#343843}
+.pick>span{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick img{height:32px;max-width:64px;object-fit:contain}
 .dim{color:#a9afba;font-size:14px}
 .x{margin:-10px -12px -10px auto;width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
 .x:hover,.opt:hover{background:rgba(255,255,255,.1)}
@@ -1118,12 +1215,21 @@ _Sheet_s = new WeakMap(), _Sheet_w = new WeakMap(), _Sheet_root = new WeakMap(),
         __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_head).call(this, w.title, single.length ? `${taken}/${single.length}` : screens.length ? String(screens.length + 1) : ""),
         __classPrivateFieldGet(this, _Sheet_status, "f"),
         ...(__classPrivateFieldGet(this, _Sheet_s, "f").guest && __classPrivateFieldGet(this, _Sheet_s, "f").steers && screen.holds.length < 2 ? [el("div", { class: "seg", role: "group", "aria-label": w.device }, be("here", w.here), be("steer", w.steer))] : []),
-        el("div", { class: "body" }, el("div", { class: "screens" }, !screen.steers && __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_mini).call(this, { n, connected: true, screen }, true), ...screens.map((m) => __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_mini).call(this, m, false))), __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_joining).call(this)),
+        el("div", { class: "body" }, el("div", { class: "screens" }, screen.steers ? __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_picks).call(this).length > 0 && el("div", { class: "screen me" }, ...__classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_picks).call(this)) : __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_mini).call(this, { n, connected: true, screen }, true), ...screens.map((m) => __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_mini).call(this, m, false))), __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_joining).call(this)),
         el("div", { style: "display:flex;gap:10px" }, __classPrivateFieldGet(this, _Sheet_s, "f").guest && el("button", { class: "wide", type: "button", "data-k": "leave", click: () => {
                 __classPrivateFieldGet(this, _Sheet_s, "f").leave();
                 this.close();
             } }, w.leave), el("button", { class: "go", style: "flex:1", type: "button", "data-k": "go", click: () => this.close() }, w.done)),
     ];
+}, _Sheet_picks = function _Sheet_picks() {
+    const w = __classPrivateFieldGet(this, _Sheet_w, "f");
+    const { picks, choices } = __classPrivateFieldGet(this, _Sheet_s, "f");
+    return picks.map(({ scene, choice }) => {
+        var _a;
+        const { name = choice, picture: image } = (_a = choices.find((c) => c.id === choice)) !== null && _a !== void 0 ? _a : {};
+        const arrow = (key, way) => el("button", { type: "button", "data-k": key + "-" + scene, "aria-label": w[key], click: () => __classPrivateFieldGet(this, _Sheet_s, "f").step(scene, way) }, picture(key));
+        return el("div", { class: "pick", role: "group", "aria-label": __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_scene).call(this, scene).name }, arrow("before", -1), el("span", { "aria-live": "polite" }, picks.length > 1 && __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_mark).call(this, __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_scene).call(this, scene)), image && el("img", { src: image, alt: "" }), name), arrow("after", 1));
+    });
 }, _Sheet_mini = function _Sheet_mini(m, me) {
     var _a;
     var _b;
@@ -1152,7 +1258,7 @@ _Sheet_s = new WeakMap(), _Sheet_w = new WeakMap(), _Sheet_root = new WeakMap(),
     const choice = scenes.filter((s) => !s.single || held.has(s.id));
     const own = choice.filter((s) => s.single && inputs(all, scenes, m.n, s.id).length);
     const look = screen.shows === "all";
-    return el("div", { class: "screen me" }, mini, __classPrivateFieldGet(this, _Sheet_s, "f").free.length > 0 && screen.holds.length < MAX_PANES && el("button", { class: "wide", type: "button", "data-k": "add", click: () => {
+    return el("div", { class: "screen me" }, mini, ...__classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_picks).call(this), __classPrivateFieldGet(this, _Sheet_s, "f").free.length > 0 && screen.holds.length < MAX_PANES && el("button", { class: "wide", type: "button", "data-k": "add", click: () => {
             __classPrivateFieldSet(this, _Sheet_pop, "add", "f");
             this.draw();
         } }, picture("add"), w.add), choice.length > own.length && choice.length > 1 && (__classPrivateFieldGet(this, _Sheet_s, "f").fits || shown.length > own.length) && el("div", { class: "seg", role: "group", "aria-label": w.shows }, (look || __classPrivateFieldGet(this, _Sheet_s, "f").fits) && el("button", { type: "button", "data-k": "show-all", "aria-pressed": String(look), click: () => __classPrivateFieldGet(this, _Sheet_s, "f").show("all") }, w.all), ...choice.filter((s) => !own.includes(s) && (__classPrivateFieldGet(this, _Sheet_s, "f").fits || shown.includes(s.id))).map((s) => el("button", { type: "button", "data-k": "show-" + s.id, "aria-label": s.name,

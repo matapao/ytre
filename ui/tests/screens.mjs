@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { freeScenes, holders, inputs, screenOf, shownOn, split, unused, wayIn, wayText } from "../../internal/shell/page/js/screens.js";
+import { chosen, freeScenes, holders, inputs, nextChoice, screenOf, shownOn, split, unused, wayIn, wayText } from "../../internal/shell/page/js/screens.js";
 import { arrange } from "../../internal/shell/page/js/layout.js";
 
 const seats = ["a", "b", "c", "d", "e"].map((id) => ({ id, mark: id, name: id, single: true }));
@@ -63,11 +63,25 @@ test("a device that comes to steer takes up the place nobody uses, and no other"
   assert.equal(unused([at(1)], seats, 1), "");
 });
 
+test("each place has the choice of whoever has it, and the next is one that nobody has", () => {
+  const pick = (scene, choice, by = "here") => ({ holds: [{ scene, by, choice }] });
+  const phone = { steers: { scene: "b", of: 1, beside: false, choice: "red" } };
+  const all = [at(1, pick("a", "blue")), at(2, phone), at(3, pick("a", "green")), at(4, { steers: { scene: "a", of: 1, beside: true, choice: "green" } })];
+  assert.deepEqual([...chosen(all, seats)].sort(), [["a", "blue"], ["b", "red"]]);
+  const cars = ["red", "blue", "green"].map((id) => ({ id, name: id }));
+  assert.equal(nextChoice(cars, "blue", 1, new Set(["red"])), "green");
+  assert.equal(nextChoice(cars, "blue", -1, new Set(["red"])), "green");
+  assert.equal(nextChoice(cars, "green", 1, new Set()), "red");
+  assert.equal(nextChoice(cars, "green", 1, new Set(["red", "blue"])), "red", "all are taken: just the next");
+  assert.equal(nextChoice(cars, "", 1, new Set()), "red");
+  assert.equal(nextChoice(cars.slice(0, 1), "red", 1, new Set()), "red");
+});
+
 test("what another page tells of itself is taken only where it fits", () => {
   for (const bad of [undefined, null, 1, "x", [], {}, { shows: "some", holds: [] }, { shows: [], holds: {} }]) assert.equal(screenOf(bad), null);
   assert.deepEqual(screenOf({
     shows: ["a", 1, "<b>", "a".repeat(25)], shape: -1, more: true,
-    holds: [{ scene: "a", by: "here", x: 1 }, { scene: "b", by: "pad:1;" }, { scene: "../", by: "here" }, null],
+    holds: [{ scene: "a", by: "here", x: 1, choice: "<b>" }, { scene: "b", by: "pad:1;" }, { scene: "../", by: "here" }, null],
     steers: { scene: "a", of: "2" },
   }), { shows: ["a"], holds: [{ scene: "a", by: "here" }], steers: null, shape: 1.6, used: false });
   assert.equal(screenOf({ shows: "all", holds: Array(99).fill({ scene: "a", by: "here" }) }).holds.length, 4);
