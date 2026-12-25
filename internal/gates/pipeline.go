@@ -158,16 +158,17 @@ func (s *Server) Start(n *graph.Node, r *graph.Request, outboxBy string) *Held {
 
 // HoldInside holds a call that stays on the person's devices (graph.Inside)
 // until the person decides, and then sends it with send, which sends the
-// bytes r's digest covers and nothing else. The answer of an app's operation
-// waits in the inbox: what an app holds can come from others too. One the shell
-// gives itself has no Source, and goes to the caller.
+// bytes r's digest covers and nothing else. An incoming one is itself what
+// comes in, and waits in the inbox. The answer of an app's operation waits
+// there too: what an app holds can come from others. One the shell gives
+// itself has no Source, and goes to the caller.
 func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.CallToolResult) *Held {
-	h, ob := s.hold(r, "operation")
-	if ob == nil {
+	h, card := s.hold(r, "operation")
+	if card == nil {
 		return h
 	}
 	s.boxes.run(h, func() {
-		if _, ok := s.outboxPassed(h, ob.ID, r, "operation"); !ok {
+		if _, ok := s.passed(h, card.ID, r, "operation"); !ok {
 			return
 		}
 		res := send(h.ctx)
@@ -188,7 +189,7 @@ func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.Ca
 
 // hold starts holding r, a call of its node, for whoever r's origin says it is.
 // It is cancelled at once when r is no longer current, and otherwise waits in
-// the outbox, whose card hold returns: nil when it doesn't wait. what is what
+// a box, whose card hold returns: nil when it doesn't wait. what is what
 // changing would cancel it: the tool, or the operation.
 func (s *Server) hold(r *graph.Request, what string) (*Held, *BoxItem) {
 	r.Caller = cmp.Or(r.Caller, "operator")
@@ -208,31 +209,48 @@ func (s *Server) hold(r *graph.Request, what string) (*Held, *BoxItem) {
 	// Also check discoveries and operator calls, which need no app-turn
 	// callback. A withdrawal between planning and holding invalidates them.
 	if !r.Current() {
-		s.boxes.set(h, "cancelled", ErrorResult("The %s or its permission changed. Nothing was sent.", what))
+		s.lapsed(h, r, what)
 		return h, nil
+	}
+	if r.Incoming {
+		return h, s.boxes.Hold(h, "waiting in the inbox; nothing has been done", "inbox", r, nil, nil)
 	}
 	return h, s.boxes.Hold(h, "waiting in the outbox; nothing has been sent", "outbox", r, nil, nil)
 }
 
-// outboxPassed waits for the person's answer to the outbox card ob, and says
+// passed waits for the person's answer to the card r waits on, and says
 // whether r goes now: approved, still current, and sending. The request it
 // returns is what the person approved: their arguments, where they gave new
 // ones (editOutbox).
-func (s *Server) outboxPassed(h *Held, ob string, r *graph.Request, what string) (*graph.Request, bool) {
-	if ok, _ := s.boxes.Wait(ob); !ok {
-		it, _ := s.boxes.Get(ob)
+func (s *Server) passed(h *Held, card string, r *graph.Request, what string) (*graph.Request, bool) {
+	if ok, _ := s.boxes.Wait(card); !ok {
+		it, _ := s.boxes.Get(card)
+		if r.Incoming {
+			s.boxes.set(h, "declined in the inbox",
+				ErrorResult("%s: this was declined in the inbox (%s, by %s); nothing was done.", r.Node, card, it.DecidedBy))
+			return r, false
+		}
 		s.boxes.set(h, "declined in the outbox",
-			ErrorResult("%s: the request was declined in the outbox (%s, by %s); nothing was sent.", r.Node, ob, it.DecidedBy))
+			ErrorResult("%s: the request was declined in the outbox (%s, by %s); nothing was sent.", r.Node, card, it.DecidedBy))
 		return r, false
 	}
-	if it, ok := s.boxes.Get(ob); ok && it.Request != nil {
+	if it, ok := s.boxes.Get(card); ok && it.Request != nil {
 		r = it.Request
 	}
 	if !r.Current() {
-		s.boxes.set(h, "cancelled", ErrorResult("The %s or its permission changed. Nothing was sent.", what))
+		s.lapsed(h, r, what)
 		return r, false
 	}
-	return r, s.boxes.sending(h, ob)
+	return r, s.boxes.sending(h, card)
+}
+
+// lapsed ends a call that is no longer current before it went.
+func (s *Server) lapsed(h *Held, r *graph.Request, what string) {
+	res := ErrorResult("The %s or its permission changed. Nothing was sent.", what)
+	if r.Incoming {
+		res = ErrorResult("%s: this is no longer allowed; nothing was done.", r.Node)
+	}
+	s.boxes.set(h, "cancelled", res)
 }
 
 func (s *Server) pipeline(h *Held, n *graph.Node, r *graph.Request, ob string) {
@@ -242,7 +260,7 @@ func (s *Server) pipeline(h *Held, n *graph.Node, r *graph.Request, ob string) {
 	})
 	defer stop()
 	var ok bool
-	if r, ok = s.outboxPassed(h, ob, r, "tool"); !ok {
+	if r, ok = s.passed(h, ob, r, "tool"); !ok {
 		return
 	}
 	res, commit := s.send(h.ctx, n, r)

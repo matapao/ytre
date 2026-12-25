@@ -486,16 +486,16 @@ func versionAt(profile string, lines []logLine, version, at string) (int, []entr
 	return i, before, err
 }
 
-// blobText is a file's text, or why it has none to show: binary, or too large
-// for what budget still allows.
-func blobText(profile string, e *entry, budget *int64) (text string, binary, large bool, err error) {
+// shownText is what read finds in a file, or why there is nothing to show: binary,
+// or too large for what budget still allows.
+func shownText(e *entry, read func(*entry) ([]byte, error), budget *int64) (text string, binary, large bool, err error) {
 	if e == nil {
 		return "", false, false, nil
 	}
 	if e.Size > maxShown || e.Size > *budget {
 		return "", false, true, nil
 	}
-	b, err := readBlob(profile, e.SHA256, e.Size)
+	b, err := read(e)
 	if err != nil {
 		return "", false, false, err
 	}
@@ -534,7 +534,63 @@ func changesOf(data, id, version, at string, with bool) ([]fileChange, error) {
 	if err != nil {
 		return nil, err
 	}
-	changed := changesBetween(before, after)
+	var read func(*entry) ([]byte, error)
+	if with {
+		read = func(e *entry) ([]byte, error) { return readBlob(data, e.SHA256, e.Size) }
+	}
+	return shownChanges(changesBetween(before, after), read, read)
+}
+
+// compareFolders are the files that make the app in the folder from, "" for
+// none, the one in to, each with its text where it fits.
+func compareFolders(from, to string) ([]fileChange, error) {
+	var before []entry
+	var err error
+	if from != "" {
+		if before, err = entriesOf(from); err != nil {
+			return nil, err
+		}
+	}
+	after, err := entriesOf(to)
+	if err != nil {
+		return nil, err
+	}
+	in := func(dir string) func(*entry) ([]byte, error) {
+		return func(e *entry) ([]byte, error) { return readConfined(dir, e.Path, e.Size) }
+	}
+	return shownChanges(changesBetween(before, after), in(from), in(to))
+}
+
+// entriesOf are the files of the app in dir as a version of them lists them,
+// which keeps none of them.
+func entriesOf(dir string) ([]entry, error) {
+	root, err := confinedRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	var entries []entry
+	err = walkFiles(root, notServed, func(rel string, d fs.DirEntry) error {
+		if d.IsDir() {
+			return nil
+		}
+		f, err := appFile(root, rel)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		h := sha256.New()
+		n, err := io.Copy(h, f)
+		entries = append(entries, entry{Path: rel, SHA256: hex.EncodeToString(h.Sum(nil)), Size: n})
+		return err
+	})
+	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.Path, b.Path) })
+	return entries, err
+}
+
+// shownChanges are the files changed, each with its text before and after, as
+// those two read it, where it fits; without them, with none.
+func shownChanges(changed []change, before, after func(*entry) ([]byte, error)) ([]fileChange, error) {
 	budget := int64(maxShownAll)
 	out := make([]fileChange, 0, len(changed))
 	for _, p := range changed {
@@ -550,12 +606,13 @@ func changesOf(data, id, version, at string, with bool) ([]fileChange, error) {
 				fc.From = p.a.Path
 			}
 		}
-		if with && (fc.From == "" || p.a.SHA256 != p.b.SHA256) {
+		if before != nil && (fc.From == "" || p.a.SHA256 != p.b.SHA256) {
 			var bin1, bin2, big1, big2 bool
-			if fc.Before, bin1, big1, err = blobText(data, p.a, &budget); err != nil {
+			var err error
+			if fc.Before, bin1, big1, err = shownText(p.a, before, &budget); err != nil {
 				return nil, err
 			}
-			if fc.After, bin2, big2, err = blobText(data, p.b, &budget); err != nil {
+			if fc.After, bin2, big2, err = shownText(p.b, after, &budget); err != nil {
 				return nil, err
 			}
 			fc.Binary = bin1 || bin2

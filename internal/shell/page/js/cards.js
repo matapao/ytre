@@ -1,11 +1,12 @@
 // The owner sees a combined queue. App origins see only their own calls.
 // Every decision still names one server-issued ID and its reviewed digest.
 import { locale, product, w } from "./words.js";
-import { api, apiText, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview, soon } from "./api.js";
+import { api, apiText, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview, soon, text } from "./api.js";
+import { asked, comparison, said } from "./changes.js";
 import { holdInConversations } from "./chat.js";
 import { dropdown } from "./menu.js";
 import { allowAll, openChoices, takeSuggested } from "./choices.js";
-import { byId as $, h, icon, notePlaces, reconcile, reveal, settled, timeEl, refreshTimes, timestamp } from "./dom.js";
+import { byId as $, fullTime, h, icon, notePlaces, reconcile, reveal, settled, timeEl, refreshTimes, timestamp } from "./dom.js";
 import { icons } from "./icons.js";
 const POLL_MS = 2000;
 const ALWAYS = {
@@ -143,7 +144,8 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         refreshTimes($("held"));
     }
     function signature(it) {
-        return JSON.stringify([it.box, it.app, it.node, it.created, it.borrowed, it.request?.effect, it.request?.digest, it.content?.digest, it.flags]);
+        const names = [it.app, it.request?.owner].map((id) => id && appName(id)); // the list of apps may come after the first card
+        return JSON.stringify([it.box, it.app, names, it.node, it.created, it.borrowed, it.request?.effect, it.request?.digest, it.content?.digest, it.flags]);
     }
     // ----------------------------------------------------------- a card ---
     function card(it) {
@@ -152,19 +154,20 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         const flags = Array.isArray(it.flags) ? it.flags : [];
         const errLine = h("p", { class: "error-line small", role: "alert", hidden: true });
         const where = it.app ? [appName(it.app), it.folder].filter(Boolean).join(" / ") : "";
-        const source = it.app && it.app !== "shell" ? where : product;
+        const source = req.incoming && req.owner !== "shell" ? appName(req.owner ?? "") : it.app && it.app !== "shell" ? where : product;
         const service = req.service || req.client || it.node;
         const direction = (box === "outbox" ? [source, service] : [service, source]).join(" → ");
         const head = h("header", { class: "card-head" }, h("div", { class: "card-what" }, h("span", { class: "action action-" + effectClass(req), text: actionOf(req, box) }), h("span", { class: "dot", "aria-hidden": "true", text: "·" }), h("span", { class: "service", text: req.service || req.client || "" })), timeEl(it.created));
         const beginsFor = req.owner === "shell" && it.node === "cloud_conversation" ? String(req.arguments?.app ?? "") : "";
-        const summary = req.discover ? w("cardDiscoverHint", req.service)
+        const summary = req.incoming ? askedFor(it).this : req.discover ? w("cardDiscoverHint", req.service)
             : beginsFor ? w("cardCloudHint", beginsFor === "shell" ? product : beginsFor)
                 : req.action === "Ask" ? w("cardAskHint", req.service) : req.summary || req.title || req.node || it.node;
         const flagList = flags.length
             ? h("ul", { class: "flags" + (box === "inbox" ? " prominent" : "") }, flags.map((f) => h("li", { class: "flag " + (f.level === "warn" ? "warn" : "info") }, icon(f.level === "warn" ? icons.warn : icons.info, "flag-icon"), h("span", { text: flagWords(f, req.service) }), f.match && f.code !== "secret" ? h("q", { class: "match", text: f.match }) : null)))
             : null;
-        const fields = Array.isArray(req.fields) && req.fields.length
-            ? h("dl", { class: "fields" }, req.fields.map((f) => [h("dt", { text: req.action === "Ask" ? w(f.name === "body" ? "cardQuestion" : "cardPath") : f.label, title: f.hint || null }), h("dd", { text: f.value })]))
+        const told = req.incoming ? saidOf(req.arguments ?? {}) : Array.isArray(req.fields) ? req.fields : [];
+        const fields = told.length
+            ? h("dl", { class: "fields" }, told.map((f) => [h("dt", { text: req.action === "Ask" ? w(f.name === "body" ? "cardQuestion" : "cardPath") : f.label, title: f.hint || null }), h("dd", { text: f.value })]))
             : null;
         let content = null;
         if (box === "inbox" && it.content)
@@ -181,13 +184,36 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
             it.node ? h("span", {}, h("span", { class: "k", text: w("cardTool") + " " }), h("code", { text: it.node })) : null,
             chain ? h("span", { title: w("cardChainHint") }, h("span", { class: "k", text: w("cardChain") + " " }), chain) : null,
         ].filter(Boolean);
-        const exact = h("details", { class: "exact" }, h("summary", { text: w(box === "inbox" ? "cardAsked" : "cardSending") }), req.line ? h("pre", { class: "payload", text: req.line }) : null, req.payload ? h("pre", { class: "payload", text: JSON.stringify(req.payload, null, 2) }) : null, h("p", { class: "muted small" }, [req.kind && w("cardKind", req.kind), req.client && w("cardClient", req.client),
+        const exact = req.incoming ? changesOf(it) : h("details", { class: "exact" }, h("summary", { text: w(box === "inbox" ? "cardAsked" : "cardSending") }), req.line ? h("pre", { class: "payload", text: req.line }) : null, req.payload ? h("pre", { class: "payload", text: JSON.stringify(req.payload, null, 2) }) : null, h("p", { class: "muted small" }, [req.kind && w("cardKind", req.kind), req.client && w("cardClient", req.client),
             req.effect && w("cardEffect", actionOf({ effect: req.effect }, box)), req.digest && w("cardDigest", String(req.digest).slice(0, 12))]
             .filter(Boolean)
             .join(" · ")));
-        const el = h("article", { class: `card ${it.status} ${box}`, tabindex: -1, "aria-label": `${actionOf(req, box)} ${req.service || ""}: ${summary || ""}`.trim() }, h("p", { class: "card-route", dir: "ltr" }, w(box === "outbox" ? "queueOut" : "queueIn"), " · ", h("bdi", { text: direction })), head, summary ? h("p", { class: "summary", text: summary }) : null, box === "inbox" ? flagList : null, fields, box === "outbox" ? flagList : null, content, meta.length ? h("div", { class: "card-meta small" }, meta) : null, !exactReviewNumbers && req.payload ? h("p", { class: "error-line", role: "alert", text: w("reviewNumbers") }) : null, exact);
+        const el = h("article", { class: `card ${it.status} ${box}`, tabindex: -1, "aria-label": `${actionOf(req, box)} ${req.service || ""}: ${summary || ""}`.trim() }, h("p", { class: "card-route", dir: "ltr" }, w(box === "outbox" ? "queueOut" : "queueIn"), " · ", h("bdi", { text: direction })), head, summary ? h("p", { class: "summary", text: summary }) : null, box === "inbox" ? flagList : null, fields, box === "outbox" ? flagList : null, content, meta.length ? h("div", { class: "card-meta small" }, meta) : null, !exactReviewNumbers && req.payload && !req.incoming ? h("p", { class: "error-line", role: "alert", text: w("reviewNumbers") }) : null, exact);
         el.append(actions(it, errLine), errLine);
         return reveal(el);
+    }
+    /** What an AI chat asks for, by the app's name here, or the one the chat gives it where it makes one. */
+    const askedFor = ({ node, request: req }) => asked(node, req?.owner ?? "", req?.owner === "shell" ? req.summary ?? "" : appName(req?.owner ?? ""), req?.service ?? "");
+    /** What an AI chat's change would do to the app's files, read each time the person opens it: the app may change meanwhile. */
+    function changesOf(it) {
+        const n = Number(it.request?.arguments?.count) || 0;
+        const body = h("div", { class: "card-files", tabindex: "0", role: "group", "aria-label": w("seeChanges") });
+        const read = async () => {
+            body.replaceChildren(h("p", { class: "muted", role: "status", text: w("looking") }));
+            let shown;
+            try {
+                shown = comparison(listIn(await api(`/shell/held/${encodeURIComponent(it.id)}/changes`), "files"));
+            }
+            catch (err) {
+                shown = [h("p", { class: "error-line", role: "alert", text: w("cardChangesFailed") + errorMessage(err) })];
+            }
+            body.replaceChildren(...shown);
+            reveal(body);
+        };
+        const el = h("details", { class: "card-changes" }, h("summary", { text: `${w("seeChanges")} · ${n === 1 ? w("versionFile") : w("versionFiles", String(n))}` }), body);
+        el.addEventListener("toggle", () => { if (el.open)
+            void read(); });
+        return el;
     }
     function contentBlock(c) {
         // Keep the reviewed bytes visible. Parsing JSON here can round numbers or collapse repeated keys.
@@ -252,8 +278,9 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
             }
             void poll();
         };
-        const approve = h("button", { class: "button primary", type: "button", onclick: decide("approve", {}) }, w(box === "outbox" ? "remoteApprove" : "cardDeliver"));
-        const reject = h("button", { class: "button", type: "button", onclick: decide("reject", {}) }, w(box === "outbox" ? "remoteDecline" : "cardWithhold"));
+        const request = box === "outbox" || it.request?.incoming; // and not an answer to one
+        const approve = h("button", { class: "button primary", type: "button", onclick: decide("approve", {}) }, w(request ? "remoteApprove" : "cardDeliver"));
+        const reject = h("button", { class: "button", type: "button", onclick: decide("reject", {}) }, w(request ? "remoteDecline" : "cardWithhold"));
         row.append(approve, reject);
         if (box === "inbox" && it.content && !it.request?.discover) {
             const editor = h("div", { class: "editor", hidden: true });
@@ -286,8 +313,9 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     function alwaysMenu(it, decide, chooseForApp) {
         const warned = (it.flags || []).some((f) => f.level === "warn");
         const asks = it.box === "outbox" && it.request?.action === "Ask";
-        const choices = ALWAYS[it.box].filter(([scope]) => scope !== "tool-reads" || it.request?.effect === "read")
-            .map((choice) => asks && choice[0] === "tool" ? ["tool", "cardAllAsks", "cardAllAsksHint"] : choice);
+        const choices = it.request?.incoming ? [["tool", askedFor(it).each, w("cardAllAskedHint")]]
+            : ALWAYS[it.box].filter(([scope]) => scope !== "tool-reads" || it.request?.effect === "read")
+                .map(([scope, label, hint]) => asks && scope === "tool" ? [scope, w("cardAllAsks"), w("cardAllAsksHint")] : [scope, w(label), w(hint)]);
         const item = (label, hint, run) => h("button", {
             class: "menu-item",
             type: "button",
@@ -300,7 +328,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         }, h("span", { class: "menu-label", text: label }), h("span", { class: "menu-hint", text: hint }));
         // An app's work has the person's choices for the app. One tool lent to it is chosen there too.
         const app = it.app && it.app !== "shell" ? it.app : "";
-        const list = h("div", { class: "menu-list", role: "menu", "aria-label": w("cardAlways") }, it.borrowed ? null : choices.map(([scope, label, hint]) => item(w(label), w(hint), decide("always", { scope }))), app ? [it.borrowed ? null : item(w("cardSuggested", appName(app)), w("cardSuggestedHint"), () => chooseForApp(takeSuggested)),
+        const list = h("div", { class: "menu-list", role: "menu", "aria-label": w("cardAlways") }, it.borrowed ? null : choices.map(([scope, label, hint]) => item(label, hint, decide("always", { scope }))), app ? [it.borrowed ? null : item(w("cardSuggested", appName(app)), w("cardSuggestedHint"), () => chooseForApp(takeSuggested)),
             item(w("cardAllApp", appName(app)), w("cardAllAppHint"), () => chooseForApp(allowAll)),
             item(w("cardChoose"), w("cardChooseHint", appName(app)), () => {
                 summary.focus(); // where the keyboard is once the dialog closes
@@ -332,6 +360,13 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
                 render();
         },
     };
+}
+/** What an AI chat says of its change, and the version it asks to take the app back to. */
+function saidOf(args) {
+    return [
+        { label: w("cardSays"), value: text(args.note) },
+        { label: w("cardVersion"), value: args.version ? `${said(text(args.version))}, ${fullTime(text(args.saved))}` : "" },
+    ].filter((f) => f.value);
 }
 function byCreated(a, b) {
     return timestamp(a.created) - timestamp(b.created);

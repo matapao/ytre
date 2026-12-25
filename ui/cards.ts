@@ -2,14 +2,16 @@
 // Every decision still names one server-issued ID and its reviewed digest.
 
 import { locale, product, w } from "./words.js";
-import { api, apiText, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview, soon } from "./api.js";
+import { api, apiText, errorMessage, errorStatus, exactReviewNumbers, listIn, objectOf, parseReview, soon, text } from "./api.js";
+import { asked, comparison, said, type FileChange } from "./changes.js";
 import { holdInConversations } from "./chat.js";
 import { dropdown } from "./menu.js";
 import { allowAll, openChoices, takeSuggested } from "./choices.js";
-import { byId as $, h, icon, notePlaces, reconcile, reveal, settled, timeEl, refreshTimes, timestamp } from "./dom.js";
+import { byId as $, fullTime, h, icon, notePlaces, reconcile, reveal, settled, timeEl, refreshTimes, timestamp } from "./dom.js";
 import { icons } from "./icons.js";
 
-/** Which box a call waits in: before it is sent, or before its answer is delivered. */
+/** Which box a call waits in: before it is sent, or before its answer is delivered. What an AI chat asks for comes from
+ *  outside, so it waits in the inbox too, before it is done. */
 type Box = "outbox" | "inbox";
 type Status = "pending" | "approved" | "rejected";
 
@@ -49,6 +51,7 @@ interface CallRequest {
   payload: Record<string, unknown> | null;
   arguments?: Record<string, unknown>;
   owner?: string; // the app whose tool it is, or the shell
+  incoming?: boolean; // an AI chat, its service, asks to have it done
   discover?: boolean;
   effect: string; // read | write | destructive write
   digest: string;
@@ -232,7 +235,8 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
   }
 
   function signature(it: BoxItem): string {
-    return JSON.stringify([it.box, it.app, it.node, it.created, it.borrowed, it.request?.effect, it.request?.digest, it.content?.digest, it.flags]);
+    const names = [it.app, it.request?.owner].map((id) => id && appName(id)); // the list of apps may come after the first card
+    return JSON.stringify([it.box, it.app, names, it.node, it.created, it.borrowed, it.request?.effect, it.request?.digest, it.content?.digest, it.flags]);
   }
 
   // ----------------------------------------------------------- a card ---
@@ -244,7 +248,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     const errLine = h("p", { class: "error-line small", role: "alert", hidden: true });
 
     const where = it.app ? [appName(it.app), it.folder].filter(Boolean).join(" / ") : "";
-    const source = it.app && it.app !== "shell" ? where : product;
+    const source = req.incoming && req.owner !== "shell" ? appName(req.owner ?? "") : it.app && it.app !== "shell" ? where : product;
     const service = req.service || req.client || it.node;
     const direction = (box === "outbox" ? [source, service] : [service, source]).join(" → ");
     const head = h(
@@ -261,7 +265,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     );
 
     const beginsFor = req.owner === "shell" && it.node === "cloud_conversation" ? String(req.arguments?.app ?? "") : "";
-    const summary = req.discover ? w("cardDiscoverHint", req.service)
+    const summary = req.incoming ? askedFor(it).this : req.discover ? w("cardDiscoverHint", req.service)
       : beginsFor ? w("cardCloudHint", beginsFor === "shell" ? product : beginsFor)
       : req.action === "Ask" ? w("cardAskHint", req.service) : req.summary || req.title || req.node || it.node;
     const flagList = flags.length
@@ -274,11 +278,12 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
         )
       : null;
 
-    const fields = Array.isArray(req.fields) && req.fields.length
+    const told = req.incoming ? saidOf(req.arguments ?? {}) : Array.isArray(req.fields) ? req.fields : [];
+    const fields = told.length
       ? h(
           "dl",
           { class: "fields" },
-          req.fields.map((f) => [h("dt", { text: req.action === "Ask" ? w(f.name === "body" ? "cardQuestion" : "cardPath") : f.label, title: f.hint || null }), h("dd", { text: f.value })]),
+          told.map((f) => [h("dt", { text: req.action === "Ask" ? w(f.name === "body" ? "cardQuestion" : "cardPath") : f.label, title: f.hint || null }), h("dd", { text: f.value })]),
         )
       : null;
 
@@ -298,7 +303,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
       chain ? h("span", { title: w("cardChainHint") }, h("span", { class: "k", text: w("cardChain") + " " }), chain) : null,
     ].filter(Boolean);
 
-    const exact = h(
+    const exact = req.incoming ? changesOf(it) : h(
       "details",
       { class: "exact" },
       h("summary", { text: w(box === "inbox" ? "cardAsked" : "cardSending") }),
@@ -325,12 +330,37 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
       box === "outbox" ? flagList : null,
       content,
       meta.length ? h("div", { class: "card-meta small" }, meta) : null,
-      !exactReviewNumbers && req.payload ? h("p", { class: "error-line", role: "alert", text: w("reviewNumbers") }) : null,
+      !exactReviewNumbers && req.payload && !req.incoming ? h("p", { class: "error-line", role: "alert", text: w("reviewNumbers") }) : null,
       exact,
     );
 
     el.append(actions(it, errLine), errLine);
     return reveal(el);
+  }
+
+  /** What an AI chat asks for, by the app's name here, or the one the chat gives it where it makes one. */
+  const askedFor = ({ node, request: req }: BoxItem): ReturnType<typeof asked> =>
+    asked(node, req?.owner ?? "", req?.owner === "shell" ? req.summary ?? "" : appName(req?.owner ?? ""), req?.service ?? "");
+
+  /** What an AI chat's change would do to the app's files, read each time the person opens it: the app may change meanwhile. */
+  function changesOf(it: BoxItem): HTMLElement {
+    const n = Number(it.request?.arguments?.count) || 0;
+    const body = h("div", { class: "card-files", tabindex: "0", role: "group", "aria-label": w("seeChanges") });
+    const read = async (): Promise<void> => {
+      body.replaceChildren(h("p", { class: "muted", role: "status", text: w("looking") }));
+      let shown: HTMLElement[];
+      try {
+        shown = comparison(listIn<FileChange>(await api(`/shell/held/${encodeURIComponent(it.id)}/changes`), "files"));
+      } catch (err) {
+        shown = [h("p", { class: "error-line", role: "alert", text: w("cardChangesFailed") + errorMessage(err) })];
+      }
+      body.replaceChildren(...shown);
+      reveal(body);
+    };
+    const el = h("details", { class: "card-changes" },
+      h("summary", { text: `${w("seeChanges")} · ${n === 1 ? w("versionFile") : w("versionFiles", String(n))}` }), body);
+    el.addEventListener("toggle", () => { if (el.open) void read(); });
+    return el;
   }
 
   function contentBlock(c: Received): HTMLElement {
@@ -404,8 +434,9 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
       void poll();
     };
 
-    const approve = h("button", { class: "button primary", type: "button", onclick: decide("approve", {}) }, w(box === "outbox" ? "remoteApprove" : "cardDeliver"));
-    const reject = h("button", { class: "button", type: "button", onclick: decide("reject", {}) }, w(box === "outbox" ? "remoteDecline" : "cardWithhold"));
+    const request = box === "outbox" || it.request?.incoming; // and not an answer to one
+    const approve = h("button", { class: "button primary", type: "button", onclick: decide("approve", {}) }, w(request ? "remoteApprove" : "cardDeliver"));
+    const reject = h("button", { class: "button", type: "button", onclick: decide("reject", {}) }, w(request ? "remoteDecline" : "cardWithhold"));
     row.append(approve, reject);
 
     if (box === "inbox" && it.content && !it.request?.discover) {
@@ -442,8 +473,9 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
   function alwaysMenu(it: BoxItem, decide: Decide, chooseForApp: (choose: (app: string) => Promise<unknown>) => Promise<void>): HTMLDetailsElement {
     const warned = (it.flags || []).some((f) => f.level === "warn");
     const asks = it.box === "outbox" && it.request?.action === "Ask";
-    const choices = ALWAYS[it.box].filter(([scope]) => scope !== "tool-reads" || it.request?.effect === "read")
-      .map((choice) => asks && choice[0] === "tool" ? (["tool", "cardAllAsks", "cardAllAsksHint"] as const) : choice);
+    const choices = it.request?.incoming ? [["tool", askedFor(it).each, w("cardAllAskedHint")] as const]
+      : ALWAYS[it.box].filter(([scope]) => scope !== "tool-reads" || it.request?.effect === "read")
+        .map(([scope, label, hint]) => asks && scope === "tool" ? [scope, w("cardAllAsks"), w("cardAllAsksHint")] as const : [scope, w(label), w(hint)] as const);
     const item = (label: string, hint: string, run: () => unknown): HTMLElement =>
       h(
         "button",
@@ -465,7 +497,7 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
     const list = h(
       "div",
       { class: "menu-list", role: "menu", "aria-label": w("cardAlways") },
-      it.borrowed ? null : choices.map(([scope, label, hint]) => item(w(label), w(hint), decide("always", { scope }))),
+      it.borrowed ? null : choices.map(([scope, label, hint]) => item(label, hint, decide("always", { scope }))),
       app ? [it.borrowed ? null : item(w("cardSuggested", appName(app)), w("cardSuggestedHint"), () => chooseForApp(takeSuggested)),
         item(w("cardAllApp", appName(app)), w("cardAllAppHint"), () => chooseForApp(allowAll)),
         item(w("cardChoose"), w("cardChooseHint", appName(app)), () => {
@@ -497,6 +529,14 @@ export function setupBoxes({ visible, onPending, title, isStopped, appName = (id
       if (visible()) render();
     },
   };
+}
+
+/** What an AI chat says of its change, and the version it asks to take the app back to. */
+function saidOf(args: Record<string, unknown>): Field[] {
+  return [
+    { label: w("cardSays"), value: text(args.note) },
+    { label: w("cardVersion"), value: args.version ? `${said(text(args.version))}, ${fullTime(text(args.saved))}` : "" },
+  ].filter((f) => f.value);
 }
 
 function byCreated(a: BoxItem, b: BoxItem): number {

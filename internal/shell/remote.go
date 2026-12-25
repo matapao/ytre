@@ -318,10 +318,12 @@ func sameCode(typed, shown string) bool {
 	return subtle.ConstantTimeCompare([]byte(digits), []byte(strings.ReplaceAll(shown, " ", ""))) == 1
 }
 
-// changedLocked tells whoever waits on ring (a stream) that something changed.
+// changedLocked tells whoever waits on ring (a stream) that something changed,
+// which may be what an AI chat is let do.
 func (rm *remote) changedLocked() {
 	close(rm.ring)
 	rm.ring = make(chan struct{})
+	rm.withdrawLocked()
 }
 
 // Refresh the device and AI chat pickers after a local app change.
@@ -571,6 +573,7 @@ func openRemote(s *shell) (*remote, error) {
 			return nil, fmt.Errorf("retiring remote access: %w", err)
 		}
 	}
+	rm.withdrawLocked() // of chats gone since the rules were saved
 	return rm, nil
 }
 

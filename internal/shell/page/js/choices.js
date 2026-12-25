@@ -3,7 +3,8 @@
 // decides: the app has no way to see or change it. Settings has all apps on one page, Approvals.
 import { w } from "./words.js";
 import { api, errorMessage, isRecord, listIn } from "./api.js";
-import { h, holdPlace } from "./dom.js";
+import { asked } from "./changes.js";
+import { cardApp, h, holdPlace } from "./dom.js";
 import { dropdown } from "./menu.js";
 const EFFECT = { read: "effectRead", write: "effectWrite", "destructive write": "effectDelete" };
 /** What asks, from most to least. */
@@ -128,8 +129,10 @@ export async function showApprovals(root) {
     const appRow = (a) => h("li", { class: "conn-row conn-app" }, h("strong", { text: a.name }), h("span", { class: "conn-lines" }, a.sources.map((s) => h("span", { class: "muted small", text: `${s.name || w("choicesOwn", a.name)}. ${counts(s.tools)}` })), a.sources.some((s) => s.tools.some(differs)) ? h("span", { class: "small", text: w("approvalsSuggests") }) : null), h("div", { class: "conn-actions" }, h("button", { type: "button", class: "button", "data-key": a.id, text: w("cardChoose"), "aria-label": w("choicesOf", a.name),
         onclick: () => openChoices(a.id, a.name, a.installation, again) })));
     const ruleRow = (r) => {
-        const what = [r.service, r.node && r.node !== "*" ? r.summary || r.node : w("ruleAll"), r.effect ? w(EFFECT[r.effect] ?? "effectWrite") : "", r.digest || r.answer ? w("ruleExact") : ""];
-        const says = w(r.decision === "deny" ? (r.box === "inbox" ? "ruleDenyIn" : "ruleDenyOut") : r.box === "inbox" ? "ruleAllowIn" : "ruleAllowOut");
+        const chat = r.caller?.startsWith("chat:");
+        const what = chat ? [asked(r.node ?? "", r.owner ?? "", cardApp(r.owner ?? "", r.summary), r.service ?? "").each]
+            : [r.service, r.node && r.node !== "*" ? r.summary || r.node : w("ruleAll"), r.effect ? w(EFFECT[r.effect] ?? "effectWrite") : "", r.digest || r.answer ? w("ruleExact") : ""];
+        const says = w(chat ? "ruleApprove" : r.decision === "deny" ? (r.box === "inbox" ? "ruleDenyIn" : "ruleDenyOut") : r.box === "inbox" ? "ruleAllowIn" : "ruleAllowOut");
         return h("li", { class: "conn-row" }, h("span", {}, h("strong", { text: says }), h("span", { class: "muted small", text: what.filter(Boolean).join(" · ") })), r.fixed ? null : h("button", { type: "button", class: "button", text: w("ruleRemove"), "aria-label": `${w("ruleRemove")}: ${says}, ${what.filter(Boolean).join(", ")}`,
             onclick: () => void api("/rules/" + encodeURIComponent(r.id), { method: "DELETE" }).then(again, failed) }));
     };

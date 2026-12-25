@@ -185,7 +185,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 				return
 			}
 			if action == "always" {
-				rule = &graph.Rule{Box: cur.Box, Node: cur.Node, Client: cur.Request.Client, Caller: cur.Request.Caller, Target: cur.Request.Target, Decision: "allow", By: d.By, Note: d.Note, Service: cur.Request.Service, Summary: cur.Request.Summary}
+				rule = &graph.Rule{Box: cur.Box, Node: cur.Node, Client: cur.Request.Client, Caller: cur.Request.Caller, Target: cur.Request.Target, Decision: "allow", By: d.By, Note: d.Note, Service: cur.Request.Service, Summary: cur.Request.Summary, Owner: cur.Request.Owner}
 				switch d.Scope {
 				case "identical":
 					rule.Digest = cur.Request.Digest

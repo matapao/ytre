@@ -15,7 +15,7 @@ function sentence(it) {
     // Only the last place can be one of the shell's names, or the only one when the Assistant or Creator replied.
     const names = it.with ?? [];
     const at = it.what === "replied" || it.what === "couldNotFinish" ? 0 : names.length - 1;
-    const own = ["replied", "couldNotFinish", "installed", "requestApproved", "requestDeclined", "replyApproved", "replyDeclined"].includes(it.what ?? "");
+    const own = ["replied", "couldNotFinish", "installed", "requestApproved", "requestDeclined", "replyApproved", "replyDeclined", "changeDeclined"].includes(it.what ?? "");
     return w(key, ...names.map((name, i) => own && i === at ? NAMED[name] ?? (name.startsWith("rule ") ? w("byRule") : name) : name));
 }
 export function setupActivity(active) {

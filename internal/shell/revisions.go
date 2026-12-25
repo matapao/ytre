@@ -100,9 +100,9 @@ func fileAt(data, id, version, path string) (fileChange, error) {
 	return files[i], nil
 }
 
-// restore puts the app's files back as a version had them, as a version of
-// its own: nothing after it is lost.
-func restoreRevision(data, id, version string, live *shell, check func(AppInfo) error) (string, error) {
+// restoreRevision puts the app's files back as a version had them, as a version
+// of its own: nothing after it is lost. chat is set when an AI chat asks for it.
+func restoreRevision(data, id, version string, live *shell, check func(AppInfo) error, chat *chatEdit) (string, error) {
 	revMu.Lock()
 	defer revMu.Unlock()
 	if metaOf(data, id).Locked {
@@ -117,9 +117,6 @@ func restoreRevision(data, id, version string, live *shell, check func(AppInfo) 
 		return "", err
 	}
 	message := lines[i].Message
-	if _, err := commitLocked(data, id, "Before going back"); err != nil {
-		return "", err
-	}
 	dest := appDir(data, id)
 	tmp, err := aside(data)
 	if err != nil {
@@ -157,6 +154,12 @@ func restoreRevision(data, id, version string, live *shell, check func(AppInfo) 
 	}
 	if !approvedReach(app, metaOf(data, id)) {
 		return "", errNewReach
+	}
+	if err := chat.tried(dest, tmp); err != nil {
+		return "", err
+	}
+	if _, err := commitLocked(data, id, "Before going back"); err != nil {
+		return "", err
 	}
 	var rev string
 	err = publishApp(data, app, live, []string{tmp}, func() error {

@@ -2249,18 +2249,21 @@ body.resizing .app-frame {
   font-size: 11.5px;
 }
 
-.exact {
+.exact,
+.card-changes {
   font-size: 12.5px;
 }
 
-.exact summary {
+.exact summary,
+.card-changes > summary {
   cursor: pointer;
   color: var(--muted);
   width: max-content;
   border-radius: 4px;
 }
 
-.exact summary:hover {
+.exact summary:hover,
+.card-changes > summary:hover {
   color: var(--text);
 }
 
@@ -2278,6 +2281,20 @@ body.resizing .app-frame {
 
 .exact p {
   margin-top: 6px;
+}
+
+/* What an AI chat's change does to the files scrolls by itself, so that the buttons stay near. */
+.card-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60vh;
+  margin-top: 8px;
+  overflow: auto;
+}
+
+.card-files > * {
+  flex: none;
 }
 
 .card-decide {

@@ -284,6 +284,7 @@ type Rule struct {
 	Fixed    bool      `json:"fixed,omitempty"`   // from the graph file
 	Service  string    `json:"service,omitempty"` // for people
 	Summary  string    `json:"summary,omitempty"`
+	Owner    string    `json:"owner,omitempty"` // as the request's it was made on
 }
 
 // File is a graph as its JSON file describes it.

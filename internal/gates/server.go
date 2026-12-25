@@ -271,6 +271,11 @@ func (s *Server) CancelHeld(id, turn string) {
 	s.boxes.cancelCall(id, turn, "the turn (no longer waiting)", "The turn no longer waits for it.")
 }
 
+// Withdraw takes back what a caller was let do with what is the app owner's,
+// where gone says so: those of its calls that wait end undone, and what the
+// person always allowed it goes. gone may not call the server.
+func (s *Server) Withdraw(gone func(caller, owner string) bool) error { return s.boxes.withdraw(gone) }
+
 // SetMCPAuth authenticates a local MCP credential before the SDK sees it.
 func (s *Server) SetMCPAuth(f func(*http.Request) (string, bool)) { s.mcpAuth = f }
 

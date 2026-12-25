@@ -5,10 +5,11 @@ package gates
 //	caller → Outbox → sent → Inbox → caller
 //
 // An outbox item is a planned request waiting to be sent; an inbox item is
-// what came back, waiting to be delivered. A held call is one call moving
-// through both. Rules decide matching items without asking: rules from the
-// graph file are configuration and cannot be removed at runtime; rules added
-// by approvers are kept in the rules file unless tied to a temporary instance.
+// what came back, waiting to be delivered, or what is asked from outside,
+// waiting to be done. A held call is one call moving through both. Rules
+// decide matching items without asking: rules from the graph file are
+// configuration and cannot be removed at runtime; rules added by approvers are
+// kept in the rules file unless tied to a temporary instance.
 
 import (
 	"bytes"
@@ -75,7 +76,7 @@ type BoxItem struct {
 	Created     time.Time      `json:"created"`
 	Decided     time.Time      `json:"decided,omitzero"`
 	Request     *graph.Request `json:"request"`
-	Content     *Received      `json:"content,omitempty"`
+	Content     *Received      `json:"content,omitempty"` // what came back, in the inbox; an incoming request has none
 	Flags       []Flag         `json:"flags,omitempty"`
 	App         string         `json:"app,omitempty"`      // the app whose turn made the call
 	Instance    string         `json:"instance,omitempty"` // the app's allocated connector instance
@@ -92,7 +93,7 @@ type BoxItem struct {
 // matches reports whether the rule decides the item.
 func matches(r *graph.Rule, it *BoxItem) bool {
 	o := it.Request
-	if r.Decision == "allow" && (it.Borrowed || it.Instance != "") && (r.Caller == "" || r.Target == "") {
+	if r.Decision == "allow" && (it.Borrowed || it.Instance != "" || o.Incoming) && (r.Caller == "" || r.Target == "") {
 		return false
 	}
 	return (r.Caller == "" || r.Caller == o.Caller) && (r.Target == "" || r.Target == o.Target) && r.Box == it.Box && (r.Node == "" || r.Node == "*" || r.Node == it.Node) && (r.Client == "" || r.Client == o.Client) &&
@@ -115,8 +116,8 @@ func checkRule(r *graph.Rule) error {
 // questions in the client are all views of it.
 type Held struct {
 	Owner    string
-	scope    string
-	provider string
+	scope    string // who called
+	provider string // the app whose tool it is
 	ctx      context.Context
 	cancel   context.CancelFunc
 	timer    *time.Timer
@@ -131,6 +132,10 @@ type Held struct {
 	Created  time.Time
 	Updated  time.Time
 }
+
+// Ended is closed once the call has its result, or nothing more comes of it.
+// It is for a call that has an ID.
+func (h *Held) Ended() <-chan struct{} { return h.ctx.Done() }
 
 type boxStore struct {
 	mu        sync.Mutex
@@ -245,10 +250,10 @@ func (b *boxStore) Hold(h *Held, stage, box string, r *graph.Request, held *mcp.
 		it.App, it.Folder, it.Turn = o.App, o.Folder, o.Turn
 		it.Instance, it.Borrowed = o.Instance, r.Borrowed()
 	}
-	if box == "outbox" {
-		it.Flags = outboxFlags(r)
-	} else {
+	if held != nil {
 		it.Content, it.Flags = receivedOf(held)
+	} else if box == "outbox" {
+		it.Flags = outboxFlags(r)
 	}
 
 	b.mu.Lock()
@@ -348,7 +353,7 @@ func (b *boxStore) decide(it *BoxItem, approve bool, by, note string, edit *BoxI
 	if it.device != "" {
 		e["decidedOn"] = it.device
 	}
-	if it.Box == "inbox" {
+	if original != "" {
 		e["answer"] = original
 		if it.Edited {
 			e["delivered"] = it.Content.Digest
@@ -388,7 +393,7 @@ func (b *boxStore) resolve(id string, approve bool, d decision, replacement *gra
 	if d.Digest != "" && d.Digest != expected {
 		return nil, errors.New("item changed")
 	}
-	if d.Text != nil && (!approve || it.Box != "inbox" || b.onDeliver[id] != nil) {
+	if d.Text != nil && (!approve || it.Content == nil || b.onDeliver[id] != nil) {
 		return nil, errors.New("only an ordinary answer can be edited")
 	}
 	if replacement != nil && (!approve || it.Box != "outbox" || replacement.Target != it.Request.Target || replacement.Caller != it.Request.Caller) {
@@ -725,6 +730,19 @@ func (b *boxStore) cancelLocked(h *Held, by, reason string) {
 	b.setLocked(h, "cancelled", ErrorResult("%s", reason))
 }
 
+// withdraw takes back what a caller was let do with what is owner's, where gone
+// says so: those of its calls end, and the rules about them go.
+func (b *boxStore) withdraw(gone func(caller, owner string) bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, h := range b.helds {
+		if gone(h.scope, h.provider) {
+			b.cancelLocked(h, identity.This.Name, "The permission was withdrawn.")
+		}
+	}
+	return b.dropRules(func(r *graph.Rule) bool { return gone(r.Caller, r.Owner) })
+}
+
 func (b *boxStore) Held(id string) (Held, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -839,6 +857,33 @@ func (b *boxStore) Rules() []graph.Rule {
 		out = append(out, *r)
 	}
 	return out
+}
+
+// dropRules removes the rules gone finds. The caller holds the lock.
+func (b *boxStore) dropRules(gone func(*graph.Rule) bool) error {
+	var kept, dropped []*graph.Rule
+	for _, r := range b.rules {
+		if gone(r) {
+			dropped = append(dropped, r)
+		} else {
+			kept = append(kept, r)
+		}
+	}
+	if len(dropped) != 0 {
+		if err := b.saveRules(kept, b.seq["r"]); err != nil {
+			return err
+		}
+		b.rules = kept
+		for _, r := range dropped {
+			b.record("rule removed", map[string]any{"rule": r.ID, "by": identity.This.Name})
+		}
+	}
+	for r := range b.temporary {
+		if gone(r) {
+			b.removeInstanceRule(r, identity.This.Name)
+		}
+	}
+	return nil
 }
 
 // LoadRules reads rules saved earlier and keeps saving to the same file.
@@ -1140,27 +1185,8 @@ func (b *boxStore) ForgetApp(app string, match func(graph.Rule) bool) error {
 		}
 	}
 	caller := "app:" + app
-	var kept, gone []*graph.Rule
-	for _, r := range b.rules {
-		if r.Caller == caller || (match != nil && match(*r)) {
-			gone = append(gone, r)
-		} else {
-			kept = append(kept, r)
-		}
-	}
-	if len(gone) != 0 {
-		if err := b.saveRules(kept, b.seq["r"]); err != nil {
-			return err
-		}
-		b.rules = kept
-		for _, r := range gone {
-			b.record("rule removed", map[string]any{"rule": r.ID, "by": identity.This.Name})
-		}
-	}
-	for r := range b.temporary {
-		if r.Caller == caller || (match != nil && match(*r)) {
-			b.removeInstanceRule(r, identity.This.Name)
-		}
+	if err := b.dropRules(func(r *graph.Rule) bool { return r.Caller == caller || match != nil && match(*r) }); err != nil {
+		return err
 	}
 	// Hold checks h.Done under this same lock. A service replying after
 	// replacement therefore cannot publish another item under the old ID.

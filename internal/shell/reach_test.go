@@ -199,7 +199,7 @@ func TestRestoreCannotExpandReach(t *testing.T) {
 	if _, err := e.s.addApp(folder, "reviewed", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := restoreRevision(e.data, "demo", old, e.s, e.s.validateAppGraph); !errors.Is(err, errNewReach) {
+	if _, err := restoreRevision(e.data, "demo", old, e.s, e.s.validateAppGraph, nil); !errors.Is(err, errNewReach) {
 		t.Fatalf("rollback changed the approved graph: %v", err)
 	}
 	if _, b := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+kept[0].Name+`"}`, nil); !strings.Contains(b, errNewReach.Error()) {

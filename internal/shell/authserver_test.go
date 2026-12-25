@@ -228,7 +228,7 @@ func TestOAuthSignInRegistered(t *testing.T) {
 			}
 			return got, err
 		}})
-	if text, bad := call(t, cs, "deploy_app", map[string]any{"name": "Signed in", "files": []any{
+	if text, bad := r.callApproved(cs, "deploy_app", map[string]any{"name": "Signed in", "files": []any{
 		map[string]any{"path": "index.html", "text": "<h1>made by a chat signed in</h1>"}}}); bad || !strings.Contains(text, "Deployed") {
 		t.Fatalf("deploy: %v %s", bad, text)
 	}

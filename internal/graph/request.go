@@ -65,11 +65,12 @@ type Request struct {
 	Origin    *Origin `json:"-"`
 	AutoInbox bool    `json:"-"`
 
-	Owner    string `json:"owner,omitempty"` // the app providing this tool
-	Caller   string `json:"-"`               // authenticated rule and quota scope
-	Target   string `json:"-"`               // the precise tool, service and account
-	Source   string `json:"-"`               // what an app's turn uses it of: a service, or the app's own operations (SourceOf)
-	Tool     string `json:"-"`               // that tool of the source, as it is defined now
+	Owner    string `json:"owner,omitempty"`    // the app providing this tool
+	Incoming bool   `json:"incoming,omitempty"` // Service asks this from outside, and it waits in the inbox
+	Caller   string `json:"-"`                  // authenticated rule and quota scope
+	Target   string `json:"-"`                  // the precise tool, service and account
+	Source   string `json:"-"`                  // what an app's turn uses it of: a service, or the app's own operations (SourceOf)
+	Tool     string `json:"-"`                  // that tool of the source, as it is defined now
 	Secret   bool   `json:"-"`
 	graph    *Graph
 	node     *Node
@@ -97,10 +98,11 @@ func (r *Request) Edited(args map[string]any) (map[string]any, error) {
 }
 
 // InsideCall is a call that stays on the person's devices but waits for them:
-// an app's turn calling an operation of the app's, or beginning a
-// conversation in a provider's cloud.
+// an app's turn calling an operation of the app's or beginning a conversation
+// in a provider's cloud, or an AI chat changing an app.
 type InsideCall struct {
 	Node, Owner      string         // the tool's name, and the app that serves it
+	Incoming         bool           // as Request's
 	Service, Summary string         // whose it is and what it does, as the person is shown it
 	Effect           string         // as Request's
 	Input            map[string]any // its input's schema, for the names of its fields
@@ -118,7 +120,7 @@ func Inside(c InsideCall) *Request {
 	for _, x := range c.About {
 		target = append(target, x)
 	}
-	r := &Request{Node: c.Node, Owner: c.Owner, Kind: "operation", Line: "tools/call " + c.Node, Service: c.Service, Summary: c.Summary,
+	r := &Request{Node: c.Node, Owner: c.Owner, Incoming: c.Incoming, Kind: "operation", Line: "tools/call " + c.Node, Service: c.Service, Summary: c.Summary,
 		Effect: c.Effect, Action: actionOf[c.Effect], Digest: hex.EncodeToString(sum[:]), Target: digest(target), Source: c.Source, Tool: c.Tool,
 		lifetime: context.Background(), inside: c.Current}
 	r.Arguments, _ = Review(c.Args).(map[string]any)

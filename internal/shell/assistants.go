@@ -5,8 +5,9 @@ package shell
 // connector name, reached as remote devices are (the gateway ends its TLS). The person adds one in ytre and pastes its address in the
 // chat; the address carries the chat's key, of which only a hash is kept here.
 // Until the person approves it, with the code the chat shows them, it reads
-// what an app can use and nothing else. Then it reads and changes only apps
-// selected for management, each change a version the person can go back from, as their own chat's
+// what an app can use and nothing else. Then it reads only apps selected for
+// management, and changes them once the person lets each change in
+// (chatchanges.go), each a version they can go back from, as their own chat's
 // are. What reaches outside this computer (an app's graph and https), locks,
 // rules, remote devices and public names stay the person's alone: no tool
 // here touches them.
@@ -139,7 +140,7 @@ func (rm *remote) dispatchChat(w http.ResponseWriter, r *http.Request, id string
 	if srv == nil {
 		return false
 	}
-	rm.s.mcp.Serve(w, r, gates.Caller{ID: "chat:" + id, View: srv})
+	rm.s.mcp.Serve(w, r, gates.Caller{ID: chatCaller(id), View: srv})
 	return true
 }
 
@@ -350,7 +351,7 @@ func retainedApps(next, previous []string) []string {
 
 // ------------------------------------------------------- its tools ---
 
-var assistantInstructions = identity.Say(`{product} runs web apps on the person's own computer: each app a folder of static files (app.json, index.html and what it loads), with one JSON document of its data, which is the app's own: you never read or change it. With these tools you make apps and change their files, those the person lets you. Every change you deploy is kept as a version the person can go back to. app_api says what an app's page can use. Use deploy_app to deliver the files locally. Never substitute a hosted page, preview or sharing link. Report success only after the tool confirms it.`)
+var assistantInstructions = identity.Say(`{product} runs web apps on the person's own computer: each app a folder of static files (app.json, index.html and what it loads), with one JSON document of its data, which is the app's own: you never read or change it. With these tools you make apps and change their files, those the person lets you. Each change you ask for waits until the person approves it in {product}, unless they always allow it, and is kept as a version they can go back to. app_api says what an app's page can use. Use deploy_app to deliver the files locally. Never substitute a hosted page, preview or sharing link. Report success only after the tool confirms it.`)
 
 // assistantServer is the chat's MCP server, made as it first asks; nil
 // once it is removed.
@@ -377,31 +378,6 @@ func (rm *remote) assistantServer(id string) *mcp.Server {
 			if t.runIn != nil {
 				return t.runIn(ctx, args)
 			}
-			switch t.tool.Name {
-			case "app_api", "list_apps":
-			default:
-				app := str(args, "app")
-				const denied = "This chat cannot manage that app."
-				if app != "" {
-					// Check before looking up the app or allocating a lock for
-					// an arbitrary ID.
-					if !rm.canManage(id, app, false) {
-						return errorResult(denied)
-					}
-					// What waited would be saved over what a backup brought back.
-					access := rm.s.appAccess(app)
-					if !access.TryRLock() {
-						return errorResult("The app is being replaced, or brought back from a backup. Try again in a few minutes.")
-					}
-					defer access.RUnlock()
-					if _, ok := rm.s.installed(app); !ok {
-						return errorResult(denied)
-					}
-				}
-				if !rm.canManage(id, app, t.tool.Name == "deploy_app") {
-					return errorResult(denied)
-				}
-			}
 			return t.run(args)
 		}))
 	}
@@ -413,8 +389,35 @@ func (rm *remote) assistantServer(id string) *mcp.Server {
 func (rm *remote) canManage(id, app string, deploy bool) bool {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
+	return rm.canManageLocked(id, app, deploy)
+}
+
+func (rm *remote) canManageLocked(id, app string, deploy bool) bool {
 	a := rm.assistants[id]
 	return a != nil && a.Approved && ((app == "" && deploy && a.Create) || (app != "" && slices.Contains(a.Manage, app)))
+}
+
+// within runs run while the chat id may manage app, or with deploy and no app
+// make one, and nothing takes the app's place.
+func (rm *remote) within(id, app string, deploy bool, run func() *mcp.CallToolResult) *mcp.CallToolResult {
+	const denied = "This chat cannot manage that app."
+	// Check before looking up the app or allocating a lock for an arbitrary ID.
+	if !rm.canManage(id, app, deploy) {
+		return errorResult(denied)
+	}
+	if app == "" {
+		return run()
+	}
+	// What waited would be saved over what a backup brought back.
+	access := rm.s.appAccess(app)
+	if !access.TryRLock() {
+		return errorResult("The app is being replaced, or brought back from a backup. Try again in a few minutes.")
+	}
+	defer access.RUnlock()
+	if _, ok := rm.s.installed(app); !ok || !rm.canManage(id, app, deploy) {
+		return errorResult(denied)
+	}
+	return run()
 }
 
 func appProp() map[string]any { return strProp("The app's id, as list_apps says it") }
@@ -431,13 +434,28 @@ func objectSchema(props map[string]any, required ...string) map[string]any {
 // the person's alone.
 func (s *shell) assistantTools(id string) []appTool {
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true}
-	label := func() string { return s.remote.assistantLabel(id) }
+	waits := identity.Say(" It is done once the person approves it in {product}, or at once where they always allow it.")
+	deploy := deployAppDefinition(false)
+	deploy.Description += waits
+	reads := func(run func(map[string]any) *mcp.CallToolResult) func(map[string]any) *mcp.CallToolResult {
+		return func(args map[string]any) *mcp.CallToolResult {
+			return s.remote.within(id, str(args, "app"), false, func() *mcp.CallToolResult { return run(args) })
+		}
+	}
+	changes := func(tool string, change func(chat *chatEdit, who string, args map[string]any) *mcp.CallToolResult) func(context.Context, map[string]any) *mcp.CallToolResult {
+		return func(ctx context.Context, args map[string]any) *mcp.CallToolResult {
+			return s.askChange(ctx, id, tool, args, func(chat *chatEdit) *mcp.CallToolResult {
+				return change(chat, s.remote.assistantLabel(id), args)
+			})
+		}
+	}
 	return []appTool{
 		appAPITool(),
 		{tool: &mcp.Tool{Name: "list_apps", Title: "Apps this chat may manage", Annotations: ro,
-			Description: "List only the apps authorized for this chat, with each app's ID, name, version, description and lock status.",
+			Description: "List only the apps authorized for this chat, with each app's ID, name, version, description and lock status, and the changes this chat asked for that wait for the person.",
 			InputSchema: objectSchema(map[string]any{})},
 			run: func(map[string]any) *mcp.CallToolResult {
+				waiting := s.chatChanges.of(id)
 				revMu.RLock()
 				defer revMu.RUnlock()
 				rm := s.remote
@@ -458,29 +476,29 @@ func (s *shell) assistantTools(id string) []appTool {
 					}
 					b.WriteString("\n")
 				}
-				if b.Len() == 0 {
+				if b.Len() == 0 && waiting == "" {
 					return textResult(identity.Say("No apps are available to this chat. In {product}, open Settings → Other devices → AI chats. ") +
 						"Select an app under this chat, then retry list_apps. Creating new apps requires separate permission.")
 				}
-				return textResult(b.String())
+				return textResult(b.String() + waiting)
 			}},
-		{tool: readAppDefinition(), run: s.readAppTool},
-		{tool: deployAppDefinition(false), run: func(args map[string]any) *mcp.CallToolResult {
-			return s.deployTool(appEditor{chat: id}, label(), args)
-		}},
+		{tool: readAppDefinition(), run: reads(s.readAppTool)},
+		{tool: deploy, runIn: changes("deploy_app", func(chat *chatEdit, who string, args map[string]any) *mcp.CallToolResult {
+			return s.deployTool(appEditor{chat: chat}, who, args)
+		})},
 		{tool: &mcp.Tool{Name: "app_history", Title: "An app's versions", Annotations: ro,
 			Description: "An app's versions, the newest first: each one's revision, when, and how many files it changed.",
 			InputSchema: objectSchema(map[string]any{"app": appProp()}, "app")},
-			run: func(args map[string]any) *mcp.CallToolResult { return s.historyTool(args) }},
+			run: reads(s.historyTool)},
 		{tool: &mcp.Tool{Name: "app_changes", Title: "What a version changed", Annotations: ro,
 			Description: "What one of an app's versions changed: without path, each file it added, removed or changed; with path, that file's text before and after the version, as JSON.",
 			InputSchema: objectSchema(map[string]any{"app": appProp(), "revision": strProp("The revision, as app_history says it"),
 				"path": strProp("A file's path, as the list says it")}, "app", "revision")},
-			run: func(args map[string]any) *mcp.CallToolResult { return s.changesTool(args) }},
+			run: reads(s.changesTool)},
 		{tool: &mcp.Tool{Name: "restore_version", Title: "Go back to a version",
-			Description: "Put an app's files back as one of its versions had them, as a new version: nothing after it is lost.",
+			Description: "Put an app's files back as one of its versions had them, as a new version: nothing after it is lost." + waits,
 			InputSchema: objectSchema(map[string]any{"app": appProp(), "revision": strProp("The revision, as app_history says it")}, "app", "revision")},
-			run: func(args map[string]any) *mcp.CallToolResult { return s.restoreTool(id, label(), args) }},
+			runIn: changes("restore_version", s.restoreTool)},
 	}
 }
 
@@ -599,7 +617,7 @@ type deployFile struct {
 // Neither a missing chat identifier nor an untrusted tool argument grants local access.
 type appEditor struct {
 	owner    *sourceVersion
-	chat     string
+	chat     *chatEdit
 	local    *turnEdits
 	approved *networkChange
 }
@@ -635,11 +653,13 @@ func (s *shell) deployTool(editor appEditor, who string, args map[string]any) *m
 		}
 	}
 	app, rev, err := save()
-	if err != nil {
-		return errorResult("%s", s.withoutPath(err))
-	}
-	if rev == "" {
+	switch {
+	case errors.Is(err, errAsks):
+		return nil
+	case errors.Is(err, errSame), err == nil && rev == "":
 		return textResult(fmt.Sprintf("%s (%s): nothing changed.", app.Name, app.ID))
+	case err != nil:
+		return errorResult("%s", s.withoutPath(err))
 	}
 	s.storage.changed(app.ID)
 	said.App, said.Text, said.With = app.ID, fmt.Sprintf("%s changed %s: %s", who, app.Name, note), []string{who, app.Name, note}
@@ -709,7 +729,7 @@ func (s *shell) deployReviewed(editor appEditor, id string, made bool, files []d
 // all of it, or nothing when the app it makes isn't one, or reaches outside
 // the computer otherwise than it did.
 func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFile, remove []string, message string) (AppInfo, string, error) {
-	if editor.chat != "" {
+	if editor.chat != nil {
 		if err := s.roomForChange(id, made, files); err != nil {
 			return AppInfo{}, "", err
 		}
@@ -753,7 +773,7 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 	var before AppInfo
-	var initial string
+	var initial, from string // from: the app as it is, none for a new one
 	if made {
 		name := id
 		id, err = freeID(s.data, slug(name))
@@ -761,7 +781,7 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 			return before, "", err
 		}
 		before, err = prepareApp(work, id, name)
-		if err == nil {
+		if err == nil && !editor.chat.asks() {
 			initial, err = commitTo(s.data, work, id, "Made "+before.Name)
 		}
 	} else {
@@ -773,7 +793,8 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 		if metaOf(s.data, id).Locked {
 			return before, "", errLocked
 		}
-		err = copyTree(appDir(s.data, id), appDir(work, id))
+		from = appDir(s.data, id)
+		err = copyTree(from, appDir(work, id))
 	}
 	if err != nil {
 		return before, "", err
@@ -816,6 +837,9 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 	if err := entryPage(tmp); err != nil {
 		return fail(err)
 	}
+	if err := editor.chat.tried(from, tmp); err != nil {
+		return fail(err)
+	}
 	incoming := []string{tmp}
 	if made {
 		if err := os.MkdirAll(filepath.Join(s.data, "revisions"), 0700); err != nil {
@@ -827,12 +851,12 @@ func (s *shell) deploy(editor appEditor, id string, made bool, files []deployFil
 	var a *Assistant
 	var previous Assistant
 	if local == nil && editor.owner == nil {
-		if rm == nil || editor.chat == "" {
+		if rm == nil || editor.chat == nil {
 			return fail(errors.New("approval was revoked"))
 		}
 		rm.mu.Lock()
 		defer rm.mu.Unlock()
-		a = rm.assistants[editor.chat]
+		a = rm.assistants[editor.chat.id]
 		if a == nil || !a.Approved || (made && !a.Create) || (!made && !slices.Contains(a.Manage, id)) {
 			return fail(errors.New("approval was revoked"))
 		}
@@ -962,7 +986,7 @@ func (s *shell) changesTool(args map[string]any) *mcp.CallToolResult {
 	return textResult(out.String())
 }
 
-func (s *shell) restoreTool(chatID, who string, args map[string]any) *mcp.CallToolResult {
+func (s *shell) restoreTool(chat *chatEdit, who string, args map[string]any) *mcp.CallToolResult {
 	app, bad := s.appArg(args)
 	if bad != nil {
 		return bad
@@ -987,13 +1011,18 @@ func (s *shell) restoreTool(chatID, who string, args map[string]any) *mcp.CallTo
 		if !sameReach(current, candidate) {
 			return errors.New("only the person may change what the app reaches")
 		}
-		if !s.remote.canManage(chatID, app.ID, false) {
+		if !s.remote.canManage(chat.id, app.ID, false) {
 			return errors.New("approval was revoked")
 		}
 		return s.validateAppGraph(candidate)
-	})
+	}, chat)
 	s.turns.mu.Unlock()
-	if err != nil {
+	switch {
+	case errors.Is(err, errAsks):
+		return nil
+	case errors.Is(err, errSame), err == nil && rev == "":
+		return textResult(fmt.Sprintf("%s (%s): nothing changed.", app.Name, app.ID))
+	case err != nil:
 		return errorResult("%s", s.withoutPath(err))
 	}
 	s.note(activity{Kind: "app", App: app.ID, Text: fmt.Sprintf("%s took %s back to an earlier version", who, app.Name), What: "tookBack", With: []string{who, app.Name}})

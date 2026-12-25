@@ -234,7 +234,7 @@ func (r *remoteEnv) controlChat(t *testing.T, endpoint, code, document string) (
 func (r *remoteEnv) deployOverControl(t *testing.T, endpoint, code string) {
 	t.Helper()
 	cs, _ := r.controlChat(t, endpoint, code, "")
-	if text, bad := call(t, cs, "deploy_app", map[string]any{"name": "By control", "files": []any{
+	if text, bad := r.callApproved(cs, "deploy_app", map[string]any{"name": "By control", "files": []any{
 		map[string]any{"path": "index.html", "text": "<h1>made over the control channel</h1>"}}}); bad || !strings.Contains(text, "Deployed") {
 		t.Fatalf("deploy: %v %s", bad, text)
 	}

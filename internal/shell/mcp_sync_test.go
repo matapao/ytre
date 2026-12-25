@@ -142,7 +142,7 @@ func TestMCPEditAcrossDevices(t *testing.T) {
 	}
 	original := head(r.data, "demo")
 	checkBuild(false)
-	if text, bad := call(t, editor, "deploy_app", edit); bad {
+	if text, bad := r.callApproved(editor, "deploy_app", edit); bad {
 		t.Fatalf("deploy: %s", text)
 	}
 	checkBuild(true)
@@ -151,7 +151,7 @@ func TestMCPEditAcrossDevices(t *testing.T) {
 		t.Fatalf("repeat deployment: %s", text)
 	}
 	checkBuild(false)
-	if text, bad := call(t, editor, "restore_version", map[string]any{"app": "demo", "revision": original}); bad {
+	if text, bad := r.callApproved(editor, "restore_version", map[string]any{"app": "demo", "revision": original}); bad {
 		t.Fatalf("restore: %s", text)
 	}
 	checkBuild(true)

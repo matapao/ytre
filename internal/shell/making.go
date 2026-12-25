@@ -135,7 +135,7 @@ func (s *shell) makingRoutes(mux *http.ServeMux) {
 			return
 		}
 		s.editUnlockedApp(w, r, func(app AppInfo) (int, any) {
-			hash, err := restoreRevision(s.data, app.ID, body.Hash, s, s.validateAppGraph)
+			hash, err := restoreRevision(s.data, app.ID, body.Hash, s, s.validateAppGraph, nil)
 			if err != nil {
 				return 400, err
 			}

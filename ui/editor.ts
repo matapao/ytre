@@ -8,11 +8,11 @@ import { sourceEditor } from "./source.js";
 import { appFrame, type App } from "./home.js";
 import { w } from "./words.js";
 import { api, errorMessage, isRecord, listIn, profileKey, text } from "./api.js";
-import { h, icon, timeEl, refreshTimes, fullTime, reloadFrame, tellSize } from "./dom.js";
+import { h, icon, timeEl, refreshTimes, reloadFrame, tellSize } from "./dom.js";
 import { icons } from "./icons.js";
 import { Conversation, conversationDom, emptyConversation } from "./chat.js";
 import { closePaneButton, creatorMark, starterPreview } from "./creator.js";
-import { diff, type Diff } from "./diff.js";
+import { comparison, said, type FileChange } from "./changes.js";
 
 interface Revision {
   hash: string;
@@ -20,20 +20,6 @@ interface Revision {
   at: string;
   /** How many files it added, removed or changed. */
   files: number;
-}
-
-/** A file a version changed, with its text before and after, which the page compares (diff.ts). */
-interface FileChange {
-  path: string;
-  /** Moved from, the same file. */
-  from?: string;
-  status: "added" | "removed" | "changed";
-  size: number;
-  binary?: boolean;
-  /** Too large to show. */
-  large?: boolean;
-  before?: string;
-  after?: string;
 }
 
 interface EditorOptions {
@@ -83,63 +69,6 @@ const TABS = [
   { key: "history", word: "tabHistory" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
-
-/** A version's line as the person reads it: the shell's own (revisions.go, assistants.go) in the page's words, theirs as written. */
-function said(message: string): string {
-  const m = /^(Made|Installed|A copy of|Back to:|From the folder:|Assistant:|Creator:) (.+)$/s.exec(message);
-  if (message === "As it was" || message === "Before deployment") return w("vAsWas");
-  if (message === "Before going back") return w("vBeforeBack");
-  if (message === "Creator") return w("creator");
-  if (!m) return message;
-  const rest = m[2] ?? "";
-  if (m[1] === "Assistant:") return w("chat") + ": " + rest;
-  if (m[1] === "Creator:") return w("creator") + ": " + rest;
-  if (m[1] === "Made") return w("vMade", rest);
-  if (m[1] === "Installed") return w("vInstalled", rest);
-  if (m[1] === "A copy of") return w("aCopy", rest);
-  if (m[1] === "From the folder:") return w("vFromFolder", fullTime(rest));
-  return w("vBack", said(rest));
-}
-
-function counts(added: number, removed: number): HTMLElement {
-  const label = w("linesAddedRemoved").replace("{added}", String(added)).replace("{removed}", String(removed));
-  return h("span", { class: "counts", title: label }, h("span", { class: "visually-hidden", text: label }), h("span", { class: "plus", "aria-hidden": "true", text: "+" + added }), h("span", { class: "minus", "aria-hidden": "true", text: "−" + removed }));
-}
-
-const STATUS_WORD = { added: "fileAdded", removed: "fileRemoved", changed: "fileChanged" } as const;
-
-/** What changed in a file's text, compared here; none for a file that isn't text, is too large or only moved. */
-function compared(f: FileChange): Diff | undefined {
-  return f.binary || f.large ? undefined : diff(f.before ?? "", f.after ?? "");
-}
-
-function fileEl(f: FileChange, d: Diff | undefined): HTMLElement {
-  const summary = h(
-    "summary",
-    { class: "file-sum" },
-    h("span", { class: "file-status status-" + f.status, text: w(STATUS_WORD[f.status]) }),
-    h("span", { class: "file-path", text: f.path }),
-    f.from ? h("span", { class: "muted small", text: w("fileFrom", f.from) }) : null,
-    d ? counts(d.added, d.removed) : null,
-  );
-  const note = f.binary ? "fileBinary" : f.large ? "fileLarge" : "";
-  const body = note ? h("p", { class: "muted small file-note", text: w(note) }) : d?.hunks.length ? diffEl(d) : null;
-  return h("details", { class: "file", open: !d || d.added + d.removed <= 400 }, summary, body);
-}
-
-/** A file's changes, its lines marked as added, removed or kept; each keeps its + or − too. */
-function diffEl(d: Diff): HTMLElement {
-  const pre = h("pre", { class: "diff" });
-  for (const hunk of d.hunks) {
-    pre.append(h("span", { class: "diff-line hunk", text: `@@ -${hunk.from},${hunk.fromCount} +${hunk.to},${hunk.toCount} @@\n` }));
-    for (const line of hunk.lines) {
-      const cls = line.op === "+" ? "add" : line.op === "-" ? "del" : "ctx";
-      pre.append(h("span", { class: "diff-line " + cls }, line.op + line.text,
-        line.noEnd ? h("span", { class: "muted", text: " " + w("noLineEnd") }) : null, "\n"));
-    }
-  }
-  return pre;
-}
 
 let editors = 0;
 
@@ -417,11 +346,10 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
     try {
       const files = listIn<FileChange>(await api(`/shell/apps/${encodeURIComponent(id)}/revisions/${v.hash}?at=${encodeURIComponent(v.at)}`, { installation }), "files");
       if (request !== changesRequest) return;
-      const diffs = files.map(compared);
-      const added = diffs.reduce((n, d) => n + (d?.added ?? 0), 0), removed = diffs.reduce((n, d) => n + (d?.removed ?? 0), 0);
+      const [lines, changed] = comparison(files);
       panel.replaceChildren(
-        h("div", { class: "changes-head" }, h("h3", { text: w("changesIn", said(v.message)) }), h("div", { class: "muted small" }, timeEl(v.at), counts(added, removed))),
-        files.length ? h("div", { class: "files" }, files.map((f, i) => fileEl(f, diffs[i]))) : h("p", { class: "empty small", text: w("changesNone") }),
+        h("div", { class: "changes-head" }, h("h3", { text: w("changesIn", said(v.message)) }), h("div", { class: "muted small" }, timeEl(v.at), lines)),
+        files.length ? changed : h("p", { class: "empty small", text: w("changesNone") }),
       );
     } catch (err) {
       if (request !== changesRequest) return;

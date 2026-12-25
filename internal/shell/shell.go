@@ -102,6 +102,7 @@ type shell struct {
 	catalogue     string                                                 // the catalogue shown first (catalogue.go)
 	driverServers func(context.Context, drivers.Driver) []drivers.Server // what a driver reaches (connectors.go)
 	offers        offers                                                 // packages unpacked aside, waiting for the person's word
+	chatChanges   chatChanges                                            // what AI chats ask to change, waiting for it too (chatchanges.go)
 }
 
 // activity is one thing that happened, for the person.
@@ -201,7 +202,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 		return nil, err
 	}
 	s := &shell{srv: srv, g: srv.Graph(), data: data, addr: addr, profile: profile, states: map[string]*appState{}, namer: newNamer(data), driverServers: drivers.Servers,
-		look: func(string) string { return "" }, free: freeSpace}
+		look: func(string) string { return "" }, free: freeSpace, chatChanges: chatChanges{waiting: map[string]*chatChange{}, patience: cloudPatience}}
 	if err := s.initReach(); err != nil {
 		return nil, err
 	}
@@ -297,8 +298,17 @@ func graphFailed(app string, err error) activity {
 	return activity{Kind: "turn", App: app, Text: "Its graph couldn't be added: " + err.Error(), What: "graphFailed", With: []string{err.Error()}}
 }
 
-// heard is what the gates tell: each decision, as activity.
+// heard is what the gates tell: each decision, as activity. An AI chat's change
+// that is let in shows as the change it makes. The gates hold their lock, so
+// this takes none but its own.
 func (s *shell) heard(it gates.BoxItem) {
+	if r := it.Request; r.Incoming {
+		if it.Status != "approved" {
+			s.note(activity{Kind: "decision", App: changedApp(r.Owner), Text: fmt.Sprintf("%s's change to %s was declined, by %s", r.Service, r.Summary, it.DecidedBy),
+				What: "changeDeclined", With: []string{r.Service, r.Summary, it.DecidedBy}})
+		}
+		return
+	}
 	verb := map[bool]string{true: "approved", false: "declined"}[it.Status == "approved"]
 	text := fmt.Sprintf("%s %s in the %s (%s), by %s", it.Node, verb, it.Box, it.ID, it.DecidedBy)
 	what := map[string]string{"outbox": "request", "inbox": "reply"}[it.Box]
@@ -1025,6 +1035,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 			return 204, nil
 		})
 	}))))
+	mux.HandleFunc("GET /shell/held/{id}/changes", s.guard(s.serveChange))
 	mux.HandleFunc("POST /shell/held/{id}/settle", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		it, ok := s.srv.ItemOf(r.PathValue("id"), callerOf(r))
 		if ok {

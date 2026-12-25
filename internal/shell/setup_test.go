@@ -662,7 +662,7 @@ func TestSetClock(t *testing.T) {
 // What a device that manages the computer is given, and what it never is.
 func TestManagingDevice(t *testing.T) {
 	for _, ok := range []string{
-		"PUT /shell/name", "GET /boxes", "POST /boxes/b1/approve", "GET /shell/remote", "POST /shell/remote/code",
+		"PUT /shell/name", "GET /boxes", "POST /boxes/b1/approve", "GET /shell/held/b1/changes", "GET /shell/remote", "POST /shell/remote/code",
 		"DELETE /shell/apps/demo", "PUT /shell/setup", "POST /shell/remote/assistants/a1/approve",
 	} {
 		if method, p, _ := strings.Cut(ok, " "); !managed(method, p) {

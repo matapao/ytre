@@ -105,13 +105,13 @@ func TestPageIsNotToldWhere(t *testing.T) {
 	page("PUT", state, "{}", 500)
 
 	shut("offers", 0o500) // where a change is put together
-	told("deploy_app", textOf(e.s.deployTool(appEditor{chat: "chat"}, "chat", map[string]any{"app": "demo", "files": []deployFile{{Path: "index.html", Text: "new"}}})))
+	told("deploy_app", textOf(e.s.deployTool(appEditor{chat: letIn("chat")}, "chat", map[string]any{"app": "demo", "files": []deployFile{{Path: "index.html", Text: "new"}}})))
 	shut("revisions/demo/log", 0)
 	version := strings.Repeat("0", 64)
 	told("app_history", textOf(e.s.historyTool(map[string]any{"app": "demo"})))
 	told("app_changes", textOf(e.s.changesTool(map[string]any{"app": "demo", "revision": version})))
 	told("app_changes of a file", textOf(e.s.changesTool(map[string]any{"app": "demo", "revision": version, "path": "index.html"})))
-	told("restore_version", textOf(e.s.restoreTool("chat", "chat", map[string]any{"app": "demo", "revision": version})))
+	told("restore_version", textOf(e.s.restoreTool(letIn("chat"), "chat", map[string]any{"app": "demo", "revision": version})))
 
 	shut(".", 0o500) // where what connections there are is kept
 	page("POST", "/shell/connections", conn, 400)

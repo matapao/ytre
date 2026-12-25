@@ -31,7 +31,7 @@ const { qrImage } = await import("/shell/js/qr.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
 const { setupBoxes } = await import("/shell/js/cards.js");
 const { showConnectors } = await import("/shell/js/connectors.js");
-const { appLabel, cardApp, timeEl } = await import("/shell/js/dom.js");
+const { appLabel, cardApp, fullTime, timeEl } = await import("/shell/js/dom.js");
 // An app's id shows only where its name alone could be another app's.
 for (const [name, id, want] of [["Steeper", "steeper", "Steeper"], ["Tea  timer", "tea-timer", "Tea  timer"], ["Steeper", "x", "Steeper (x)"],
   ["St\u0435eper", "steeper", "St\u0435eper (steeper)"], ["", "steeper", "steeper"]]) {
@@ -171,7 +171,8 @@ let chosen = { id: "a", name: "A", inApp: false, sources: [
   { key: "own", own: true, ...asking, tools: [{ key: "look", name: "Look", description: "Shows the list.", effect: "read", ...asking, suggested: free },
     { key: "wipe", name: "Wipe", effect: "destructive write", ...asking, suggested: bySending }] },
   { key: "mail", name: "Mail", own: false, out: true, in: false, tools: [] }] };
-let standing = [{ id: "r-1", box: "outbox", decision: "allow", node: "mail_send", service: "Mail", effect: "write" }];
+let standing = [{ id: "r-1", box: "outbox", decision: "allow", node: "mail_send", service: "Mail", effect: "write" },
+  { id: "r-2", box: "inbox", decision: "allow", node: "deploy_app", caller: "chat:c", owner: "b", service: "Claude", summary: "B" }];
 let choicesRefused = false;
 window.fetch = async (path, { method, body, headers, signal } = {}) => {
   requests.push({ path, method, headers, signal, body: typeof body === "string" ? JSON.parse(body) : body });
@@ -237,6 +238,7 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
       { at: "2026-01-01", kind: "app", text: "first", what: "installed", with: ["Notes 1.0", "a file"] },
       { at: "2026-01-01T12:00", kind: "decision", text: "declined", what: "requestDeclined", with: ["mail_send", "the turn (stopped)"] },
       { at: "2026-01-01T11:00", kind: "decision", text: "approved", what: "requestApproved", with: ["mail_read", "rule r-3"] },
+      { at: "2026-01-01T10:00", kind: "decision", text: "declined", what: "changeDeclined", with: ["Claude", "Notes", "approver"] },
       { at: "2026-01-02", kind: "turn", text: "second" },
     ] });
     case "/shell/apps/b/lock": return replaced ? json({ error: "the app was replaced, reload it" }, 409) : json(working, 423);
@@ -249,7 +251,7 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
     ] });
     case "/shell/choices": return json({ apps: [chosen] });
     case "/rules": return json(standing);
-    case "/rules/r-1": standing = []; return json({ removed: "r-1" });
+    case "/rules/r-1": case "/rules/r-2": standing = standing.filter(({ id }) => !path.endsWith(id)); return json({});
     case choicesPath:
       if (method === "PUT") {
         if (choicesRefused) return json({ error: "refused" }, 409);
@@ -315,9 +317,12 @@ window.fetch = async (path, { method, body, headers, signal } = {}) => {
     case "/shell/catalogue": return siteAway ? json({ error: "the catalogue could not be reached" }, 502) : json(null);
     case "/boxes": return cards ? json(cards) : json({ error: "offline" }, 503);
     case "/boxes/inbox/approve": return deciding.promise;
+    case "/shell/held/change/changes": return json({ files: [
+      { path: "index.html", status: "changed", size: 9, before: "old\nkept\n", after: "new\u200b\nkept\n" }, { path: "b.png", status: "added", size: 2, binary: true }] });
+    case "/shell/held/make/changes": return json({ error: "refused" }, 409);
     default: {
-      const [, id, decision] = /^\/boxes\/(\w+)\/(approve|reject)$/.exec(path) ?? [];
-      return json(id ? { id, status: decision === "approve" ? "approved" : "rejected" } : {});
+      const [, id, decision] = /^\/boxes\/(\w+)\/(approve|reject|always)$/.exec(path) ?? [];
+      return json(id ? { id, status: decision === "reject" ? "rejected" : "approved" } : {});
     }
   }
 };
@@ -1010,13 +1015,16 @@ async function approvals() {
   await until(() => query(".work-runs").textContent === w("noContact"), "turns that never came went unsaid: " + query(".work-runs").textContent);
   lost = "";
   limit.letGo();
-  const boxes = setupBoxes({ visible: () => open, onPending() {}, title: () => w("chat"), isStopped: () => false, appName: (id) => "App " + id.toUpperCase() });
+  let listed = false;
+  const boxes = setupBoxes({ visible: () => open, onPending() {}, title: () => w("chat"), isStopped: () => false, appName: (id) => listed ? "App " + id.toUpperCase() : id });
   // An app's own call says the app once, by its name; someone else asking for it is named.
   cards = [["own", "a", "", "a"], ["found", "b", "goal-1", "the person"]].map(([id, app, folder, askedBy]) => ({
     id, box: "outbox", status: "pending", created: "2026-01-01", node: "fixture", app, folder,
     request: { effect: "write", digest: id, askedBy } }));
   await boxes.poll();
   await until(() => query("#held-cards").querySelectorAll(".card-meta").length === 2, "app calls not shown: " + query("#held-cards").textContent);
+  listed = true; // the apps' names come after the first requests
+  await boxes.poll();
   const metas = [...query("#held-cards").querySelectorAll(".card-meta")].map((m) => m.textContent);
   check(metas.length === 2 && metas[0].includes("App A") && !metas[0].includes(w("cardAskedBy")),
     "an app's own call named its app twice or by its id: " + JSON.stringify(metas));
@@ -1132,6 +1140,37 @@ async function approvals() {
   const cloud = list.textContent;
   check(cloud.includes(w("cardCloudHint", "b")) && !cloud.includes("in English") && !cloud.includes(w("kindApp") + " shell"), "wrong words for a cloud conversation: " + cloud);
   await show([], "the request is still there");
+  // What an AI chat asks for comes in, and waits there before it is done. The files it would change are compared once the person looks.
+  const asks = (id, node, owner, summary, args) => ({ id, box: "inbox", status: "pending", created: "2026-01-01", node,
+    request: { node, owner, incoming: true, effect: "write", digest: id, service: "Claude", summary, arguments: args, payload: { arguments: args } } });
+  await show([asks("change", "deploy_app", "b", "B", { app: "b", note: "bigger\u202e", count: 2 }), asks("make", "deploy_app", "shell", "Plants", { name: "Plants", count: 1 }),
+    asks("back", "restore_version", "b", "B", { app: "b", revision: "asked", version: "Assistant: a chart", saved: "2026-01-02T10:00:00Z", count: 1 })], "what an AI chat asks for isn't shown");
+  const [change, make, back] = list.children, texts = (root, what) => [...root.querySelectorAll(what)].map((e) => e.textContent);
+  for (const [request, route, summary, each, fields] of [
+    [change, "Claude → App B", w("cardNewVersion", "App B"), w("cardNewVersions", "App B", "Claude"), w("cardSays") + "biggerU+202E"],
+    [make, "Claude → " + product, w("cardNewApp", "Plants"), w("cardNewApps", "Plants", "Claude"), ""],
+    [back, "Claude → App B", w("cardOldVersion", "App B"), w("cardOldVersions", "App B", "Claude"), w("cardVersion") + w("chat") + ": a chart, " + fullTime("2026-01-02T10:00:00Z")]]) {
+    const got = [texts(request, ".card-route bdi"), texts(request, ".summary"), texts(request, ".menu-label"), texts(request, ".fields").join(), texts(request, ".card-actions > button")];
+    check(JSON.stringify(got) === JSON.stringify([[route], [summary], [each], fields, [w("remoteApprove"), w("remoteDecline")]]), "wrong words for what an AI chat asks: " + JSON.stringify(got));
+    check(!request.querySelector(".error-line:not([hidden])") && request.querySelectorAll("details:not(.menu)").length === 1, "a warning, or more to open, on what an AI chat asks");
+  }
+  const files = change.querySelector(".card-changes"), refused = make.querySelector(".card-changes");
+  check(files.querySelector("summary").textContent === `${w("seeChanges")} · ${w("versionFiles", "2")}` && !requests.some((r) => r.path.startsWith("/shell/held/")),
+    "the files were compared before the person looked: " + files.textContent);
+  files.open = refused.open = true;
+  await until(() => files.querySelector(".diff") && refused.querySelector(".error-line"), "what an AI chat would change isn't shown: " + files.textContent + refused.textContent);
+  check(texts(files, ".add, .del").join("") === "-old\n+newU+200B\n" && texts(files, ".file-path").join() === "index.html,b.png" && files.textContent.includes(w("fileBinary")) &&
+    texts(files, ".card-files > .counts .plus").join() === "+1", "a wrong comparison: " + files.textContent);
+  check(refused.textContent.includes(w("cardChangesFailed") + "refused"), "why there is nothing to compare went unsaid: " + refused.textContent);
+  await boxes.poll();
+  check(change.isConnected && files.open, "what the person looks at closed as the list was read again");
+  afterReading();
+  change.querySelector(".menu-item").click();
+  back.querySelector(".primary").click();
+  make.querySelector(".primary + .button").click();
+  await show([], "what an AI chat asked for is still there");
+  const said = ["change/always", "back/approve", "make/reject"].map((path) => body("/boxes/" + path));
+  check(JSON.stringify(said) === JSON.stringify([{ digest: "change", scope: "tool" }, { digest: "back" }, { digest: "make" }]), "wrong decisions on what an AI chat asks: " + JSON.stringify(said));
   open = false;
   await closeAssistant();
 }
@@ -1176,10 +1215,14 @@ async function choices() {
   document.body.append(page);
   await showApprovals(page);
   check(page.textContent.includes(`${w("asksSend")}: 1 · ${w("asksNothing")}: 1`) && page.textContent.includes(w("ruleAllowOut")), "not in short: " + page.textContent);
+  check(page.textContent.includes(w("ruleApprove") + w("cardNewVersions", "B", "Claude")), "what an AI chat may always do isn't said: " + page.textContent);
   page.querySelector("[data-key='a']").click();
   await until(() => query("[data-at='own']"), "the page doesn't open the choices");
   await closeChoices();
-  [...page.querySelectorAll("button")].find((b) => b.textContent === w("ruleRemove")).click();
+  const standingOnes = () => [...page.querySelectorAll("button")].filter((b) => b.textContent === w("ruleRemove"));
+  standingOnes()[0].click();
+  await until(() => standingOnes().length === 1, "the first standing one is still there");
+  standingOnes()[0].click();
   await until(() => page.textContent.includes(w("approvalsNoRules")), "the standing one is still there");
   page.remove();
 }
@@ -1878,6 +1921,7 @@ async function settings() {
   check(query("#activity-list li:last-child .activity-text").textContent === w("act_installed", "Notes 1.0", w("fromFile")), "an installation not told in the page's language");
   check(query("#activity-list li:nth-child(2) .activity-text").textContent === w("act_requestDeclined", "mail_send", w("byStopped")), "a stopped task's request not told in the page's language");
   check(query("#activity-list li:nth-child(3) .activity-text").textContent === w("act_requestApproved", "mail_read", w("byRule")), "what a rule decided is not told in the page's language");
+  check(query("#activity-list li:nth-child(4) .activity-text").textContent === w("act_changeDeclined", "Claude", "Notes", w("byYou")), "an AI chat's change that was declined is not told in the page's language");
   check(query(".activity-text").textContent === "second" && query(".activity-item .kind").textContent === w("kindTurn"),
     "wrong activity order or language");
   const input = query("#name-input");

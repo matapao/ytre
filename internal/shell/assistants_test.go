@@ -58,11 +58,37 @@ func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any)
 	return out.String(), res.IsError
 }
 
+// callApproved is call for a change to an app, which the person approves.
+func (e *shellEnv) callApproved(cs *mcp.ClientSession, name string, args map[string]any) (string, bool) {
+	e.t.Helper()
+	type answer struct {
+		res *mcp.CallToolResult
+		err error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		res, err := cs.CallTool(e.t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+		answered <- answer{res, err}
+	}()
+	it := e.waiting("inbox")
+	if res, b := e.do("POST", "/boxes/"+it.ID+"/approve", `{"digest":"`+it.Request.Digest+`"}`, nil); res.StatusCode != 200 {
+		e.t.Fatalf("approve %s: %d %s", name, res.StatusCode, b)
+	}
+	got := <-answered
+	if got.err != nil {
+		e.t.Fatalf("%s: %v", name, got.err)
+	}
+	return resultText(got.res), got.res.IsError
+}
+
+// letIn is a change of an AI chat's that the person approved.
+func letIn(chat string) *chatEdit { return &chatEdit{id: chat, accepted: true} }
+
 // An AI chat reaches the shell at the connector's name with its key alone;
 // until the person approves it with the code it shows, it reads what an app
-// can use and nothing else; then it changes apps, each change a version, and
-// never what reaches outside the computer or a locked app. Removed, its
-// address answers nothing.
+// can use and nothing else; then it changes apps, each change approved by the
+// person and a version, and never what reaches outside the computer or a locked
+// app. Removed, its address answers nothing.
 func TestAssistant(t *testing.T) {
 	r := newRemote(t)
 	at := func(method, address, host string) int {
@@ -148,7 +174,7 @@ func TestAssistant(t *testing.T) {
 			t.Fatalf("%s reached unselected app", name)
 		}
 	}
-	text, bad := call(t, cs, "deploy_app", map[string]any{"name": "To-do", "note": "a list",
+	text, bad := r.callApproved(cs, "deploy_app", map[string]any{"name": "To-do", "note": "a list",
 		"files": []map[string]any{{"path": "index.html", "text": "<h1>To-do</h1>"}, {"path": "js/app.js", "text": "// app"}}})
 	if bad || !strings.Contains(text, "(to-do)") {
 		t.Fatalf("a new app: %v %s", bad, text)
@@ -165,7 +191,7 @@ func TestAssistant(t *testing.T) {
 	if _, bad := call(t, cs, "deploy_app", map[string]any{"app": "to-do", "files": []map[string]any{{"path": "../evil.html", "text": "x"}}}); !bad {
 		t.Error("accepted a path with ..")
 	}
-	if _, bad := call(t, cs, "deploy_app", map[string]any{"app": "to-do", "files": []map[string]any{{"path": "extra.html", "text": "x"}}}); bad {
+	if _, bad := r.callApproved(cs, "deploy_app", map[string]any{"app": "to-do", "files": []map[string]any{{"path": "extra.html", "text": "x"}}}); bad {
 		t.Fatal("ordinary edit failed")
 	}
 	if _, err := os.Stat(filepath.Join(r.data, "apps", "evil.html")); err == nil {
@@ -187,7 +213,7 @@ func TestAssistant(t *testing.T) {
 		t.Fatalf("history: %s", hist)
 	}
 	first := strings.Fields(lines[len(lines)-1])[0]
-	if text, bad := call(t, cs, "restore_version", map[string]any{"app": "to-do", "revision": first}); bad {
+	if text, bad := r.callApproved(cs, "restore_version", map[string]any{"app": "to-do", "revision": first}); bad {
 		t.Fatalf("restore: %s", text)
 	}
 	if _, err := os.Stat(filepath.Join(r.data, "apps", "to-do", "js", "app.js")); err == nil {
@@ -312,7 +338,7 @@ func TestAssistantReach(t *testing.T) {
 	if changed == string(b) {
 		t.Fatal("no demo URL")
 	}
-	if _, _, err := e.s.deploy(appEditor{chat: "chat"}, "demo", false, []deployFile{{Path: "app.json", Text: changed}}, nil, "change"); err == nil || !strings.Contains(err.Error(), "reaches") {
+	if _, _, err := e.s.deploy(appEditor{chat: letIn("chat")}, "demo", false, []deployFile{{Path: "app.json", Text: changed}}, nil, "change"); err == nil || !strings.Contains(err.Error(), "reaches") {
 		t.Fatalf("changing only a base URL: %v", err)
 	}
 	if err := root.WriteFile("app.json", []byte(changed), 0600); err != nil {
@@ -328,7 +354,7 @@ func TestAssistantReach(t *testing.T) {
 	if _, err := commitApp(e.data, "demo", "current destination"); err != nil {
 		t.Fatal(err)
 	}
-	if res := e.s.restoreTool("chat", "chat", map[string]any{"app": "demo", "revision": old}); !res.IsError || !strings.Contains(textOf(res), "reaches") {
+	if res := e.s.restoreTool(letIn("chat"), "chat", map[string]any{"app": "demo", "revision": old}); !res.IsError || !strings.Contains(textOf(res), "reaches") {
 		t.Fatalf("restoring an older destination: %s", textOf(res))
 	}
 	if current, err := readAppFile(dir, "app.json"); err != nil || string(current) != string(b) {
@@ -407,7 +433,7 @@ func TestAssistantPermissions(t *testing.T) {
 	if done.Stop() {
 		access.Unlock()
 	}
-	if text, bad := call(t, cs, "deploy_app", change); bad {
+	if text, bad := r.callApproved(cs, "deploy_app", change); bad {
 		t.Errorf("a change after that: %s", text)
 	}
 	if res, _ := r.do("POST", path, `{"manage":["demo"],"version":2}`, nil); res.StatusCode != 409 {
@@ -425,17 +451,17 @@ func TestDeployPreservesLocalEdits(t *testing.T) {
 	before := head(e.data, "demo")
 	page := filepath.Join(appDir(e.data, "demo"), "index.html")
 	backupWrite(t, page, "local edit")
-	if _, _, err := e.s.deploy(appEditor{chat: "chat"}, "demo", false, nil, []string{"index.html"}, "invalid"); err == nil || head(e.data, "demo") != before {
+	if _, _, err := e.s.deploy(appEditor{chat: letIn("chat")}, "demo", false, nil, []string{"index.html"}, "invalid"); err == nil || head(e.data, "demo") != before {
 		t.Fatal("invalid deploy changed history")
 	}
-	if _, _, err := e.s.deploy(appEditor{chat: "chat"}, "demo", false, []deployFile{{Path: "index.html", Text: "new"}}, nil, "changed"); err != nil {
+	if _, _, err := e.s.deploy(appEditor{chat: letIn("chat")}, "demo", false, []deployFile{{Path: "index.html", Text: "new"}}, nil, "changed"); err != nil {
 		t.Fatal(err)
 	}
 	list := e.revisions("demo")
 	if len(list) < 3 {
 		t.Fatalf("no revision for local edit in %d versions", len(list))
 	}
-	if _, err := restoreRevision(e.data, "demo", list[1].Hash, e.s, e.s.validateAppGraph); err != nil {
+	if _, err := restoreRevision(e.data, "demo", list[1].Hash, e.s, e.s.validateAppGraph, nil); err != nil {
 		t.Fatal(err)
 	}
 	backupCheck(t, page, "local edit")

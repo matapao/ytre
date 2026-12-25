@@ -79,7 +79,7 @@ func lastOfTheDisk(t *testing.T, left [2]uint64) {
 	if _, doc := e.do("GET", state, "", nil); doc != `{"n":1}` {
 		t.Errorf("the document: %s", doc)
 	}
-	if _, _, err := e.s.deploy(appEditor{chat: "chat"}, "demo", false, []deployFile{{Path: "index.html", Text: "new"}}, nil, "change"); !errors.Is(err, errNoRoom) {
+	if _, _, err := e.s.deploy(appEditor{chat: letIn("chat")}, "demo", false, []deployFile{{Path: "index.html", Text: "new"}}, nil, "change"); !errors.Is(err, errNoRoom) {
 		t.Errorf("an AI chat's change: %v", err)
 	}
 	e.s.storage.changed("demo")
@@ -126,7 +126,7 @@ func TestRoomForTheWholeApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	change := func() string {
-		_, _, err := e.s.deploy(appEditor{chat: "chat"}, "demo", false, []deployFile{{Path: "index.html", Text: "new"}, {Path: "css/site.css", Text: "body{}"}}, nil, "change")
+		_, _, err := e.s.deploy(appEditor{chat: letIn("chat")}, "demo", false, []deployFile{{Path: "index.html", Text: "new"}, {Path: "css/site.css", Text: "body{}"}}, nil, "change")
 		return errText(err)
 	}
 	for _, c := range []struct {
@@ -136,7 +136,7 @@ func TestRoomForTheWholeApp(t *testing.T) {
 	}{
 		{"a change", size + 2*9, files + 2 + 3, change},
 		{"going back", 42, 1 + 3, func() string {
-			return textOf(e.s.restoreTool("chat", "chat", map[string]any{"app": "demo", "revision": version}))
+			return textOf(e.s.restoreTool(letIn("chat"), "chat", map[string]any{"app": "demo", "revision": version}))
 		}},
 		{"a first change", 2*size + 2*9, 2*files + 2 + 3, func() string {
 			if err := os.RemoveAll(revDir(e.data, "demo")); err != nil {

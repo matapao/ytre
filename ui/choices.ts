@@ -4,7 +4,8 @@
 
 import { w } from "./words.js";
 import { api, errorMessage, isRecord, listIn } from "./api.js";
-import { h, holdPlace } from "./dom.js";
+import { asked } from "./changes.js";
+import { cardApp, h, holdPlace } from "./dom.js";
 import { dropdown } from "./menu.js";
 
 type Word = Parameters<typeof w>[0];
@@ -46,6 +47,8 @@ interface Rule {
   effect?: string;
   digest?: string;
   answer?: string;
+  caller?: string; // whom it is for alone, such as chat:<id>
+  owner?: string; // the app whose tool it is, or the shell
   fixed?: boolean;
 }
 
@@ -205,8 +208,10 @@ export async function showApprovals(root: HTMLElement): Promise<void> {
       onclick: () => openChoices(a.id, a.name, a.installation, again) })));
 
   const ruleRow = (r: Rule): HTMLElement => {
-    const what = [r.service, r.node && r.node !== "*" ? r.summary || r.node : w("ruleAll"), r.effect ? w(EFFECT[r.effect] ?? "effectWrite") : "", r.digest || r.answer ? w("ruleExact") : ""];
-    const says = w(r.decision === "deny" ? (r.box === "inbox" ? "ruleDenyIn" : "ruleDenyOut") : r.box === "inbox" ? "ruleAllowIn" : "ruleAllowOut");
+    const chat = r.caller?.startsWith("chat:");
+    const what = chat ? [asked(r.node ?? "", r.owner ?? "", cardApp(r.owner ?? "", r.summary), r.service ?? "").each]
+      : [r.service, r.node && r.node !== "*" ? r.summary || r.node : w("ruleAll"), r.effect ? w(EFFECT[r.effect] ?? "effectWrite") : "", r.digest || r.answer ? w("ruleExact") : ""];
+    const says = w(chat ? "ruleApprove" : r.decision === "deny" ? (r.box === "inbox" ? "ruleDenyIn" : "ruleDenyOut") : r.box === "inbox" ? "ruleAllowIn" : "ruleAllowOut");
     return h("li", { class: "conn-row" },
       h("span", {}, h("strong", { text: says }), h("span", { class: "muted small", text: what.filter(Boolean).join(" · ") })),
       r.fixed ? null : h("button", { type: "button", class: "button", text: w("ruleRemove"), "aria-label": `${w("ruleRemove")}: ${says}, ${what.filter(Boolean).join(", ")}`,

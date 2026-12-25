@@ -136,7 +136,7 @@ func TestPutTogetherInOneFolder(t *testing.T) {
 	there("a View", err)
 	_, b := e.do("POST", "/shell/apps/demo/storage/back", `{"name":"`+kept[0].Name()+`"}`, nil)
 	there("a backup", errors.New(b))
-	_, err = restoreRevision(e.data, "demo", head(e.data, "demo"), e.s, e.s.validateAppGraph)
+	_, err = restoreRevision(e.data, "demo", head(e.data, "demo"), e.s, e.s.validateAppGraph, nil)
 	there("a version", err)
 }
 
@@ -634,7 +634,7 @@ func TestRestoreCannotResurrectMakerLock(t *testing.T) {
 }
 
 func restoreChecked(data, id, hash string, check func(AppInfo) error) (string, error) {
-	return restoreRevision(data, id, hash, nil, check)
+	return restoreRevision(data, id, hash, nil, check, nil)
 }
 
 func TestHistoryIncludesIgnoredAssets(t *testing.T) {
@@ -952,7 +952,7 @@ func TestDeployRejectsMalformedFilesBeforeCreation(t *testing.T) {
 			t.Fatal(file)
 		}
 	}
-	if _, _, err := e.s.deploy(appEditor{chat: "test"}, "Draft", true, []deployFile{{Path: "app.json", Text: "{"}}, nil, "New"); err == nil || e.exists("apps", "draft") || e.exists("revisions", "draft") {
+	if _, _, err := e.s.deploy(appEditor{chat: letIn("test")}, "Draft", true, []deployFile{{Path: "app.json", Text: "{"}}, nil, "New"); err == nil || e.exists("apps", "draft") || e.exists("revisions", "draft") {
 		t.Fatal("failed deployment created an app")
 	}
 }

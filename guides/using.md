@@ -89,7 +89,9 @@ An agent runtime keeps the permissions your user has on the computer. ytre provi
 It reads, edits and writes files in the folder a task works in without asking. Codex on Windows does so
 only if its own settings allow it. In your own conversations Claude Code asks you
 before what needs approval elsewhere. Codex asks nothing, and does what its own sandbox allows.
-An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose.
+An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose. Each change
+it asks for waits in **Activity** for up to an hour, with what it does to the files, and is made once you approve it.
+**Always allow…** holds for that chat, that app and that kind of change.
 [drivers](../internal/drivers/README.md) says what ytre asks of each runtime.
 
 An agent runtime you start yourself can use ytre’s tools as well. On the command line, `ytre runtimes` prints the command
@@ -140,11 +142,11 @@ turn on.
 | Connector you share with an app | The outbox holds each request for approval, and the inbox each reply. |
 | Connector of the app’s own | The app can send without asking. The inbox checks the reply and holds it when review is needed. |
 | Page network access | Review the method and host before saving or installing. Calls to an approved URL bypass the outbox. |
-| External chat over MCP | Choose which apps the chat can edit. Permission to create apps is separate. The editing tools expose code and history. Changed code runs with the app’s existing access. |
+| External chat over MCP | Choose which apps the chat can edit. Permission to create apps is separate. The editing tools expose code and history. The inbox holds each change for approval. Changed code runs with the app’s existing access. |
 
 An app’s rules apply only to its own tools. The owner controls access to shared connectors.
-**Always allow** keeps your answer as a rule, in `rules.json` in the data folder. The interface doesn't list rules or
-take one back. An app's own rules go when you delete the app.
+**Always allow** keeps your answer as a rule, in `rules.json` in the data folder. **Settings → Approvals** lists the
+rules, and takes one back. An app's own rules go when you delete the app.
 A call on a shared connector waits under **Waiting for you** on the computer. The app’s page can stop it, never approve it.
 Stopping a task cancels its waiting calls. `log.jsonl` in the data folder says who asked, for what, what was decided
 and how the call ended. It leaves out what a call carried.

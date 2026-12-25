@@ -186,6 +186,111 @@ func TestOnlyACallCutOffIsInterrupted(t *testing.T) {
 	}
 }
 
+// What is asked from outside waits in the inbox, as what comes from there does.
+// It has no answer to read or edit, no app sees it, and no rule that doesn't say
+// who asks and of what lets it in.
+func TestIncomingWaitsInTheInbox(t *testing.T) {
+	s, mux, _ := muxBefore(t, "http://127.0.0.1:9")
+	var done []string
+	ask := func(caller, owner, about string) (*Held, string) {
+		r := graph.Inside(graph.InsideCall{Node: "change", Owner: owner, Incoming: true, Service: "A chat", Summary: owner, Effect: "write",
+			Args: map[string]any{"note": about}, Body: []byte(about), About: []string{caller, owner}, Current: func() bool { return true }})
+		r.Caller = caller
+		h := s.HoldInside(r, func(context.Context) *mcp.CallToolResult {
+			done = append(done, about)
+			return TextResult("done: " + about)
+		})
+		return h, s.boxes.Settle(h.ID).Waiting
+	}
+	if _, err := s.boxes.AddRule(graph.Rule{Box: "inbox", Node: "*", Decision: "allow", Manual: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	h, card := ask("chat:one", "notes", "first")
+	it, ok := s.ItemOf(card, "")
+	if !ok || it.Box != "inbox" || it.Status != "pending" || it.Content != nil || !it.Request.Incoming || len(done) != 0 {
+		t.Fatalf("%+v, done %v", it, done)
+	}
+	for _, app := range []string{"notes", "chat:one"} {
+		if _, sees := s.ItemOf(card, app); sees || len(s.boxes.List(true, app)) != 0 {
+			t.Errorf("%s sees what the person alone decides", app)
+		}
+		if code := command(mux, app, "/boxes/"+card+"/approve", "{}"); code != 404 {
+			t.Errorf("%s could answer: %d", app, code)
+		}
+	}
+	for _, body := range []string{`{"text":"another"}`, `{"arguments":{"note":"another"}}`, `{"digest":"another"}`} {
+		if code := command(mux, "person", "/boxes/"+card+"/approve", body); code == 200 || len(done) != 0 {
+			t.Fatalf("%s: %d, done %v", body, code, done)
+		}
+	}
+	if code := command(mux, "person", "/boxes/"+card+"/approve", `{"digest":"`+it.Request.Digest+`"}`); code != 200 {
+		t.Fatal(code)
+	}
+	<-h.Ended()
+	if end, _ := s.Held(h.ID); textOf(end.Final) != "done: first" || len(done) != 1 {
+		t.Fatalf("%+v, done %v", end, done)
+	}
+
+	h, card = ask("chat:one", "notes", "second")
+	if code := command(mux, "person", "/boxes/"+card+"/reject", "{}"); code != 200 {
+		t.Fatal(code)
+	}
+	<-h.Ended()
+	if end, _ := s.Held(h.ID); !end.Final.IsError || !strings.Contains(textOf(end.Final), "nothing was done") || len(done) != 1 {
+		t.Fatalf("%+v, done %v", end, done)
+	}
+
+	// What the person always allows is one caller's, about one app.
+	always := func(h *Held, card string) {
+		t.Helper()
+		if code := command(mux, "person", "/boxes/"+card+"/always", `{"scope":"tool"}`); code != 200 {
+			t.Fatal(code)
+		}
+		<-h.Ended()
+	}
+	always(ask("chat:one", "notes", "third"))
+	if h, card = ask("chat:one", "notes", "fourth"); card != "" || textOf(s.boxes.Settle(h.ID).Final) != "done: fourth" {
+		t.Fatal("always allowed, it waits")
+	}
+	other, waits := ask("chat:two", "notes", "of another caller")
+	if waits == "" {
+		t.Fatal("what one caller may do, another could")
+	}
+	h, waits = ask("chat:one", "tasks", "of another app")
+	if waits == "" {
+		t.Fatal("what is allowed for one app was for another")
+	}
+	always(h, waits)
+
+	// Withdrawn, what waits ends undone and what was allowed goes: that of the
+	// caller and the app it is about alone.
+	gone := func(caller, owner string) bool { return caller == "chat:one" && owner == "notes" }
+	if err := s.Withdraw(gone); err != nil {
+		t.Fatal(err)
+	}
+	if rules := s.boxes.Rules(); len(rules) != 2 || rules[1].Owner != "tasks" {
+		t.Fatalf("%+v", rules)
+	}
+	h, card = ask("chat:one", "notes", "fifth")
+	if card == "" {
+		t.Fatal("what was withdrawn still lets it in")
+	}
+	if err := s.Withdraw(gone); err != nil {
+		t.Fatal(err)
+	}
+	if end, _ := s.Held(h.ID); end.Stage != "cancelled" || !end.Final.IsError {
+		t.Fatalf("%+v", end)
+	}
+	<-h.Ended()
+	if h, _ := s.Held(other.ID); h.Done {
+		t.Fatal("another caller's ended with it")
+	}
+	if got := strings.Join(done, ", "); got != "first, third, fourth, of another app" {
+		t.Fatal(got)
+	}
+}
+
 // A call waits an hour for the person. One they approve in its last minute
 // gets the time it needs, be that hours.
 func TestLateApprovalIsNotCutOff(t *testing.T) {
