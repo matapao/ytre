@@ -307,6 +307,9 @@ async function reachLink(href) {
     // The person lets devices in to this app as they scan: the link says so, through the hub to the page host's page (index.html).
     const invites = typeof welcome === "string" && welcome;
     if (typeof home !== "string" || !home) {
+        // The front page opens with a token for its fragment: by its name it opens as any other page, and keeps its own.
+        if (there.pathname.endsWith("/"))
+            there.pathname += "index.html";
         if (invites)
             there.searchParams.set("webapps.welcome", welcome);
         return there.href;

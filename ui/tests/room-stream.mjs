@@ -151,6 +151,12 @@ test("an app offers a page of its own, and is told its link however other device
   assert.equal(await next({ app: "https://192.0.2.7:47101", home: "" }), "https://192.0.2.7:47101/apps/demo/pad.html#to=1");
   assert.equal(await next({ app: "https://192.0.2.7:47101", home: "", welcome: "abc" }),
     "https://192.0.2.7:47101/apps/demo/pad.html?webapps.welcome=abc#to=1");
+  // The app's front page is named: at its folder, the token it opens with takes the fragment's place.
+  const front = [];
+  heard = Promise.withResolvers();
+  offer("?day=2#to=1", link => { front.push(link); heard.resolve(); });
+  await heard.promise;
+  assert.deepEqual(front, ["https://192.0.2.7:47101/apps/demo/index.html?day=2&webapps.welcome=abc#to=1"]);
   const app = "https://a" + "b".repeat(26) + ".example", home = "https://h" + "a".repeat(26) + ".example";
   const wrapped = new URL(await next({ app, home }));
   assert.equal(wrapped.origin, home);

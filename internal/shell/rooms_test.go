@@ -100,8 +100,13 @@ func client(t *testing.T, c *http.Client, url string) {
 	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
 	want := "export async function connect"
-	if strings.HasSuffix(url, web.QRModule) {
+	switch {
+	case strings.HasSuffix(url, web.QRModule):
 		want = "export function qrImage"
+	case strings.HasSuffix(url, web.ScreensModule):
+		want = "export async function openScreens"
+	case strings.HasSuffix(url, web.LayoutModule):
+		want = "export function arrange"
 	}
 	if res.StatusCode != 200 || !strings.Contains(string(b), want) ||
 		!strings.HasPrefix(res.Header.Get("Content-Type"), "text/javascript") {
@@ -136,6 +141,8 @@ func TestRooms(t *testing.T) {
 	}
 	client(t, local, demo+web.RoomsModule)
 	client(t, local, demo+web.QRModule)
+	client(t, local, demo+web.ScreensModule)
+	client(t, local, demo+web.LayoutModule)
 	screen, _ := roomsAt(t, local, socket, demo)
 	opened := say(t, screen, rooms.TypeOpen, map[string]any{"code": true}, rooms.TypeOpened)
 	say(t, screen, rooms.TypeJoin, map[string]any{"room": opened.Room, "owner": opened.Owner, "observer": true}, rooms.TypeWelcome)
@@ -162,6 +169,8 @@ func TestRooms(t *testing.T) {
 	}
 	client(t, &device, "https://"+remoteName+web.RoomsModule)
 	client(t, &device, "https://"+remoteName+web.QRModule)
+	client(t, &device, "https://"+remoteName+web.ScreensModule)
+	client(t, &device, "https://"+remoteName+web.LayoutModule)
 	pad, _ := roomsAt(t, &device, wss, "https://"+remoteName)
 	say(t, pad, rooms.TypeJoin, map[string]any{"code": opened.Code, "role": "pad"}, rooms.TypeWelcome)
 	hear(t, screen, rooms.TypeMembers)
@@ -185,7 +194,9 @@ func TestRooms(t *testing.T) {
 	}
 	client(t, &device, "https://"+pubName+web.RoomsModule)
 	client(t, &device, "https://"+pubName+web.QRModule)
-	for _, p := range []string{web.RoomsModule, web.QRModule} {
+	client(t, &device, "https://"+pubName+web.ScreensModule)
+	client(t, &device, "https://"+pubName+web.LayoutModule)
+	for _, p := range []string{web.RoomsModule, web.QRModule, web.ScreensModule, web.LayoutModule} {
 		if st, _, _ := r.fetch("GET", homeName, p); st != 404 {
 			t.Fatalf("the home's client %s: %d", p, st)
 		}
