@@ -136,10 +136,15 @@ func TestChallengeClocks(t *testing.T) {
 			if !s.remember(id, x) {
 				t.Fatal(name, "not remembered")
 			}
-			p := s.waiting[id]
+			waits := func() *pending { // its timer may end it at the same moment
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				return s.waiting[id]
+			}
+			p := waits()
 			p.wall = p.wall.Add(-c.slept - c.setTo)
 			time.Sleep(c.after)
-			if got := s.take(id, x.binding, arrival(c.size)); (got == x) != c.taken || s.waiting[id] != nil {
+			if got := s.take(id, x.binding, arrival(c.size)); (got == x) != c.taken || waits() != nil {
 				t.Errorf("%s: taken %v", name, got == x)
 			}
 		}
