@@ -1441,10 +1441,14 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		http.Error(w, "only the app's page asks this", http.StatusUnauthorized)
 		return
 	}
-	// Its tasks too: what an app's page does on a device is its maker's to
-	// choose, as on this computer. The device's own home starts none (seat).
 	if !web.OriginIsOrAbsent(r, via.origin) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
+	// On a device the person paired, its tasks too: what an app's page does
+	// there is its maker's to choose, as on this computer. The device's own
+	// home starts none (seat).
+	if d.Welcomed && toldVisitor(w, r) {
 		return
 	}
 	// As the app's own page asks, from this computer: every check after

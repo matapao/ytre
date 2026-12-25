@@ -3,10 +3,11 @@ package shell
 // Letting a device in as it scans an app's own code. The person chooses, for
 // each app, that a device need not be paired first: the link the app's page on
 // this computer offers (reachable.go) then carries an invitation, good for
-// minutes, and the device that opens it reaches that app for a day. No app can
-// turn it on. It comes as a paired one does, over HTTPS and encrypted all the
-// way: through the hub with a key its browser makes (letInWrapped), or, where
-// there is no hub, directly, once it trusts this computer's certificate (letIn).
+// minutes, and the device that opens it reaches that app for a day, but has no
+// part in its tasks (toldVisitor). No app can turn it on. It comes as a paired
+// one does, over HTTPS and encrypted all the way: through the hub with a key
+// its browser makes (letInWrapped), or, where there is no hub, directly, once
+// it trusts this computer's certificate (letIn).
 
 import (
 	"crypto/hmac"
@@ -16,6 +17,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -212,6 +214,33 @@ func (rm *remote) visitorLocked(words string) string {
 			return label
 		}
 	}
+}
+
+// toldVisitor answers what the app's page on a device let in as it scanned
+// asks of the app's tasks and of what waits for an answer. Nobody said who
+// holds the device, so it starts no task, sees none and decides nothing. What
+// it reads is empty, for the page to work without them.
+func toldVisitor(w http.ResponseWriter, r *http.Request) bool {
+	p := path.Clean("/" + r.URL.Path)
+	if !slices.ContainsFunc([]string{"/shell/work", "/shell/turns", "/shell/held", "/boxes"}, func(of string) bool {
+		return p == of || strings.HasPrefix(p, of+"/")
+	}) {
+		return false
+	}
+	reads := r.Method == http.MethodGet || r.Method == http.MethodHead
+	switch {
+	case !reads:
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "this device was let in as it scanned: pair it to use the app's tasks"})
+	case p == "/shell/work":
+		writeJSON(w, http.StatusOK, map[string]any{"available": false})
+	case p == "/shell/turns" && !r.URL.Query().Has("turn"):
+		writeJSON(w, http.StatusOK, map[string]any{"turns": []any{}})
+	case p == "/boxes":
+		writeJSON(w, http.StatusOK, []any{})
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such item"})
+	}
+	return true
 }
 
 // welcomeRoute is the person's switch for one app.

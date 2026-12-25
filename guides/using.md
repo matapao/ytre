@@ -185,8 +185,9 @@ the same access. If it says that the device isn't connected, choose **Add device
 
 Some apps show a code of their own, such as a game that phones steer. A device must be paired to use it, unless you choose
 the app under **Let devices in when they scan**. A device that scans such an app’s code then opens it without a name or
-approval: that app only, for a day. Anyone who sees the code within about ten minutes can do so, and can do whatever the
-app can, so choose apps you would hand to a visitor. Each one is listed under **Devices**, where **Forget** removes it.
+approval: that app only, for a day. Anyone who sees the code within about ten minutes can do so, and can then do what the
+app can, but not run its tasks with AI or answer what waits for you. Choose apps you would hand to a visitor. Each device
+is listed under **Devices**, where **Forget** removes it.
 
 - With **Hub** on, on a hub with `-wrap`, the code leads through the hub. The device needs nothing installed, can be
   anywhere, and encrypts what it sends as a paired one does. Both need the internet.

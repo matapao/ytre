@@ -54,7 +54,7 @@ end(): void
 
 ## Work: a task for an agent runtime
 
-Which runtime does it is a setting of the person's. `GET /shell/work` gives `{ available }`.
+Which runtime does it is a setting of the person's. `GET /shell/work` gives `{ available }`. On a device that was let in as it scanned the app's code, that is `false`: a page there starts, follows, answers and stops no task.
 
 `POST /shell/work` takes a JSON object with these fields, and refuses any other:
 

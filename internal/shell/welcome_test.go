@@ -107,6 +107,14 @@ func TestWelcome(t *testing.T) {
 	if got := d.status(t, at, steer); got != http.StatusOK {
 		t.Fatalf("the page: %d", got)
 	}
+	first, err := d.get("GET", at, "/", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := strings.CutPrefix(first.Header.Get("Location"), "/apps/demo/#token=")
+	if code, got, _ := d.read(at, "/shell/work", token); code != http.StatusOK || strings.TrimSpace(got) != `{"available":false}` {
+		t.Fatalf("whether it can start a task: %d %s", code, got)
+	}
 	devices := d.view().Devices
 	if len(devices) != 1 || !devices[0].Welcomed || !devices[0].Approved || devices[0].All || devices[0].Edit || len(devices[0].Apps) != 1 ||
 		devices[0].Apps[0] != "demo" || devices[0].Label == "" {
@@ -181,6 +189,64 @@ func TestWelcomeRefused(t *testing.T) {
 	if d.invite(t) != "" {
 		t.Fatal("a replaced app lets devices in")
 	}
+}
+
+// A device let in as it scanned works in the app, but has no part in its tasks
+// or in what waits for an answer. A paired one has, as the app's page here.
+func TestWelcomeNoTasks(t *testing.T) {
+	e := newShell(t)
+	out := fakeDriver(t, e)
+	events := e.startWork(`{"description":"test","keep":true}`)
+	id, _ := next(t, events, "turn").data["turn"].(string)
+	if id == "" {
+		t.Fatal("no task runs")
+	}
+	grantDemoDevice(e.s.remote)
+	phone := e.s.remote.devices["phone"]
+	ask := func(method, path, body string, want int) string {
+		t.Helper()
+		return strings.TrimSpace(e.writeOnDevice(method, path, body, false, want))
+	}
+	running := func() int {
+		e.s.turns.mu.Lock()
+		defer e.s.turns.mu.Unlock()
+		return len(e.s.turns.order)
+	}
+	stop := `{"turn":"` + id + `"}`
+
+	phone.Welcomed = true
+	for path, want := range map[string]string{
+		"/shell/work": `{"available":false}`, "/shell/turns": `{"turns":[]}`, "/shell/turns?app=demo": `{"turns":[]}`, "/boxes": `[]`, "/boxes?all=1": `[]`,
+	} {
+		if got := ask("GET", path, "", http.StatusOK); got != want {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+	for _, path := range []string{"/shell/turns?turn=" + id, "/boxes/any", "/shell/held/any"} {
+		if got := ask("GET", path, "", http.StatusNotFound); strings.Contains(got, id) {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+	for path, body := range map[string]string{
+		"/shell/work": `{"description":"test"}`, "/shell/turns": `{"app":"demo","prompt":"test"}`, "/shell/turns/stop": stop, "/shell//turns/stop": stop,
+		"/shell/turns/answer": `{"id":"` + id + `-c1"}`, "/boxes/any/approve": `{}`, "/boxes/any/reject": `{}`, "/shell/held/any/settle": `{"arrived":true}`,
+	} {
+		ask("POST", path, body, http.StatusForbidden)
+	}
+	if n := running(); n != 1 || e.s.turns.byID[id].ended() {
+		t.Fatalf("%d tasks, or the one that ran was stopped", n)
+	}
+	ask("PUT", "/shell/apps/demo/state", `{"value":1}`, http.StatusNoContent)
+
+	phone.Welcomed = false
+	if got := ask("GET", "/shell/work", "", http.StatusOK); got != `{"available":true}` {
+		t.Errorf("a paired device: %s", got)
+	}
+	if got := ask("GET", "/shell/turns", "", http.StatusOK); !strings.Contains(got, id) {
+		t.Errorf("a paired device sees %s", got)
+	}
+	ask("POST", "/shell/turns/stop", stop, http.StatusNoContent)
+	finishWork(t, out, events, "stopped")
 }
 
 // A device paired and given the app gets its pass from home as ever.
@@ -310,6 +376,30 @@ func TestWelcomeThroughHub(t *testing.T) {
 	}
 	if !opens("key:a", "demo") || opens("key:a", "other") || opens("key:c", "demo") {
 		t.Fatal("what it opens")
+	}
+	// Its page there works, sealed all the way, but the app's tasks aren't its.
+	_, fragment, _ := strings.Cut(ask("key:a", "GET", web.Open+"demo", "").Header().Get("Location"), "#")
+	pass, err := url.ParseQuery(fragment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rm.mu.Lock()
+	id := rm.homeProofLocked("key:a").ID
+	page := deviceRoute{origin: "https://" + rm.names["demo"], proof: "key:page"}
+	rm.mu.Unlock()
+	in := func(method, path, token string) *httptest.ResponseRecorder {
+		q := httptest.NewRequestWithContext(t.Context(), method, page.origin+path, strings.NewReader(`{"description":"test"}`))
+		q.Header.Set("Authorization", token)
+		w := httptest.NewRecorder()
+		rm.serveApp(w, q, r.h, "demo", page)
+		return w
+	}
+	if w := in("GET", web.Enter+"?pass="+pass.Get("p"), ""); w.Header().Get("Location") != web.Launch {
+		t.Fatalf("its pass: %d %v", w.Code, w.Header())
+	}
+	token := "Bearer " + rm.deviceToken(id, "demo", false)
+	if read, begun := in("GET", "/shell/apps/demo/state", token), in("POST", "/shell/work", token); read.Code != http.StatusOK || begun.Code != http.StatusForbidden {
+		t.Fatalf("the app's data: %d, a task it starts: %d %s", read.Code, begun.Code, begun.Body)
 	}
 	// Another app's code gives that one too, and off lets nobody more in.
 	allow("other", true)
