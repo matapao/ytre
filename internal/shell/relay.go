@@ -297,15 +297,15 @@ func (rm *remote) confNow() (RemoteConf, bool) {
 	return rm.conf, rm.joined
 }
 
-// nameLocked makes key's random name (an app's, or deviceHome's), if it has
-// none and there is a zone.
+// nameLocked makes key's name (an app's, or deviceHome's), if it has none and
+// can have one.
 func (rm *remote) nameLocked(key string) {
 	if rm.names[key] != "" {
 		return
 	}
 	switch {
 	case rm.conf.Wrap != "":
-		rm.names[key] = rm.newPageLocked(key)
+		rm.newPageLocked(key)
 	case rm.conf.Zone == "":
 		return
 	case rm.conf.Own:

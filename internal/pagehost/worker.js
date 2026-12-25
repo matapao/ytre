@@ -9,31 +9,6 @@ const fields = ["content-type", "accept", "accept-language", "authorization", "i
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()))
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()))
 
-// Do not cache grants. The code kept is one already used here.
-function identity(value, attempt) {
-  requireOK(home)
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open("webapps.device", 1)
-    open.onupgradeneeded = () => open.result.createObjectStore("device")
-    open.onerror = () => reject(open.error)
-    open.onsuccess = () => {
-      const db = open.result
-      const tx = db.transaction("device", value ? "readwrite" : "readonly")
-      const store = tx.objectStore("device")
-      const result = store.get("identity")
-      if (value) result.onsuccess = () => {
-        const old = result.result
-        if (attempt && old?.attempt !== attempt) return
-        if (old && (old.pin !== value.pin || old.name !== value.name)) tx.abort()
-        else store.put(value, "identity")
-      }
-      tx.oncomplete = () => resolve(result.result)
-      tx.onabort = () => reject(tx.error)
-      db.close()
-    }
-  })
-}
-
 async function request(profile, path, method, headers, body, signal) {
   const key = Uint8Array.from(atob(profile.pin.replaceAll("-","+").replaceAll("_","/")), c => c.charCodeAt(0))
   const head = utf8.encode(JSON.stringify({method, path, headers}) + "\n")
@@ -87,7 +62,7 @@ async function start({link, label}) {
   requireOK(/^[a-z0-9]{34,58}\.[a-z0-9.-]+$/.test(link.n) && /^[A-Za-z0-9_-]{87}$/.test(link.k))
   requireOK(!saved || saved.pin === link.k && saved.name === link.n)
   requireOK(home ? /^([A-Z2-9]{8}|[A-Z2-9]{26})$/.test(link.c) : /^[a-f0-9]{64}$/.test(link.p))
-  if (!home) requireOK(/^[a-f0-9]{64}$/.test(link.b))
+  if (!home) requireOK(/^[a-f0-9]{64}$/.test(link.b) && await belongs(link))
   // One on a home screen, and one with no one at it, opens the link it paired with each time it starts.
   if (home && saved?.code === link.c) return true
   // An app's own code, scanned. A device known here asks with the key it has, and its home says the rest.
@@ -116,6 +91,7 @@ async function start({link, label}) {
     const previous = saved?.attempt ? saved.previous : saved
     await identity({...profile, previous, attempt:crypto.randomUUID()})
   } else {
+    if (!saysWhose()) await identity({pin:link.k, name:link.n, parent:link.o})
     active = {...profile, parent:link.o, renewAt:Date.now() + 4 * 60 * 1000}
     renewal?.resolve(active)
   }

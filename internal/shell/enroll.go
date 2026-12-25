@@ -313,6 +313,7 @@ func (rm *remote) enroll(ctx context.Context, ec *EnrollConf) error {
 		clear(rm.assistants)
 		clear(rm.clients)
 		clear(rm.names)
+		clear(rm.salts)
 		rm.conn, rm.connPin, rm.code, rm.reconnect = "", nil, pairCode{}, ""
 	}
 	rm.confMu.Lock()

@@ -5,6 +5,7 @@ package pagehost
 import (
 	"crypto/sha256"
 	_ "embed"
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -41,9 +42,14 @@ var reader = "(() => {\n" + strings.ReplaceAll(qrJS, "\nexport ", "\n") +
 	strings.ReplaceAll(strings.Replace(scanJS, "import { blank, MASKS, times, version } from \"./qr.js\";\n", "", 1), "\nexport ", "\n") +
 	"return scan;\n})()"
 
+// Whose an app's address is, which the page and the worker both ask.
+//
+//go:embed address.js
+var addressJS string
+
 // The page has the build's name, so its worker has too. A page host and the
 // shells that use it are built with one identity.
-var index = strings.NewReplacer("@NAME@", identity.This.Name, "@SCAN@", reader).Replace(page)
+var index = strings.NewReplacer("@NAME@", identity.This.Name, "@SCAN@", reader, "@ADDRESS@", addressJS).Replace(page)
 
 //go:embed worker.js
 var script string
@@ -55,7 +61,7 @@ var workerPath = "/sw-" + WorkerHash() + ".js"
 func buildWorker() string {
 	start, _ := json.Marshal(index)
 	return "const startPage = " + string(start) + ";\n" +
-		channel.ClientJS + "\n" + keepJS + "\n" + script
+		channel.ClientJS + "\n" + keepJS + "\n" + addressJS + "\n" + script
 }
 
 func sum(s string, alphabet *base64.Encoding) string {
@@ -95,8 +101,25 @@ func priorWorkers(dir fs.FS) (map[string]string, error) {
 var zoneName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 var pageName = regexp.MustCompile(`^[ha][a-z2-7]{26}$`)
 
-// ValidLabel accepts only the role prefix and a random 130-bit identifier.
+// ValidLabel accepts only the role prefix and a 130-bit identifier.
 func ValidLabel(label string) bool { return pageName.MatchString(label) }
+
+// salted begins an app's label that AppLabel made. One in a million of the
+// random ones that earlier versions gave begins so too.
+const salted = "a2222"
+
+// AppLabel is the label of an app's address, which says whose it is: a digest
+// of a random salt with the key its computer signs with (pin, as in a pairing
+// link) and its home's origin. A link to the app has all three, and the device
+// checks them before anything the link names runs at that address (address.js).
+// To anyone without the salt, the label is random.
+func AppLabel(salt, pin, home string) string {
+	d := sha256.Sum256([]byte(strings.Join([]string{"WebApps app address v1", salt, pin, home}, "\x00")))
+	return salted + strings.ToLower(base32.StdEncoding.EncodeToString(d[:])[:22])
+}
+
+// Salted reports whether a name is one the device takes only with its salt.
+func Salted(name string) bool { return strings.HasPrefix(name, salted) }
 
 // ValidZones reserves space for the longest routing label in each zone.
 func ValidZones(pages, gateway string) bool {

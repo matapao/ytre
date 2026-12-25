@@ -69,18 +69,41 @@ func (rm *remote) loadNames(names map[string]string) error {
 				return errors.New("invalid or duplicated page origin")
 			}
 			assigned[name] = true
+			if pagehost.Salted(name) {
+				continue // by chance, and no device takes it: the app gets another
+			}
 		}
 		rm.names[key] = strings.ToLower(name)
 	}
 	return nil
 }
 
-func (rm *remote) newPageLocked(key string) string {
-	for {
-		name := pageRole(key) + strings.ToLower(rand.Text()[:26]) + "." + rm.conf.Wrap
-		if rm.keyForLocked(name) == "" {
-			return name
+// loadSaltsLocked gives apps the addresses their salts make, once the home's
+// address and the key the shell signs with for devices are loaded.
+func (rm *remote) loadSaltsLocked(salts map[string]string) error {
+	for app, salt := range salts {
+		name := rm.saltedLocked(salt)
+		if !appID.MatchString(app) || rm.names[app] != "" || rm.keyForLocked(name) != "" {
+			return errors.New("invalid or duplicated page origin")
 		}
+		rm.names[app], rm.salts[app] = name, salt
+	}
+	return nil
+}
+
+func (rm *remote) saltedLocked(salt string) string {
+	return pagehost.AppLabel(salt, rm.wrapped.pin, "https://"+rm.names[deviceHome]) + "." + rm.conf.Wrap
+}
+
+// newPageLocked gives key an address. An app's says whose it is, so it has
+// none before the shell has the key it signs with for devices.
+func (rm *remote) newPageLocked(key string) {
+	random := strings.ToLower(rand.Text()[:26])
+	if key == deviceHome {
+		rm.names[key] = pageRole(key) + random + "." + rm.conf.Wrap
+	} else if rm.wrapped.pin != "" {
+		rm.nameLocked(deviceHome)
+		rm.names[key], rm.salts[key] = rm.saltedLocked(random), random
 	}
 }
 

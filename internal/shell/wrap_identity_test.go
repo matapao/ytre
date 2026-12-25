@@ -2,6 +2,7 @@ package shell
 
 import (
 	"crypto/x509"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,6 +46,15 @@ func TestWrappedIdentityRotation(t *testing.T) {
 				before.names["demo"] != first.names["demo"] || len(before.devices) != 2 || len(before.clients) != 1 {
 				t.Fatal("ordinary restart changed page origins or grants")
 			}
+			// An earlier version reads no name for the app, so it gives it one of
+			// its own: its links don't say whose an address is.
+			var state remoteState
+			b, err := os.ReadFile(filepath.Join(dir, "state.json")) //nolint:gosec // the test's own temporary folder
+			checkHubOperation(t, err)
+			checkHubOperation(t, json.Unmarshal(b, &state))
+			if len(state.Names) != 1 || state.Names[deviceHome] == "" || state.Salts["demo"] == "" {
+				t.Fatal("an earlier version would use the app's address", state.Names)
+			}
 
 			// Replace just one key. Restoring it before a second restart must
 			// not resurrect any authority retired at the first restart.
@@ -66,7 +76,7 @@ func TestWrappedIdentityRotation(t *testing.T) {
 			checkHubOperation(t, err)
 			retired := func(rm *remote) {
 				t.Helper()
-				if len(rm.names) != 0 || rm.devices["phone"] != nil || rm.devices["lan"] == nil {
+				if len(rm.names) != 0 || len(rm.salts) != 0 || rm.devices["phone"] != nil || rm.devices["lan"] == nil {
 					t.Fatal("rotating identity did not retire remote origins and grants independently of LAN access")
 				}
 				if (rm.clients["chat"] == nil) != (file == connectorKeyFile) {

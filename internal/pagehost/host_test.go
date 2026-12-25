@@ -62,6 +62,21 @@ func TestFixedPages(t *testing.T) {
 	}
 }
 
+// The example is one the browser's side of it opens (worker.test.mjs).
+func TestAppLabel(t *testing.T) {
+	const salt, home = "abcdefghijklmnopqrstuvwxyz", "https://habcdefghijklmnopqrstuvwxyz.p.example.test"
+	pin := strings.Repeat("A", 87)
+	label := AppLabel(salt, pin, home)
+	if label != "a2222h2l5tqhbcugh4c33lks4ge" || !ValidLabel(label) || !Salted(label) || Salted("aabcdefghijklmnopqrstuvwxyz") {
+		t.Fatal("an app's address changed its form", label)
+	}
+	for _, other := range []string{AppLabel(salt[1:]+"a", pin, home), AppLabel(salt, pin[1:]+"B", home), AppLabel(salt, pin, home+"x")} {
+		if other == label || !ValidLabel(other) {
+			t.Fatal("an address doesn't say whose it is", other)
+		}
+	}
+}
+
 func TestPriorWorkers(t *testing.T) {
 	name, current := WorkerFile()
 	if "/"+name != workerPath || sum(current, base64.RawURLEncoding) != WorkerHash() {

@@ -1,7 +1,9 @@
 // Exercise browser cryptography and the real gateway. Only the dial target
 // is replaced. A browser supplies the Origin header itself.
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { createInterface } from "node:readline"
+import { runInNewContext } from "node:vm"
 import { exchange } from "../../channel/client.js"
 
 const events = createInterface({input:process.stdin})[Symbol.asyncIterator]()
@@ -59,6 +61,10 @@ assert.equal(pass.pathname,"/")
 assert.equal(pass.search,"")
 const fields = new URLSearchParams(pass.hash.slice(1))
 assert.equal(fields.get("o"),home.origin)
+// By the link, the device can tell that the app's address is this computer's.
+const belongs = runInNewContext(readFileSync(new URL("../../pagehost/address.js",import.meta.url),"utf8")+";belongs",{location:pass,crypto,TextEncoder})
+assert.equal(await belongs(Object.fromEntries(fields)),true)
+assert.equal(await belongs({...Object.fromEntries(fields),k:"another"}),false)
 const app = request(pass,child)
 const enter = "/.webapps/enter?pass="+fields.get("p")
 assert.equal((await app(enter)).status,303)

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/matapao/indre/transport"
+	"github.com/matapao/ytre/internal/pagehost"
 	"github.com/matapao/ytre/internal/web"
 	"github.com/nats-io/nats.go"
 )
@@ -221,7 +222,12 @@ func TestChannelPolicy(t *testing.T) {
 func TestChannelPageOrigins(t *testing.T) {
 	cfg := channelConfig(channelCertificate(t, x509.ExtKeyUsageClientAuth))
 	cfg.Host = "samplehost"
-	rm := &remote{conf: cfg, names: map[string]string{}}
+	fresh := func() *remote { return &remote{conf: cfg, names: map[string]string{}, salts: map[string]string{}} }
+	rm := fresh()
+	if rm.nameLocked("demo"); len(rm.names) != 0 {
+		t.Fatal("an app has an address before the key it is made with")
+	}
+	rm.wrapped.pin = "pin"
 	for _, key := range []string{deviceHome, "demo", "other"} {
 		rm.nameLocked(key)
 		if got := rm.names[key]; !rm.ours(got) || strings.Contains(got, cfg.Host) || rm.keyFor(got) != key {
@@ -232,16 +238,33 @@ func TestChannelPageOrigins(t *testing.T) {
 	if !strings.HasPrefix(home, "h") || !strings.HasPrefix(app, "a") {
 		t.Fatal("wrong framing role")
 	}
-	loaded := &remote{conf: cfg, names: map[string]string{}}
-	checkHubOperation(t, loaded.loadNames(rm.names))
-	if loaded.keyFor(home) != deviceHome || loaded.keyFor(app) != "demo" {
+	if app != pagehost.AppLabel(rm.salts["demo"], "pin", "https://"+home)+"."+cfg.Wrap || rm.salts[deviceHome] != "" {
+		t.Fatal("an app's address doesn't say whose it is")
+	}
+
+	// An address that an earlier version gave stays, unless a device would ask
+	// for a salt there. The others are made again, from the salts alone.
+	const earlier = "aabcdefghijklmnopqrstuvwxyz.p.product.example"
+	loaded := fresh()
+	loaded.wrapped.pin = "pin"
+	checkHubOperation(t, loaded.loadNames(map[string]string{deviceHome: home, "old": earlier, "other": app}))
+	if loaded.keyFor(home) != deviceHome || loaded.keyFor(earlier) != "old" || loaded.names["other"] != "" {
+		t.Fatal("lost page association")
+	}
+	checkHubOperation(t, loaded.loadSaltsLocked(rm.salts))
+	if loaded.keyFor(app) != "demo" || loaded.names["other"] != rm.names["other"] {
 		t.Fatal("lost page association")
 	}
 	for _, names := range []map[string]string{
-		{deviceHome: app}, {"demo": home}, {"demo": app, "other": app}, {"../demo": app},
+		{deviceHome: earlier}, {"demo": home}, {"demo": earlier, "other": earlier}, {"../demo": earlier},
 	} {
-		loaded.names = map[string]string{}
-		if loaded.loadNames(names) == nil {
+		if fresh().loadNames(names) == nil {
+			t.Fatal("cross-role or duplicate origin accepted")
+		}
+	}
+	salt := rm.salts["demo"]
+	for _, salts := range []map[string]string{{"old": "another"}, {"new": salt}, {"../demo": "another"}, {deviceHome: "another"}} {
+		if loaded.loadSaltsLocked(salts) == nil {
 			t.Fatal("cross-role or duplicate origin accepted")
 		}
 	}

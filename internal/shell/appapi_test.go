@@ -42,7 +42,7 @@ func code(t *testing.T, file string) string {
 	if strings.HasSuffix(file, ".ts") || strings.HasSuffix(file, ".md") {
 		file = "../../ui/" + file
 	}
-	b, err := os.ReadFile(file)
+	b, err := os.ReadFile(file) //nolint:gosec // a source file the test names
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,8 @@ func TestAppAPI(t *testing.T) {
 		if part != "" {
 			args["part"] = part
 		}
-		if r := own[0].run(args); r.IsError || r.Content[0].(*mcp.TextContent).Text != text {
+		r := own[0].run(args)
+		if given, ok := r.Content[0].(*mcp.TextContent); r.IsError || !ok || given.Text != text {
 			t.Errorf("app_api gives something else as %q", part)
 		}
 	}
@@ -223,7 +224,7 @@ func TestAppAPI(t *testing.T) {
 	for _, m := range regexp.MustCompile("`(GET|POST|PUT|DELETE) (/[^\\s`?]+)").FindAllStringSubmatch(allTexts, -1) {
 		requests++
 		path := regexp.MustCompile(`\{\w+\}`).ReplaceAllString(m[2], "x")
-		if _, at := mux.Handler(httptest.NewRequest(m[1], path, http.NoBody)); !strings.HasPrefix(at, m[1]+" ") || strings.HasSuffix(at, "/") {
+		if _, at := mux.Handler(httptest.NewRequestWithContext(t.Context(), m[1], path, http.NoBody)); !strings.HasPrefix(at, m[1]+" ") || strings.HasSuffix(at, "/") {
 			t.Errorf("app_api has %s %s, which %q would answer", m[1], m[2], at)
 		}
 	}

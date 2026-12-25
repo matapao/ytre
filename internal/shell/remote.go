@@ -197,9 +197,11 @@ type remoteState struct {
 	Welcome map[string]string `json:"welcome,omitempty"`
 	Retired []int             `json:"retired,omitempty"` // old browser origins cannot go to a different installation
 	// Names: the devices' home's and each app's random name, made as it is
-	// first needed and kept, so devices find it again; Connector: the AI
-	// chats' (assistants.go).
+	// first needed and kept, so devices find it again; Salts: at the page host,
+	// what an app's name is made with instead (channel.go), without which its
+	// links open nothing; Connector: the AI chats' (assistants.go).
 	Names     map[string]string `json:"names,omitempty"`
+	Salts     map[string]string `json:"salts,omitempty"`
 	Connector string            `json:"connector,omitempty"`
 	Devices   []*Device         `json:"devices"`
 	Cleanup   []string          `json:"cleanup,omitempty"`
@@ -262,6 +264,7 @@ type remote struct {
 	retired     []int
 	welcome     map[string]string // app -> the key of its invitations, while the person lets devices in as they scan
 	names       map[string]string // app or deviceHome -> its random name
+	salts       map[string]string // app -> what its name is made with, at the page host
 	conn        string            // the connector's random name, "" until the first AI chat
 	connPin     *connectorKey     // on the control channel, the key conn is made from
 	devices     map[string]*Device
@@ -420,7 +423,7 @@ func remoteDir(data string) string { return filepath.Join(data, "remote") }
 // openRemote reads what `remote join` wrote, if it ran, and the state since.
 func openRemote(s *shell) (*remote, error) {
 	dir := remoteDir(s.data)
-	rm := &remote{s: s, dir: dir, hubAgain: 10 * time.Second, done: make(chan struct{}), names: map[string]string{}, devices: map[string]*Device{}, entryTokens: map[string]entryToken{},
+	rm := &remote{s: s, dir: dir, hubAgain: 10 * time.Second, done: make(chan struct{}), names: map[string]string{}, salts: map[string]string{}, devices: map[string]*Device{}, entryTokens: map[string]entryToken{},
 		ports: map[string]int{}, welcome: map[string]string{}, listeners: map[string]*directListener{}, conns: map[net.Conn][]use{}, ring: make(chan struct{}),
 		assistants: map[string]*Assistant{}, aiServers: map[string]*mcp.Server{}}
 	rm.clients = map[string]*oauthClient{}
@@ -497,10 +500,15 @@ func openRemote(s *shell) (*remote, error) {
 			return nil, fmt.Errorf("reading browser identity: %w", err)
 		}
 	}
-	retirePages := rm.conf.Wrap != "" && len(st.Names) != 0 &&
+	hadPages := rm.conf.Wrap != "" && len(st.Names) != 0
+	retirePages := hadPages &&
 		(changed || rm.conn == "" || rm.names[deviceHome] == "" || st.PagePin == "" || st.PagePin != rm.wrapped.pin)
 	if retirePages {
 		clear(rm.names)
+	} else if hadPages {
+		if err := rm.loadSaltsLocked(st.Salts); err != nil {
+			return nil, err
+		}
 	}
 	rePair := changed || (rm.conf.Own || rm.conf.Wrap != "") && rm.names[deviceHome] == ""
 	for _, d := range st.Devices {
@@ -644,7 +652,11 @@ func (rm *remote) cleanViewsLocked() {
 }
 
 func (rm *remote) writeStateLocked(file string) error {
-	st := remoteState{Cleanup: rm.cleanup, Off: rm.off, Ports: rm.ports, Welcome: rm.welcome, Retired: rm.retired, Names: rm.names, Connector: rm.conn, Devices: make([]*Device, 0, len(rm.devices))}
+	names := maps.Clone(rm.names)
+	for app := range rm.salts {
+		delete(names, app)
+	}
+	st := remoteState{Cleanup: rm.cleanup, Off: rm.off, Ports: rm.ports, Welcome: rm.welcome, Retired: rm.retired, Names: names, Salts: rm.salts, Connector: rm.conn, Devices: make([]*Device, 0, len(rm.devices))}
 	st.Channel = rm.channelID()
 	if rm.conf.Wrap != "" && len(rm.names) != 0 {
 		st.PagePin = rm.wrapped.pin
@@ -703,6 +715,7 @@ func (rm *remote) forgetApp(id string) error {
 		}
 	}
 	delete(rm.names, id)
+	delete(rm.salts, id)
 	delete(rm.welcome, id)
 	if port := rm.ports[id]; port != 0 {
 		rm.retired = append(rm.retired, port)
@@ -1177,7 +1190,11 @@ func (rm *remote) open(w http.ResponseWriter, r *http.Request, d *Device, asked 
 		rm.entryTokens[p] = entryToken{device: d.ID, app: app, from: d.from, keep: r.URL.RawQuery == "keep" && via.canKeep() && d.keeps(app),
 			until: now.Add(entryTokenLife)}
 		if via.proof != "" {
-			target = rm.wrapped.fragment(rm.conn, url.Values{"p": {p}, "o": {via.origin}, "b": {hashOf(d.ID + "\x00" + origin)}})
+			fields := url.Values{"p": {p}, "o": {via.origin}, "b": {hashOf(d.ID + "\x00" + origin)}}
+			if salt := rm.salts[app]; salt != "" {
+				fields.Set("s", salt)
+			}
+			target = rm.wrapped.fragment(rm.conn, fields)
 		} else {
 			target = withPage(web.Enter+"?pass="+p, appPage(app, r.URL.Query().Get("page")))
 		}

@@ -24,7 +24,7 @@
 </main>
 <script>
 const scan = @SCAN@
-;(async () => {
+@ADDRESS@;(async () => {
   const fragment = location.hash.slice(1)
   history.replaceState(null, "", "/")
   const lang = navigator.language.split("-")[0]
@@ -229,11 +229,13 @@ const scan = @SCAN@
     }
     const next = "/.webapps/home" + (resume ? "#" + (invited ? f : fragment) : "")
     if (fragment && (!resume || invited)) {
-      check((invited || [...f].length === (app ? 6 : 4)) && link.n && /^[\w-]{43}$/.test(link.h) && link.k)
+      check((invited || [...f].length === (app ? 6 + f.has("s") : 4)) && link.n && /^[\w-]{43}$/.test(link.h) && link.k)
       if (app) {
         const home = new URL(link.o)
         check(link.p && home.origin === link.o && home.protocol === "https:" &&
           /^h[a-z2-7]{26}$/.test(home.hostname.split(".")[0]) && home.host.slice(27) === location.host.slice(27))
+        // Before a worker the link names runs here, which can be an earlier one that doesn't ask.
+        check(await belongs(link))
         await parentReady(home.origin)
       } else check(link.c)
     } else check(!app && sw.controller)

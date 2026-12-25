@@ -46,13 +46,14 @@ function cached(files) {
   }
 }
 
-function open(origin, files) {
+// kept is the browser's storage, for a worker that starts again there.
+function open(origin, files, kept = storage()) {
   const handlers = {}, shell = { sent: [], answer: () => ({ status: 200 }) }
   const location = new URL("/sw-" + hash + ".js", origin)
   const caches = shell.caches = cached(files)
   const self = { addEventListener: (type, handle) => { handlers[type] = handle }, clients: { matchAll: async () => [] }, location }
   const scope = { self, location, crypto, btoa, atob, TextEncoder, TextDecoder, URL, URLSearchParams, Headers, Response, ReadableStream, caches,
-    indexedDB: storage(), setTimeout, clearTimeout }
+    indexedDB: kept, setTimeout, clearTimeout }
   script.runInNewContext(scope)
   scope.exchange = async (url, key, keys, message) => {
     const [head, ...body] = new TextDecoder().decode(message).split("\n")
@@ -91,6 +92,30 @@ const link = { n: "c".repeat(34) + ".gateway.example.test", k: "A".repeat(87), h
     app.sent = []
     assert.equal((await put(new Uint8Array(64 * 1024 * 1024 + 1), streams)).type, "error")
     assert.deepEqual(app.sent, [])
+  }
+}
+
+// An app's address opens for its own computer alone. One made for it says so (TestAppLabel has the same example), also
+// where it wasn't opened before. An earlier one stays with the computer that opened it here first, also once the worker has started again.
+{
+  const home = "https://habcdefghijklmnopqrstuvwxyz.p.example.test"
+  const own = { ...link, p: "0".repeat(64), b: "1".repeat(64), o: home, s: "abcdefghijklmnopqrstuvwxyz" }
+  const answer = () => ({ status: 303, headers: { location: "/.webapps/launch" } })
+  const { s, ...unsaid } = own
+  const others = [{ ...own, k: "B".repeat(87) }, { ...own, o: home.replace("//ha", "//hb") }]
+  const opens = async (origin, kept, link) => {
+    const app = open(origin, undefined, kept)
+    app.answer = answer
+    const opened = await app.ask({ link })
+    assert.equal(app.sent.length, opened ? 1 : 0) // refused, it asks no computer
+    return opened
+  }
+  for (const other of [...others, { ...own, s: s.replace("a", "b") }, unsaid]) assert.equal(await opens("https://a2222h2l5tqhbcugh4c33lks4ge.p.example.test", undefined, other), false)
+  assert.equal(await opens("https://a2222h2l5tqhbcugh4c33lks4ge.p.example.test", undefined, own), true)
+
+  const kept = storage(), earlier = "https://aabcdefghijklmnopqrstuvwxyz.p.example.test"
+  for (const [link, opened] of [[unsaid, true], ...others.map(other => [other, false]), [{ ...unsaid, n: "d" + unsaid.n.slice(1) }, false], [unsaid, true]]) {
+    assert.equal(await opens(earlier, kept, link), opened)
   }
 }
 
