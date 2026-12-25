@@ -178,9 +178,9 @@ function sockets(t) {
 
 test("only local apps bind after negotiation, names assign ids in order", async t => {
   const current = sockets(t);
-  for (const url of ["https://a.localhost", "http://localhost", "http://127.0.0.1", "http://a.localhost.example"]) {
+  for (const url of ["http://a.example", "http://localhost", "http://127.0.0.1", "http://a.localhost.example"]) {
     globalThis.location = new URL(url);
-    await assert.rejects(connect("test", ["a"]), /local app/);
+    await assert.rejects(connect("test", ["a"]), /own origin/);
   }
   assert.equal(current(), undefined);
   globalThis.location = new URL("http://a.123.localhost:4711/apps/a/?x=1#token=test");
@@ -234,4 +234,63 @@ test("mixed local, exported and imported bindings retain their assigned ids", as
   ws.receive([3, Data, 1, 7]);
   assert.deepEqual((await w.read(3)).bytes, bytes(7));
   w.close();
+});
+
+test("names come and go while the others go on", async () => {
+  const [w, s] = session(1, 2);
+  const text = () => s.sent.filter(m => typeof m === "string").map(m => JSON.parse(m));
+  const answer = data => s.onmessage({ data });
+  const first = w.add(["a", { name: "b", export: true }]);
+  const refused = w.add(["c"]);
+  const last = w.add(["d"]);
+  assert.deepEqual(text(), [{ add: [{ name: "a" }, { name: "b", export: true }] }, { add: [{ name: "c" }] }, { add: [{ name: "d" }] }]);
+  answer("ok");
+  s.receive([4, Data, 1, 7]); // before the page has looked
+  answer("no");
+  answer("ok");
+  assert.deepEqual(await first, [3, 4]);
+  await assert.rejects(refused, /binding failed/);
+  assert.deepEqual(await last, [6]); // both ends count the refused one
+  assert.deepEqual((await w.read(4)).bytes, bytes(7));
+  assert.throws(() => w.send(5, bytes(1)));
+
+  s.sent.length = 0;
+  w.send(3, bytes(9));
+  const pending = w.read(3);
+  w.remove(3, 1);
+  assert.deepEqual(s.sent, [bytes(3, Data, 1, 9), JSON.stringify({ remove: [3, 1] })]); // what it sent goes first
+  await assert.rejects(pending, /wire removed/);
+  s.receive([3, Data, 1, 1]); // was on its way
+  s.receive([1, 8, 1, 1]);
+  assert.equal(w.closed, false);
+  assert.throws(() => w.send(3, bytes(1)));
+  assert.throws(() => w.remove(3));
+  assert.throws(() => w.remove(2, 4, 6), /close/);
+  s.receive([2, Data, 1, 5]);
+  assert.deepEqual((await w.read(2)).bytes, bytes(5));
+  await assert.rejects(w.add([]));
+  s.receive([7, Data, 1, 1]); // never given
+  assert.equal(w.closed, true);
+});
+
+test("a lost connection refuses what waits to be added, and so does an answer nobody asked for", async () => {
+  const [w, s] = session(1);
+  const waiting = w.add(["a"]);
+  s.close("bye");
+  await assert.rejects(waiting, /wire closed: bye/);
+  await assert.rejects(w.add(["b"]), /wire closed/);
+  const [x, y] = session(1);
+  y.onmessage({ data: "ok" });
+  assert.equal(x.closed, true);
+});
+
+test("a page on a device binds over wss, and nothing else does over http", async t => {
+  const current = sockets(t);
+  globalThis.location = new URL("https://demo.example:8443/apps/a/#token=test");
+  const ready = connect("test", ["a"]);
+  const ws = current();
+  assert.equal(ws.url, "wss://demo.example:8443/.webapps/wires");
+  ws.onopen();
+  ws.onmessage({ data: "ok" });
+  (await ready).close();
 });

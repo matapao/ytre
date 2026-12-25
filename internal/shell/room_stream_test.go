@@ -16,7 +16,14 @@ import (
 // The fixture supplies the identity the encrypted channel authenticates.
 // Exercise the actual shell routes and both shipped clients, including
 // revocation while a stream is open.
-func TestDeviceRoomStream(t *testing.T) {
+func TestDeviceRoomStream(t *testing.T) { deviceStream(t, web.Rooms, "testdata/room-stream.mjs") }
+
+// The same for wires: a page here and one on the device meet at a name, and
+// each changes its names while connected.
+func TestDeviceWireStream(t *testing.T) { deviceStream(t, web.Wires, "testdata/wire-stream.mjs") }
+
+func deviceStream(t *testing.T, path, script string) {
+	t.Helper()
 	e := newShell(t)
 	rm := e.s.remote
 	via := grantDemoDevice(rm)
@@ -25,7 +32,7 @@ func TestDeviceRoomStream(t *testing.T) {
 	rm.bindAppLocked(via.proof, entryToken{device: "phone", app: "demo"})
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != web.Rooms {
+		if r.URL.Path != path {
 			http.NotFound(w, r)
 			return
 		}
@@ -51,13 +58,13 @@ func TestDeviceRoomStream(t *testing.T) {
 	for _, method := range []string{"GET", "POST"} {
 		headers := map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin("demo"), "http://"),
 			"Accept": "application/octet-stream", "Content-Type": "application/octet-stream"}
-		if res, _ := e.do(method, web.Rooms, "", headers); res.StatusCode < 400 {
+		if res, _ := e.do(method, path, "", headers); res.StatusCode < 400 {
 			t.Fatalf("unwrapped request started a device stream: %d", res.StatusCode)
 		}
 	}
 
-	cmd := exec.CommandContext(ctx, "node", "testdata/room-stream.mjs")
-	cmd.Stdin = strings.NewReader(srv.URL + "\n" + via.origin)
+	cmd := exec.CommandContext(ctx, "node", script) //nolint:gosec // G204: a fixture of this package
+	cmd.Stdin = strings.NewReader(strings.Join([]string{srv.URL, via.origin, e.s.appOrigin("demo"), e.s.appToken("demo"), rm.deviceToken("phone", "demo", false)}, "\n"))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
@@ -75,6 +82,6 @@ func TestDeviceRoomStream(t *testing.T) {
 		}
 	}
 	if err := cmd.Wait(); err != nil || readErr != nil || line != "connected\n" {
-		t.Fatalf("room clients: %v, %v: %s", err, readErr, stderr.String())
+		t.Fatalf("clients: %v, %v: %s", err, readErr, stderr.String())
 	}
 }

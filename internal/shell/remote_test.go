@@ -74,6 +74,8 @@ func TestDeviceAppDispatch(t *testing.T) {
 		{web.RoomsModule, "other", via.origin, web.RoomsModule, 204},
 		{web.Rooms, "", via.origin, web.Rooms, 204},
 		{web.Rooms, "", "https://" + pubName, "", 403},
+		{web.Wires, "", via.origin, web.Wires, 204},
+		{web.Wires, "", "https://" + pubName, "", 403},
 		{api, "", via.origin, "", 401},
 		{api, "other", via.origin, "", 401},
 		{api, "demo", via.origin, api, 204},
@@ -86,7 +88,7 @@ func TestDeviceAppDispatch(t *testing.T) {
 		if test.token != "" {
 			r.Header.Set("Authorization", "Bearer "+rm.deviceToken("phone", test.token, false))
 		}
-		if test.forwarded == web.Rooms {
+		if livePath(test.forwarded) {
 			c, peer := net.Pipe()
 			t.Cleanup(func() {
 				_ = c.Close()
@@ -104,7 +106,7 @@ func TestDeviceAppDispatch(t *testing.T) {
 			if q.URL.EscapedPath() != test.forwarded || q.Header.Get("Authorization") != auth || q.Header.Get("Cookie") != "" {
 				t.Errorf("%s: wrong path or credentials at the local handler", test.path)
 			}
-			if test.forwarded == web.Rooms && !rm.connectedLocked()["phone"] {
+			if livePath(test.forwarded) && !rm.connectedLocked()["phone"] {
 				t.Error("room lost its device before the socket closed")
 			}
 			w.WriteHeader(204)
@@ -750,13 +752,10 @@ func TestRemoteDevice(t *testing.T) {
 	if st, _, _ := r.get("POST", web.ActionsModule, "", nil); st != 401 {
 		t.Fatalf("module write bypassed authentication: %d", st)
 	}
-	for _, p := range []string{web.Wires, web.ActionsModule + "/extra", "/.webapps/%61ctions.js", "/.webapps/unknown.js"} {
+	for _, p := range []string{web.ActionsModule + "/extra", "/.webapps/%61ctions.js", "/.webapps/unknown.js"} {
 		if st, _, _ := r.get("GET", p, "", nil); st != 401 {
 			t.Fatalf("treated %s as an app module: %d", p, st)
 		}
-	}
-	if st, _, _ := r.get("GET", web.Wires, "", token); st != 403 {
-		t.Fatalf("device reached a local wire: %d", st)
 	}
 	st, _, h = r.get("GET", "/shell/apps/demo/state", "", token)
 	if st != 200 || h.Get("ETag") == "" || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Cache-Control") != "no-store" {

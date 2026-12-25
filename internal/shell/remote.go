@@ -1437,7 +1437,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	p := pagePath(r)
 	// Static imports carry the app's cookie but cannot set a bearer header.
 	module := web.InstalledModule(p) && r.URL.EscapedPath() == p && (r.Method == http.MethodGet || r.Method == http.MethodHead)
-	socket := p == web.Rooms || p == web.Operations // the live sockets a device's page opens
+	socket := livePath(p) // the live sockets a device's page opens
 	page := appPageFile(app, p) || socket || module
 	if !page && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 		w.Header().Set("X-Webapps-Shell", "refused") // and not by an outside address
@@ -1463,7 +1463,7 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		}
 	}
 	ctx := context.WithValue(fromDevice(r.Context(), d), pageOriginKey{}, strings.ToLower(via.origin))
-	if p == web.Operations {
+	if p == web.Operations || p == web.Wires {
 		ctx = context.WithValue(ctx, pageTokenKey{}, token) // its first message carries it
 	}
 	q := r.Clone(context.WithValue(ctx, framerKey{}, home))

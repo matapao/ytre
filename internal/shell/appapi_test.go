@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/indre/group"
+	"github.com/matapao/indre/mount"
 
 	"github.com/matapao/ytre/internal/web"
 )
@@ -341,7 +342,14 @@ func TestAppAPINumbers(t *testing.T) {
 		{"## Calls that wait for the person", "`GET /boxes?all=1` also gives what was decided", "../gates/approvals.go", []string{`s.boxes.List(r.URL.Query().Get("all") == "", app)`}},
 		{"## Calls that wait for the person", ", for up to an hour after the call ended", "../gates/boxes.go", []string{"heldLifetime = time.Hour"}},
 		{"## Resources and wires", "An app has at most 64", "../resources/resources.go", []string{"const MaxPerApp = 64", "len(items) >= MaxPerApp"}},
-		{"## Resources and wires", "The first name has the id 1, the next 2", "wires.ts", []string{"names.map((_, i) => i + 1)"}},
+		{"## Resources and wires", "the first name has the id 1, the next 2", "wires.ts", []string{"names.map((_, i) => i + 1)"}},
+		{"## Resources and wires", "at most 255 characters", "wires.go", nil}, // indre's, tried below, as are the names of an app
+		{"## Resources and wires", "`flags` is `1` for bytes that a newer message replaces while they wait", "wires.ts", []string{"Droppable = 1", "if (replace) s.outgoing.pop()"}},
+		{"## Resources and wires", "`false` while 64 KiB wait on a name", "wires.ts", []string{"Window = 65536", "if (s.queued + extra > Window) return false"}},
+		{"## Resources and wires", "`flags` `4` on a name that was read too slowly", "wires.go", []string{`Flags: wire.Error, Bytes: []byte("reader too slow")`}},
+		{"## Resources and wires", "A message has at most 64 KiB", "wires.ts", []string{"if (bytes.length > Window) invalid()"}},
+		{"## Resources and wires", "at most 2,048 messages and 16 MiB a second", "wires.go", []string{"group.Connection.Allows(frames, size, 0)"}},
+		{"## Resources and wires", "at most 16 connected pages and 128 names in all of them together", "wires.go", []string{"b.s.wires.OpenWith(b.installation, names)"}},
 		{"## At a public home", "at most 1,024 characters", "steer.ts", []string{"value.length > 1024"}},
 	} {
 		text, ok := left[n.heading]
@@ -360,6 +368,23 @@ func TestAppAPINumbers(t *testing.T) {
 		if frames, bytes := 2048*times, times*16<<20; !limit.Allows(frames, bytes, 0) || limit.Allows(frames+1, 0, 0) || limit.Allows(0, bytes+1, 0) {
 			t.Errorf("a room's traffic isn't what app_api says, %d times", times)
 		}
+	}
+	var names mount.Table
+	defer names.Close()
+	bind := func(app string, n, long int) error {
+		_, err := names.Open(app, slices.Repeat([]string{strings.Repeat("a", long)}, n))
+		return err
+	}
+	if bind("a", 128, 255) != nil || bind("a", 1, 1) == nil || bind("b", 1, 256) == nil {
+		t.Error("an app's names aren't what app_api says")
+	}
+	for range 16 {
+		if bind("c", 1, 1) != nil {
+			t.Error("an app has fewer pages on its wires than app_api says")
+		}
+	}
+	if bind("c", 1, 1) == nil {
+		t.Error("an app has more pages on its wires than app_api says")
 	}
 	for heading, text := range left {
 		if more := matches(text, `(.{0,40}\b\d.{0,20})`); len(more) > 0 {

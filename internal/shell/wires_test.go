@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -121,8 +122,8 @@ func TestWireIsolation(t *testing.T) {
 			t.Fatal("accepted foreign credentials")
 		}
 	}
-	// The device proxy rewrites the original host, origin and remote
-	// address to local values. It must still never serve this endpoint.
+	// A request from outside that no device made, as at a public name, has
+	// local values for its host, origin and address. It is still refused.
 	r := httptest.NewRequestWithContext(context.WithValue(t.Context(), pageOriginKey{}, "https://device.invalid"), "GET", o+web.Wires, nil)
 	r.RemoteAddr = "127.0.0.1:1"
 	r.Header.Set("Origin", o)
@@ -474,4 +475,276 @@ func TestWireBudget(t *testing.T) {
 	if err := <-why; !errors.As(err, &ce) || ce.Code != websocket.StatusTryAgainLater || ce.Reason != "too much at once" {
 		t.Fatalf("too many frames ended it with %v", err)
 	}
+}
+
+// wirePageTest is one page of an app on its connection, as the tests use it.
+type wirePageTest struct {
+	t   *testing.T
+	ws  *websocket.Conn
+	ctx context.Context
+}
+
+func (p wirePageTest) say(text string) {
+	p.t.Helper()
+	if err := p.ws.Write(p.ctx, websocket.MessageText, []byte(text)); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p wirePageTest) send(id, value byte) {
+	p.t.Helper()
+	if err := p.ws.Write(p.ctx, websocket.MessageBinary, []byte{id, wire.Data, 1, value}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// hears reads to the next of what isn't credit: an answer, or an id and a value.
+func (p wirePageTest) hears(want string) {
+	p.t.Helper()
+	for {
+		kind, b, err := p.ws.Read(p.ctx)
+		if err != nil {
+			p.t.Fatalf("want %q: %v", want, err)
+		}
+		if kind == websocket.MessageBinary && b[1] == 8 {
+			continue
+		}
+		got := string(b)
+		if kind == websocket.MessageBinary {
+			got = fmt.Sprintf("%d=%d", b[0], b[3])
+		}
+		if got != want {
+			p.t.Fatalf("got %q, want %q", got, want)
+		}
+		return
+	}
+}
+
+func (p wirePageTest) ends() {
+	p.t.Helper()
+	for {
+		if _, _, err := p.ws.Read(p.ctx); err != nil {
+			if p.ctx.Err() != nil {
+				p.t.Fatal("still connected")
+			}
+			return
+		}
+	}
+}
+
+//nolint:contextcheck // the pages share a context of the test's own, which outlives each call
+func wirePages(t *testing.T, e *shellEnv) func(names ...string) wirePageTest {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
+	return func(names ...string) wirePageTest {
+		t.Helper()
+		ws := bindRequest(t, e, "demo", map[string]any{"token": e.s.appToken("demo"), "names": names})
+		if ws == nil {
+			t.Fatal("binding failed")
+		}
+		return wirePageTest{t, ws, ctx}
+	}
+}
+
+// A page changes its names while connected. The others go on, a refusal
+// changes none, and an id is given once.
+func TestWireNamesChange(t *testing.T) {
+	page := wirePages(t, newShell(t))
+	a, b := page("say", "other"), page("other")
+	b.say(`{"add":[{"name":"say"},{"name":"s*y"}]}`) // no name
+	b.hears("no")
+	b.say(`{"add":[{"name":"theirs","from":"other","resource":"x"}]}`) // nothing the person allowed
+	b.hears("no")
+	a.send(2, 1)
+	b.hears("1=1")
+	b.say(`{"add":[{"name":"say"},{"name":"*"}]}`)
+	b.hears("ok")
+	a.send(1, 2)
+	b.hears("5=2")
+	b.hears("6=2")
+	b.send(5, 3) // it sends to it too, and hears itself on the other
+	a.hears("1=3")
+	b.hears("6=3")
+	b.say(`{"remove":[1,6]}`)
+	b.say(`{"add":[{"name":"last"}]}`) // the answer says that the first was done
+	b.hears("ok")
+	a.send(2, 4)
+	a.send(1, 5)
+	b.hears("5=5")
+
+	for _, wrong := range []string{`{}`, `{"add":[],"remove":[5]}`, `{"remove":[1]}`, `{"remove":[5,5]}`, `{"remove":[]}`, `{"remove":[1,2,3]}`,
+		`{"add":[{"name":"x","target":"graph"}]}`, `{"approve":["say"]}`, `ok`} {
+		p := page("one", "two", "three")
+		if wrong == `{"remove":[1]}` {
+			p.say(wrong) // done, and not a second time
+		}
+		p.say(wrong)
+		p.ends()
+	}
+	p := page("one")
+	p.say(`{"remove":[1]}`) // its last
+	p.ends()
+
+	// Each change binds all its names anew, and counts as that many messages.
+	p = page(slices.Repeat([]string{"many"}, 100)...)
+	change := []byte(`{"add":[{"name":"*.*.*","export":true}]}`) // refused, so that they stay 100
+	for p.ctx.Err() == nil && p.ws.Write(p.ctx, websocket.MessageText, change) == nil {
+		_, _, err := p.ws.Read(p.ctx)
+		var ce websocket.CloseError
+		if errors.As(err, &ce) && ce.Reason == "too much at once" {
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Fatal("a page may change its names without end")
+}
+
+// What a page listens to before and after a change misses nothing and comes
+// once, in order.
+func TestWireChangeLosesNothing(t *testing.T) {
+	page := wirePages(t, newShell(t))
+	a, b := page("count"), page("count")
+	const most = 200
+	under := make(chan struct{}, 32) // of the 64 that may be under way
+	go func() {
+		for n := range most {
+			select {
+			case under <- struct{}{}:
+			case <-a.ctx.Done():
+				return
+			}
+			if a.ws.Write(a.ctx, websocket.MessageBinary, []byte{1, wire.Data, 1, byte(n)}) != nil {
+				return
+			}
+		}
+	}()
+	go func() { // its credit
+		for {
+			if _, _, err := a.ws.Read(a.ctx); err != nil {
+				return
+			}
+		}
+	}()
+	added := uint32(1)
+	for n := 0; n < most; {
+		kind, m, err := b.ws.Read(b.ctx)
+		if err != nil {
+			t.Fatalf("after %d: %v", n, err)
+		}
+		if kind == websocket.MessageText {
+			added++ // answered in the order asked
+			b.say(fmt.Sprintf(`{"remove":[%d]}`, added))
+			continue
+		}
+		if m[0] != 1 || m[1] != wire.Data || int(m[3]) != n {
+			t.Fatalf("got %d on %d, want %d", m[3], m[0], n)
+		}
+		<-under
+		if err := b.ws.Write(b.ctx, websocket.MessageBinary, []byte{1, 8, 2, 128, 8}); err != nil {
+			t.Fatal(err)
+		}
+		if n%4 == 0 {
+			b.say(`{"add":[{"name":"aside"}]}`)
+		}
+		n++
+	}
+}
+
+// The same names on a device the person gave the app, with the device's own
+// token, for as long as it may open the app.
+func TestWiresOnDevice(t *testing.T) {
+	r := newRemote(t)
+	code, _ := r.code()
+	if st := r.pair(code); st != 303 {
+		t.Fatalf("pair: %d", st)
+	}
+	id := r.approve()
+	if r.open("demo") != remoteName {
+		t.Fatal("opening demo")
+	}
+	device := *r.device
+	device.Timeout = 0 // the socket's context ends it
+	page := wirePages(t, r.shellEnv)
+	here := page("screen", "pad.*")
+	dial := func(origins ...string) (*websocket.Conn, int) {
+		t.Helper()
+		ws, res, err := websocket.Dial(here.ctx, "wss://"+remoteName+web.Wires, &websocket.DialOptions{HTTPClient: &device,
+			Subprotocols: []string{wire.Protocol}, HTTPHeader: http.Header{"Origin": origins}})
+		if res != nil && res.Body != nil {
+			_ = res.Body.Close()
+		}
+		if err != nil {
+			if res == nil {
+				t.Fatal(err)
+			}
+			return nil, res.StatusCode
+		}
+		t.Cleanup(func() { _ = ws.CloseNow() })
+		return ws, 101
+	}
+	if _, st := dial("https://evil.example"); st != 403 {
+		t.Fatalf("another origin: %d", st)
+	}
+	token := r.s.remote.deviceToken(id, "demo", false)
+	bind := func(token string, bindings ...mount.Binding) wirePageTest {
+		t.Helper()
+		ws, st := dial("https://" + remoteName)
+		if st != 101 {
+			t.Fatalf("connecting: %d", st)
+		}
+		b, _ := json.Marshal(map[string]any{"token": token, "bindings": bindings})
+		p := wirePageTest{t, ws, here.ctx}
+		p.say(string(b))
+		return p
+	}
+	for _, wrong := range []string{r.s.appToken("demo"), r.s.remote.deviceToken(id, "other", false), ""} {
+		bind(wrong, mount.Binding{Name: "screen"}).ends()
+	}
+	pad := bind(token, mount.Binding{Name: "pad.1"})
+	pad.hears("ok")
+	pad.send(1, 7)
+	here.hears("2=7")
+	pad.say(`{"add":[{"name":"screen"}]}`)
+	pad.hears("ok")
+	here.send(1, 8)
+	pad.hears("2=8")
+
+	// What another app lets this one hear is for pages here, and for a device
+	// that has the other app too.
+	a := &r.s.wires
+	a.mu.Lock()
+	err := a.replaceLocked([]mount.Approval{{From: r.s.wireHost("other"), Resource: "score", To: r.s.wireHost("demo")}})
+	a.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	score := `{"add":[{"name":"theirs","from":"other","resource":"score"}]}`
+	pad.say(score)
+	pad.hears("no")
+	here.say(score)
+	here.hears("ok")
+	change := func(scope string) {
+		t.Helper()
+		if res, _ := r.do("PUT", "/shell/remote/devices/"+id, scope, nil); res.StatusCode != 204 {
+			t.Fatalf("scope: %d", res.StatusCode)
+		}
+	}
+	change(`{"revision":2,"apps":["demo","other"]}`)
+	pad.ends() // what it may open changed, while it sent nothing
+	pad = bind(token, mount.Binding{Name: "pad.1"})
+	pad.hears("ok")
+	pad.say(score)
+	pad.hears("ok")
+
+	change(`{"revision":3,"apps":["other"]}`)
+	pad.ends()
+	if _, st := dial("https://" + remoteName); st == 101 {
+		t.Fatal("a device without the app connected")
+	}
+	here.send(1, 9) // the page here goes on
+	here.say(`{"add":[{"name":"more"}]}`)
+	here.hears("ok")
 }

@@ -1,5 +1,9 @@
 // The owner authenticates the session and agrees on the bindings
-// before handing this client an open, dedicated socket.
+// before handing this client an open, dedicated socket. The page may change
+// its bindings while the socket lasts, in text beside the wires' messages.
+import { PageStream, wrappedPage } from "./rooms.js";
+
+const PATH = "/.webapps/wires";
 export const protocol = "indre.wires.v1";
 export const Data = 0, Droppable = 1, End = 2, WireError = 4;
 const Credit = 8, Window = 65536;
@@ -89,6 +93,7 @@ class Stream {
   readEnd = false;
   writeEnd = false;
   preferData = false;
+  gone = false;
   wake?: () => void;
 
   // Alternate credit and data if both are pending on this wire.
@@ -112,32 +117,42 @@ class Stream {
 }
 
 export class Wires {
-  readonly #socket: WebSocket;
+  readonly #socket: WebSocket | PageStream;
   readonly #streams = new Map<number, Stream>();
-  readonly #ids: number[];
+  #ids: number[];
+  /** What waits to hear whether its names were added, in the order asked. */
+  readonly #adding: { ids: number[]; settle: (added: boolean) => void }[] = [];
+  #last = 0;
   #next = 0;
   #scheduled = false;
   #closed = false;
   #why = "wire closed";
 
-  constructor(socket: WebSocket, ids: readonly number[]) {
-    if (socket.readyState !== WebSocket.OPEN || socket.protocol !== protocol) invalid();
+  constructor(socket: WebSocket | PageStream, ids: readonly number[]) {
+    const stream = socket instanceof PageStream;
+    if (socket.readyState !== WebSocket.OPEN || !stream && socket.protocol !== protocol) invalid();
     for (const id of ids) {
       if (!Number.isInteger(id) || id < 1 || id > 0xffffffff || this.#streams.has(id)) invalid();
       this.#streams.set(id, new Stream());
     }
     this.#ids = [...this.#streams.keys()];
+    this.#last = Math.max(0, ...this.#ids);
     this.#socket = socket;
-    socket.binaryType = "arraybuffer";
-    socket.onerror = () => this.close();
-    socket.onclose = ({ reason }) => {
+    if (!stream) {
+      socket.binaryType = "arraybuffer";
+      socket.onerror = () => this.close();
+    }
+    socket.onclose = ({ reason }: CloseEvent) => {
       if (reason && !this.#closed) this.#why += ": " + reason;
       this.close();
     };
-    socket.onmessage = ({ data }) => {
+    socket.onmessage = ({ data }: MessageEvent) => {
       if (this.#closed) return;
       try {
+        if (typeof data === "string") return this.#added(data);
         const { id, credit, frame } = decode(data);
+        // What was on its way as the page let the name go.
+        if (id <= this.#last && !this.#streams.has(id) && !this.#adding.some(a => a.ids.includes(id))) return;
         const s = this.#stream(id);
         if (credit !== undefined) {
           if (credit > s.sent) invalid();
@@ -160,13 +175,58 @@ export class Wires {
     return this.#streams.get(id) ?? invalid();
   }
 
+  #added(answer: string): void {
+    const asked = this.#adding.shift();
+    if (!asked || answer !== "ok" && answer !== "no") invalid();
+    if (answer === "ok") {
+      for (const id of asked.ids) this.#streams.set(id, new Stream());
+      this.#ids = [...this.#streams.keys()];
+    }
+    asked.settle(answer === "ok");
+  }
+
+  /** Listen and send to more names, all or none, while the others go on. Gives
+   * their ids in order. What is sent to a name before it is added isn't had. */
+  async add(names: readonly (string | Binding)[]): Promise<number[]> {
+    const add = asked(names);
+    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN) throw new Error(this.#why);
+    this.#socket.send(JSON.stringify({ add }));
+    // Both ends count the ids alike, also of names that are refused.
+    const ids = add.map(() => ++this.#last);
+    const added = await new Promise<boolean>(settle => { this.#adding.push({ ids, settle }); });
+    if (!added) throw new Error(this.#closed ? this.#why : "wire binding failed");
+    return ids;
+  }
+
+  /** Let names go, while the others go on. What came and wasn't read is
+   * dropped, and so is what waits to be sent. The last is left with close. */
+  remove(...ids: number[]): void {
+    const gone = new Set(ids);
+    for (const id of gone) this.#stream(id);
+    if (!gone.size) return;
+    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN) throw new Error(this.#why);
+    if (gone.size === this.#streams.size) throw new Error("close the wires to let the last name go");
+    this.#flush();
+    if (this.#closed) throw new Error(this.#why);
+    this.#socket.send(JSON.stringify({ remove: [...gone] }));
+    for (const id of gone) {
+      const s = this.#stream(id);
+      this.#streams.delete(id);
+      s.incoming.length = s.outgoing.length = 0;
+      s.gone = true;
+      s.wake?.();
+    }
+    this.#ids = [...this.#streams.keys()];
+    this.#next = 0;
+  }
+
   /** False means the queue is full. A terminal frame always fits. */
   send(id: number, bytes: Uint8Array, flags = Data): boolean {
     const s = this.#stream(id);
     if (this.#closed || this.#socket.readyState !== WebSocket.OPEN || s.writeEnd) throw new Error(this.#why);
     const f = { flags, bytes };
     check(f);
-    const last = s.outgoing.at(-1);
+    const last = s.outgoing[s.outgoing.length - 1];
     const replace = flags === Droppable && last?.flags === Droppable;
     const extra = cost(f) - (replace ? cost(last) : 0);
     if (s.queued + extra > Window) return false;
@@ -188,7 +248,7 @@ export class Wires {
       delete s.wake;
     }
     const f = s.incoming.shift();
-    if (!f) throw new Error(this.#why);
+    if (!f) throw new Error(s.gone ? "wire removed" : this.#why);
     s.grant += cost(f);
     if (s.grant) this.#schedule();
     return f;
@@ -205,7 +265,8 @@ export class Wires {
       s.outgoing.length = 0;
       s.wake?.();
     }
-    this.#socket.close();
+    for (const { settle } of this.#adding.splice(0)) settle(false);
+    this.#socket.close(1000);
   }
 
   #schedule(): void {
@@ -251,34 +312,48 @@ export interface Binding {
   resource?: string;
 }
 
-/** Bind in order. The first name gets id 1, the next id 2. */
-export async function connect(token: string, names: readonly (string | Binding)[]): Promise<Wires> {
-  if (location.protocol !== "http:" || !/^([a-z0-9][a-z0-9-]{0,62}\.)+localhost(:\d+)?$/.test(location.host)) {
-    throw new Error("wires need a local app origin");
+type Name = string | Binding;
+
+function asked(names: readonly Name[]): Binding[] {
+  if (!Array.isArray(names) || !names.length) invalid();
+  return names.map(n => typeof n === "string" ? { name: n } : n);
+}
+
+/** Bind in order. The first name gets id 1, the next id 2. The same names meet on every device that has the app open. */
+export async function connect(token: string, names: readonly Name[]): Promise<Wires> {
+  const wrapped = wrappedPage();
+  if (location.protocol !== "https:" &&
+    (location.protocol !== "http:" || !/^([a-z0-9][a-z0-9-]{0,62}\.)+localhost(:\d+)?$/.test(location.host))) {
+    throw new Error("wires need an app's own origin");
   }
-  const url = new URL("/.webapps/wires", location.origin);
-  url.protocol = "ws:";
-  if (typeof token !== "string" || !token || !Array.isArray(names) || !names.length) invalid();
-  const binding = JSON.stringify(names.every(n => typeof n === "string")
-    ? { token, names }
-    : { token, bindings: names.map(n => typeof n === "string" ? { name: n } : n) });
+  const url = new URL(PATH, location.origin);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  if (typeof token !== "string" || !token) invalid();
+  const bindings = asked(names);
+  const binding = JSON.stringify(names.every(n => typeof n === "string") ? { token, names } : { token, bindings });
   const ids = names.map((_, i) => i + 1);
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url.href, protocol);
+    const socket = wrapped ? new PageStream(PATH, (_, message) => new Error(message)) : new WebSocket(url.href, protocol);
     const fail = () => {
-      socket.onopen = socket.onerror = socket.onclose = socket.onmessage = null;
-      socket.close();
+      silence(socket);
+      socket.close(1000);
       reject(new Error("wire binding failed"));
     };
-    socket.onerror = socket.onclose = fail;
+    if (!(socket instanceof PageStream)) socket.onerror = fail;
+    socket.onclose = fail;
     socket.onopen = () => {
-      socket.onopen = null;
-      if (socket.protocol !== protocol || socket.url !== url.href) return fail();
-      socket.onmessage = ({ data }) => {
+      if (!(socket instanceof PageStream) && (socket.protocol !== protocol || socket.url !== url.href)) return fail();
+      socket.onmessage = ({ data }: MessageEvent) => {
         if (data !== "ok" || socket.readyState !== WebSocket.OPEN) return fail();
         resolve(new Wires(socket, ids));
       };
       try { socket.send(binding); } catch { fail(); }
     };
   });
+}
+
+function silence(socket: WebSocket | PageStream): void {
+  const none = () => undefined;
+  if (!(socket instanceof PageStream)) socket.onerror = none;
+  socket.onopen = socket.onclose = socket.onmessage = none;
 }

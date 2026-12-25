@@ -33,6 +33,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/matapao/indre/wire"
 	"github.com/matapao/ytre/internal/drivers"
 	"github.com/matapao/ytre/internal/gates"
 	"github.com/matapao/ytre/internal/graph"
@@ -87,6 +88,8 @@ type shell struct {
 	opStreams         *pagestream.Set
 	resources         resources.Registry
 	wires             wireAccess
+	wireNames         sync.RWMutex // held while a page's names are exchanged, and read-held to send to one
+	wireStreams       pagestream.Set
 	binding           map[string]int // the pages of each app about to name their live subjects; bindingMu
 	bindingMu         sync.Mutex
 
@@ -222,6 +225,7 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 	s.openOperations(ctx)
 	context.AfterFunc(ctx, s.resources.Close)
 	s.binding = make(map[string]int)
+	s.wireStreams.MaxFrame = wire.MaxMessage
 	if err := s.wires.load(s); err != nil {
 		slog.Warn("wire imports disabled", "err", err)
 	}
@@ -887,6 +891,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+web.Rooms, s.roomsSocket)
 	mux.HandleFunc("POST "+web.Rooms, s.roomsSocket)
 	mux.HandleFunc("GET "+web.Wires, s.wireSocket)
+	mux.HandleFunc("POST "+web.Wires, s.wireSocket)
 	mux.HandleFunc("GET "+web.Operations, s.operationsSocket)
 	mux.HandleFunc("POST "+web.Operations, s.operationsSocket)
 	modules, _ := fs.Sub(pageFiles, "page/js")
