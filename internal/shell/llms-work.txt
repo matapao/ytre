@@ -145,7 +145,7 @@ interface Wires {
 - `add` and `remove` change a page's names while the others go on. The last is left with `close`.
 - `flags` is `1` for bytes that a newer message replaces while they wait. `send` gives `false` while 64 KiB wait on a name. `read` gives `flags` `4` on a name that was read too slowly, which has nothing after it.
 - A message has at most 64 KiB, and a page sends at most 2,048 messages and 16 MiB a second. An app has at most 16 connected pages and 128 names in all of them together, on all devices.
-- A page connects with the token, so one that an invitation opened has no wires. A lost connection makes `closed` true and `read` fail, and the page connects again itself.
+- A page connects with the token in its address. A page that a link opened has none: on a device the person paired it connects with `""`, and on any other it has no wires. A lost connection makes `closed` true and `read` fail, and the page connects again itself.
 - {product} on the computer can read what passes. Between the devices and the computer it is encrypted.
 
 ## At a public home: a controller on its phones

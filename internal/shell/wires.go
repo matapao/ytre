@@ -108,6 +108,19 @@ func (s *shell) wireSocket(w http.ResponseWriter, r *http.Request) {
 type wirePage struct {
 	liveApp
 	token string // on a device, what its first message has in place of the app's token
+	bare  bool   // it had none: a link opened it, such as a code scanned from a screen
+}
+
+// admits says whether a page with this token in its first message has names.
+// A device's token isn't in an address that anyone else can make. So a page a
+// link opened has none, and on a device the person paired it may still use the
+// app's own names, as it may its rooms. Nothing of another app is reached.
+func (p *wirePage) admits(token, want string) bool {
+	if token == "" && p.device != nil && !p.device.Welcomed {
+		p.bare = true
+		return true
+	}
+	return want != "" && subtle.ConstantTimeCompare([]byte(token), []byte(want)) == 1
 }
 
 // wirePage admits a page of an app: from this computer with the app's own
@@ -225,7 +238,7 @@ func (s *shell) bindWires(ctx context.Context, cancel context.CancelFunc, c page
 	if page.device != nil {
 		token = page.token
 	}
-	if !web.SameOrigin("http://"+page.host, origin) || subtle.ConstantTimeCompare([]byte(first.Token), []byte(token)) != 1 {
+	if !web.SameOrigin("http://"+page.host, origin) || !page.admits(first.Token, token) {
 		return nil
 	}
 	out := &boundWires{s: s, page: page, installation: s.wireHost(page.app), cancel: cancel}
@@ -251,6 +264,7 @@ func (b *boundWires) addLocked(names []mount.Binding) bool {
 	allowed := len(names) != 0
 	for _, name := range names {
 		b.last++
+		allowed = allowed && (!b.page.bare || !name.Export && name.From == "")
 		if name.From != "" {
 			if _, seen := sources[name.From]; !seen {
 				sources[name.From] = b.source(name.From)

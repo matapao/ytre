@@ -547,6 +547,35 @@ func wirePages(t *testing.T, e *shellEnv) func(names ...string) wirePageTest {
 	}
 }
 
+// A visitor's page that its scan opened has rooms, but no names.
+func TestWiresNotForVisitor(t *testing.T) {
+	d, at := welcoming(t, true)
+	if !d.scan(t, at, d.invite(t), nil) {
+		t.Fatal("not let in")
+	}
+	id := d.view().Devices[0].ID
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	for token, ok := range map[string]bool{"": false, d.s.remote.deviceToken(id, "demo", true): true} {
+		ws, res, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(at, "https")+web.Wires, &websocket.DialOptions{
+			HTTPClient: &http.Client{Transport: d.device.Transport, Jar: d.device.Jar}, Subprotocols: []string{wire.Protocol}, HTTPHeader: http.Header{"Origin": {at}}})
+		if res != nil && res.Body != nil {
+			_ = res.Body.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ws.CloseNow() })
+		p := wirePageTest{t, ws, ctx}
+		b, _ := json.Marshal(map[string]any{"token": token, "names": []string{"screen"}})
+		if p.say(string(b)); ok {
+			p.hears("ok") // the same visitor, by the page that has its token
+		} else {
+			p.ends()
+		}
+	}
+}
+
 // A page changes its names while connected. The others go on, a refusal
 // changes none, and an id is given once.
 func TestWireNamesChange(t *testing.T) {
@@ -700,7 +729,7 @@ func TestWiresOnDevice(t *testing.T) {
 		p.say(string(b))
 		return p
 	}
-	for _, wrong := range []string{r.s.appToken("demo"), r.s.remote.deviceToken(id, "other", false), ""} {
+	for _, wrong := range []string{r.s.appToken("demo"), r.s.remote.deviceToken(id, "other", false), "wrong"} {
 		bind(wrong, mount.Binding{Name: "screen"}).ends()
 	}
 	pad := bind(token, mount.Binding{Name: "pad.1"})
@@ -739,7 +768,22 @@ func TestWiresOnDevice(t *testing.T) {
 	pad.say(score)
 	pad.hears("ok")
 
+	// A page a link opened has no token: the app's own names, and no more.
+	linked := bind("", mount.Binding{Name: "pad.2"})
+	linked.hears("ok")
+	linked.send(1, 5)
+	here.hears("2=5")
+	for _, more := range []string{score, `{"add":[{"name":"mine","export":true}]}`} {
+		linked.say(more)
+		linked.hears("no")
+	}
+	linked.say(`{"add":[{"name":"screen"}]}`)
+	linked.hears("ok")
+	bind("", mount.Binding{Name: "mine", Export: true}).ends()
+	bind("", mount.Binding{Name: "theirs", From: "other", Resource: "score"}).ends()
+
 	change(`{"revision":3,"apps":["other"]}`)
+	linked.ends()
 	pad.ends()
 	if _, st := dial("https://" + remoteName); st == 101 {
 		t.Fatal("a device without the app connected")

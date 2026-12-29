@@ -327,7 +327,9 @@ function asked(names: readonly Name[]): Binding[] {
   return names.map(n => typeof n === "string" ? { name: n } : n);
 }
 
-/** Bind in order. The first name gets id 1, the next id 2. The same names meet on every device that has the app open. */
+/** Bind in order. The first name gets id 1, the next id 2. The same names meet on every device that has the app open.
+ * token is the one in the page's address, or "" where a link opened the page on a paired device: the app's own names
+ * alone, none exported or another app's. */
 export async function connect(token: string, names: readonly Name[]): Promise<Wires> {
   const wrapped = wrappedPage();
   if (location.protocol !== "https:" &&
@@ -336,7 +338,7 @@ export async function connect(token: string, names: readonly Name[]): Promise<Wi
   }
   const url = new URL(PATH, location.origin);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  if (typeof token !== "string" || !token) invalid();
+  if (typeof token !== "string") invalid();
   const bindings = asked(names);
   const binding = JSON.stringify(names.every(n => typeof n === "string") ? { token, names } : { token, bindings });
   const ids = names.map((_, i) => i + 1);

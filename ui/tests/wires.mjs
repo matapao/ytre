@@ -327,4 +327,10 @@ test("a page on a device binds over wss, and nothing else does over http", async
   ws.onopen();
   ws.onmessage({ data: "ok" });
   (await ready).close();
+  const linked = connect("", ["a"]); // a link opened it: whether it may is the computer's to say
+  current().onopen();
+  assert.deepEqual(JSON.parse(current().sent.shift()), { token: "", names: ["a"] });
+  current().onmessage({ data: "ok" });
+  (await linked).close();
+  await assert.rejects(connect(undefined, ["a"]));
 });
