@@ -9,7 +9,7 @@ var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot write private member to an object whose class did not declare it");
     return (kind === "a" ? f.call(receiver, value) : f ? f.value = value : state.set(receiver, value)), value;
 };
-var _Wires_instances, _Wires_socket, _Wires_streams, _Wires_ids, _Wires_adding, _Wires_last, _Wires_next, _Wires_scheduled, _Wires_closed, _Wires_why, _Wires_stream, _Wires_added, _Wires_schedule, _Wires_flush;
+var _Wires_instances, _Wires_socket, _Wires_streams, _Wires_ids, _Wires_adding, _Wires_last, _Wires_next, _Wires_scheduled, _Wires_returning, _Wires_closed, _Wires_why, _Wires_stream, _Wires_added, _Wires_schedule, _Wires_flush;
 // The owner authenticates the session and agrees on the bindings
 // before handing this client an open, dedicated socket. The page may change
 // its bindings while the socket lasts, in text beside the wires' messages.
@@ -18,6 +18,9 @@ const PATH = "/.webapps/wires";
 export const protocol = "indre.wires.v1";
 export const Data = 0, Droppable = 1, End = 2, WireError = 4;
 const Credit = 8, Window = 65536;
+// Credit is a message too, and through the hub a request of its own. It waits
+// for more, until there is a quarter of a window of it or so many ms.
+const Enough = Window / 4, Soon = 50;
 function invalid() { throw new Error("invalid wire frame"); }
 function check({ flags, bytes }) {
     if (!(bytes instanceof Uint8Array))
@@ -135,6 +138,7 @@ export class Wires {
         _Wires_last.set(this, 0);
         _Wires_next.set(this, 0);
         _Wires_scheduled.set(this, false);
+        _Wires_returning.set(this, void 0);
         _Wires_closed.set(this, false);
         _Wires_why.set(this, "wire closed");
         const stream = socket instanceof PageStream;
@@ -252,6 +256,7 @@ export class Wires {
     }
     /** One pending read per wire. End and WireError follow all prior data. */
     async read(id) {
+        var _a;
         const s = __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_stream).call(this, id);
         if (s.wake)
             throw new Error("read already pending");
@@ -263,8 +268,10 @@ export class Wires {
         if (!f)
             throw new Error(s.gone ? "wire removed" : __classPrivateFieldGet(this, _Wires_why, "f"));
         s.grant += cost(f);
-        if (s.grant)
+        if (s.grant >= Enough)
             __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_schedule).call(this);
+        else if (s.grant)
+            __classPrivateFieldSet(this, _Wires_returning, (_a = __classPrivateFieldGet(this, _Wires_returning, "f")) !== null && _a !== void 0 ? _a : setTimeout(() => __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_schedule).call(this), Soon), "f");
         return f;
     }
     /** True once either end has closed it. Connect again for another. */
@@ -275,6 +282,7 @@ export class Wires {
         if (__classPrivateFieldGet(this, _Wires_closed, "f"))
             return;
         __classPrivateFieldSet(this, _Wires_closed, true, "f");
+        clearTimeout(__classPrivateFieldGet(this, _Wires_returning, "f"));
         for (const s of __classPrivateFieldGet(this, _Wires_streams, "f").values()) {
             s.outgoing.length = 0;
             (_a = s.wake) === null || _a === void 0 ? void 0 : _a.call(s);
@@ -284,7 +292,7 @@ export class Wires {
         __classPrivateFieldGet(this, _Wires_socket, "f").close(1000);
     }
 }
-_Wires_socket = new WeakMap(), _Wires_streams = new WeakMap(), _Wires_ids = new WeakMap(), _Wires_adding = new WeakMap(), _Wires_last = new WeakMap(), _Wires_next = new WeakMap(), _Wires_scheduled = new WeakMap(), _Wires_closed = new WeakMap(), _Wires_why = new WeakMap(), _Wires_instances = new WeakSet(), _Wires_stream = function _Wires_stream(id) {
+_Wires_socket = new WeakMap(), _Wires_streams = new WeakMap(), _Wires_ids = new WeakMap(), _Wires_adding = new WeakMap(), _Wires_last = new WeakMap(), _Wires_next = new WeakMap(), _Wires_scheduled = new WeakMap(), _Wires_returning = new WeakMap(), _Wires_closed = new WeakMap(), _Wires_why = new WeakMap(), _Wires_instances = new WeakSet(), _Wires_stream = function _Wires_stream(id) {
     var _a;
     return (_a = __classPrivateFieldGet(this, _Wires_streams, "f").get(id)) !== null && _a !== void 0 ? _a : invalid();
 }, _Wires_added = function _Wires_added(answer) {
@@ -303,6 +311,8 @@ _Wires_socket = new WeakMap(), _Wires_streams = new WeakMap(), _Wires_ids = new 
     __classPrivateFieldSet(this, _Wires_scheduled, true, "f");
     queueMicrotask(() => __classPrivateFieldGet(this, _Wires_instances, "m", _Wires_flush).call(this));
 }, _Wires_flush = function _Wires_flush() {
+    clearTimeout(__classPrivateFieldGet(this, _Wires_returning, "f"));
+    __classPrivateFieldSet(this, _Wires_returning, undefined, "f");
     if (__classPrivateFieldGet(this, _Wires_closed, "f"))
         return;
     if (__classPrivateFieldGet(this, _Wires_socket, "f").readyState !== WebSocket.OPEN)

@@ -7,6 +7,9 @@ const PATH = "/.webapps/wires";
 export const protocol = "indre.wires.v1";
 export const Data = 0, Droppable = 1, End = 2, WireError = 4;
 const Credit = 8, Window = 65536;
+// Credit is a message too, and through the hub a request of its own. It waits
+// for more, until there is a quarter of a window of it or so many ms.
+const Enough = Window / 4, Soon = 50;
 
 export interface Frame {
   flags: number;
@@ -125,6 +128,7 @@ export class Wires {
   #last = 0;
   #next = 0;
   #scheduled = false;
+  #returning: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
   #why = "wire closed";
 
@@ -250,7 +254,8 @@ export class Wires {
     const f = s.incoming.shift();
     if (!f) throw new Error(s.gone ? "wire removed" : this.#why);
     s.grant += cost(f);
-    if (s.grant) this.#schedule();
+    if (s.grant >= Enough) this.#schedule();
+    else if (s.grant) this.#returning ??= setTimeout(() => this.#schedule(), Soon);
     return f;
   }
 
@@ -261,6 +266,7 @@ export class Wires {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    clearTimeout(this.#returning);
     for (const s of this.#streams.values()) {
       s.outgoing.length = 0;
       s.wake?.();
@@ -276,6 +282,8 @@ export class Wires {
   }
 
   #flush(): void {
+    clearTimeout(this.#returning);
+    this.#returning = undefined;
     if (this.#closed) return;
     if (this.#socket.readyState !== WebSocket.OPEN) return this.close();
     let idle = 0;
