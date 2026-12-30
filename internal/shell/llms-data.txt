@@ -49,7 +49,7 @@ interface Options {
   changed?: (now: Now) => void  // the person moved a line or a pane, or chose a layout
   keep?: string  // the name under which this device remembers what the person chose
   narrow?: number  // in an area at most this wide, in pixels, panes that are given side by side are stacked
-  least?: number  // the least width and height a pane needs, in pixels. In an area with room for that, the lines stop there and the menu has no layout with less
+  least?: number  // the least width and height a pane needs, in pixels. In an area with room for that, no pane has less, and the menu has no layout that would give it less
   suits?: (n: number, shape: number) => string  // the layout of n panes until the person chooses. shape is the area's width over its height
   add?: { name: string, choices: () => Pane[], pick: (id: string) => void }  // what more can be shown, and showing it
   turn?: boolean  // true: a pane can be turned upside down

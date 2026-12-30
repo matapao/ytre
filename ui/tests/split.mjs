@@ -60,11 +60,26 @@ test("a middle divider changes only adjacent panes and reports their available s
 test("a line stops at the least its panes need, across and down", () => {
   const [across] = arrange("cols", 2, [], [40, 10]).lines, [down] = arrange("rows", 2, [], [40, 10]).lines;
   assert.deepEqual([across.min, across.max, across.move(5), down.min, down.max], [40, 60, [40, 60], 10, 90]);
-  const [, second] = arrange("cols", 3, [20, 40, 40], [30, 30]).lines;
-  assert.deepEqual([second.min, second.max, second.resize(0)], [30, 50, [20, 30, 50]], "the two beside it alone");
-  assert.deepEqual(arrange("cols", 3, [20, 20, 60], [25, 25]).lines[0].move(5), [10, 30, 60], "where the two have no room for it, it goes as far as any");
-  assert.deepEqual(arrange("cols", 2, [], [Infinity, NaN]).lines[0].move(5), [10, 90], "in an area that isn't shown");
+  const [, second] = arrange("cols", 3, [30, 35, 35], [30, 30]).lines;
+  assert.deepEqual([second.min, second.max, second.resize(0)], [30, 40, [30, 30, 40]], "the two beside it alone");
+  assert.deepEqual(arrange("cols", 3, [20, 20, 60], [40, 40]).lines[0].move(5), [10, 30, 60], "where they have no room for it, it goes as far as any");
+  assert.deepEqual(arrange("cols", 2, [], [Infinity, Infinity]).lines[0].move(5), [10, 90], "in an area that isn't shown");
   assert.deepEqual([fits("cols", 2, [600, 400], 320), fits("cols", 2, [640, 400], 320), fits("rows", 2, [640, 400], 320), fits("main", 3, [900, 700], 320)], [false, true, false, true]);
+});
+
+test("no pane has less than it needs where there is room for that, however they lay before", () => {
+  const across = (layout, n, sizes, least) => arrange(layout, n, sizes, least).rects.map((r) => Math.round(r.w * 10) / 10);
+  assert.deepEqual(across("cols", 2, [20, 80], [30, 10]), [30, 70]);
+  assert.deepEqual(across("cols", 3, [10, 30, 60], [25, 10]), [25, 28.1, 46.9], "the others give, each by what it has over");
+  assert.deepEqual(across("main", 3, [85, 50, 50], [30, 10]), [70, 30, 30]);
+  assert.deepEqual(across("grid", 4, [15, 50], [40, 40]), [40, 60, 40, 60]);
+  assert.deepEqual(across("cols", 2, [20, 80], [60, 10]), [20, 80], "with room for neither they stay");
+  for (const layout of LAYOUTS) for (const n of [2, 3, 4]) for (const wide of [10, 22, 25]) for (const high of [10, 24]) for (const first of [10, 45, 90]) {
+    const sizes = sizesFor(layout, n, layout === "grid" ? [first, 90] : layout.startsWith("main") ? [first, ...n > 3 ? [15, 15, 70] : n > 2 ? [15, 85] : [100]] : n === 2 ? [first, 100 - first] : []);
+    const { rects } = arrange(layout, n, sizes, [wide, high]);
+    assert(rects.every((r) => r.w > wide - 0.01 && r.h > high - 0.01), `${layout} ${n} ${sizes}`);
+    assert(Math.abs(rects.reduce((all, r) => all + r.w * r.h, 0) - 10000) < 0.01, "they fill the area");
+  }
 });
 
 test("the ways to lie are those that differ for so many panes, and a new number of them is laid out as suits it", () => {

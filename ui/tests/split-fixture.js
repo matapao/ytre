@@ -128,6 +128,9 @@ const cases = {
     split.open();
     same([split.now.sizes, key("place-cols") && key("place-rows") && true], [[10, 90], true], "an area with room for neither way has both");
     split.close();
+    area.style.width = "1000px";
+    split.show(panes("a", "b"));
+    same([line().style.left, split.now.sizes], ["32%", [10, 90]], "with room for it again each has what it needs, and what was chosen is kept");
   },
   async "the page is told when the menu lies over it, and has the keys again unless they opened it"() {
     const over = [], { split, handle, line, root, hit } = open({ over: (is) => over.push(is) });

@@ -22,6 +22,10 @@ export const isLayout = (v) => LAYOUTS.some((l) => l === v);
 export const MAX_PANES = 4;
 /** The least share of the area a pane keeps, in percent. */
 export const MIN_SHARE = 10;
+const leastShare = (size, least) => {
+    const [wide, high] = size.map((of) => least ? Math.max(MIN_SHARE, least * 100 / of) : MIN_SHARE);
+    return [wide, high];
+};
 const isMain = (layout) => layout.startsWith("main");
 const inRange = (x) => Number.isFinite(x) && x >= MIN_SHARE && x <= 100 - MIN_SHARE;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -67,6 +71,14 @@ export function refitted({ layout }, from, to) {
     const next = layout === suited(from, 2) || !offered(to).includes(layout) ? suited(to, 2) : layout;
     return { layout: next, sizes: sizesFor(next, to, []) };
 }
+/** Shares that are at least so much each, where there is room for that: what some lack, the others give. */
+function raised(shares, least) {
+    const spare = shares.reduce((all, s) => all + s, 0) - least * shares.length;
+    if (spare < 0 || shares.every((s) => s >= least))
+        return [...shares];
+    const over = shares.reduce((all, s) => all + Math.max(0, s - least), 0);
+    return shares.map((s) => least + Math.max(0, s - least) * spare / over);
+}
 /** `after`: the pane comes after its line, and grows as the line goes back. */
 function line(dir, pane, size, [cross, len], least, apply, { start = 0, total = 100, after = false } = {}) {
     const at = after ? start + total - size : start + size, need = least[dir === "v" ? 0 : 1];
@@ -97,16 +109,20 @@ function run(dir, shares, first, band, least, apply) {
     });
     return { rects, lines };
 }
-/** Each pane's place and the lines between them, for a layout of n panes with its sizes. The lines stop at the least a pane
- *  keeps. */
+/** Each pane's place and the lines between them, for a layout of n panes with its sizes. Where there is room for the least
+ *  that each needs, none has less, and the lines stop there. */
 export function arrange(layout, n, sizes, least = [MIN_SHARE, MIN_SHARE]) {
+    var _a;
     if (n <= 1)
         return { rects: [{ x: 0, y: 0, w: 100, h: 100 }], lines: [] };
-    const [first = 50, ...rest] = sizesFor(layout, n, sizes);
-    if (layout === "cols" || layout === "rows")
-        return run(layout === "cols" ? "v" : "h", [first, ...rest], 0, [0, 100], least, (s) => s);
+    const [given = 50, ...others] = sizesFor(layout, n, sizes), [wide, high] = least;
+    const share = (a, of) => { var _a; return (_a = raised([a, 100 - a], of)[0]) !== null && _a !== void 0 ? _a : a; };
+    if (layout === "cols")
+        return run("v", raised([given, ...others], wide), 0, [0, 100], least, (s) => s);
+    if (layout === "rows")
+        return run("h", raised([given, ...others], high), 0, [0, 100], least, (s) => s);
     if (layout === "grid") {
-        const x = first, [y = 50] = rest;
+        const x = share(given, wide), y = share((_a = others[0]) !== null && _a !== void 0 ? _a : 50, high);
         if (n === 2)
             return run("v", [x, 100 - x], 0, [0, 100], least, ([w = 50]) => [w, y]);
         const below = n === 3 ? [{ x: 0, y, w: 100, h: 100 - y }] : [{ x: 0, y, w: x, h: 100 - y }, { x, y, w: 100 - x, h: 100 - y }];
@@ -116,15 +132,18 @@ export function arrange(layout, n, sizes, least = [MIN_SHARE, MIN_SHARE]) {
         };
     }
     const v = layout === "main" || layout === "main-right", after = layout === "main-right" || layout === "main-bottom";
-    const at = after ? 100 - first : 0;
-    const others = run(v ? "h" : "v", rest, 1, [after ? 0 : first, 100 - first], least, (s) => [first, ...s]);
+    const first = share(given, v ? wide : high), rest = raised(others, v ? high : wide), at = after ? 100 - first : 0;
+    const beside = run(v ? "h" : "v", rest, 1, [after ? 0 : first, 100 - first], least, (s) => [first, ...s]);
     return {
-        rects: [v ? { x: at, y: 0, w: first, h: 100 } : { x: 0, y: at, w: 100, h: first }, ...others.rects],
-        lines: [line(v ? "v" : "h", 0, first, [0, 100], least, (to) => [to, ...rest], { after }), ...others.lines],
+        rects: [v ? { x: at, y: 0, w: first, h: 100 } : { x: 0, y: at, w: 100, h: first }, ...beside.rects],
+        lines: [line(v ? "v" : "h", 0, first, [0, 100], least, (to) => [to, ...rest], { after }), ...beside.lines],
     };
 }
-/** Whether n panes that lie that way each have at least so many pixels, across and down, of an area of that size. */
-export const fits = (layout, n, [width, height], least) => arrange(layout, n, []).rects.every((r) => r.w * width >= least * 100 && r.h * height >= least * 100);
+/** Whether n panes that lie that way can each have so many pixels, across and down, of an area of that size. */
+export const fits = (layout, n, size, least) => {
+    const [wide, high] = leastShare(size, least);
+    return arrange(layout, n, [], [wide, high]).rects.every((r) => r.w > wide - 0.01 && r.h > high - 0.01); // a rounding gap
+};
 /** Where the handle is: where two lines meet, or else on a line, as near the middle as there is. It moves what meets there. */
 export function handleAt(lines) {
     const spots = [];
@@ -444,11 +463,11 @@ class Picture {
         __classPrivateFieldSet(this, _Picture_chosen, id, "f");
         __classPrivateFieldSet(this, _Picture_moves, false, "f");
     }
-    draw({ panes, how, shape, room: [most, tall], layouts = offered(panes.length, how.layout), places = 0, one }) {
+    draw({ panes, how, shape, room: [most, tall], least, layouts = offered(panes.length, how.layout), places = 0, one }) {
         var _a;
         const { words: w, swap, lay: choose, one: join, acts, again } = __classPrivateFieldGet(this, _Picture_o, "f"), n = panes.length, all = Math.max(n, places);
         const width = Math.round(Math.min(most, tall * shape)), height = Math.round(width / shape);
-        const { rects } = arrange(how.layout, all, how.sizes), at = Math.max(0, panes.findIndex((p) => p.id === __classPrivateFieldGet(this, _Picture_chosen, "f"))), pane = panes[at];
+        const { rects } = arrange(how.layout, all, how.sizes, least), at = Math.max(0, panes.findIndex((p) => p.id === __classPrivateFieldGet(this, _Picture_chosen, "f"))), pane = panes[at];
         // In one picture there is nothing to move about.
         const many = n > 1 && !one, moves = __classPrivateFieldGet(this, _Picture_moves, "f") && n > 2 && many;
         const over = (x, y) => rects.slice(0, n).findIndex((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
@@ -677,7 +696,7 @@ export class Split {
         const size = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this), [width, height] = size, how = __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this), n = __classPrivateFieldGet(this, _Split_panes, "f").length, { least = 0 } = __classPrivateFieldGet(this, _Split_o, "f");
         const all = offered(n, how.layout), roomy = all.filter((l) => fits(l, n, size, least));
         const layouts = roomy.length ? all.filter((l) => l === how.layout || roomy.includes(l)) : all;
-        const { board, tiles, rest } = __classPrivateFieldGet(this, _Split_picture, "f").draw({ panes: __classPrivateFieldGet(this, _Split_panes, "f"), how, layouts, one: this.one, shape: clamp(width / height || 1.6, 0.4, 3), room });
+        const { board, tiles, rest } = __classPrivateFieldGet(this, _Split_picture, "f").draw({ panes: __classPrivateFieldGet(this, _Split_panes, "f"), how, layouts, least: leastShare(size, least), one: this.one, shape: clamp(width / height || 1.6, 0.4, 3), room });
         __classPrivateFieldSet(this, _Split_tiles, tiles, "f");
         __classPrivateFieldGet(this, _Split_ranges, "f").clear();
         return { board, rest, sizes: __classPrivateFieldGet(this, _Split_on, "f").filter((i) => __classPrivateFieldGet(this, _Split_lines, "f")[i]).map((i) => __classPrivateFieldGet(this, _Split_instances, "m", _Split_range).call(this, i)) };
@@ -737,9 +756,9 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
     catch (_a) { /* It lasts as long as the page. */ }
 }, _Split_store = function _Split_store() { return "webapps.split:" + location.pathname + ":" + __classPrivateFieldGet(this, _Split_o, "f").keep; }, _Split_place = function _Split_place() {
     var _a, _b;
+    var _c;
     const size = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this), [width, height] = size, { layout, sizes } = __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this), n = __classPrivateFieldGet(this, _Split_panes, "f").length;
-    const share = (of) => { var _a; return Math.max(MIN_SHARE, ((_a = __classPrivateFieldGet(this, _Split_o, "f").least) !== null && _a !== void 0 ? _a : 0) * 100 / of); };
-    const got = arrange(layout, n, sizes, [share(width), share(height)]), one = this.one && n > 1, [whole] = arrange("cols", 1, []).rects;
+    const got = arrange(layout, n, sizes, leastShare(size, (_c = __classPrivateFieldGet(this, _Split_o, "f").least) !== null && _c !== void 0 ? _c : 0)), one = this.one && n > 1, [whole] = arrange("cols", 1, []).rects;
     __classPrivateFieldSet(this, _Split_size, size.join(), "f");
     __classPrivateFieldSet(this, _Split_lines, n && !one ? got.lines : [], "f");
     const px = (percent, of) => Math.round(percent * of / 100);
