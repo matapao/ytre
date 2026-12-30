@@ -30,7 +30,9 @@ To remove ytre, drag it to the Trash on a Mac, uninstall it in the settings of W
   `.webapp` file, a ZIP, a folder or an HTML page. One that was no web app is named after its page, and what may stop it
   from working is shown before you add it. Check the source and network access before installing. Choose **Keep both** to
   preserve an existing app when the new one comes from another source. Replacing it clears its data, history and grants.
-- **Side by side** opens two to four apps. **Save together** keeps the layout as one tile.
+- **Side by side** opens two to four apps, the same one more than once too. Choose them, and drag them in the picture
+  to where each goes. **Save together** keeps the layout as one tile. While they are open, drag the lines between them,
+  or press the round handle to move an app, turn it, close it, add another or lay them out otherwise.
   **Back** follows the current history. **All web apps** returns home. In an installed window on a small screen, and
   in a tab in full screen, both are behind the handle at the left edge.
 - **Creator** edits HTML, CSS and JavaScript. Save to preview and restore earlier versions in **History**.

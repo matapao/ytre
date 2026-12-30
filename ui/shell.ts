@@ -21,10 +21,11 @@ import { setupWork } from "./work.js";
 import { partsIn, setupParts, type Parts } from "./parts.js";
 import { setupBoxes } from "./cards.js";
 import { endpoint, newView, showGuest, showWebView, viewPicture, webView, webViewPane, type Content, type WebView } from "./webviews.js";
-import { SETTINGS, CREATOR, LAYOUTS, MAX_PANES, isWebView, viewKey, hashOf, makeKey, makeOf, sizesFor, viewOf, type Layout, type View } from "./layout.js";
+import { SETTINGS, CREATOR, appIn, isWebView, viewKey, hashOf, makeKey, makeOf, paneFor, viewOf, type View } from "./layout.js";
 import { creatorMark, creatorStart } from "./creator.js";
 import { screen, phone } from "./steer.js";
-import { heldFrame, newerNotice, paneLabel, setupStage, standalone, type Stage } from "./stage.js";
+import { offered, openPicture, refitted, sizesFor, suited, MAX_PANES, type Act, type Layout, type Pane } from "./split.js";
+import { heldFrame, NARROW, newerNotice, paneLabel, paneOf, setupStage, standalone, type Stage } from "./stage.js";
 import { hold } from "./holding.js";
 import { makeEditor, editorKey, type Editor } from "./editor.js";
 import { setupTour, type Tour } from "./tour.js";
@@ -186,7 +187,7 @@ function route(): void {
       // A public home makes no app, nor a device that changes nothing.
       const made = makeOf(k);
       if (made && !(canEdit() ? parts.creator || open : seat?.edit)) return false;
-      return byID.has(made || k);
+      return byID.has(appIn(k));
     });
     if (known.length < v.panes.length) {
       if (appsLoaded) {
@@ -332,7 +333,7 @@ function setTitle(): void {
   else if (view.kind === "panes") {
     const panes = view.panes;
     base = panes.map((key) => paneLabel(key, { app: appOf, viewTitle })).join(" · ");
-    const only = panes.length === 1 ? appOf(makeOf(panes[0] ?? "") || panes[0] || "") : undefined;
+    const only = panes.length === 1 ? appOf(appIn(panes[0] ?? "")) : undefined;
     if (only?.icon) favicon = only.icon;
   }
   const pendingTotal = pending;
@@ -466,9 +467,8 @@ async function pollStatus(): Promise<void> {
 /** The person opened these apps: how their last turns ended is seen. */
 function markSeen(panes: string[]): void {
   if (publicMode || seat) return;
-  const idOf = (k: string): string => makeOf(k) || k;
-  const previous = new Set(view.kind === "panes" ? view.panes.map(idOf) : []);
-  for (const id of new Set(panes.map(idOf))) {
+  const previous = new Set(view.kind === "panes" ? view.panes.map(appIn) : []);
+  for (const id of new Set(panes.map(appIn))) {
     if (id === CREATOR || isWebView(id) || previous.has(id)) continue;
     const app = appOf(id);
     if (app?.status) {
@@ -517,15 +517,38 @@ function openSaveDialog(v: View): void {
 type Mode = "none" | "split" | "edit";
 let mode: Mode = "none";
 let picked: string[] = [];
-let pickLayout: Layout = "cols";
+/** The way to lay them out that the person chose, while they still can. */
+let pickLayout: Layout | undefined;
+const picking = (): Layout => pickLayout && offered(picked.length).includes(pickLayout) ? pickLayout : suited(picked.length, 2);
 
-const LAYOUT_ICON: Record<Layout, string> = { cols: icons.cols, rows: icons.rows, grid: icons.grid2, main: icons.main };
-const LAYOUT_NAME = { cols: "layoutCols", rows: "layoutRows", grid: "layoutGrid", main: "layoutMain" } as const satisfies Record<Layout, string>;
+/** Where each of those chosen will be, to be moved about before any is open. */
+const picture = openPicture({
+  swap: (a, b) => {
+    [picked[a], picked[b]] = [picked[b]!, picked[a]!];
+    renderApps();
+  },
+  lay: (layout) => {
+    pickLayout = layout;
+    renderApps();
+  },
+  acts: ({ id }) => [
+    ...(picked.length < MAX_PANES ? onceMore(id, () => picked, (key) => { picked.push(key); renderApps(); }) : []),
+    { id: "drop-" + id, name: w("paneClose"), d: "M6 6l12 12M18 6L6 18", act: () => {
+      picked = picked.filter((k) => k !== id);
+      renderApps();
+    } },
+  ],
+});
+
+/** The same app beside itself. Creator and a View are there once. */
+const onceMore = (key: string, panes: () => string[], open: (key: string) => void): Act[] => appOf(appIn(key)) && !makeOf(key)
+  ? [{ id: "again-" + key, name: w("paneAgain"), d: "M12 5v14M5 12h14", act: () => open(paneFor(appIn(key), panes())) }] : [];
 
 function setMode(m: Mode): void {
   if (m === mode) return;
   mode = m;
   picked = [];
+  pickLayout = undefined;
   $("home").dataset["mode"] = m;
   $("to-split").setAttribute("aria-pressed", String(m === "split"));
   $("to-edit").setAttribute("aria-pressed", String(m === "edit"));
@@ -545,20 +568,10 @@ function renderModeBar(): void {
     bar.replaceChildren(h("p", { text: w(canMake() || seat?.manage ? "manageHint" : canEdit() ? "deleteHint" : "editHint") }), h("span", { class: "mode-actions" }, done));
     return;
   }
-  const options = LAYOUTS.filter((l) => picked.length > 2 || l === "cols" || l === "rows");
-  if (!options.includes(pickLayout)) pickLayout = "cols";
-  const layouts = picked.length > 1
-    ? h("span", { class: "segmented icons", role: "radiogroup", "aria-label": w("layoutLabel") },
-        options.map((l) => [
-          h("input", { type: "radio", id: "layout-" + l, name: "pick-layout", checked: pickLayout === l,
-            onchange: () => { pickLayout = l; } }),
-          h("label", { for: "layout-" + l, title: w(LAYOUT_NAME[l]) }, icon(LAYOUT_ICON[l]),
-            h("span", { class: "visually-hidden", text: w(LAYOUT_NAME[l]) })),
-        ])) : null;
+  const narrow = innerWidth <= NARROW;
   const chosen = (): View => {
-    const panes = [...picked];
-    const layout = pickLayout;
-    return { kind: "panes", layout, panes, sizes: sizesFor(layout, panes.length, []) };
+    const layout = picking();
+    return { kind: "panes", layout, panes: [...picked], sizes: sizesFor(layout, picked.length, []) };
   };
   // A public home keeps nothing of a visitor's: no arrangement saved.
   const save = publicMode || picked.includes(CREATOR) || picked.some(isWebView) ? null : h("button", { type: "button", class: "button", text: w("pickSave"), disabled: picked.length < 2, onclick: () => openSaveDialog(chosen()) });
@@ -567,21 +580,32 @@ function renderModeBar(): void {
     setMode("none");
     go(v);
   } });
-  bar.replaceChildren(
-    h("p", { text: picked.length ? w("pickCount").replace("{n}", String(picked.length)).replace("{m}", String(MAX_PANES)) : w("pickHint") }),
-    h("span", { class: "mode-actions" }, layouts, done, save, open),
-  );
+  const text = picked.length ? w("pickCount").replace("{n}", String(picked.length)).replace("{m}", String(MAX_PANES)) : w("pickHint");
+  // The picture stays where it is as the rest is drawn anew, with the keyboard or a finger in it.
+  if (picture.element.parentElement !== bar) bar.replaceChildren(h("p"), picture.element, h("span", { class: "mode-actions" }));
+  bar.querySelector("p")!.textContent = text;
+  bar.querySelector(".mode-actions")!.replaceChildren(...[done, save, open].filter((b) => b !== null));
+  // Side by side is stacked on a narrow screen (stage.ts), and is no choice there.
+  picture.show({
+    panes: picked.map((key) => paneOf(key, { app: appOf, viewTitle, letters: publicMode })),
+    how: { layout: narrow && picking() === "cols" ? "rows" : picking(), sizes: [] },
+    layouts: offered(picked.length).filter((l) => !narrow || l !== "cols"),
+    shape: Math.min(2, Math.max(0.6, innerWidth / innerHeight)), room: [220, 140], places: 2,
+  });
 }
 
 function pick(id: string): void {
-  const i = picked.indexOf(id);
-  if (i >= 0) picked.splice(i, 1);
+  if (picked.some((k) => appIn(k) === id)) picked = picked.filter((k) => appIn(k) !== id);
   else if (picked.length < MAX_PANES) picked.push(id);
   renderApps();
   $("app-grid").querySelector<HTMLElement>(id === CREATOR ? "#pick-creator" : '[data-app="' + CSS.escape(id) + '"]')?.focus();
 }
 
-const pickMark = (i: number) => i < 0 ? null : h("span", { class: "pick-mark", "aria-hidden": "true", text: String(i + 1) });
+/** Which of those chosen this is, or these are when it was chosen more than once. */
+function pickMark(id: string): HTMLElement | null {
+  const at = picked.flatMap((k, i) => appIn(k) === id ? [i + 1] : []);
+  return at.length ? h("span", { class: "pick-mark", "aria-hidden": "true", text: at.join(" ") }) : null;
+}
 
 function renderApps(): void {
   const grid = $("app-grid"), viewGrid = $("view-grid");
@@ -591,16 +615,16 @@ function renderApps(): void {
   for (const app of apps) {
     // A plain link: a click opens the app in this tab, Cmd or Ctrl and click (or the middle button) in a new one,
     // and the browser's own menu offers a new window, copying the address, and the rest. Choosing, it is the choice.
-    const chosen = picked.indexOf(app.id);
+    const chosen = picked.some((k) => appIn(k) === app.id);
     const change = mode === "edit" && (canMake() || !canEdit());
     const href = change ? "#make=" + encodeURIComponent(app.id) : "#app=" + encodeURIComponent(app.id);
     const link = h(
       "a",
-      { class: "app-tile" + (chosen >= 0 ? " picked" : ""), href, title: app.version ? `${app.name} ${app.version}` : app.name,
-        "aria-pressed": mode === "split" ? String(chosen >= 0) : null, role: mode === "split" ? "button" : null },
+      { class: "app-tile" + (chosen ? " picked" : ""), href, title: app.version ? `${app.name} ${app.version}` : app.name,
+        "aria-pressed": mode === "split" ? String(chosen) : null, role: mode === "split" ? "button" : null },
       tileFor(app, publicMode),
       h("span", { class: "app-name", text: app.name || app.id }),
-      pickMark(chosen),
+      pickMark(app.id),
       change ? h("span", { class: "edit-mark" }, icon(icons.pencil), w("changeShort")) : null,
       app.locked ? h("span", { class: "visually-hidden", text: ", " + w("locked") }) : null,
       app.changed ? h("span", { class: "app-changed", text: w("changedOutside") }) : null,
@@ -630,27 +654,27 @@ function renderApps(): void {
   if (canEdit() && mode !== "edit") {
     const choosing = mode === "split";
     for (const [key, doc] of documents) {
-      const index = picked.indexOf(key);
+      const chosen = picked.includes(key);
       const label = doc.id.startsWith("t") ? w("viewTemporary") : w("viewKind") + " · " + doc.id.slice(0, 8);
       viewGrid.append(h("li", {}, h("button", {
-        type: "button", class: "doc-tile" + (index >= 0 ? " picked" : ""),
-        dataset: { view: doc.id }, title: doc.title + " · " + label, "aria-pressed": choosing ? String(index >= 0) : null,
+        type: "button", class: "doc-tile" + (chosen ? " picked" : ""),
+        dataset: { view: doc.id }, title: doc.title + " · " + label, "aria-pressed": choosing ? String(chosen) : null,
         onclick: () => choosing ? pick(key) : go(viewOf("#view=" + doc.id)),
       }, viewPicture(doc), h("span", { class: "app-name", dir: "auto", text: doc.title }),
-      doc.id.startsWith("t") ? h("span", { class: "muted small", text: w("viewUnsaved") }) : null, pickMark(index))));
+      doc.id.startsWith("t") ? h("span", { class: "muted small", text: w("viewUnsaved") }) : null, pickMark(key))));
     }
-    const selected = picked.indexOf(CREATOR);
+    const selected = picked.includes(CREATOR);
     if (canMake()) grid.append(h("li", {}, h("button", {
-      class: "app-tile creator-tile" + (selected >= 0 ? " picked" : ""), type: "button",
-      id: choosing ? "pick-creator" : "to-creator", "aria-pressed": choosing ? String(selected >= 0) : null,
+      class: "app-tile creator-tile" + (selected ? " picked" : ""), type: "button",
+      id: choosing ? "pick-creator" : "to-creator", "aria-pressed": choosing ? String(selected) : null,
       onclick: () => choosing ? pick(CREATOR) : go(viewOf("#create")),
-    }, h("span", { class: "app-art" }, creatorMark()), h("span", { class: "app-name", text: w("creator") }), pickMark(selected))));
+    }, h("span", { class: "app-art" }, creatorMark()), h("span", { class: "app-name", text: w("creator") }), pickMark(CREATOR))));
   }
   // Apps saved together, as long as each is installed: opened as they were arranged, or in Edit, removed.
   if (mode !== "split") {
     for (const s of saved) {
       const v = viewOf("#" + s.view);
-      if (v.kind !== "panes" || !v.panes.every((k) => byID.has(makeOf(k) || k) && (!makeOf(k) || canMake() || !canEdit()))) continue;
+      if (v.kind !== "panes" || !v.panes.every((k) => byID.has(appIn(k)) && (!makeOf(k) || canMake() || !canEdit()))) continue;
       const link = h(
         "a",
         { class: "app-tile view-tile", href: "#" + s.view, title: s.name },
@@ -767,8 +791,27 @@ function changePane(from: string, to = ""): void {
   const replace = to && !view.panes.includes(to);
   const panes = replace ? view.panes.map((key) => key === from ? to : key) : view.panes.filter((key) => key !== from);
   if (!panes.length) return go({ kind: "home" });
-  go({ ...view, panes, sizes: replace ? view.sizes : sizesFor(view.layout, panes.length, []) });
+  go({ ...view, panes, ...(!replace && refitted(view, view.panes.length, panes.length)) });
 }
+
+/** Shows one more beside what is open. */
+function addPane(key: string): void {
+  if (stopped || view.kind !== "panes" || view.panes.length >= MAX_PANES) return;
+  const panes = [...view.panes, paneFor(key, view.panes)];
+  go({ kind: "panes", panes, ...refitted(view, view.panes.length, panes.length) });
+}
+
+/** What the split's menu can add, and do with a pane. An app can be there more than once. */
+const paneChoices = (): Pane[] => [...byID.keys(), ...(canEdit() ? documents.keys() : []), ...(canMake() ? [CREATOR] : [])]
+  .filter((key) => byID.has(key) || view.kind === "panes" && !view.panes.includes(key))
+  .map((key) => paneOf(key, { app: appOf, viewTitle, letters: publicMode }));
+const splitTools = {
+  add: { name: w("paneAdd"), choices: paneChoices, pick: addPane },
+  acts: ({ id }: Pane): Act[] => view.kind !== "panes" ? [] : [
+    ...(view.panes.length < MAX_PANES ? onceMore(id, () => view.kind === "panes" ? view.panes : [], addPane) : []),
+    ...(view.panes.length > 1 ? [{ id: "close-" + id, name: w("paneClose"), d: "M6 6l12 12M18 6L6 18", act: () => changePane(id) }] : []),
+  ],
+};
 
 let chooser: ReturnType<typeof creatorStart> | undefined;
 
@@ -1173,11 +1216,11 @@ async function start(): Promise<void> {
     void saveName();
   });
 
-  stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), editor: editorFor, paired: !!seat,
+  stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), editor: editorFor, paired: !!seat, ...splitTools,
     ...(canEdit() && {
       creator: creatorFor, webView: openDocument, viewTitle,
       openCreator: (app) => go({ kind: "panes", layout: "cols", panes: [app, CREATOR], sizes: [50, 50] }),
-      editStarter: (app) => changePane(app, makeKey(app)),
+      editStarter: (key) => changePane(key, makeKey(appIn(key))),
       creatorOn: canMake,
     }) });
   const chatVisible = (): boolean => !stopped && assistant.open && document.visibilityState === "visible";
@@ -1629,7 +1672,7 @@ async function startPublic(): Promise<boolean> {
   $("apps-title").textContent = w("apps");
   $("views-title").textContent = w("views");
   $("apps-none").textContent = w("appsNone");
-  stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), editor: () => h("div", {}) });
+  stage = setupStage({ app: appOf, resized, home: () => go({ kind: "home" }), editor: () => h("div", {}), letters: true, ...(!phoneScreen && splitTools) });
   apps = listIn<App>(got, "apps");
   byID = indexApps(apps);
   appsLoaded = true;

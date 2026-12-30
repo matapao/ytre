@@ -67,11 +67,11 @@ func viewApps(view string) (apps []string, making bool) {
 			return nil, false
 		}
 	}
-	if id := q.Get("app"); len(q) == 1 && id != "shell" && appID.MatchString(id) {
+	if id := paneApp(q.Get("app")); len(q) == 1 && id != "" {
 		return []string{id}, false
 	}
 	layout := q.Get("split")
-	if !slices.Contains([]string{"cols", "rows", "grid", "main"}, layout) || !q.Has("p") || len(q) != 2 && (len(q) != 3 || !q.Has("s")) {
+	if !slices.Contains(layouts, layout) || !q.Has("p") || len(q) != 2 && (len(q) != 3 || !q.Has("s")) {
 		return nil, false
 	}
 	panes := strings.Split(q.Get("p"), ",")
@@ -80,17 +80,36 @@ func viewApps(view string) (apps []string, making bool) {
 	}
 	for i, k := range panes {
 		id, makeApp := strings.CutPrefix(k, makePane)
+		if !makeApp {
+			id = paneApp(k)
+		}
 		if id == "shell" || !appID.MatchString(id) || slices.Contains(panes[:i], k) {
 			return nil, false
 		}
 		making = making || makeApp
-		apps = append(apps, id)
+		if !slices.Contains(apps, id) {
+			apps = append(apps, id)
+		}
 	}
 	return apps, making
 }
 
-// Match layout.ts. Grid stores two divider positions. Main stores its
-// first pane's width, then the percentages within the second column.
+// layouts are the ways a view's panes lie (split.ts).
+var layouts = []string{"cols", "rows", "grid", "main", "main-right", "main-top", "main-bottom"}
+
+// again is the pane of an app that is there already: app.2 (layout.ts paneFor).
+var again = regexp.MustCompile(`\.[2-9]$`)
+
+// paneApp is the app that a pane named so shows, or "".
+func paneApp(k string) string {
+	if id := again.ReplaceAllString(k, ""); id != "shell" && appID.MatchString(id) {
+		return id
+	}
+	return ""
+}
+
+// Match split.ts. Grid stores two divider positions. Main and its like store
+// the large pane's share, then the percentages within the rest.
 func validSizes(layout string, n int, raw string) bool {
 	parts := strings.Split(raw, ",")
 	if layout == "grid" {
@@ -99,13 +118,13 @@ func validSizes(layout string, n int, raw string) bool {
 	if len(parts) != n {
 		return false
 	}
-	total := 0.0
+	total, main := 0.0, strings.HasPrefix(layout, "main")
 	for i, p := range parts {
 		size, err := strconv.ParseFloat(p, 64)
 		if err != nil || !viewSize.MatchString(p) || size < 10 {
 			return false
 		}
-		if layout == "grid" || layout == "main" && i == 0 {
+		if layout == "grid" || main && i == 0 {
 			if size > 90 {
 				return false
 			}

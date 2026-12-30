@@ -54,7 +54,7 @@ Each is a module or an address at the app's own origin. One that a {product} doe
 
 - `/.webapps/app.js`, in this text: saved data, requests to other sites, and messages between the app's pages on any devices, such as a phone and the screen it steers.
 - `/.webapps/screens.js`, in this text: one app on several screens, each with what its person chose, and devices that steer them.
-- {site}/llms-data.txt: the saved data and other sites without that module, by their HTTP addresses, and QR codes of any text.
+- {site}/llms-data.txt: a page's area split between several views (`/.webapps/split.js`), QR codes of any text, and the saved data and other sites without `app.js`, by their HTTP addresses.
 - {site}/llms-work.txt: what the app can do as MCP tools, tasks for an agent runtime on the person's computer, the services they use, and what the person approves.
 
 An app runs in four places:
@@ -62,7 +62,7 @@ An app runs in four places:
 - **On the computer.** It has all of the interfaces.
 - **On the person's other devices**, those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network and once it trusts the computer's certificate. Both are HTTPS. When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
 - **At a public address**, where a {product} serves some of its apps as a website, for anyone. Its pages meet by invitation. The document is each browser's own, and there are no folders or other sites.
-- **On any other web server, or opened as a file.** It has its files and none of the interfaces.
+- **On any other web server, or opened as a file.** It has its files and none of the interfaces. `split.js`, and `screens.js` beside it, also run as copies among an app's files. With a copy the app is one screen.
 
 ## `/.webapps/app.js`
 
@@ -129,7 +129,7 @@ This is TypeScript, with `async` before a function that returns a promise of the
 
 ## `/.webapps/screens.js`
 
-One app on several screens at once, such as those of a game's players. A button in the page's corner opens a sheet where each person chooses what their screen shows, adds a gamepad, and lets other devices join by a QR code. It is made with `app.js`, and its link lets in the same devices as that of `invite`.
+One app on several screens at once, such as those of a game's players. A button in the page's corner opens a sheet where each person chooses what their screen shows and where, adds a gamepad, and lets other devices join by a QR code: with a view of their own, or as a controller of one. It is made with `app.js`, and its link lets in the same devices as that of `invite`.
 
 ```ts
 import { openScreens } from "/.webapps/screens.js"
@@ -139,7 +139,9 @@ interface Options {
   scenes: Scene[]  // what the app can show, 1 to 32
   draw: (now: { places: Place[], steers: string | null }) => void  // at once, and at each change
   choices?: { id: string, name: string, picture?: string }[]  // what each single scene has one of, such as cars, at most 32
+  area?: HTMLElement  // where the scenes go, a positioned element. The whole page by default
   steer?: boolean  // true: the app draws controls on a device that steers another screen
+  turn?: boolean  // true: the app can draw a scene upside down
   button?: boolean  // false: no button until Screens.button is set
   watch?: boolean  // false: nobody is offered to look on when every single scene is taken
   share?: boolean  // false: no second person at the same keys or fingers
@@ -147,7 +149,7 @@ interface Options {
   words?: object  // the app's own for some of the sheet's words, by their keys in the module
 }
 interface Scene { id: string, mark: string, name: string, color?: string, single?: boolean }
-interface Place { scene: string, x: number, y: number, width: number, height: number, acts: boolean, by: string[], choice: string | null }
+interface Place { scene: string, x: number, y: number, width: number, height: number, turned: boolean, acts: boolean, by: string[], choice: string | null }
 interface Screens {
   n: number  // this page's number among the screens, 0 by itself
   others: { id: string, n: number, connected: boolean, state: JSON }[]
@@ -165,7 +167,7 @@ interface Screens {
 ```
 
 - In a scene with `single: true`, one screen at a time acts, as in a player's place. In any other, every screen that shows it does. An `id` has up to 24 lowercase letters, digits and dashes, `mark` one or two characters, and `color` is `#rrggbb`.
-- `places` has where each scene goes on this page, in pixels, at most 4 at a time. `acts` is whether this screen acts in it or only looks on, and `by` what acts there: `"here"`, `"here:2"` for the next person at this device, `"pad:0"` for the browser's gamepad 0, and `"device:3"` for the device with the number 3. `choice` is what was picked for it.
+- `places` has where each scene goes, in pixels of `area`, at most 4 at a time. The person moves the lines between them, and the device remembers how they lay. `turned` is whether it is to be upside down, `acts` whether this screen acts in it or only looks on, and `by` what acts there: `"here"`, `"here:2"` for the next person at this device, `"pad:0"` for the browser's gamepad 0, and `"device:3"` for the device with the number 3. `choice` is what was picked for it.
 - On a device that steers, `steers` is the scene, and there are no places. The phones connected to a public home can steer too.
 - `on` tells of `"message"` `{ from, data }`, `"steer"` `{ from, scene, data }`, `"members"` `{ members }`, `"connection"` `{ connected, left? }` and `"sheet"` `{ open }`.
 - At most 16 pages are together. The place of one that is away is kept for 2 minutes. The person's other devices find the screens without a code, and at a public address only the link leads there.

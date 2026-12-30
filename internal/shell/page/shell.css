@@ -138,7 +138,8 @@ body.public,
 .home,
 .bar-pop,
 .stage-nav,
-.split-tools {
+webapps-split,
+webapps-split-picture {
   --accent: #1b1d22;
   --accent-hover: #000;
   --accent-text: #fff;
@@ -150,12 +151,28 @@ body.public,
   .home,
   .bar-pop,
   .stage-nav,
-  .split-tools {
+  webapps-split,
+  webapps-split-picture {
     --accent: #c7d2ff;
     --accent-hover: #dde3ff;
     --accent-text: #111316;
     --accent-soft: rgb(199 210 255 / 14%);
   }
+}
+
+/* What the split draws (ui/split.ts): the lines and the handle between panes, their menu, and their picture. */
+webapps-split,
+webapps-split-picture {
+  --webapps-paper: var(--surface);
+  --webapps-ink: var(--text);
+  --webapps-dim: var(--muted);
+  --webapps-raised: var(--surface-2);
+  --webapps-hover: var(--surface-3);
+  --webapps-well: var(--border);
+  --webapps-accent: var(--accent);
+  --webapps-accent-ink: var(--accent-text);
+  --webapps-line: var(--border-strong);
+  --webapps-font: var(--font);
 }
 
 [hidden] {
@@ -418,6 +435,21 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   flex: 1 1 24ch;
 }
 
+/* The picture of what is chosen is there from the start, and what is chosen below stays where it is. */
+.mode-bar:has(> webapps-split-picture) {
+  width: min(720px, 100% - 24px);
+  padding: 12px;
+}
+
+.mode-bar > webapps-split-picture {
+  order: 1;
+  flex: 1 1 100%;
+}
+
+@media (max-width: 640px) {
+  .mode-bar > webapps-split-picture ~ .mode-actions { order: 2; }
+}
+
 .mode-actions {
   display: flex;
   flex-wrap: wrap;
@@ -429,26 +461,6 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   height: 36px;
   padding: 0 16px;
   font-size: 14px;
-}
-
-.segmented.icons {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.segmented.icons label {
-  min-width: 36px;
-  min-height: 36px;
-  justify-content: center;
-}
-
-.segmented.icons input:checked + label {
-  background: var(--accent);
-  color: var(--accent-text);
 }
 
 /* --------------------------------------------------------------- home --- */
@@ -790,7 +802,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 
 /* -------------------------------------------------------------- stage --- */
 
-/* One pane fills it; a split's panes sit side by side, with a 1px line between them that drags. */
+/* One pane fills it, or several lie as the split places them. */
 .stage {
   overflow: hidden;
   background: var(--border);
@@ -855,71 +867,6 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 
 .app-opening span { max-width: 38ch; }
 .app-opening button { min-height: 44px; }
-
-/* The line between two panes: 1px to see, 9px to take hold of. */
-.line {
-  position: absolute;
-  z-index: 2;
-  touch-action: none;
-}
-
-.line-v {
-  width: 9px;
-  margin-left: -4px;
-  cursor: col-resize;
-}
-
-.line-h {
-  height: 9px;
-  margin-top: -4px;
-  cursor: row-resize;
-}
-
-.line::after {
-  content: "";
-  position: absolute;
-  background: var(--border-strong);
-  transition: background 0.15s;
-}
-
-.line-v::after {
-  inset: 0 4px;
-}
-
-.line-h::after {
-  inset: 4px 0;
-}
-
-.line:hover::after,
-.line:focus-visible::after,
-body.resizing .line::after {
-  background: var(--accent);
-}
-
-.line:focus-visible::after {
-  box-shadow: 0 0 0 2px var(--creator), 0 0 0 4px var(--surface);
-}
-
-.line:focus-visible {
-  outline: none;
-}
-
-body.resizing {
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-body.resizing-v {
-  cursor: col-resize;
-}
-
-body.resizing-h {
-  cursor: row-resize;
-}
-
-body.resizing .app-frame {
-  pointer-events: none;
-}
 
 /* ----------------------------------------------------------- settings --- */
 
@@ -3412,8 +3359,6 @@ body.resizing .app-frame {
   color: var(--text);
 }
 
-body.resizing .editor-frame { pointer-events: none; }
-
 .editor-side {
   flex: none;
   width: clamp(315px, 38%, 490px);
@@ -4645,8 +4590,7 @@ body.resizing .editor-frame { pointer-events: none; }
 .mode-bar,
 .welcome,
 .tour,
-.stage-nav,
-.split-tools {
+.stage-nav {
   border: 1px solid var(--glass-line);
   border-radius: 18px;
   color: var(--wall-ink);
@@ -5200,11 +5144,6 @@ body.setup-page {
     padding: 0 10px;
   }
 
-  body:not(.public) .mode-actions .segmented label {
-    width: 44px;
-    height: 44px;
-  }
-
   body:not(.public) .dock-item {
     flex: 1 1 auto;
     min-width: 0;
@@ -5311,19 +5250,19 @@ body.setup-page {
   background: var(--accent);
 }
 
-.stage-nav, .split-tools {
+.stage-nav {
   margin: auto auto auto max(12px, env(safe-area-inset-left));
   padding: 5px;
 }
 
 .stage-nav .stage-controls { flex-wrap: wrap; }
 
-.stage-controls, .stage-controls button, .split-tools button {
+.stage-controls, .stage-controls button {
   display: flex;
   align-items: center;
 }
 
-.stage-controls button, .split-tools button {
+.stage-controls button {
   gap: 7px;
   min-height: 44px;
   min-width: 44px;
@@ -5337,8 +5276,7 @@ body.setup-page {
   cursor: pointer;
 }
 
-.stage-controls button:is(:hover, :focus-visible),
-.split-tools button:is(:hover, :focus-visible) {
+.stage-controls button:is(:hover, :focus-visible) {
   background: var(--surface-2);
 }
 
@@ -5349,74 +5287,6 @@ body.setup-page {
   transform: rotate(-45deg);
   border: solid currentColor;
   border-width: 2px 0 0 2px;
-}
-
-
-/* One small grip for two people sharing a screen. Turn only the chosen app. */
-.slot.turned { transform: rotate(180deg); }
-
-.split-handle {
-  position: absolute;
-  z-index: 3;
-  transform: translate(-50%, -50%);
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-  touch-action: none;
-}
-
-.split-handle .icon {
-  width: 32px;
-  height: 32px;
-  padding: 4px;
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-}
-
-.split-tools {
-  margin: auto;
-  width: min(20rem, 100% - 24px);
-  max-height: calc(var(--screen-h) - 24px);
-  overflow: auto;
-}
-
-.split-size {
-  display: grid;
-  gap: 0.35rem;
-  padding: 0.65rem;
-  overflow-wrap: anywhere;
-}
-
-.split-size input {
-  width: 100%;
-  min-height: 32px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-.split-tools button {
-  width: 100%;
-  justify-content: flex-start;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.split-tools button[aria-pressed="true"] {
-  background: var(--surface-2);
-  color: var(--accent);
-}
-
-.split-tools button.split-close {
-  justify-content: center;
-  color: var(--accent);
 }
 
 .pair-card {

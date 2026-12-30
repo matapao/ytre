@@ -148,7 +148,7 @@ func TestAppAPI(t *testing.T) {
 		}
 	}
 	// What the others are made of has no text of its own, nor what is there for the apps that were made with it.
-	unsaid := []string{web.MLKEMModule, web.NamesModule, web.LayoutModule, web.WiresModule}
+	unsaid := []string{web.MLKEMModule, web.NamesModule, web.WiresModule}
 	equal("the modules", matches(allTexts, `(/\.webapps/\w+\.js)\b`), slices.DeleteFunc(web.Modules(), func(path string) bool { return slices.Contains(unsaid, path) }))
 
 	app, module := said(t, "## `/.webapps/app.js`"), code(t, "app.ts")
@@ -167,17 +167,30 @@ func TestAppAPI(t *testing.T) {
 		matches(strings.Join(matches(module, `\bfail\(([^,]+),`), " "), `"(\w+)"`))
 
 	screens, client := said(t, "## `/.webapps/screens.js`"), code(t, "screens.ts")
+	const field = `(?m)^  (\w+)\??: `
 	for kind, text := range map[string]string{
 		"Options": between(t, screens, "interface Options {", "\n}"),
 		"Scene":   "\n " + strings.ReplaceAll(between(t, screens, "interface Scene {", "}"), ", ", "\n  "),
 		"Place":   "\n " + strings.ReplaceAll(between(t, screens, "interface Place {", "}"), ", ", "\n  "),
 	} {
-		const field = `(?m)^  (\w+)\??: `
 		equal(kind, matches(text, field), matches(between(t, client, "export interface "+kind+" {", "\n}"), field))
 	}
 	equal("Screens", matches(between(t, screens, "interface Screens {", "\n}"), `(?m)(?:^  |; )([a-z]\w*)[(:]`),
 		matches(between(t, client, "// ---- What the app uses ----", "/** The sheet lies over the app"), `(?m)^  (?:get |set )?([a-z]\w*)(?:<[^>]*>)?\(`))
 	equal("the screens' events", matches(between(t, screens, "`on` tells of ", "\n"), "`\"(\\w+)\"`"), matches(between(t, client, "export interface ScreensEvents {", "\n}"), `(?m)^  (\w+): \{`))
+
+	split, lines := said(t, "## Split views"), code(t, "split.ts")
+	const member = `(?m)(?:^  |; )([a-z]\w*)\??[(:]`
+	public := func(names []string, not ...string) []string { // but what only the modules beside it use
+		return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(not, name) })
+	}
+	equal("a split's options", matches(between(t, split, "interface Options {", "\n}"), field), public(matches(between(t, lines, "export interface SplitOptions {", "\n}"), field), "menu"))
+	equal("Pane", matches(between(t, split, "interface Pane {", "\n}"), member), public(matches(between(t, lines, "export interface Pane {", "\n}"), field), "d", "about"))
+	equal("Act", matches(between(t, split, "interface Act { ", " }"), `(\w+)\??: (?:\w|\()`), matches(between(t, lines, "export interface Act {", "\n}"), field))
+	equal("Split", matches(between(t, split, "interface Split {", "\n}"), member),
+		public(matches(between(t, lines, "export class Split {", "\n}\n"), `(?m)^  (?:get |set )?([a-z]\w*)\(`), "constructor", "controls"))
+	equal("its layouts", matches(between(t, split, "- `layout` is ", "\n"), "`([a-z-]+)`"), matches(between(t, lines, "LAYOUTS = [", "]"), `"([a-z-]+)"`))
+	equal("its colours", matches(split, "`--webapps-([a-z-]+)`"), matches(lines, `var\(--webapps-([a-z-]+),`))
 
 	operations := said(t, "## Operations")
 	equal("a call's codes", matches(between(t, operations, "has a `code`: ", "\n"), "`([a-z]+)`"), matches(between(t, code(t, "operations.ts"), " Codes: ", "*/"), `([a-z]+)`))
@@ -190,6 +203,7 @@ func TestAppAPI(t *testing.T) {
 		"actions.ts":    {"## Actions", []string{"registerActions"}},
 		"resources.ts":  {"## Resources", []string{"resources"}},
 		"screens.ts":    {"## `/.webapps/screens.js`", []string{"openScreens"}},
+		"split.ts":      {"## Split views", []string{"openSplit"}},
 	} {
 		address := "/.webapps/" + strings.TrimSuffix(file, ".ts") + ".js"
 		text := said(t, m.heading)
@@ -303,12 +317,15 @@ func TestAppAPINumbers(t *testing.T) {
 		{"## `/.webapps/screens.js`", "0 by itself", "screens.ts", []string{"find((p) => p.you)?.n ?? 0"}},
 		{"## `/.webapps/screens.js`", "for all the others, at most 6 KiB", "screens.ts", []string{"STATE = 6 << 10;"}},
 		{"## `/.webapps/screens.js`", "An `id` has up to 24 lowercase letters, digits and dashes", "screens.ts", []string{"ID = /^[a-z0-9-]{1,24}$/;"}},
-		{"## `/.webapps/screens.js`", "at most 4 at a time", "layout.ts", []string{"MAX_PANES = 4;"}},
+		{"## `/.webapps/screens.js`", "at most 4 at a time", "split.ts", []string{"MAX_PANES = 4;"}},
 		{"## `/.webapps/screens.js`", "`\"here:2\"` for the next person at this device, `\"pad:0\"` for the browser's gamepad 0, and `\"device:3\"` for the device with the number 3", "screens.ts",
 			[]string{`"here:2" for the next at the same device, "pad:0" for the browser's gamepad 0, "device:3" for member 3`}},
 		{"## `/.webapps/screens.js`", "At most 16 pages are together. The place of one that is away is kept for 2 minutes", "screens.ts", []string{"MOST = 16;", "GRACE = 120;"}},
 
 		{"llms-data.txt", "without a good one gets 401", "../gates/approvals.go", []string{`http.Error(w, "approver token required", http.StatusUnauthorized)`}},
+		{"## Split views", "split between up to 4 panes", "split.ts", []string{"MAX_PANES = 4;"}},
+		{"## Split views", "an SVG path in 24 by 24", "split.ts", []string{`"0 0 24 24"`}},
+		{"## Split views", "in percent, and a pane has at least 10", "split.ts", []string{"MIN_SHARE = 10;"}},
 		{"## QR codes", "row by row, 1 where it is dark", "qr.ts", []string{"The modules of a code row by row, 1 where it is dark."}},
 		{"## Document", "at most 64 MiB, over the revision in `If-Match`, which it has to have. 204: saved", "state.go", []string{"const maxState = 64 << 20", "if ifMatch != rev {", "return documentETag(b), 204, nil"}},
 		{"## Document", "412: that isn't the revision now, as when another page saved first. 400: not JSON, or too large. 500: not saved", "state.go", []string{`"", 412, errStale`, "writeJSON(w, 400,", `"", 500, err`}},

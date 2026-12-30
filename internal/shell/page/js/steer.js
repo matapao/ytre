@@ -4,8 +4,9 @@ import { isRecord } from "./api.js";
 import { byId as $, h, icon, putFrames } from "./dom.js";
 import { icons } from "./icons.js";
 import * as menu from "./menu.js";
-import { MAX_PANES } from "./layout.js";
+import { appIn, paneName } from "./layout.js";
 import { qrImage } from "./qr.js";
+import { MAX_PANES } from "./split.js";
 import { invitation, meet, pairing } from "./pair.js";
 import { w } from "./words.js";
 const dot = () => h("span", { class: "steer-dot", "aria-hidden": "true" });
@@ -55,7 +56,12 @@ export function screen(app, panes, open) {
     const controllers = new WeakMap();
     let paused = false;
     let nextAction = 0;
-    const frameFor = (a) => [...$("stage").querySelectorAll("iframe.app-frame")].find(f => f.src === a.url);
+    /** The app in a pane, and the frame it shows its own page in. */
+    function shown(key) {
+        const a = app(appIn(key));
+        const frame = a && [...$("stage").querySelectorAll("iframe.app-frame")].find(f => f.dataset.pane === key && f.src === a.url);
+        return frame && { a, frame };
+    }
     function picture(url) {
         const src = url && qrImage(url);
         for (const image of [large, small]) {
@@ -81,9 +87,8 @@ export function screen(app, panes, open) {
     }
     function update() {
         const pads = panes().flatMap(id => {
-            const a = app(id);
-            const frame = a && frameFor(a);
-            return frame ? [{ id, url: controllers.get(frame) ?? "" }] : [];
+            const pane = shown(id);
+            return pane ? [{ id, url: controllers.get(pane.frame) ?? "" }] : [];
         });
         return pads.length > 1 ? { pads } : pads[0] ?? { id: "", url: "" };
     }
@@ -113,14 +118,11 @@ export function screen(app, panes, open) {
         if (event.origin === location.origin || event.origin === "null")
             return;
         for (const id of panes()) {
-            const a = app(id);
-            const frame = a && frameFor(a);
-            if (!a || !frame)
-                continue;
-            const url = announcement(a, frame, event);
+            const pane = shown(id);
+            const url = pane && announcement(pane.a, pane.frame, event);
             if (url === undefined)
                 continue;
-            controllers.set(frame, url);
+            controllers.set(pane.frame, url);
             sessions.publish();
             return;
         }
@@ -168,7 +170,7 @@ export function controls(data, app) {
             return;
         if (list.length === 1 && value.id === "" && value.url === "")
             return [];
-        const a = app(value.id);
+        const a = app(appIn(value.id));
         const url = a && controllerURL(a, value.url);
         if (url === undefined || pads.some(p => p.id === value.id))
             return;
@@ -199,6 +201,7 @@ export function phone(app) {
     let active = "";
     let current = "";
     let available = [];
+    const nameOf = (key) => paneName(key, app(appIn(key))?.name ?? appIn(key));
     function show(pads, id) {
         const focused = document.activeElement;
         const pad = pads.find(p => p.id === id) ?? pads[0];
@@ -208,7 +211,7 @@ export function phone(app) {
             choose.replaceChildren();
             if (pads.length > 1)
                 for (const p of pads) {
-                    choose.append(h("button", { type: "button", class: "dock-item", text: app(p.id)?.name ?? p.id,
+                    choose.append(h("button", { type: "button", class: "dock-item", text: nameOf(p.id),
                         onclick: () => show(available, p.id) }));
                 }
         }
@@ -216,7 +219,7 @@ export function phone(app) {
         for (const [i, button] of choose.querySelectorAll("button").entries())
             button.setAttribute("aria-pressed", String(pads[i] === pad));
         if (live)
-            announce(status, pad && !pad.url ? app(pad.id)?.name ?? pad.id : w("steering"));
+            announce(status, pad && !pad.url ? nameOf(pad.id) : w("steering"));
         grid.hidden = !!pad || !live;
         if (pad && (grid.contains(focused) || (focused && !focused.isConnected)))
             home.focus();
@@ -230,7 +233,7 @@ export function phone(app) {
         if (!current)
             return;
         panel = h("iframe", {
-            id: "steer-controller", src: current, title: app(active)?.name, referrerpolicy: "no-referrer",
+            id: "steer-controller", src: current, title: nameOf(active), referrerpolicy: "no-referrer",
             sandbox: "allow-same-origin allow-scripts", allow: "accelerometer; gyroscope; autoplay; screen-wake-lock",
         });
         putFrames(panel, (frame) => $("home").append(frame));

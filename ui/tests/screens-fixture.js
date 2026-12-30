@@ -42,6 +42,11 @@ async function open(address, width = 900, height = 600) {
       await until("there is a code", () => !!one.key("code"));
       return new Promise((resolve) => one.screens.offer(one.screens.link(), (link) => link && resolve(link)));
     },
+    /** The link of the code the sheet has now, once that is the one for this: a scene, and what to be. */
+    offer: async (scene, as) => {
+      await until("there is a code", () => !!one.key("code"));
+      return new Promise((resolve) => one.screens.offer(one.screens.link(scene, as), (link) => link && resolve(link)));
+    },
     /** Its connection goes, and it doesn't know yet that it can have another. */
     cut: () => frame.contentWindow.sockets.at(-1).cut(),
     gone: () => {
@@ -89,7 +94,7 @@ const cases = {
     await one.is("1:here 3:here");
     await two.is("1:here");
     await two.link();
-    await until("the other's drawing follows", () => two.root().querySelectorAll(".screen:not(.me) .slot").length === 2);
+    await until("the other's drawing follows", () => two.root().querySelectorAll(".screen:not(.me) .tile").length === 2);
     await two.hit("show-all");
     await two.is("1:here 2:here 3:here 4:here");
     await one.is("1:here 3:here");
@@ -257,6 +262,102 @@ const cases = {
     const late = await open(link, 390, 700);
     await late.hit("steer");
     await one.is("1:here 2:device:3 3:device:2");
+  },
+  async "the code for one's own view makes a phone its controller, and the one for all lets a device choose"() {
+    const one = await open("/apps/pages/places.html");
+    one.frame.contentWindow.dispatchEvent(new KeyboardEvent("keydown", { key: "a" })); // somebody plays there
+    const way = () => one.root().querySelector("dialog").textContent;
+    one.root().querySelector(".open").click();
+    await one.hit("device-page-1");
+    await until("it says what the phone will be", () => way().includes("It steers Page 1, shown on this screen") || way());
+    const phone = await open(await one.offer("page-1", "steer"), 390, 700);
+    await one.is("1:here device:2");
+    assert(phone.screens.now().steers === "page-1" && !phone.root().querySelector("dialog").open, "it was asked all the same");
+    assert(phone.root().querySelector(".open").textContent === "1", "its button says whose view it steers");
+    await until("the code goes once it has come", () => !!one.key("add") || way());
+    // One more at that screen, by a phone of theirs.
+    await one.hit("add");
+    await one.hit("device");
+    await until("and for the next place", () => way().includes("It steers Page 2, shown on this screen") || way());
+    const next = await open(await one.offer("", "steer"), 390, 700);
+    await one.is("1:here device:2 2:device:3");
+    next.gone();
+    // The code for everyone: each way says whose view it is, and where.
+    const late = await open(await one.link(), 390, 700);
+    await until("the ways in", () => !!late.key("steer") && !!late.key("here"));
+    assert(late.key("steer").textContent === "ControllerSteer Page 2 from here, and watch the other screen", late.key("steer").textContent);
+    assert(late.key("here").textContent === "Join herePage 2 gets a view of its own, on this device", late.key("here").textContent);
+    await late.hit("here");
+    await late.is("2:here");
+    // A view of its own can have a controller too, and the device that has it can become one.
+    late.root().querySelector(".open").click();
+    await late.hit("device-page-2");
+    const pad = await open(await late.offer("page-2", "steer"), 390, 700);
+    await late.is("2:here device:4");
+    assert(one.shows() === "1:here device:2", "it steers the other screen: " + one.shows());
+    pad.gone();
+    await late.hit("be-steer");
+    await one.is("1:here device:2 2:device:3");
+    await until("it says whom it steers", () => late.root().querySelector("dialog").textContent.includes("You steer Page 2 on the other screen"));
+    await late.hit("be-here");
+    await late.is("2:here");
+  },
+  async "how its scenes lie is each screen's own to choose, and stays so on that device"() {
+    globalThis.optionsNext = { turn: true };
+    const one = await open("/apps/pages/places.html", 1200, 700), two = await open(await one.link(), 1200, 700);
+    await two.hit("here");
+    await one.hit("show-all");
+    await one.is("1:here 2:");
+    const lies = (screen) => screen.screens.now().places.map((p) => [p.scene.slice(-1), p.x, p.y, p.width, p.height, ...(p.turned ? ["turned"] : [])].join(" ")).join(", ");
+    assert(lies(one) === "1 0 0 600 700, 2 600 0 600 700", lies(one));
+    await one.hit("place-rows");
+    await one.hit("swap");
+    await one.hit("turn");
+    await until("it lies as was chosen", () => lies(one) === "2 0 0 1200 350, 1 0 350 1200 350 turned" || lies(one));
+    // The others see it so, and lie as they did.
+    await two.link();
+    const drawn = () => [...two.root().querySelectorAll(".screen:not(.me) .tile")].map((t) => t.textContent + t.style.top).join();
+    await until("the other's drawing follows", () => drawn() === "20%,150%" || drawn());
+    assert(lies(two) === "2 0 0 1200 700", lies(two));
+    // By the button there is what a screen shows; by the line between its scenes, also where that is.
+    assert(!one.key("size-0"), "the sizes are in the way");
+    one.screens.close();
+    const line = one.page.querySelector("webapps-split").shadowRoot.querySelector(".line");
+    line.click();
+    await until("the line's place", () => !!one.key("size-0"));
+    one.screens.close();
+    assert(one.page.querySelector("webapps-split").shadowRoot.activeElement === line, "the keyboard is back on the line");
+    line.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+    await until("the keys move it", () => lies(one) === "2 0 0 1200 630, 1 0 630 1200 70 turned" || lies(one));
+    // The next time two are shown on this device, they lie as they did.
+    one.gone();
+    two.gone();
+    const again = await another("/apps/pages/places.html", 1200, 700);
+    await again.link();
+    await again.hit("add");
+    await again.hit("here");
+    await until("as it was left", () => lies(again) === "2 0 0 1200 630, 1 0 630 1200 70" || lies(again));
+    // An app that needs its corner has neither the button nor the handle.
+    again.screens.button = false;
+    assert(getComputedStyle(again.page.querySelector("webapps-split").shadowRoot.querySelector(".handle")).display === "none", "the handle is in the way");
+    globalThis.optionsNext = undefined;
+  },
+  async "with a copy of its own an app is one screen, split the same way"() {
+    globalThis.optionsNext = { scenes: [1, 2, 3].map((n) => ({ id: "page-" + n, mark: String(n), name: "Page " + n, single: true })) };
+    const one = await open("/apps/copy/");
+    await one.is("1:here");
+    assert(one.screens.n === 0 && one.screens.leading && one.screens.link() === null, "it is with others");
+    one.root().querySelector(".open").click();
+    await one.hit("add");
+    assert(!one.key("device"), "a phone could not reach it");
+    await one.hit("here");
+    await one.is("1:here 2:here:2");
+    await one.hit("place-rows");
+    assert(one.screens.now().places[1].y === 300, "they are one above the other");
+    assert(!one.key("code") && !one.key("share") && !one.key("device-page-1"), "there is a code that leads nowhere");
+    assert(!one.root().querySelector(".join"), "it has a place for one");
+    assert(!hub.sockets.length, "it asked for the names of a shell");
+    globalThis.optionsNext = undefined;
   },
   async "everyone has something of their own to play as, and picks another in the sheet"() {
     globalThis.optionsNext = { choices: [["red", "Red car"], ["blue", "Blue car"], ["green", "Green car"]].map(([id, name]) => ({ id, name, picture: "data:," + id })) };

@@ -1,8 +1,10 @@
 // What the page shows, as its address says it: the icons (with the chat open
 // over them, or not), one app, an app's editor, the settings, or apps side by
-// side. Every view is an address (its fragment), so the browser's Back,
-// Forward, bookmarks, new tabs and windows work on it; nothing here touches
-// the DOM.
+// side (split.ts). Every view is an address (its fragment), so the browser's
+// Back, Forward, bookmarks, new tabs and windows work on it; nothing here
+// touches the DOM.
+
+import { checkedSizes, isLayout, MAX_PANES, type How } from "./split.js";
 
 /** The shell's start pane for a new app. It has no app ID or saved view. */
 export const CREATOR = ":create";
@@ -17,15 +19,22 @@ export const makeKey = (app: string): string => MAKE + app;
 /** The app a pane makes, or "" when it is no editor. */
 export const makeOf = (key: string): string => (key.startsWith(MAKE) ? key.slice(MAKE.length) : "");
 
-/** How a split is laid out: side by side, stacked, a grid, or one large beside a column. */
-export const LAYOUTS = ["cols", "rows", "grid", "main"] as const;
-export type Layout = (typeof LAYOUTS)[number];
-const isLayout = (v: unknown): v is Layout => LAYOUTS.some((l) => l === v);
+/** An app can be open several times: the second is app.2. */
+const AGAIN = /\.([2-9])$/;
+/** The app a pane shows or makes. */
+export const appIn = (key: string): string => makeOf(key) || key.replace(AGAIN, "");
+/** What a pane is called, from its app's name. */
+export const paneName = (key: string, name: string): string => {
+  const [, time] = AGAIN.exec(key) ?? [];
+  return time ? name + " " + time : name;
+};
+/** The key of one more pane with app, beside those there are. */
+export function paneFor(app: string, panes: readonly string[]): string {
+  let key = app;
+  for (let i = 2; panes.includes(key); i++) key = app + "." + i;
+  return key;
+}
 
-/** The most panes a split holds. */
-export const MAX_PANES = 4;
-/** The least share of the stage a pane keeps, in percent. */
-export const MIN_SHARE = 10;
 const validID = (id: string): boolean => id !== "shell" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(id);
 
 /** How many fields an address has. Older browsers have no size for them. */
@@ -61,8 +70,8 @@ export type View =
   /** The icons; chat: with the chat open over them. */
   | { kind: "home"; chat?: boolean }
   | { kind: "settings"; page: (typeof SETTINGS)[number] }
-  /** One pane or more, each an app ID, an editor (makeKey), or CREATOR. */
-  | { kind: "panes"; layout: Layout; panes: string[]; sizes: number[] };
+  /** One pane or more, each an app (paneFor), an editor (makeKey), or CREATOR. */
+  | How & { kind: "panes"; panes: string[] };
 
 /** The view an address's fragment names. */
 export function viewOf(hash: string): View {
@@ -77,8 +86,8 @@ export function viewOf(hash: string): View {
     if (isWebView(doc)) return { kind: "panes", layout: "cols", panes: [doc], sizes: [100] };
     if (params.has("settings")) return { kind: "settings", page: SETTINGS.find((p) => p === params.get("settings")) ?? "overview" };
     if (params.has("chat")) return { kind: "home", chat: true };
-    const id = params.get("app") ?? params.get("make") ?? "";
-    if (validID(id)) return { kind: "panes", layout: "cols", panes: [params.has("make") ? makeKey(id) : id], sizes: [100] };
+    const app = params.get("app") ?? "", made = params.get("make") ?? "";
+    if (!makeOf(app) && validID(appIn(app)) || validID(made)) return { kind: "panes", layout: "cols", panes: [app || makeKey(made)], sizes: [100] };
   }
   // Creator is local to this tab. Other panes match saved views (views.go).
   const layout = params.get("split");
@@ -86,7 +95,7 @@ export function viewOf(hash: string): View {
   if (!isLayout(layout) || !params.has("p") || count(params) !== (raw === null ? 2 : 3)) return home;
   const panes = (params.get("p") ?? "").split(",");
   if (panes.length < 2 || panes.length > MAX_PANES || new Set(panes).size !== panes.length ||
-      !panes.every((k) => k === CREATOR || isWebView(k) || validID(makeOf(k) || k))) return home;
+      !panes.every((k) => k === CREATOR || isWebView(k) || validID(appIn(k)))) return home;
   const parts = raw?.split(",") ?? [];
   if (!parts.every((s) => /^\d+(?:\.\d+)?$/.test(s))) return home;
   const sizes = checkedSizes(layout, panes.length, parts.map(Number));
@@ -107,144 +116,4 @@ export function hashOf(v: View): string {
   const p = new URLSearchParams({ split: v.layout, p: v.panes.join(",") });
   if (v.sizes.length) p.set("s", v.sizes.map((n) => Math.round(n * 10) / 10).join(","));
   return p.toString().replace(/%2C/g, ",").replace(/%3A/g, ":").replace(/%3D/g, "=");
-}
-
-const inRange = (x: number): boolean => Number.isFinite(x) && x >= MIN_SHARE && x <= 100 - MIN_SHARE;
-
-function defaultSizes(layout: Layout, n: number): number[] {
-  if (n <= 1) return [100];
-  if (layout === "grid") return [50, 50];
-  if (layout === "main") return [62, ...Array<number>(n - 1).fill(100 / (n - 1))];
-  return Array<number>(n).fill(100 / n);
-}
-
-/** Fill any rounding gap in a bookmarked layout without reducing a minimum-size pane. */
-function checkedSizes(layout: Layout, n: number, given: readonly number[]): number[] | null {
-  if (!given.length || n <= 1) return defaultSizes(layout, n);
-  if (layout === "grid") return given.length === 2 && given.every(inRange) ? [...given] : null;
-  if (given.length !== n || !given.every((x) => Number.isFinite(x) && x >= MIN_SHARE)) return null;
-  const main = layout === "main";
-  const width = given[0] ?? 0;
-  if (main && !inRange(width)) return null;
-  const shares = given.slice(main ? 1 : 0);
-  const gap = 100 - shares.reduce((x, y) => x + y, 0);
-  if (Math.abs(gap) >= 1) return null;
-  const largest = Math.max(...shares);
-  shares[shares.indexOf(largest)] = largest + gap;
-  return main ? [width, ...shares] : shares;
-}
-
-/**
- * The sizes given, when they fit the layout of n panes; even ones when not.
- * cols and rows: each pane's share. grid: where the column line and the row
- * line are. main: the large pane's width, then the shares of the column.
- */
-export function sizesFor(layout: Layout, n: number, given: readonly number[]): number[] {
-  return checkedSizes(layout, n, given) ?? defaultSizes(layout, n);
-}
-
-/** Where a pane sits on the stage, in percent of it. */
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/**
- * A line between panes: vertical ("v", at x, from y for len) or horizontal
- * ("h", at y, from x for len), in percent; `move` gives the sizes with the line
- * moved to `at` (percent along its axis). The pane before it has a share
- * of `size` and can grow to `max` without moving a second line.
- */
-export interface Line {
-  dir: "v" | "h";
-  x: number;
-  y: number;
-  len: number;
-  pane: number;
-  size: number;
-  max: number;
-  resize: (size: number) => number[];
-  move: (at: number) => number[];
-}
-
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
-
-/** Pointer positions are absolute. Keyboard and range controls resize the named pane. */
-function line(dir: Line["dir"], pane: number, size: number, [cross, len]: [number, number],
-  apply: (size: number) => number[], start = 0, total = 100): Line {
-  const at = start + size;
-  const max = total - MIN_SHARE;
-  const resize = (n: number): number[] => apply(clamp(n, MIN_SHARE, max));
-  return {
-    dir, pane, size, max, len, resize,
-    x: dir === "v" ? at : cross, y: dir === "h" ? at : cross,
-    move: (pos) => resize(pos - start),
-  };
-}
-
-/** Only the two panes beside a line change size. */
-function runLines(dir: Line["dir"], shares: readonly number[], first: number, across: [number, number], rebuild: (s: number[]) => number[]): Line[] {
-  const lines: Line[] = [];
-  let edge = 0;
-  for (let i = 0; i < shares.length - 1; i++) {
-    const size = shares[i] ?? 0;
-    const total = size + (shares[i + 1] ?? 0);
-    lines.push(line(dir, first + i, size, across, (n) => {
-      const next = [...shares];
-      next[i] = n;
-      next[i + 1] = total - n;
-      return rebuild(next);
-    }, edge, total));
-    edge += size;
-  }
-  return lines;
-}
-
-/** Each pane's place and the lines between them, for a layout of n panes with its sizes. */
-export function arrange(layout: Layout, n: number, sizes: readonly number[]): { rects: Rect[]; lines: Line[] } {
-  if (n <= 1) return { rects: [{ x: 0, y: 0, w: 100, h: 100 }], lines: [] };
-  const s = sizesFor(layout, n, sizes);
-  if (layout === "cols" || layout === "rows" || (layout === "grid" && n === 2)) {
-    const shares = layout === "grid" ? [s[0] ?? 50, 100 - (s[0] ?? 50)] : s;
-    const v = layout !== "rows";
-    let at = 0;
-    const rects = shares.map((w) => {
-      const r = v ? { x: at, y: 0, w, h: 100 } : { x: 0, y: at, w: 100, h: w };
-      at += w;
-      return r;
-    });
-    const rebuild = layout === "grid" ? (next: number[]) => [next[0] ?? 50, s[1] ?? 50] : (next: number[]) => next;
-    return { rects, lines: runLines(v ? "v" : "h", shares, 0, [0, 100], rebuild) };
-  }
-  if (layout === "grid") {
-    const x = s[0] ?? 50;
-    const y = s[1] ?? 50;
-    const rects: Rect[] = [
-      { x: 0, y: 0, w: x, h: y },
-      { x, y: 0, w: 100 - x, h: y },
-    ];
-    if (n === 3) rects.push({ x: 0, y, w: 100, h: 100 - y });
-    else rects.push({ x: 0, y, w: x, h: 100 - y }, { x, y, w: 100 - x, h: 100 - y });
-    const lines: Line[] = [
-      line("v", 0, x, [0, n === 3 ? y : 100], (n) => [n, y]),
-      line("h", 0, y, [0, 100], (n) => [x, n]),
-    ];
-    return { rects, lines };
-  }
-  // main: the first pane large on the left, the rest in a column on the right.
-  const x = s[0] ?? 62;
-  const column = s.slice(1);
-  let at = 0;
-  const rects: Rect[] = [{ x: 0, y: 0, w: x, h: 100 }];
-  for (const h of column) {
-    rects.push({ x, y: at, w: 100 - x, h });
-    at += h;
-  }
-  const lines: Line[] = [
-    line("v", 0, x, [0, 100], (n) => [n, ...column]),
-    ...runLines("h", column, 1, [x, 100 - x], (next) => [x, ...next]),
-  ];
-  return { rects, lines };
 }

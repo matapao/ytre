@@ -6,6 +6,7 @@ import { Conversation, conversationDom, emptyConversation, type PageFunction } f
 import { byId as $, cardApp, h, icon, nameSaysId, refreshTimes, timeEl } from "./dom.js";
 import type { App } from "./home.js";
 import { icons } from "./icons.js";
+import { paneName } from "./layout.js";
 import { product, w } from "./words.js";
 
 interface Target {
@@ -58,7 +59,9 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
   const drawer = $("chat-drawer", HTMLDialogElement);
   const home = $("pane-chat");
   const stage = $("stage");
-  const targets = new Map<string, Target>();
+  /** By their frames: an app can be open more than once. */
+  const targets = new Map<HTMLIFrameElement, Target>();
+  const nameOf = (t: Target): string => paneName(t.frame.dataset.pane ?? "", appName(t.app));
   const activity = h("button", { type: "button", class: "work-activity", "aria-controls": "work-feed" });
   const actions = h("button", { type: "button", text: w("actions"), hidden: true, "aria-controls": "work-form" });
   const feed = h("div", { id: "work-feed", hidden: true });
@@ -87,7 +90,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
 
   function current(t: Target): boolean {
     const app = appFor(t.app.id);
-    return !stopped() && targets.get(t.app.id) === t && stage.contains(t.frame) && t.frame.isConnected &&
+    return !stopped() && targets.get(t.frame) === t && stage.contains(t.frame) && t.frame.isConnected &&
       t.frame.matches("iframe.app-frame") && !t.frame.closest("[hidden]") &&
       t.frame.dataset.app === t.app.id && t.frame.src === t.src &&
       !!app && t.app.url === app.url && t.app.installation === app.installation && t.app.build === app.build;
@@ -97,7 +100,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
     activity.textContent = w("activity") + (requests + running ? " " + (requests + running) : "");
     activity.classList.toggle("waiting", requests > 0);
     quick.classList.toggle("waiting", requests > 0);
-    quick.title = w("chat") + (launcher ? " · " + appName(launcher.app) : "");
+    quick.title = w("chat") + (launcher ? " · " + nameOf(launcher) : "");
     quick.setAttribute("aria-label", quick.title + (requests ? ", " + w("waiting", String(requests)) : ""));
   }
 
@@ -109,8 +112,8 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
     const frame = panes.length === 1 ? panes[0]?.querySelector("iframe.app-frame")
       : document.activeElement === quick ? launcher?.frame : document.activeElement;
     if (!(frame instanceof HTMLIFrameElement)) return;
-    const t = targets.get(frame.dataset.app ?? "");
-    return t?.frame === frame && t.actions.length && current(t) ? t : undefined;
+    const t = targets.get(frame);
+    return t?.actions.length && current(t) ? t : undefined;
   }
 
   function syncLauncher() {
@@ -251,7 +254,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
       run: (args, signal) => signal && validInput(action, args) && reviewable(args) ? form(t, { action, args, signal }) : Promise.reject(new Error(w("actionUnavailable"))),
     }));
     const { id, installation = "", build = "" } = t.app;
-    const key = profileKey("work-" + id + ":" + installation + ":" + build);
+    const key = profileKey("work-" + (t.frame.dataset.pane ?? id) + ":" + installation + ":" + build);
     const { root, els } = conversationDom(key);
     t.root = root;
     drawer.append(root);
@@ -277,7 +280,7 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
     if (!showFeed) stopRows();
     if (selected?.root) selected.root.hidden = true;
     selected = t;
-    title.textContent = t ? appName(t.app) : w(ask() ? "chat" : "activity");
+    title.textContent = t ? nameOf(t) : w(ask() ? "chat" : "activity");
     activity.hidden = !ask();
     home.hidden = !!t || showFeed;
     feed.hidden = !showFeed;
@@ -293,8 +296,8 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
   }
 
   function release(t: Target) {
-    if (targets.get(t.app.id) !== t) return;
-    targets.delete(t.app.id);
+    if (targets.get(t.frame) !== t) return;
+    targets.delete(t.frame);
     if (picker.open && t.choice === document.activeElement) dismiss.focus();
     t.choice?.remove();
     if (t === selected) close();
@@ -306,18 +309,18 @@ export function setupWork(appFor: (id: string) => App | undefined, stopped: () =
   }
 
   function bind(frame: HTMLIFrameElement, app: App, origin: string) {
-    const old = targets.get(app.id);
+    const old = targets.get(frame);
     if (old) release(old);
     const { port1, port2 } = new MessageChannel();
     const t: Target = { frame, src: frame.src, app: { ...app }, channel: port1, actions: [], pending: new Map() };
-    targets.set(app.id, t);
+    targets.set(frame, t);
     port1.onmessage = ({ data }) => {
       if (!current(t) || !isRecord(data)) return release(t);
       if (data.closed === true) return release(t);
       if (!t.actions.length) {
         if (Object.keys(data).length !== 1) return release(t);
         try { t.actions = definitions(data.actions); } catch { return release(t); }
-        t.choice = h("button", { class: "button", type: "button", dir: "auto", text: appName(t.app),
+        t.choice = h("button", { class: "button", type: "button", dir: "auto", text: nameOf(t),
           dataset: { app: t.app.id }, onclick: () => {
             if (!picker.open || drawer.open || !current(t)) return;
             picker.close();

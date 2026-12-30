@@ -4,9 +4,10 @@ import { isRecord } from "./api.js";
 import { byId as $, h, icon, putFrames } from "./dom.js";
 import { icons } from "./icons.js";
 import * as menu from "./menu.js";
-import { MAX_PANES } from "./layout.js";
+import { appIn, paneName } from "./layout.js";
 import type { App } from "./home.js";
 import { qrImage } from "./qr.js";
+import { MAX_PANES } from "./split.js";
 import { invitation, meet, pairing } from "./pair.js";
 import { w } from "./words.js";
 
@@ -56,7 +57,12 @@ export function screen(app: Apps, panes: () => string[], open: (id: string) => v
   const controllers = new WeakMap<HTMLIFrameElement, string>();
   let paused = false;
   let nextAction = 0;
-  const frameFor = (a: App) => [...$("stage").querySelectorAll<HTMLIFrameElement>("iframe.app-frame")].find(f => f.src === a.url);
+  /** The app in a pane, and the frame it shows its own page in. */
+  function shown(key: string): { a: App; frame: HTMLIFrameElement } | undefined {
+    const a = app(appIn(key));
+    const frame = a && [...$("stage").querySelectorAll<HTMLIFrameElement>("iframe.app-frame")].find(f => f.dataset.pane === key && f.src === a.url);
+    return frame && { a, frame };
+  }
   function picture(url?: string): void {
     const src = url && qrImage(url);
     for (const image of [large, small]) {
@@ -85,9 +91,8 @@ export function screen(app: Apps, panes: () => string[], open: (id: string) => v
   }
   function update(): unknown {
     const pads = panes().flatMap(id => {
-      const a = app(id);
-      const frame = a && frameFor(a);
-      return frame ? [{ id, url: controllers.get(frame) ?? "" }] : [];
+      const pane = shown(id);
+      return pane ? [{ id, url: controllers.get(pane.frame) ?? "" }] : [];
     });
     return pads.length > 1 ? { pads } : pads[0] ?? { id: "", url: "" };
   }
@@ -113,12 +118,10 @@ export function screen(app: Apps, panes: () => string[], open: (id: string) => v
     // The home and opaque sandboxed game frames cannot be an app's public origin.
     if (event.origin === location.origin || event.origin === "null") return;
     for (const id of panes()) {
-      const a = app(id);
-      const frame = a && frameFor(a);
-      if (!a || !frame) continue;
-      const url = announcement(a, frame, event);
+      const pane = shown(id);
+      const url = pane && announcement(pane.a, pane.frame, event);
       if (url === undefined) continue;
-      controllers.set(frame, url);
+      controllers.set(pane!.frame, url);
       sessions.publish();
       return;
     }
@@ -160,7 +163,7 @@ export function controls(data: unknown, app: Apps): Pad[] | undefined {
   for (const value of list) {
     if (!isRecord(value) || typeof value.id !== "string") return;
     if (list.length === 1 && value.id === "" && value.url === "") return [];
-    const a = app(value.id);
+    const a = app(appIn(value.id));
     const url = a && controllerURL(a, value.url);
     if (url === undefined || pads.some(p => p.id === value.id)) return;
     pads.push({ id: value.id, url });
@@ -193,6 +196,7 @@ export function phone(app: Apps): void {
   let active = "";
   let current = "";
   let available: Pad[] = [];
+  const nameOf = (key: string): string => paneName(key, app(appIn(key))?.name ?? appIn(key));
   function show(pads: Pad[], id: string): void {
     const focused = document.activeElement;
     const pad = pads.find(p => p.id === id) ?? pads[0];
@@ -201,13 +205,13 @@ export function phone(app: Apps): void {
     if (available.length !== pads.length || pads.some((p, i) => p.id !== available[i]?.id)) {
       choose.replaceChildren();
       if (pads.length > 1) for (const p of pads) {
-        choose.append(h("button", { type: "button", class: "dock-item", text: app(p.id)?.name ?? p.id,
+        choose.append(h("button", { type: "button", class: "dock-item", text: nameOf(p.id),
           onclick: () => show(available, p.id) }));
       }
     }
     available = pads;
     for (const [i, button] of choose.querySelectorAll("button").entries()) button.setAttribute("aria-pressed", String(pads[i] === pad));
-    if (live) announce(status, pad && !pad.url ? app(pad.id)?.name ?? pad.id : w("steering"));
+    if (live) announce(status, pad && !pad.url ? nameOf(pad.id) : w("steering"));
     grid.hidden = !!pad || !live;
     if (pad && (grid.contains(focused) || (focused && !focused.isConnected))) home.focus();
     if (live && !pad && (focused === home || focused === panel || !focused?.isConnected)) grid.querySelector("a")?.focus();
@@ -217,7 +221,7 @@ export function phone(app: Apps): void {
     panel = undefined;
     if (!current) return;
     panel = h("iframe", {
-      id: "steer-controller", src: current, title: app(active)?.name, referrerpolicy: "no-referrer",
+      id: "steer-controller", src: current, title: nameOf(active), referrerpolicy: "no-referrer",
       sandbox: "allow-same-origin allow-scripts", allow: "accelerometer; gyroscope; autoplay; screen-wake-lock",
     });
     putFrames(panel, (frame) => $("home").append(frame));

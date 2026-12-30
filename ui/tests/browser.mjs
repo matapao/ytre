@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { api, apiText, errorStatus, onUnauthorised, soon, stream, takeToken, useToken } from "../../internal/shell/page/js/api.js";
-import { LAYOUTS, arrange, hashOf, sizesFor, viewOf } from "../../internal/shell/page/js/layout.js";
+import { hashOf, viewOf } from "../../internal/shell/page/js/layout.js";
+import { LAYOUTS, arrange, sizesFor } from "../../internal/shell/page/js/split.js";
 import { Conversation } from "../../internal/shell/page/js/chat.js";
 import { scaleOf } from "../../internal/shell/page/js/view.js";
 import { showWebView, webView } from "../../internal/shell/page/js/webviews.js";
@@ -150,9 +151,11 @@ test("views reject ambiguous routes and invalid combinations instead of opening 
     "split=bad&p=a,b", "split=cols&p=a,a", "split=cols&p=a", "split=cols&p=a,b,c,d,e", "app=:make=a",
     "app=:create", "make=:create", "create&app=a", "split=cols&p=:create,:create", "split=cols&p=a,:create=b",
     "split=cols&p=a,b&s=25,25", "split=main&p=a,b,c&s=60,90,90", "split=cols&p=a,,b", "app=Demo",
+    "app=a.1", "app=a.10", "app=a.2.2", "app=.2", "make=a.2", "split=cols&p=a,:make=a.2", "split=cols&p=a.2,a.2",
   ]) assert.deepEqual(viewOf(hash), { kind: "home" }, hash);
   assert.deepEqual(viewOf("#split=cols&p=a,:make=b").panes, ["a", ":make=b"]);
   assert.deepEqual(viewOf("#make=a").panes, [":make=a"]);
+  assert.deepEqual(viewOf("#app=a.2").panes, ["a.2"]);
 });
 
 test("Creator has its own route, distinct from an installed app named create", () => {
@@ -286,7 +289,7 @@ test("the home opens the requested apps in a two-row split", async (t) => {
 
 test("show_apps refuses unsupported instructions without changing the window", async (t) => {
   const go = t.mock.fn();
-  const tools = assistantFunctions({ go, current: () => viewOf("#chat"), apps: () => [notes, { id: "board" }] });
+  const tools = assistantFunctions({ go, current: () => viewOf("#chat"), apps: () => [notes, { id: "board" }], loadApps: async () => {} });
   const show = tools.find((fn) => fn.name === "show_apps");
   const apps = ["notes", "board"];
   for (const extra of [{ window: "new" }, { sizes: [72, 28] }]) {
@@ -295,10 +298,12 @@ test("show_apps refuses unsupported instructions without changing the window", a
     await assert.rejects(tools.find(fn => fn.name === "open_saved").run({ name: "Desk", ...extra }), /only a saved name/);
   }
   await assert.rejects(show.run({ apps, layout: "floating" }), /Choose a layout/);
-  for (const ids of [["notes", "notes"], ["notes", null]]) {
-    await assert.rejects(show.run({ apps: ids }), /distinct app ids/);
-  }
+  for (const ids of [["notes", null], [null], "notes"]) await assert.rejects(show.run({ apps: ids }), /Give app ids/);
+  await assert.rejects(show.run({ apps: [] }), /Give one app/);
+  await assert.rejects(show.run({ apps: ["notes.2"] }), /No app has the id notes\.2/);
   assert.equal(go.mock.callCount(), 0);
+  assert.equal(await show.run({ apps: ["notes", "board", "notes"], layout: "main-right" }), "Showing Notes, board, Notes 2, one large on the right, the rest beside it.");
+  assert.deepEqual(go.mock.calls[0].arguments[0], viewOf("#split=main-right&p=notes,board,notes.2"));
 });
 
 test("open_saved verifies every app after refresh and restores the saved divider", async (t) => {

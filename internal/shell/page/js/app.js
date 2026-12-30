@@ -3,8 +3,8 @@
 // document and folders, the outside addresses its app.json names, and the names
 // its pages meet by, on any device. It is made of what the shell and the other
 // modules have, and it knows no app.
-var _a;
-var _b, _c;
+var _a, _b, _c;
+var _d, _e, _f, _g;
 import { decode, encode, Names, newKey, offer, over, readKey, secret } from "./names.js";
 import { qrImage } from "./qr.js";
 // The codes an app can tell errors by: unavailable (this page has no token, or
@@ -62,7 +62,7 @@ addEventListener("hashchange", () => {
     if (next && next.field !== (asked === null || asked === void 0 ? void 0 : asked.field))
         location.reload();
 });
-const APP = (_b = (_a = /^\/apps\/([a-z0-9-]+)\//.exec(location.pathname)) === null || _a === void 0 ? void 0 : _a[1]) !== null && _b !== void 0 ? _b : "";
+const APP = (_d = (_a = /^\/apps\/([a-z0-9-]+)\//.exec(location.pathname)) === null || _a === void 0 ? void 0 : _a[1]) !== null && _d !== void 0 ? _d : "";
 // Only index.html is opened with the app's token. The tab keeps it for the
 // app's other pages. A page at a public name, or opened by an invitation, has none.
 const TOKEN = "webapps.token";
@@ -371,7 +371,7 @@ const AGAIN = 20 * 60; // seconds a page that opens is the one that was there be
 const ANSWER = 4000; // how long a connection may take to answer once the page is shown again
 const OVER = 5000; // how long an invitation is tried before it is over: the page that gave it may be on its way back
 /** The namespace that the invitation this page was opened by is to. "" for any other page. */
-export const invited = (_c = asked === null || asked === void 0 ? void 0 : asked.at) !== null && _c !== void 0 ? _c : "";
+export const invited = (_e = asked === null || asked === void 0 ? void 0 : asked.at) !== null && _e !== void 0 ? _e : "";
 const under = (name, namespace) => name === namespace || name.startsWith(namespace + ".");
 const wild = (name) => /[*>]/.test(name);
 /** The name, if it is one: words of letters, digits, "-" and "_" with dots between. In a pattern "*" stands for a word, and a last ">" for all that follow. */
@@ -391,7 +391,8 @@ function jsonOf(value, what) {
         throw fail("invalid", `${what} is JSON.`);
     return text;
 }
-const PLACE = "webapps.page " + (asked ? `${asked.by}.${asked.at}` : location.pathname.replace(/index\.html$/, "")); // whoever's invitation it is
+const PLACE = "webapps.page " + (asked ? `${asked.by}.${asked.at}` : location.pathname.replace(/index\.html$/, "")) // whoever's invitation it is
+    + ((_g = (_c = /\.[2-9]$/.exec((_f = (_b = globalThis.window) === null || _b === void 0 ? void 0 : _b.name) !== null && _f !== void 0 ? _f : "")) === null || _c === void 0 ? void 0 : _c[0]) !== null && _g !== void 0 ? _g : ""); // the shell calls an app's second frame in a tab app.2
 let self = null;
 let free = null; // lets another page of this browser be it
 const taken = new Set(); // those that other pages are, though this one was shown

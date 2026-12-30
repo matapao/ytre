@@ -438,7 +438,8 @@ function jsonOf(value: unknown, what: string): string {
 /** What a browser keeps of a page, so that it is the same once it is loaded again: its key, the one that seals names of its
  * own, the secrets it invites by, and when it was last there. */
 interface Self { key: string; seal: string; invites: Record<string, string>; at: number }
-const PLACE = "webapps.page " + (asked ? `${asked.by}.${asked.at}` : location.pathname.replace(/index\.html$/, "")); // whoever's invitation it is
+const PLACE = "webapps.page " + (asked ? `${asked.by}.${asked.at}` : location.pathname.replace(/index\.html$/, "")) // whoever's invitation it is
+  + (/\.[2-9]$/.exec(globalThis.window?.name ?? "")?.[0] ?? ""); // the shell calls an app's second frame in a tab app.2
 
 let self: Self | null = null;
 let free: (() => void) | null = null; // lets another page of this browser be it

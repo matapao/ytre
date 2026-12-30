@@ -9,12 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { arrange } from "../../internal/shell/page/js/layout.js";
 
 // The module reads the address of the page it is in.
 globalThis.location = new URL("http://demo.localhost:4721/apps/demo/");
 globalThis.addEventListener = () => {};
-const { chosen, freeScenes, holders, inputs, nextChoice, screenOf, shownOn, split, unused, wayIn, wayText } = await import("../../internal/shell/page/js/screens.js");
+const { chosen, freeScenes, holders, inputs, lying, nextChoice, screenOf, shownOn, unused, wayIn, wayText } = await import("../../internal/shell/page/js/screens.js");
 
 const seats = ["a", "b", "c", "d", "e"].map((id) => ({ id, mark: id, name: id, single: true }));
 const pages = ["p", "q"].map((id) => ({ id, mark: id, name: id }));
@@ -89,6 +88,9 @@ test("what another page tells of itself is taken only where it fits", () => {
     steers: { scene: "a", of: "2" },
   }), { shows: ["a"], holds: [{ scene: "a", by: "here" }], steers: null, shape: 1.6, used: false });
   assert.equal(screenOf({ shows: "all", holds: Array(99).fill({ scene: "a", by: "here" }) }).holds.length, 4);
+  const lies = (split) => screenOf({ shows: "all", holds: [], split }).split;
+  assert.deepEqual(lies({ layout: "rows", sizes: [40, "60"], panes: ["a", "<b>", "b"], more: 1 }), { layout: "rows", sizes: [40, 60], panes: ["a", "b"] });
+  for (const bad of [undefined, 1, {}, { layout: "spiral", sizes: [], panes: [] }, { layout: "rows", sizes: 1, panes: [] }]) assert.equal(lies(bad), undefined);
 });
 
 test("a link says which screen it leads to, whole or not at all, beside what else the address has", () => {
@@ -100,12 +102,14 @@ test("a link says which screen it leads to, whole or not at all, beside what els
     "#webapps.screens=1~A B", "#webapps.screens=1~a~~more", "#webapps.screens=r~i~k~1~"]) assert.equal(wayIn(bad), null, bad);
 });
 
-test("scenes are split as the shell splits its panes", () => {
-  assert.deepEqual(split(0, 1), []);
-  assert.deepEqual(split(1, 1), arrange("cols", 1, []).rects);
-  assert.deepEqual(split(2, 1.6), arrange("cols", 2, []).rects);
-  assert.deepEqual(split(2, 0.5), arrange("rows", 2, []).rects);
-  for (const n of [3, 4]) assert.deepEqual(split(n, 1), arrange("grid", n, []).rects);
+test("another's screen is drawn as it says its scenes lie, or else as suits its shape", () => {
+  const split = { layout: "main", sizes: [70, 100], panes: ["b", "a"] };
+  assert.deepEqual(lying(["a", "b"], { shape: 1.6, split }), split);
+  // What it says is of other scenes, or of a size there is none of.
+  assert.deepEqual(lying(["a", "c"], { shape: 1.6, split }), { layout: "cols", sizes: [], panes: ["a", "c"] });
+  assert.deepEqual(lying(["a", "b", "c"], { shape: 0.5, split }).layout, "grid");
+  assert.deepEqual(lying(["a", "b"], { shape: 0.5 }).layout, "rows");
+  assert.deepEqual(lying(["a", "b"], { shape: 1, split: { ...split, sizes: [99, 100] } }).sizes, [62, 100]);
 });
 
 const browser = [process.env.CHROME_BIN, "/usr/bin/google-chrome", "/usr/bin/chromium",
@@ -114,8 +118,8 @@ const browser = [process.env.CHROME_BIN, "/usr/bin/google-chrome", "/usr/bin/chr
 test("the sample app on several screens", { skip: !browser && !process.env.CI ? "Set CHROME_BIN to run the browser fixtures" : false }, async (t) => {
   assert.ok(browser, "A Chrome or Chromium executable is required for the page checks");
   const read = (file) => readFile(new URL(file, import.meta.url), "utf8");
-  // The frames meet by the names of the page round them, and let it see into the sheet. A socket goes with its page, and
-  // what it hears is of the page's own kind. skip(ms) is that much time, and with hurry what waits does so for less.
+  // The frames meet by the names of the page round them. A socket goes with its page, and what it hears is of the page's
+  // own kind. skip(ms) is that much time, and with hurry what waits does so for less.
   const between = `<script>
     globalThis.sockets = [];
     globalThis.WebSocket = class extends parent.Names {
@@ -131,9 +135,7 @@ test("the sample app on several screens", { skip: !browser && !process.env.CI ? 
     Date.now = () => now() + skipped;
     const later = setTimeout;
     globalThis.setTimeout = (fn, ms) => later(fn, parent.hurry ? ms / 50 : ms);
-    globalThis.sampleOptions = parent.optionsNext;
-    const attach = Element.prototype.attachShadow;
-    Element.prototype.attachShadow = function (o) { return attach.call(this, { ...o, mode: "open" }); };</script>
+    globalThis.sampleOptions = parent.optionsNext;</script>
     <script type="module">globalThis.names = await import("/.webapps/app.js");</script>`;
   const files = new Map([
     ["/", ["text/html", '<!doctype html><title>screens</title><body><img id="pending" src="/pending" alt=""><script type="module" src="/fixture.js"></script>']],
@@ -144,7 +146,12 @@ test("the sample app on several screens", { skip: !browser && !process.env.CI ? 
     ["/apps/pages/pages.js", ["text/javascript", await read("screens/pages.js")]],
     ["/apps/pages/pages.css", ["text/css", await read("screens/pages.css")]],
   ]);
-  for (const name of ["screens", "layout", "qr", "app", "names"]) files.set(`/.webapps/${name}.js`, ["text/javascript", await read(`../../internal/shell/page/js/${name}.js`)]);
+  // The same app with the modules in a folder of its own, as it is where there is no shell.
+  files.set("/apps/copy/", ["text/html", (await read("screens/index.html")).replace("<body>", "<body>" + between)]);
+  files.set("/apps/copy/pages.js", ["text/javascript", (await read("screens/pages.js")).replace("/.webapps/screens.js", "./screens.js")]);
+  files.set("/apps/copy/pages.css", files.get("/apps/pages/pages.css"));
+  for (const name of ["screens", "split"]) files.set(`/apps/copy/${name}.js`, ["text/javascript", await read(`../../internal/shell/page/js/${name}.js`)]);
+  for (const name of ["screens", "split", "qr", "app", "names"]) files.set(`/.webapps/${name}.js`, ["text/javascript", await read(`../../internal/shell/page/js/${name}.js`)]);
   const server = createServer((req, res) => {
     if (req.url === "/pending") return; // the page counts as loading until the fixture is done
     const [type, body] = files.get(req.url.split("?")[0]) ?? [];

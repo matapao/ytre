@@ -7,7 +7,8 @@
 
 import type { AppIdentity } from "./dom.js";
 import type { PageFunction } from "./chat.js";
-import { CREATOR, LAYOUTS, MAX_PANES, makeOf, sizesFor, viewOf, type Layout, type View } from "./layout.js";
+import { CREATOR, appIn, makeOf, paneFor, paneName, viewOf, type View } from "./layout.js";
+import { LAYOUTS, MAX_PANES, sizesFor, type Layout } from "./split.js";
 import { product } from "./words.js";
 
 /** Apps saved together on the home, by a name (views.go). */
@@ -38,7 +39,10 @@ const LAYOUT_WORDS: Record<Layout, string> = {
   cols: "side by side",
   rows: "stacked",
   grid: "in a grid",
-  main: "one large beside a column",
+  main: "one large on the left, the rest beside it",
+  "main-right": "one large on the right, the rest beside it",
+  "main-top": "one large at the top, the rest below it",
+  "main-bottom": "one large at the bottom, the rest above it",
 };
 
 const appsProp = {
@@ -46,18 +50,19 @@ const appsProp = {
   items: { type: "string" },
   minItems: 1,
   maxItems: MAX_PANES,
-  description: "Apps' ids, as list_apps gives them: one, or up to " + MAX_PANES + " to show together",
+  description: "Apps' ids, as list_apps gives them: one, or up to " + MAX_PANES + " to show together. An app can be there more than once",
 };
 const layoutProp = {
   type: "string",
   enum: [...LAYOUTS],
-  description: "For several apps: cols (side by side, the default), rows (stacked), grid (2 by 2), main (one large beside a column)",
+  description: "For several apps: cols (side by side, the default), rows (stacked), grid (2 by 2), or the first one large with the rest beside it: " +
+    "main (on the left), main-right, main-top or main-bottom",
 };
 const nameProp = (what: string): Record<string, unknown> => ({ type: "string", description: what });
 
 export function assistantFunctions(host: AssistantHost): PageFunction[] {
   const textOf = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-  const idsOf = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string"))] : []);
+  const idsOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   const { rename, addDevice } = host;
   const editing = (v: View): boolean => v.kind === "panes" && v.panes.some((k) => k === CREATOR || makeOf(k));
   // An earlier reply can arrive after the person has moved into an editor.
@@ -78,18 +83,19 @@ export function assistantFunctions(host: AssistantHost): PageFunction[] {
     const { apps, layout } = args;
     if (layout !== undefined && !LAYOUTS.some(l => l === layout)) throw new Error("Choose a layout from " + LAYOUTS.join(", ") + ".");
     const ids = idsOf(apps);
-    if (!Array.isArray(apps) || ids.length !== apps.length) throw new Error("Give distinct app ids.");
+    if (!Array.isArray(apps) || ids.length !== apps.length) throw new Error("Give app ids.");
     if (ids.length < 1 || ids.length > MAX_PANES) throw new Error("Give one app, or up to " + MAX_PANES + ".");
     // The same turn may have installed an app since the home last refreshed.
     if (ids.some(unknown)) await host.loadApps();
     checkApps(ids);
     if (ids.length === 1) return { kind: "panes", layout: "cols", panes: ids, sizes: [100] };
     const l: Layout = LAYOUTS.find((x) => x === layout) ?? "cols";
-    return { kind: "panes", layout: l, panes: ids, sizes: sizesFor(l, ids.length, []) };
+    const panes = ids.reduce<string[]>((all, id) => [...all, paneFor(id, all)], []);
+    return { kind: "panes", layout: l, panes, sizes: sizesFor(l, panes.length, []) };
   };
   const describe = (v: View): string => {
     if (v.kind !== "panes") return "";
-    const names = v.panes.map((id) => host.apps().find((a) => a.id === id)?.name ?? id);
+    const names = v.panes.map((key) => paneName(key, host.apps().find((a) => a.id === appIn(key))?.name ?? appIn(key)));
     return names.length === 1 ? names.join("") : names.join(", ") + ", " + LAYOUT_WORDS[v.layout];
   };
   const viewNamed = (name: string): SavedView => {
@@ -148,7 +154,7 @@ export function assistantFunctions(host: AssistantHost): PageFunction[] {
         const v = viewNamed(textOf(args.name));
         const target = viewOf("#" + v.view);
         if (target.kind !== "panes" || editing(target)) throw new Error("Open this layout from the home screen.");
-        checkApps(target.panes);
+        checkApps(target.panes.map(appIn));
         checkWindow();
         host.go(target);
         return `Showing "${v.name}".`;

@@ -1,6 +1,6 @@
 // Pictures and status marks for apps and saved views on the home page.
 import { h, initial } from "./dom.js";
-import { makeOf } from "./layout.js";
+import { appIn } from "./layout.js";
 import { w } from "./words.js";
 /** What an app's frame may do: fill the screen, take a gamepad, read how the device is held and moved, play sound, keep
  *  the screen on, copy to the clipboard and share, as it can in a tab of its own. */
@@ -57,8 +57,8 @@ export function tileFor(app, publicMode) {
 }
 /** A tile's picture of apps saved together: each one's icon, or its letter on its colour. */
 export function savedArt(panes, apps) {
-    return h("span", { class: "app-art view-art", "aria-hidden": "true" }, panes.map((id) => {
-        const app = apps.get(makeOf(id) || id);
+    return h("span", { class: "app-art view-art", "aria-hidden": "true" }, panes.map((key) => {
+        const id = appIn(key), app = apps.get(id);
         const mini = h("span", { class: "view-mini", text: initial(app?.name || id) });
         mini.style.setProperty("--hue", String(hue(id)));
         if (app?.icon) {

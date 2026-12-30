@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SETTINGS, CREATOR, LAYOUTS, MIN_SHARE, arrange, hashOf, invitedPage, makeKey, makeOf, sizesFor, viewOf } from "../../internal/shell/page/js/layout.js";
+import { SETTINGS, CREATOR, appIn, hashOf, invitedPage, makeKey, makeOf, paneFor, paneName, viewOf } from "../../internal/shell/page/js/layout.js";
+import { LAYOUTS, arrange, sizesFor } from "../../internal/shell/page/js/split.js";
 
 test("Creator has its own route even if an app is named create", () => {
   assert.equal(CREATOR, ":create");
@@ -52,29 +53,18 @@ test("Creator rejects app or editor aliases, conflicting routes and invalid spli
   ]) assert.deepEqual(viewOf("#" + route), { kind: "home" }, route);
 });
 
-test("divider ranges describe the named pane and match drag limits", () => {
-  for (const layout of LAYOUTS) for (let n = 2; n <= 4; n++) {
-    const { lines, rects } = arrange(layout, n, []);
-    for (const [i, line] of lines.entries()) {
-      const dimension = line.dir === "v" ? "w" : "h";
-      assert.equal(line.size, rects[line.pane][dimension]);
-      for (const [size, position] of [[MIN_SHARE, 0], [line.max, 100]]) {
-        const next = line.resize(size);
-        assert.deepEqual(next, line.move(position));
-        const moved = arrange(layout, n, next);
-        assert.ok(Math.abs(moved.rects[line.pane][dimension] - size) < 1e-6);
-        assert.ok(Math.abs(moved.lines[i].size - size) < 1e-6);
-      }
-    }
-  }
-});
-
-test("a middle divider changes only adjacent panes and reports their available space", () => {
-  const { lines } = arrange("cols", 4, [15, 25, 35, 25]);
-  assert.deepEqual(lines.map(l => [l.pane, l.size, l.max]), [[0, 15, 30], [1, 25, 50], [2, 35, 50]]);
-  assert.deepEqual(lines[1].resize(50), [15, 50, 10, 25]);
-  assert.deepEqual(lines[1].resize(10), [15, 10, 50, 25]);
-  assert.deepEqual(lines[1].resize(27), lines[1].move(42));
+test("an app can be open more than once, each time as a pane of its own", () => {
+  assert.deepEqual(["demo", "demo.2", makeKey("demo"), CREATOR].map(appIn), ["demo", "demo", "demo", CREATOR]);
+  assert.equal(paneFor("demo", []), "demo");
+  assert.equal(paneFor("demo", ["demo", "other", "demo.3"]), "demo.2");
+  assert.equal(paneFor("demo", ["demo", "demo.2"]), "demo.3");
+  assert.deepEqual([paneName("demo", "Demo"), paneName("demo.2", "Demo")], ["Demo", "Demo 2"]);
+  const view = viewOf("#split=main-right&p=demo,demo.2,other&s=70,40,60");
+  assert.deepEqual(view, { kind: "panes", layout: "main-right", panes: ["demo", "demo.2", "other"], sizes: [70, 40, 60] });
+  assert.deepEqual(viewOf("#" + hashOf(view)), view);
+  assert.deepEqual(viewOf("#app=demo.2").panes, ["demo.2"]);
+  for (const bad of ["app=demo.1", "app=demo.10", "app=demo.", "split=cols&p=demo.2,demo.2", "split=cols&p=:make=demo.2,a", "make=demo.2", "split=cols&p=:create.2,a"])
+    assert.deepEqual(viewOf("#" + bad), { kind: "home" }, bad);
 });
 
 test("an app's invitation opens a page of the indicated installation, with its own fragment and nothing else", () => {

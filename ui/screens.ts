@@ -1,16 +1,22 @@
 // One app on several screens: what an app's page imports, as
 // `import { openScreens } from "/.webapps/screens.js"`. The app says which
 // scenes it has, each a way to look at its content that any screen may show.
-// Every screen chooses for itself which of them it shows, and lays them out as
-// the shell lays out panes (layout.ts). It tells the others what it chose, and
-// is never told. The screens meet in a namespace of their own (app.ts) from
+// Every screen chooses for itself which of them it shows and where, split as
+// the shell splits its own stage (split.ts). It tells the others what it chose,
+// and is never told. The screens meet in a namespace of their own (app.ts) from
 // when the person first asks for it: until then a page says nothing of itself.
 // It knows no app: what a scene holds and what an input does to it are the
-// app's.
+// app's. An app that also runs without a shell can carry a copy of this and of
+// split.ts: there it is one device alone, split the same way.
 
-import { here, invite, invited, listen, type Page, send, type Status, who } from "./app.js";
-import { arrange, MAX_PANES } from "./layout.js";
-import { NamesError, over } from "./names.js";
+import type { Page, Status } from "./app.js";
+import { type Act, ADD, arrange, type Child, CLOSE, drawing, el, head, type How, isLayout, language, type Laid, MAX_PANES, named, openSplit, paint, type Pane, Sheet,
+  sizesFor, type Split, STYLE, suited } from "./split.js";
+
+/** What the shell serves beside this. A copy that an app carries has none, and no other device to reach. */
+type Shell = typeof import("./app.js");
+const served = (): Promise<Shell> | null => new URL(import.meta.url).pathname.startsWith("/.webapps/") ? import("./app.js") : null;
+const fail = (code: "invalid" | "limit", text: string): Error => Object.assign(new Error(text), { code });
 
 /** Something the app can show, on any screen. */
 export interface Scene {
@@ -34,13 +40,15 @@ export interface Choice {
   picture?: string;
 }
 
-/** Where the app draws a scene, in the page's own pixels. */
+/** Where the app draws a scene, in pixels of the area. */
 export interface Place {
   scene: string;
   x: number;
   y: number;
   width: number;
   height: number;
+  /** It is to be drawn upside down, for whoever sits across the table. */
+  turned: boolean;
   /** Whether this screen acts in it, or only looks on. */
   acts: boolean;
   /** What acts in it here: "here", "here:2" for the next at the same device, "pad:0" for the browser's gamepad 0, "device:3" for member 3. */
@@ -57,6 +65,8 @@ export interface Now {
 
 export interface Options {
   scenes: Scene[];
+  /** The element the scenes are drawn in, which is positioned: the whole page by default. */
+  area?: HTMLElement;
   /**
    * What each single scene is given one of, at once: the one last picked on
    * that device, or else the next nobody has. The sheet changes it.
@@ -66,6 +76,8 @@ export interface Options {
   draw: (now: Now) => void;
   /** The app has controls to draw for a device that steers another screen. */
   steer?: boolean;
+  /** The app can draw a scene upside down (Place.turned). */
+  turn?: boolean;
   /** Draw no button at first: Screens.button shows it, as an app does that needs its corner at times. */
   button?: boolean;
   /** False: who finds every place taken isn't offered to look on. */
@@ -102,23 +114,29 @@ export interface Other {
 
 const WORDS = {
   en: {
-    title: "Screens", close: "Close", done: "Done", here: "Open here", hereAbout: "In a view of your own on this device",
-    steer: "Use as a remote", steerAbout: "Look at the other screen, and steer it from here", watch: "Watch", watchAbout: "Every place is taken. Look on until one is free.",
-    join: "Join", alone: "On my own", add: "Add someone here", all: "All", shows: "This screen shows", device: "This device",
-    scan: "Scan to join", share: "Share link", copied: "Link copied", bigger: "Show the code larger", smaller: "Show the code smaller",
+    title: "Screens", close: "Close", done: "Done", here: "Join here", hereAbout: "{name} gets a view of its own, on this device",
+    hereAny: "With a view of its own, on this device", steer: "Controller", steerAbout: "Steer {name} from here, and watch the other screen",
+    watch: "Watch", watchAbout: "Every place is taken. Look on until one is free.", join: "Join", alone: "On my own", add: "Add someone here",
+    all: "All", shows: "Show here", own: "Own view", mine: "This screen", screen: "Another screen", device: "This device", steering: "You steer {name} on the other screen",
+    scan: "Scan to join", scanAbout: "With a view of its own, or as a controller", scanAny: "With a view of its own",
+    share: "Share link", copied: "Link copied", bigger: "Show the code larger", smaller: "Show the code smaller",
     noReach: "Other devices can’t reach this app yet. Turn them on under Settings, Other devices.", noJoin: "Other devices can’t join now.",
-    again: "Try again", full: "Every place is taken", addPad: "Gamepad: press any button", addDevice: "Phone: scan the code", addHere: "Share this device",
-    withDevice: "Steer it from a phone", remove: "Leave this place", before: "Previous", after: "Next", leave: "Leave", screen: "Screen",
+    again: "Try again", full: "Every place is taken", addPad: "Gamepad: press any button", addDevice: "Phone as controller: scan a code", addHere: "Share this device",
+    withDevice: "Use a phone as controller", withDeviceAbout: "Scan with the phone. It steers {name}, shown on this screen.",
+    remove: "Leave this place", before: "Previous", after: "Next", leave: "Leave",
     cut: "Connecting again …", ended: "The others are gone. You go on by yourself.", other: "on another screen", loading: "Making a code …",
   },
   nb: {
-    title: "Skjermer", close: "Lukk", done: "Ferdig", here: "Åpne her", hereAbout: "I en egen visning på denne enheten",
-    steer: "Bruk som fjernkontroll", steerAbout: "Se på den andre skjermen, og styr den herfra", watch: "Se på", watchAbout: "Alle plassene er tatt. Se på til en blir ledig.",
-    join: "Bli med", alone: "For meg selv", add: "Legg til noen her", all: "Alle", shows: "Denne skjermen viser", device: "Denne enheten",
-    scan: "Skann for å bli med", share: "Del lenke", copied: "Lenken er kopiert", bigger: "Vis koden større", smaller: "Vis koden mindre",
+    title: "Skjermer", close: "Lukk", done: "Ferdig", here: "Bli med her", hereAbout: "{name} får en egen visning, på denne enheten",
+    hereAny: "Med en egen visning, på denne enheten", steer: "Kontroller", steerAbout: "Styr {name} herfra, og se på den andre skjermen",
+    watch: "Se på", watchAbout: "Alle plassene er tatt. Se på til en blir ledig.", join: "Bli med", alone: "For meg selv", add: "Legg til noen her",
+    all: "Alle", shows: "Vis her", own: "Egen visning", mine: "Denne skjermen", screen: "En annen skjerm", device: "Denne enheten", steering: "Du styrer {name} på den andre skjermen",
+    scan: "Skann for å bli med", scanAbout: "Med en egen visning, eller som kontroller", scanAny: "Med en egen visning",
+    share: "Del lenke", copied: "Lenken er kopiert", bigger: "Vis koden større", smaller: "Vis koden mindre",
     noReach: "Andre enheter når ikke denne appen ennå. Slå dem på under Innstillinger, Andre enheter.", noJoin: "Andre enheter kan ikke bli med nå.",
-    again: "Prøv igjen", full: "Alle plassene er tatt", addPad: "Spillkontroll: trykk på en knapp", addDevice: "Telefon: skann koden", addHere: "Del denne enheten",
-    withDevice: "Styr den fra en telefon", remove: "Forlat plassen", before: "Forrige", after: "Neste", leave: "Forlat", screen: "Skjerm",
+    again: "Prøv igjen", full: "Alle plassene er tatt", addPad: "Spillkontroll: trykk på en knapp", addDevice: "Telefon som kontroller: skann en kode", addHere: "Del denne enheten",
+    withDevice: "Bruk en telefon som kontroller", withDeviceAbout: "Skann med telefonen. Den styrer {name}, som vises på denne skjermen.",
+    remove: "Forlat plassen", before: "Forrige", after: "Neste", leave: "Forlat",
     cut: "Kobler til igjen …", ended: "De andre er borte. Du fortsetter alene.", other: "på en annen skjerm", loading: "Lager en kode …",
   },
 };
@@ -144,6 +162,8 @@ export interface Screen {
   steers: Steers | null;
   /** Its shape: the width over the height. */
   shape: number;
+  /** Which of its scenes is where, and how they lie: without it, as suits that many on such a screen. */
+  split?: How & { panes: string[] };
   /** Somebody has used the app here, with keys, fingers or a pad. */
   used: boolean;
 }
@@ -161,9 +181,9 @@ const isID = (v: unknown): v is string => typeof v === "string" && ID.test(v);
 
 /** A screen as another page told it, or null: it is that page's word, so only what fits is taken. */
 export function screenOf(told: unknown): Screen | null {
-  const { shows, holds, steers, shape, used } = record(told);
+  const { shows, holds, steers, shape, used, split } = record(told);
   if (shows !== "all" && !Array.isArray(shows) || !Array.isArray(holds)) return null;
-  const s = record(steers);
+  const s = record(steers), { layout, sizes, panes } = record(split);
   return {
     shows: shows === "all" ? "all" : (shows as unknown[]).filter(isID).slice(0, MOST_SCENES),
     holds: holds.map(record).filter((h): h is Record<string, unknown> & Hold => isID(h["scene"]) && typeof h["by"] === "string" && BY.test(h["by"]))
@@ -172,6 +192,7 @@ export function screenOf(told: unknown): Screen | null {
       ? { scene: s["scene"], of: s["of"] as number, beside: s["beside"] === true, ...(isID(s["choice"]) ? { choice: s["choice"] } : {}) } : null,
     shape: typeof shape === "number" && shape > 0.1 && shape < 10 ? shape : 1.6,
     used: used === true,
+    ...(isLayout(layout) && Array.isArray(sizes) && Array.isArray(panes) ? { split: { layout, sizes: sizes.slice(0, MAX_PANES).map(Number), panes: panes.filter(isID).slice(0, MAX_PANES) } } : {}),
   };
 }
 
@@ -258,9 +279,11 @@ export function unused(all: readonly Told[], scenes: readonly Scene[], n: number
   return screen.holds.find((h) => inputs(all, scenes, n, h.scene).join() === "here")?.scene ?? "";
 }
 
-/** Each scene's share of a screen of that shape, in percent, as the shell splits its own stage. */
-export function split(count: number, shape: number): { x: number; y: number; w: number; h: number }[] {
-  return count ? arrange(count > 2 ? "grid" : shape < 1 ? "rows" : "cols", count, []).rects : [];
+/** The scenes on another's screen, in their order there, and how they lie. */
+export function lying(shown: readonly string[], { shape, split }: Pick<Screen, "shape" | "split">): How & { panes: string[] } {
+  if (split && split.panes.length === shown.length && shown.every((id) => split.panes.includes(id)))
+    return { panes: split.panes, layout: split.layout, sizes: sizesFor(split.layout, shown.length, split.sizes) };
+  return { panes: [...shown], layout: suited(shown.length, shape), sizes: [] };
 }
 
 // ---- The link to a screen: what it says beside the invitation in it (app.ts), which a page takes out of its address ----
@@ -294,9 +317,11 @@ const newGroup = (): string => ALL + "." + Array.from(crypto.getRandomValues(new
 /** What this tab goes back to when it is loaded again. */
 interface Kept { at: string; guest: boolean; screen: unknown }
 const KEY = "webapps.screens";
+/** The same app can be open more than once in a tab, and the shell calls its second frame app.2. */
+const TAB = () => KEY + (/\.[2-9]$/.exec(window.name)?.[0] ?? "");
 function kept(): Kept | null {
   try {
-    const { at, guest, screen } = record(JSON.parse(sessionStorage.getItem(KEY) ?? "null"));
+    const { at, guest, screen } = record(JSON.parse(sessionStorage.getItem(TAB()) ?? "null"));
     return typeof at === "string" && GROUP.test(at) ? { at, guest: guest === true, screen } : null;
   } catch {
     return null; // no storage, or something else's
@@ -304,8 +329,8 @@ function kept(): Kept | null {
 }
 function keep(k: Kept | null): void {
   try {
-    if (k) sessionStorage.setItem(KEY, JSON.stringify(k));
-    else sessionStorage.removeItem(KEY);
+    if (k) sessionStorage.setItem(TAB(), JSON.stringify(k));
+    else sessionStorage.removeItem(TAB());
   } catch {
     // Without storage a page loaded again starts by itself.
   }
@@ -335,11 +360,15 @@ const STATE = 6 << 10;
 let home: Promise<string> | null = null;
 const publicHome = (): Promise<string> => home ??= fetch(location.href, { method: "HEAD", cache: "no-store" })
   .then((answer) => answer.headers.get("WebApps-Home") ?? "", () => { home = null; return ""; });
-type Pop = "code" | "add" | { scene: string } | null;
+/** What the sheet shows in place of the whole: the code to join by, the ways to add somebody here, or the code that makes a
+ * phone the controller of a scene here, or of one more ("") until there are more than `had` that steer here. */
+type Pop = "code" | "add" | { scene: string; had: number } | null;
 
 export class Screens {
   readonly #o: Options;
-  readonly #sheet: Sheet;
+  readonly #shell: Shell | null;
+  readonly #split: Split;
+  readonly #sheet: Panel;
   #scenes: Scene[] = [];
   /** The namespace this page is in with the others, or "" by itself. */
   #at = "";
@@ -361,24 +390,35 @@ export class Screens {
   #near = "";
   #looks: Promise<void> | null = null;
   #screen: Screen;
+  /** Where the split has the scenes, in an area of that size. */
+  #laid: readonly Laid[] = [];
+  #size = "";
+  #laying = false;
   #state: unknown = null;
   #sent = "";
   #drawn = "";
   #handlers = new Map<keyof ScreensEvents, Set<(e: never) => void>>();
 
-  constructor(o: Options) {
+  constructor(o: Options, shell: Shell | null) {
     this.#o = o;
+    this.#shell = shell;
     this.#check(o.scenes);
     if (o.choices && (o.choices.length > MOST_SCENES || !o.choices.every((c) => ID.test(c.id))))
-      throw new NamesError("invalid", "An app has up to 32 choices, each with an id of up to 24 of a-z, 0-9 and dashes.");
-    this.#screen = { shows: [], holds: [], steers: null, shape: this.#shape(), used: false };
+      throw fail("invalid", "An app has up to 32 choices, each with an id of up to 24 of a-z, 0-9 and dashes.");
+    this.#screen = { shows: [], holds: [], steers: null, shape: 1.6, used: false };
     this.#openHere();
-    this.#sheet = new Sheet(this, { ...WORDS[language()], ...o.words }, o.button !== false);
-    addEventListener("resize", () => {
-      if (!innerWidth || !innerHeight) return; // hidden, as a pane behind another: it is laid out once it shows
-      this.#screen.shape = this.#shape();
-      this.#changed();
+    this.#split = openSplit({
+      ...(o.area && { area: o.area }), ...(o.turn && { turn: true }), keep: "screens", acts: (pane) => this.#sheet.acts(pane), menu: { open: () => this.#sheet.open(true), draw: () => this.#sheet.draw() },
+      draw: (laid) => {
+        this.#laid = laid;
+        if (this.#laying) return;
+        if (this.#split.size.join() === this.#size) this.#draw();
+        else this.#changed(); // another size may have room for more, or for less
+      },
+      changed: () => this.#changed(),
     });
+    this.#sheet = new Panel(this, { ...WORDS[language()], ...o.words }, o.button !== false);
+    this.#split.handle = this.#sheet.button;
     const used = (e: Event): void => {
       if (this.#screen.used || this.#sheet.has(e)) return;
       this.#screen.used = true;
@@ -389,12 +429,13 @@ export class Screens {
 
   /** As the page loads: along with whoever sent its link, or back to where it was. */
   async start(): Promise<void> {
+    if (!this.#shell) return this.#changed();
     const way = takeWay();
     const before = way ? null : kept();
-    if (way) await this.#come(invited, way);
+    if (way) await this.#come(this.#shell.invited, way);
     else if (before) {
       const screen = screenOf(before.screen);
-      if (screen) this.#screen = { ...screen, shape: this.#shape() };
+      if (screen) this.#screen = screen;
       // It was loaded again before it was said what it is to be.
       else this.#asks = { of: 0, scene: "", as: "" };
       this.#guest = before.guest;
@@ -407,19 +448,21 @@ export class Screens {
 
   /** The home round a public page shows its own phones the controls of the app that is open: the way to these. */
   async #announce(): Promise<void> {
-    if (!this.#o.steer || this.#guest || parent === window) return;
+    if (!this.#shell || !this.#o.steer || this.#guest || parent === window) return;
     const to = await publicHome();
     if (!to || !await this.together()) return;
     const link = this.link("", "steer");
-    if (link) this.#stops.push(invite(this.#at, link, (url) => { if (url) parent.postMessage({ type: "webapps.controller", url }, to); }));
+    if (link) this.#stops.push(this.#shell.invite(this.#at, link, (url) => { if (url) parent.postMessage({ type: "webapps.controller", url }, to); }));
   }
 
   /** Has it told whether others of the person's devices are together in this page of the app, from now on: resolves once it
    * is known. Among strangers only a link leads to anybody. */
   look(): Promise<void> {
+    const shell = this.#shell;
+    if (!shell) return Promise.resolve();
     return this.#looks ??= publicHome().then((home) => home ? undefined : new Promise<void>((known) => {
       setTimeout(known, WAIT);
-      who(ALL, (pages, status) => {
+      shell.who(ALL, (pages, status) => {
         const groups = new Map<string, number>();
         for (const { you, connected, about } of pages) {
           const { page, at } = record(about);
@@ -437,7 +480,7 @@ export class Screens {
 
   #check(scenes: Scene[]): void {
     if (!scenes.length || scenes.length > MOST_SCENES || new Set(scenes.map((s) => s.id)).size !== scenes.length || !scenes.every((s) => ID.test(s.id)))
-      throw new NamesError("invalid", "An app has 1 to 32 scenes, each with an id of its own: up to 24 of a-z, 0-9 and dashes.");
+      throw fail("invalid", "An app has 1 to 32 scenes, each with an id of its own: up to 24 of a-z, 0-9 and dashes.");
     this.#scenes = scenes.map((s, i) => ({ ...s, color: s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : COLORS[i % COLORS.length] ?? "#ffffff" }));
   }
 
@@ -474,16 +517,16 @@ export class Screens {
   }
   /** What the others hear of this page now and whoever joins later finds: at most 6 KiB of JSON. */
   state(data: unknown): void {
-    if (over(JSON.stringify(data) as string | undefined ?? "", STATE)) throw new NamesError("limit", "What a page says of itself has at most 6 KiB.");
+    if (new TextEncoder().encode(JSON.stringify(data)).length > STATE) throw fail("limit", "What a page says of itself has at most 6 KiB.");
     this.#state = data;
     this.#tell();
   }
   /** Opens the sheet, and closes it. */
   open(): void { this.#sheet.open(); }
   close(): void { if (!this.#asks) this.#sheet.close(); }
-  /** Whether the sheet's button is drawn. */
+  /** Whether the sheet's button is drawn, and the handle between scenes, which opens it too. */
   get button(): boolean { return this.#sheet.button; }
-  set button(shown: boolean) { this.#sheet.button = shown; }
+  set button(shown: boolean) { this.#split.handle = this.#sheet.button = shown; }
   /** What this screen has first becomes another scene that is free, as when an app's places close up. */
   take(scene: string): boolean {
     const [hold] = this.#screen.holds;
@@ -512,7 +555,7 @@ export class Screens {
   #post(what: string, data: unknown, to: number | "all"): boolean {
     const page = this.#pages.find((p) => p.n === to);
     if (!this.n || to !== "all" && !page) return false;
-    return send(`${this.#at}.${what}`, data, page ? { to: page.id } : {});
+    return !!this.#shell && this.#shell.send(`${this.#at}.${what}`, data, page ? { to: page.id } : {});
   }
   #emit<K extends keyof ScreensEvents>(type: K, e: ScreensEvents[K]): void {
     for (const fn of this.#handlers.get(type) ?? []) {
@@ -546,12 +589,18 @@ export class Screens {
   get near(): boolean { return !!this.#near && !this.#at; }
   get watches(): boolean { return this.#o.watch !== false || this.#scenes.some((s) => !s.single); }
   get shares(): boolean { return this.#o.share !== false; }
+  /** Other devices can come: an app that is by itself has nothing they could find it by. */
+  get reaches(): boolean { return this.#shell !== null; }
   /** There is room to look at one more scene here. */
   get fits(): boolean { return this.#fits(shownOn(this.all, this.#scenes, this.n).length + 1); }
   #fits(count: number): boolean {
-    const { least = 0 } = this.#o;
-    return split(count, innerWidth / Math.max(1, innerHeight)).every((r) => r.w * innerWidth >= least * 100 && r.h * innerHeight >= least * 100);
+    const { least = 0 } = this.#o, [width, height] = this.#split.size;
+    return arrange(suited(count, width / Math.max(1, height)), count, []).rects.every((r) => r.w * width >= least * 100 && r.h * height >= least * 100);
   }
+  /** What acts in a scene on this screen. */
+  inputs(scene: string): string[] { return inputs(this.all, this.#scenes, this.n, scene); }
+  /** The split's controls, for the sheet. */
+  controls(room: readonly [number, number]): ReturnType<Split["controls"]> { return this.#split.controls(room); }
   /** Joins those that are near, as a code would. */
   come(): Promise<void> { return this.near ? this.#come(this.#near, { of: 0, scene: "", as: "" }) : Promise.resolve(); }
   /** Its app draws controls for a device that steers. */
@@ -559,6 +608,9 @@ export class Screens {
   get free(): string[] { return freeScenes(this.all, this.#scenes); }
   /** There is a place for one more: a single scene that is free, or any that all may use. */
   get vacant(): boolean { return this.free.length > 0 || this.#scenes.some((s) => !s.single); }
+  /** How many devices steer this screen, and the scene that one more would be given. */
+  get steered(): number { return this.all.filter((m) => m.n !== this.n && m.screen?.steers && screenAt(this.all, m.n) === this.n).length; }
+  get next(): string { return unused(this.all, this.#scenes, this.n) || this.free[0] || ""; }
 
   get choices(): Choice[] { return this.#o.choices ?? []; }
   /** The scenes this device acts in, each with something to pick. */
@@ -584,26 +636,29 @@ export class Screens {
     const [first] = this.#scenes;
     if (!this.#screen.holds.length && !this.#screen.shows.length && first) this.#screen.shows = first.single ? "all" : [first.id];
   }
+  /** What this device would steer, on which screen: the scene its link names, beside whoever has it; one that nobody uses
+   * there; its own; or else one that is free. */
+  toSteer(): Steers & { idle: boolean } | null {
+    const { all } = this, way = this.#asks, [own] = this.#screen.holds;
+    const screens = all.filter((m) => m.n !== this.n && m.screen && !m.screen.steers).map((m) => m.n);
+    const of = way && screens.includes(way.of) ? way.of : screens[0];
+    if (of === undefined) return null;
+    const theirs = way?.scene && inputs(all, this.#scenes, of, way.scene).length ? way.scene : "";
+    const idle = theirs || own ? "" : unused(all, this.#scenes, of);
+    const free = theirs || idle || own?.scene || this.free[0], scene = free ?? shownOn(all, this.#scenes, of)[0];
+    return scene ? { scene, of, idle: !!idle, beside: !!theirs || !!idle || !free, ...(own?.choice && free ? { choice: own.choice } : {}) } : null;
+  }
   /** This device is a screen of its own, or steers another. */
   be(what: "here" | "steer"): void {
-    const way = this.#asks;
     let wants = "";
     if (what === "steer") {
-      const { all } = this;
-      const screens = all.filter((m) => m.n !== this.n && m.screen && !m.screen.steers).map((m) => m.n);
-      const of = way && screens.includes(way.of) ? way.of : screens[0];
-      if (of === undefined) return;
-      const named = way?.scene && inputs(all, this.#scenes, of, way.scene).length ? way.scene : "";
-      // The scene it had stays its own. One the link names is steered beside whoever has it.
-      const idle = named || this.#screen.holds.length ? "" : unused(all, this.#scenes, of);
-      const own = named || idle || this.#screen.holds[0]?.scene || this.free[0];
-      const scene = own ?? shownOn(all, this.#scenes, of)[0];
-      if (!scene) return;
-      const { choice = "" } = this.#screen.holds[0] ?? {};
-      this.#screen.steers = { scene, of, beside: !!named || !!idle || !own, ...(choice && own ? { choice } : {}) };
+      const to = this.toSteer();
+      if (!to) return;
+      const { idle, ...steers } = to;
+      this.#screen.steers = steers;
       this.#screen.holds = [];
       // Whoever takes up a place nobody used brings what they picked last.
-      if (idle && last() && !this.#taken(scene).has(last())) wants = last();
+      if (idle && last() && !this.#taken(steers.scene).has(last())) wants = last();
     } else {
       const { steers } = this.#screen;
       if (steers && !steers.beside && this.#scenes.some((s) => s.id === steers.scene && s.single)) this.#screen.holds = [{ ...(steers.choice ? { choice: steers.choice } : {}), scene: steers.scene, by: "here" }];
@@ -651,11 +706,11 @@ export class Screens {
    * long as this page is there, as one that was sent to somebody may be opened later. */
   offer(page: string, show: (link: string, picture: string) => void): void {
     const before = this.#offered;
-    this.#offered = invite(this.#at, page, show);
+    this.#offered = this.#shell?.invite(this.#at, page, show) ?? null;
     before?.();
   }
   /** Lets others come, from the first time it is asked for: whether they can. */
-  together(): Promise<boolean> { return this.n ? Promise.resolve(true) : this.#entering ?? this.#enter(newGroup()); }
+  together(): Promise<boolean> { return this.n || !this.#shell ? Promise.resolve(this.n > 0) : this.#entering ?? this.#enter(newGroup()); }
   /** Away from the others, and by itself again. */
   leave(): void {
     this.#asks = null;
@@ -676,6 +731,8 @@ export class Screens {
   /** Says where the others are that it is here, and hears of them: resolves with whether it got in, or true if the person
    * chose to go on by themselves meanwhile. */
   #enter(at: string): Promise<boolean> {
+    const shell = this.#shell;
+    if (!shell) return Promise.resolve(false);
     this.#at = at;
     return this.#entering = new Promise((done) => {
       const late = setTimeout(() => this.#entered?.(false), WAIT);
@@ -687,12 +744,12 @@ export class Screens {
       };
       const from = (id: string): number => this.#pages.find((p) => p.id === id)?.n ?? 0;
       this.#stops = [
-        listen(at + ".message", (data, m) => { if (from(m.from)) this.#emit("message", { from: from(m.from), data }); }),
-        listen(at + ".steer", (data, m) => this.#steered(from(m.from), { data })),
-        listen(at + ".choice", (choice, m) => this.#steered(from(m.from), { choice })),
-        who(at, (pages, status) => this.#told(pages, status)),
+        shell.listen(at + ".message", (data, m) => { if (from(m.from)) this.#emit("message", { from: from(m.from), data }); }),
+        shell.listen(at + ".steer", (data, m) => this.#steered(from(m.from), { data })),
+        shell.listen(at + ".choice", (choice, m) => this.#steered(from(m.from), { choice })),
+        shell.who(at, (pages, status) => this.#told(pages, status)),
         // The person's own devices find it here, and need no code. A page at a public address says it to nobody.
-        here(ALL, { page: location.pathname, at }),
+        shell.here(ALL, { page: location.pathname, at }),
       ];
       this.#tell();
     });
@@ -811,45 +868,51 @@ export class Screens {
     if (text === this.#sent) return;
     this.#sent = text;
     keep({ at: this.#at, guest: this.#guest, screen: now.screen });
-    this.#said = here(this.#at, now, { keep: GRACE, max: MOST });
+    this.#said = this.#shell?.here(this.#at, now, { keep: GRACE, max: MOST }) ?? null;
   }
-  #changed(): void {
-    this.#settle();
-    this.#lead();
-    this.#tell();
-    this.#emit("members", { members: this.others });
-    const now = this.now();
-    const text = JSON.stringify(now);
-    if (text !== this.#drawn) {
-      this.#drawn = text;
-      this.#o.draw(now);
-    }
-    this.#sheet?.draw();
-  }
-  #shape(): number { return Math.round(innerWidth / Math.max(1, innerHeight) * 100) / 100; }
-
-  /** What this page is to draw. */
-  now(): Now {
-    const { all, n } = this;
-    const { steers } = this.#screen;
-    if (this.#asks || steers) return { places: [], steers: this.#asks ? null : steers?.scene ?? null };
-    const shown = shownOn(all, this.#scenes, n);
+  /** Has the split show what this screen does. */
+  #lay(): void {
+    const { all, n } = this, [width, height] = this.#split.size;
+    this.#size = this.#split.size.join();
+    if (width && height) this.#screen.shape = Math.round(width / height * 100) / 100;
+    const shown = this.#asks ? [] : shownOn(all, this.#scenes, n);
     // One that is only looked at goes where it would leave too little room.
     while (shown.length > 1 && !this.#fits(shown.length)) {
       const last = shown.map((id) => inputs(all, this.#scenes, n, id).length === 0).lastIndexOf(true);
       if (last < 0) break;
       shown.splice(last, 1);
     }
-    // Whole pixels, with no gap where two places meet.
-    const picks = chosen(all, this.#scenes);
-    const px = (percent: number, of: number): number => Math.round(percent * of / 100);
+    this.#laying = true;
+    this.#split.show(shown.map((id) => this.#sheet.pane(id)));
+    this.#laying = false;
+    if (shown.length > 1) this.#screen.split = this.#split.now;
+    else delete this.#screen.split;
+  }
+  #changed(): void {
+    this.#settle();
+    this.#lead();
+    this.#lay();
+    this.#tell();
+    this.#emit("members", { members: this.others });
+    this.#draw();
+    this.#sheet.draw();
+  }
+  #draw(): void {
+    const now = this.now(), text = JSON.stringify(now);
+    if (text === this.#drawn) return;
+    this.#drawn = text;
+    this.#o.draw(now);
+  }
+
+  /** What this page is to draw. */
+  now(): Now {
+    const { all, n } = this, picks = chosen(all, this.#scenes);
     return {
-      steers: null,
-      places: split(shown.length, innerWidth / Math.max(1, innerHeight)).map((r, i) => {
-        const scene = shown[i] ?? "";
+      steers: this.#asks ? null : this.#screen.steers?.scene ?? null,
+      places: this.#split.now.panes.map((scene) => {
+        const { x = 0, y = 0, width = 0, height = 0, turned = false } = this.#laid.find((l) => l.id === scene) ?? {}; // hidden, it is nowhere yet
         const by = inputs(all, this.#scenes, n, scene);
-        const x = px(r.x, innerWidth), y = px(r.y, innerHeight);
-        return { scene, x, y, width: px(r.x + r.w, innerWidth) - x, height: px(r.y + r.h, innerHeight) - y, acts: by.length > 0, by, choice: picks.get(scene) ?? null };
+        return { scene, x, y, width, height, turned, acts: by.length > 0, by, choice: picks.get(scene) ?? null };
       }),
     };
   }
@@ -857,133 +920,72 @@ export class Screens {
 
 /** Shows the app's scenes on this screen, and on the others the person brings. */
 export async function openScreens(o: Options): Promise<Screens> {
-  const screens = new Screens(o);
+  const screens = new Screens(o, await served());
   await screens.start();
   return screens;
 }
 
-// ---- The sheet: the same in every app ----
 
-/** The browser's first language the sheet has words for. */
-function language(): "en" | "nb" {
-  const first = navigator.languages.map((l) => l.slice(0, 2).toLowerCase()).find((l) => ["en", "nb", "nn", "no"].includes(l));
-  return first === undefined || first === "en" ? "en" : "nb";
-}
+// ---- The sheet: the same in every app ----
 
 const ICONS = {
   here: "M3 5h18v11H3zM9 20h6M12 16v4",
   pad: "M7 7h10c3 0 4 4 4 7s-3 4-5 1l-1-1H9l-1 1c-2 3-5 2-5-1s1-7 4-7zM8 10v2M7 11h2M16 11h.01",
   device: "M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 19h2",
-  look: "M2 12s4-6.5 10-6.5S22 12 22 12s-4 6.5-10 6.5S2 12 2 12zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z",
-  add: "M12 5v14M5 12h14",
-  before: "M14.5 6L8.500 12l6 6",
+  look: "M2 12s4-6.5 10-6.5S22 12 22 12s-4 6.5-10 6.5S2 12 2 12zM12 9.5a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z",
+  before: "M14.500 6L8.500 12l6 6",
   after: "M9.500 6l6 6-6 6",
-  close: "M6 6l12 12M18 6L6 18",
   screens: "M3 5h12v9H3zM17 9h4v11h-6v-4M7 18h5",
 };
 
-const STYLE = `:host{all:initial}
-*{box-sizing:border-box}
-.open,dialog{font:500 15px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;-webkit-text-size-adjust:100%}
-button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
-h2,p{margin:0;font:inherit}
-[hidden]{display:none!important}
-:focus-visible{outline:2px solid #fff;outline-offset:2px}
-svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.open{position:fixed;z-index:2147483647;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));display:flex;align-items:center;gap:5px;min-width:44px;min-height:44px;justify-content:center;padding:0 13px;border-radius:99px;background:rgba(12,14,18,.62)}
+const OWN = `
+:host{--wide:680px}
+.open{position:fixed;z-index:2147483647;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));display:flex;align-items:center;gap:5px;min-width:44px;min-height:44px;justify-content:center;padding:0 13px;border-radius:99px;background:rgba(12,14,18,.62);color:#fff}
 .open:hover{background:rgba(12,14,18,.82)}
 .open i{width:10px;height:10px;border-radius:50%;background:var(--c)}
-dialog{position:fixed;top:0;right:0;bottom:0;left:0;margin:auto;padding:0;border:0;width:min(660px,calc(100vw - 32px));height:fit-content;max-height:calc(100vh - 24px);border-radius:22px;background:#16181e;box-shadow:0 18px 60px rgba(0,0,0,.4);overflow:hidden;flex-direction:column;gap:18px;padding:18px 22px 20px}
-dialog[open]{display:flex}
-@supports (height:100dvh){dialog{max-height:calc(100dvh - 24px)}}
-dialog::backdrop{background:rgba(12,14,18,.42)}
-dialog>*{flex:none}
-.head{display:flex;align-items:center;gap:10px;min-height:26px}
-h2{font-size:18px;font-weight:650}
-.pick{display:flex;min-width:220px;align-items:center;justify-content:space-between;gap:4px;border-radius:12px;background:#262931}
+.cols{flex-direction:row;gap:28px;align-items:flex-start}
+.screens{flex:1;min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:16px}
+.screen{display:flex;flex-direction:column;gap:8px;max-width:100%}
+.screen.me{flex:1 0 100%;gap:12px}
+.screen>.dim{text-align:center}
+.steering{display:flex;align-items:center;justify-content:center;gap:9px;min-height:64px}
+.tile.far{opacity:.55}
+.tile.far::before{opacity:.09}
+.screen:not(.me) .tile{flex-direction:row}
+.pick{display:flex;align-items:center;justify-content:space-between;gap:4px;border-radius:12px;background:var(--raised)}
 .pick button{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:12px}
-.pick button:hover{background:#343843}
+.pick button:hover{background:var(--hover)}
 .pick>span{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick img{height:32px;max-width:64px;object-fit:contain}
-.dim{color:#a9afba;font-size:14px}
-.x{margin:-10px -12px -10px auto;width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
-.x:hover,.opt:hover{background:rgba(255,255,255,.1)}
-.body{flex:0 1 auto;min-height:0;overflow:auto;display:flex;gap:26px;align-items:flex-start;margin:-4px;padding:4px}
-.screens{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
-.screen{display:flex;flex-direction:column;gap:9px;max-width:100%}
-.mini{position:relative;border-radius:10px;overflow:hidden;background:#0c0e12}
-.slot{position:absolute;display:flex;align-items:center;justify-content:center;gap:7px;background:#1f222a;border:1px solid #0c0e12;isolation:isolate}
-.slot::before{content:"";position:absolute;z-index:-1;top:0;right:0;bottom:0;left:0;background:var(--c);opacity:.26}
-.slot.far::before{opacity:.09}
-button.slot:hover::before{opacity:.42}
-button.slot:focus-visible{outline-offset:-3px}
-.n{display:inline-grid;place-items:center;flex:none;min-width:24px;height:24px;padding:0 4px;border-radius:99px;background:var(--c);color:var(--t);font-weight:700;font-size:13px}
-.wide{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 12px;border-radius:12px;background:#262931}
-.wide:hover{background:#343843}
-.seg{display:flex;flex-wrap:wrap;gap:3px;padding:3px;border-radius:12px;background:#262931}
-.seg button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-width:42px;min-height:40px;padding:0 9px;border-radius:9px;color:#c3c8d1;font-size:14px}
-.seg button:hover{background:#343843}
-.seg button[aria-pressed=true]{background:#fff;color:#0c0e12}
 .seg button[aria-pressed=false] .n{opacity:.45}
-.join{width:132px;flex:none;display:flex;flex-direction:column;gap:10px;text-align:center}
-.join .code{display:block;width:132px;height:132px;border-radius:12px;overflow:hidden;background:#fff}
-.code img{display:block;width:100%;height:100%}
-.none{display:grid;place-items:center;min-height:132px;padding:10px;border-radius:12px;background:#1f222a;color:#c3c8d1;font-size:14px}
-.go{min-height:48px;border-radius:14px;background:#fff;color:#0c0e12;font-weight:650;font-size:16px}
-.go:hover{background:#e4e7ec}
-.way{display:flex;align-items:center;gap:14px;width:100%;min-height:84px;padding:12px 16px;border-radius:16px;text-align:left;background:#262931}
-.way:hover{background:#343843}
+.seg button span:not(.n){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shows{display:flex;flex-direction:column;gap:6px}
+.join{width:148px;flex:none;display:flex;flex-direction:column;gap:10px;text-align:center}
+.join>div:last-child{display:flex;flex-direction:column;gap:8px}
+.join .code{display:block;width:148px;height:148px;border-radius:12px;overflow:hidden;background:#fff}
+.code img,.big img{display:block;width:100%;height:100%}
+.none{display:grid;place-items:center;min-height:132px;padding:10px;border-radius:12px;background:var(--raised);font-size:14px;text-align:center}
+.way{display:flex;align-items:center;gap:14px;width:100%;min-height:84px;padding:12px 16px;border-radius:16px;text-align:left;background:var(--raised)}
+.way:hover{background:var(--hover)}
 .way svg{width:34px;height:34px;stroke-width:1.4}
 .way b{display:block;font-size:17px;font-weight:650}
-.opt{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:0 12px;border-radius:11px;text-align:left}
-.list{display:flex;flex-direction:column;gap:4px}
-.ask{display:flex;flex-direction:column;gap:12px}
-.big{display:block;margin:auto;width:min(74vh,100%);aspect-ratio:1;border-radius:14px;overflow:hidden;background:#fff}
-.big img{display:block;width:100%;height:100%}
-input{width:100%;min-height:40px;padding:0 8px;border:1px solid #555b68;border-radius:9px;background:#0c0e12;color:#fff;font:inherit;font-size:16px}
+.big{display:block;flex:none;margin:auto;width:min(62vh,100%);aspect-ratio:1;border-radius:14px;overflow:hidden;background:#fff}
+input:not([type]){width:100%;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:9px;background:var(--well);color:var(--ink);font:inherit;font-size:16px}
 @media (max-width:560px){
-dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:22px 22px 0 0;padding:16px 18px max(18px,env(safe-area-inset-bottom))}
-.body{flex-direction:column;align-items:stretch;gap:18px}
-.screens{justify-content:center}.screen.me{align-items:center}
+.cols{flex-direction:column;align-items:stretch;gap:18px}
+.screens{flex:none}
 .join{width:auto;flex-direction:row;align-items:center;text-align:left}
-.join .code{width:104px;height:104px;flex:none}.join>div:last-child{flex:1;display:flex;flex-direction:column;gap:10px}
+.join .code{width:112px;height:112px;flex:none}.join>div:last-child{flex:1}
 .none{min-height:64px;flex:1}
 }
-@media (min-width:561px){.join>div:last-child{display:flex;flex-direction:column;gap:10px}}
-@media (forced-colors:active){dialog,button,.none{border:1px solid}.n,.open i{forced-color-adjust:none}.seg button[aria-pressed=true]{background:Highlight;color:HighlightText;forced-color-adjust:none}}`;
+@media (forced-colors:active){.none{border:1px solid}.open i{forced-color-adjust:none}}`;
 
-type Attrs = Record<string, string | boolean | (() => void)>;
-function el(tag: string, attrs: Attrs = {}, ...children: (Node | string | false | null | undefined)[]): HTMLElement {
-  const made = document.createElement(tag);
-  for (const [name, value] of Object.entries(attrs)) {
-    if (typeof value === "function") made.addEventListener("click", value);
-    else if (value === true) made.setAttribute(name, "");
-    else if (value !== false) made.setAttribute(name, value);
-  }
-  for (const child of children) if (child) made.append(child);
-  return made;
-}
-function picture(name: keyof typeof ICONS): SVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", ICONS[name]);
-  svg.append(path);
-  return svg;
-}
-/** A scene's colour, and the ink that is read on it. */
-function paint({ color = "#ffffff" }: Scene): string {
-  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
-  return `--c:${color};--t:${r * 0.3 + g * 0.59 + b * 0.11 > 120 ? "#0c0e12" : "#ffffff"}`;
-}
-
-class Sheet {
+class Panel {
   readonly #s: Screens;
   readonly #w: Words;
   readonly #root: ShadowRoot;
   readonly #button: HTMLElement;
-  readonly #dialog: HTMLDialogElement;
+  readonly #sheet: Sheet;
   readonly #status = el("p", { role: "status", class: "dim", hidden: true });
   #pop: Pop = null;
   #failed = false;
@@ -993,39 +995,44 @@ class Sheet {
   /** The page the link opens. */
   #offered = "";
   #note: "" | "copied" | "ended" | "noJoin" = "";
-  #pads = new Map<number, boolean>();
-  #polling = 0;
   /** The person chose to go on by themselves, though there is another screen. */
   #apart = false;
+  #sizes = false;
   #told = false;
 
   constructor(screens: Screens, words: Words, button: boolean) {
     this.#s = screens;
     this.#w = words;
     const host = document.createElement("webapps-screens");
-    this.#root = host.attachShadow({ mode: "closed" });
-    this.#button = el("button", { class: "open", type: "button", "aria-haspopup": "dialog", hidden: !button, click: () => this.open() });
-    this.#dialog = el("dialog", { "aria-label": words.title }) as HTMLDialogElement;
-    // Escape, and a phone's Back, close what is on top.
-    this.#dialog.addEventListener("cancel", (e) => {
-      e.preventDefault();
-      this.#back();
+    this.#root = host.attachShadow({ mode: "open" });
+    this.#button = el("button", { class: "open over", type: "button", "aria-haspopup": "dialog", hidden: !button, click: () => this.open() });
+    this.#root.append(el("style", {}, STYLE + OWN), this.#button);
+    this.#sheet = new Sheet(this.#root, {
+      label: words.title,
+      draw: () => ({
+        page: this.#pop ? JSON.stringify(this.#pop) : screens.asks ? "asks" : "",
+        nodes: screens.asks ? this.#asking() : this.#pop ? this.#popped(this.#pop) : this.#whole(),
+        first: this.#pop || screens.asks ? ".way,.opt,.big" : ".go",
+      }),
+      back: () => {
+        if (!this.#pop) return !screens.asks; // it has to be something
+        this.#pop = null;
+        this.draw(); // the link is the whole's again
+        return false;
+      },
+      pad: (index) => {
+        if (this.#pop !== "add") return false;
+        if (!screens.screen.holds.some((h) => h.by === "pad:" + index)) {
+          this.#pop = null;
+          screens.add("pad:" + index);
+        }
+        return true;
+      },
+      closed: () => {
+        this.#pop = null;
+        this.draw();
+      },
     });
-    // A browser may close it all the same when Escape is pressed twice.
-    this.#dialog.addEventListener("close", () => {
-      this.#pop = null;
-      this.draw();
-    });
-    this.#dialog.addEventListener("click", (e) => { if (e.target === this.#dialog && this.#outside(e)) this.#back(); });
-    this.#dialog.addEventListener("keydown", (e) => {
-      // The app under it hears none of what is typed here.
-      e.stopPropagation();
-      const way = ({ ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] } as Record<string, [number, number]>)[e.key];
-      if (!way || (e.target as Element).tagName === "INPUT") return;
-      e.preventDefault();
-      this.#move(...way);
-    });
-    this.#root.append(el("style", {}, STYLE), this.#button, this.#dialog);
     document.documentElement.append(host);
   }
 
@@ -1034,101 +1041,64 @@ class Sheet {
   /** Whether something happened in the sheet or on its button, and not in the app. */
   has(e: Event): boolean { return e.composedPath().includes(this.#root.host); }
 
-  open(): void {
+  /** `sizes`: by a line between scenes, or their handle, and so with where that is. */
+  open(sizes = false): void {
+    this.#sizes = sizes;
     this.#note = "";
     this.#pop = null;
-    if (!this.#dialog.open) this.#dialog.showModal();
+    this.#sheet.show();
     void this.#gather();
     this.draw();
-    this.#focus(".go");
-    this.#poll();
   }
   say(note: "ended" | "noJoin"): void {
     this.#note = note;
-    if (!this.#dialog.open) this.#dialog.showModal();
+    this.#sheet.show();
     this.draw();
-    this.#poll();
   }
   async #gather(): Promise<void> {
+    if (!this.#s.reaches) return;
     this.#failed = false;
     if (!this.#s.n && !this.#apart) {
       await this.#s.look();
-      if (this.#s.near && this.#dialog.open) return this.#s.come();
+      if (this.#s.near && this.#sheet.open) return this.#s.come();
     }
     this.#failed = !await this.#s.together();
-    this.draw();
-  }
-  #back(): void {
-    if (this.#pop) this.#pop = null;
-    else if (this.#s.asks) return; // it has to be something
-    else return this.close();
     this.draw();
   }
   close(): void {
     this.#pop = null;
     this.#note = "";
-    this.#dialog.close();
+    this.#sheet.close();
     this.draw();
   }
-  #outside({ clientX: x, clientY: y }: MouseEvent): boolean {
-    const r = this.#dialog.getBoundingClientRect();
-    return x < r.left || x > r.right || y < r.top || y > r.bottom;
-  }
-  #focus(to: string): void { this.#dialog.querySelector<HTMLElement>(to)?.focus({ preventScroll: true }); }
-
-  /** Moves the focus as a remote's or a gamepad's cross would. */
-  #move(dx: number, dy: number): void {
-    const all = [...this.#dialog.querySelectorAll<HTMLElement>("button")];
-    const from = this.#root.activeElement;
-    const middle = (e: Element): [number, number] => {
-      const r = e.getBoundingClientRect();
-      return [r.x + r.width / 2, r.y + r.height / 2];
-    };
-    if (!from || !all.includes(from as HTMLElement)) return all[0]?.focus();
-    const [x, y] = middle(from);
-    let best: HTMLElement | null = null, least = Infinity;
-    for (const one of all) {
-      const [a, b] = middle(one);
-      const ahead = (a - x) * dx + (b - y) * dy;
-      const cost = ahead + 2 * (Math.abs((a - x) * dy) + Math.abs((b - y) * dx));
-      if (one !== from && ahead > 4 && cost < least) [best, least] = [one, cost];
-    }
-    best?.focus();
-  }
-
-  /** Gamepads are asked only while the sheet is open: the app has them otherwise. */
-  #poll(): void {
-    cancelAnimationFrame(this.#polling);
-    if (!this.#dialog.open) return this.#pads.clear();
-    for (const pad of navigator.getGamepads?.() ?? []) {
-      if (!pad) continue;
-      const pressed = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
-      const any = pad.buttons.some((b) => b.pressed);
-      const before = this.#pads.get(pad.index);
-      this.#pads.set(pad.index, any);
-      if (!any || before !== false) continue; // held since before the sheet opened, or since the last look
-      if (this.#pop === "add") {
-        if (this.#s.screen.holds.some((h) => h.by === "pad:" + pad.index)) continue;
-        this.#pop = null;
-        this.#s.add("pad:" + pad.index);
-      } else if (pressed(12)) this.#move(0, -1);
-      else if (pressed(13)) this.#move(0, 1);
-      else if (pressed(14)) this.#move(-1, 0);
-      else if (pressed(15)) this.#move(1, 0);
-      else if (pressed(1)) this.#back();
-      else if (pressed(0)) (this.#root.activeElement as HTMLElement | null)?.click();
-    }
-    this.#polling = requestAnimationFrame(() => this.#poll());
+  #show(pop: Pop): void {
+    this.#pop = pop;
+    this.draw();
   }
 
   #scene(id: string): Scene { return this.#s.scenes.find((s) => s.id === id) ?? { id, mark: "?", name: id }; }
-  #mark(scene: Scene): HTMLElement { return el("span", { class: "n", style: paint(scene) }, scene.mark.slice(0, 2)); }
+  #mark(scene: Scene): HTMLElement { return el("span", { class: "n", style: paint(scene.color) }, scene.mark.slice(0, 2)); }
+
+  /** A scene on this screen, as the split's picture shows it: with what acts in it. */
+  pane(id: string): Pane {
+    const { name, mark, color } = this.#scene(id), by = this.#s.inputs(id);
+    const art = !by.length ? "look" : by.some((b) => b.startsWith("device")) ? "device" : by[0]?.startsWith("pad") ? "pad" : "here";
+    return { id, name, mark, color, d: ICONS[art], about: by.length ? undefined : this.#w.other };
+  }
+  /** What can be done with it. */
+  acts({ id }: Pane): Act[] {
+    const s = this.#s, w = this.#w, { holds } = s.screen;
+    return [
+      ...(s.steerable && s.reaches && s.inputs(id).length ? [{ id: "device-" + id, name: w.withDevice, d: ICONS.device, act: () => this.#show({ scene: id, had: s.steered }) }] : []),
+      // The person's own device keeps a place.
+      ...(holds.some((h) => h.scene === id) && (s.guest || holds.length > 1) ? [{ id: "remove-" + id, name: w.remove, d: CLOSE, act: () => s.give(id) }] : []),
+    ];
+  }
 
   /** The link follows what it is for, and is first asked for when it is on the screen. */
   #offer(): void {
-    const scene = typeof this.#pop === "object" && this.#pop ? this.#pop.scene : "";
-    const page = this.#s.asks ? null : this.#s.link(scene);
-    if (page && (page === this.#offered || !this.#dialog.open)) return;
+    const page = this.#s.asks ? null : typeof this.#pop === "object" && this.#pop ? this.#s.link(this.#pop.scene, "steer") : this.#s.link();
+    if (page && (page === this.#offered || !this.#sheet.open)) return;
     this.#offered = page ?? "";
     this.#link = null;
     this.#typed = false;
@@ -1156,107 +1126,90 @@ class Sheet {
   }
 
   draw(): void {
-    const { all, scenes } = this.#s;
+    const { all, scenes, screen, n, near, asks, comes, cut, steered } = this.#s;
     const w = this.#w;
     const held = scenes.filter((s) => s.single && holders(all, scenes).has(s.id));
-    const others = all.filter((m) => m.n !== this.#s.n && m.screen && !m.screen.steers).length;
-    // The button has a dot for each place that is taken, or else for each screen there is.
-    const joins = this.#s.near && !this.#apart;
-    const dots = joins ? [el("span", {}, w.join)] : held.length > 1 ? held.map((s) => el("i", { style: paint(s) })) : others && !held.length ? [el("span", {}, String(others + 1))] : [];
-    this.#button.setAttribute("aria-label", joins ? w.join : w.title + (dots.length ? ": " + (held.length || others + 1) : ""));
-    this.#button.replaceChildren(picture("screens"), ...dots);
-    if (this.#s.asks && !this.#s.comes && !this.#dialog.open) this.#dialog.showModal(), this.#poll();
+    const others = all.filter((m) => m.n !== n && m.screen && !m.screen.steers).length;
+    // The button has a dot for each place that is taken, or else for each screen there is. A device that steers has whom it steers.
+    const joins = near && !this.#apart, steers = screen.steers && !asks ? this.#scene(screen.steers.scene) : null;
+    const dots = joins ? [el("span", {}, w.join)] : steers ? [this.#mark(steers)] : held.length > 1 ? held.map((s) => el("i", { style: paint(s.color) }))
+      : others && !held.length ? [el("span", {}, String(others + 1))] : [];
+    this.#button.setAttribute("aria-label", joins ? w.join : w.title + (steers ? ": " + named(w.steering, steers.name) : dots.length ? ": " + (held.length || others + 1) : ""));
+    this.#button.replaceChildren(drawing(ICONS.screens), ...dots);
+    // The one its code was for has come.
+    if (typeof this.#pop === "object" && this.#pop && steered > this.#pop.had) this.#pop = null;
+    if (asks && !comes && !this.#sheet.open) this.#sheet.show();
     this.#offer();
-    if (this.#told !== this.#dialog.open) this.#s.over(this.#told = this.#dialog.open);
-    if (!this.#dialog.open) return;
-
-    const note = this.#note ? w[this.#note] : this.#s.cut ? w.cut : "";
+    const { open } = this.#sheet;
+    if (this.#told !== open) this.#s.over(this.#told = open);
+    const note = this.#note ? w[this.#note] : cut ? w.cut : "";
     this.#status.hidden = !note;
     if (this.#status.textContent !== note) this.#status.textContent = note;
-    const at = (this.#root.activeElement as HTMLElement | null)?.dataset["k"];
-    const inPop = this.#dialog.dataset["pop"] ?? "";
-    this.#dialog.dataset["pop"] = this.#pop ? JSON.stringify(this.#pop) : this.#s.asks ? "asks" : "";
-    this.#dialog.replaceChildren(...(this.#s.asks ? this.#asking() : this.#pop ? this.#popped(this.#pop) : this.#whole()));
-    const same = at && inPop === this.#dialog.dataset["pop"] ? [...this.#dialog.querySelectorAll<HTMLElement>("[data-k]")].find((e) => e.dataset["k"] === at) : null;
-    if (same) same.focus({ preventScroll: true });
-    else if (!this.#root.activeElement || this.#root.activeElement === this.#dialog) this.#focus(this.#pop || this.#s.asks ? ".way,.opt,.big" : ".go");
+    this.#sheet.draw();
   }
 
-  #head(title: string, extra?: string): HTMLElement {
-    return el("div", { class: "head" }, el("h2", {}, title), extra && el("span", { class: "dim" }, extra),
-      !this.#s.asks && el("button", { class: "x", type: "button", "data-k": "close", "aria-label": this.#w.close, click: () => this.#back() }, picture("close")));
-  }
-
-  /** What somebody who came by a link chooses first. */
-  #asking(): Node[] {
-    const w = this.#w;
+  /** What somebody who came by a link chooses first. Each way says whose view it is, and where. */
+  #asking(): Child[] {
+    const s = this.#s, w = this.#w, { vacant, free: [free] } = s, to = s.toSteer();
     const way = (what: "here" | "steer", art: keyof typeof ICONS, name: string, about: string): HTMLElement =>
       el("button", { class: "way", type: "button", "data-k": what, click: () => {
-        this.#s.be(what);
-        if (!this.#s.asks) this.close();
-      } }, picture(art), el("span", {}, el("b", {}, name), el("span", { class: "dim" }, about)));
-    const { vacant } = this.#s;
-    const steer = this.#s.steers && vacant && way("steer", "device", w.steer, w.steerAbout);
-    const here = vacant ? way("here", "here", w.here, w.hereAbout) : this.#s.watches && way("here", "look", w.watch, w.watchAbout);
-    // A small one beside another screen is most often its remote. Small is this page, not the device: it may be one
+        s.be(what);
+        if (!s.asks) this.close();
+      } }, drawing(ICONS[art]), el("span", {}, el("b", {}, name), el("span", { class: "dim" }, about)));
+    const steer = s.steers && vacant && to && way("steer", "device", w.steer, named(w.steerAbout, this.#scene(to.scene).name));
+    const here = vacant ? way("here", "here", w.here, free ? named(w.hereAbout, this.#scene(free).name) : w.hereAny) : s.watches && way("here", "look", w.watch, w.watchAbout);
+    // A small one beside another screen is most often its controller. Small is this page, not the device: it may be one
     // pane of several, which no page is told.
     const small = Math.min(innerWidth, innerHeight) < 600;
-    const waits = !this.#s.n;
-    return [this.#head(document.title || w.join, vacant && this.#s.free[0] ? this.#scene(this.#s.free[0]).name : ""), this.#status,
-      waits ? el("p", { class: "dim" }, "…") : el("div", { class: "ask" }, ...(small ? [steer, here] : [here, steer]).filter((one): one is HTMLElement => !!one),
+    return [el("div", { class: "head" }, el("h2", {}, document.title || w.join)), this.#status,
+      !s.n ? el("p", { class: "dim" }, "…") : el("div", { class: "body" }, ...(small ? [steer, here] : [here, steer]),
         !here && el("p", { class: "none", style: "min-height:84px" }, w.full),
         el("button", { class: "wide", type: "button", "data-k": "alone", click: () => {
           this.#apart = true;
-          this.#s.leave();
+          s.leave();
           this.close();
         } }, w.alone))];
   }
 
-  #popped(pop: Exclude<Pop, null>): Node[] {
-    const w = this.#w;
-    if (pop === "code") return [this.#head(w.scan), this.#code(true)];
-    const option = (key: string, art: keyof typeof ICONS, text: string, does: () => void): HTMLElement =>
-      el("button", { class: "opt", type: "button", "data-k": key, click: () => {
-        this.#pop = null;
-        does();
-        this.draw();
-      } }, picture(art), text);
+  #popped(pop: Exclude<Pop, null>): Child[] {
+    const s = this.#s, w = this.#w, top = (title: string, extra?: string): HTMLElement => head(title, w.close, () => this.#sheet.back(), extra);
+    if (pop === "code") return [top(w.scan), el("p", { class: "dim" }, s.steerable ? w.scanAbout : w.scanAny), el("div", { class: "body" }, this.#code(true))];
     if (pop === "add") {
-      const [free] = this.#s.free;
+      const [free] = s.free;
       if (!free) return this.#whole();
-      return [this.#head(this.#scene(free).name), this.#status, el("div", { class: "list" },
-        el("p", { class: "opt" }, picture("pad"), w.addPad),
-        option("device", "device", w.addDevice, () => { this.#pop = "code"; }),
-        this.#s.shares && option("here", "here", w.addHere, () => this.#s.add("here")))];
+      const option = (key: string, art: keyof typeof ICONS, text: string, does: () => void): HTMLElement =>
+        el("button", { class: "opt", type: "button", "data-k": key, click: does }, drawing(ICONS[art]), text);
+      return [top(w.add, this.#scene(free).name), this.#status, el("div", { class: "body list" },
+        el("p", { class: "opt" }, drawing(ICONS.pad), w.addPad),
+        s.reaches && s.steerable && option("device", "device", w.addDevice, () => this.#show({ scene: "", had: s.steered })),
+        s.shares && option("here", "here", w.addHere, () => {
+          this.#pop = null;
+          s.add("here");
+        }))];
     }
-    const scene = this.#scene(pop.scene);
-    const last = this.#s.screen.holds.length < 2 && !this.#s.guest;
-    return [this.#head(scene.name), this.#status,
-      ...(this.#s.steerable ? [el("p", { class: "dim" }, w.withDevice), this.#code(true)] : []),
-      el("div", { class: "list" }, !last && option("remove", "close", w.remove, () => this.#s.give(scene.id)))];
+    const { name } = this.#scene(pop.scene || s.next);
+    return [top(name, w.steer), this.#status, el("p", { class: "dim" }, named(w.withDeviceAbout, name)), el("div", { class: "body" }, this.#code(true))];
   }
 
-  #whole(): Node[] {
-    const w = this.#w;
-    const { screen, all, n, scenes } = this.#s;
+  #whole(): Child[] {
+    const s = this.#s, w = this.#w, { screen, all, n, scenes } = s;
     const screens = all.filter((m) => m.n !== n && m.screen && !m.screen.steers);
-    const single = scenes.filter((s) => s.single);
-    const taken = single.length - this.#s.free.length;
+    const single = scenes.filter((c) => c.single), taken = single.length - s.free.length;
     const be = (what: "here" | "steer", name: string): HTMLElement =>
-      el("button", { type: "button", "data-k": "be-" + what, "aria-pressed": String((what === "steer") === !!screen.steers), click: () => this.#s.be(what) }, name);
+      el("button", { type: "button", "data-k": "be-" + what, "aria-pressed": String((what === "steer") === !!screen.steers), click: () => s.be(what) }, name);
     return [
-      this.#head(w.title, single.length ? `${taken}/${single.length}` : screens.length ? String(screens.length + 1) : ""),
+      head(w.title, w.close, () => this.#sheet.back(), single.length ? `${taken}/${single.length}` : screens.length ? String(screens.length + 1) : ""),
       this.#status,
-      ...(this.#s.guest && this.#s.steers && screen.holds.length < 2 ? [el("div", { class: "seg", role: "group", "aria-label": w.device }, be("here", w.here), be("steer", w.steer))] : []),
-      el("div", { class: "body" },
-        el("div", { class: "screens" }, screen.steers ? this.#picks().length > 0 && el("div", { class: "screen me" }, ...this.#picks()) : this.#mini({ n, connected: true, screen }, true), ...screens.map((m) => this.#mini(m, false))),
-        this.#joining()),
-      el("div", { style: "display:flex;gap:10px" },
-        this.#s.guest && el("button", { class: "wide", type: "button", "data-k": "leave", click: () => {
-          this.#s.leave();
+      s.guest && s.steers && screen.holds.length < 2 && el("div", { class: "seg", role: "group", "aria-label": w.device }, be("here", w.own), be("steer", w.steer)),
+      el("div", { class: "body cols" },
+        el("div", { class: "screens" }, el("div", { class: "screen me" }, ...(screen.steers ? this.#remote(screen.steers.scene) : this.#mine())), ...screens.map((m) => this.#mini(m))),
+        s.reaches && this.#joining()),
+      el("div", { class: "foot" },
+        s.guest && el("button", { class: "wide", type: "button", "data-k": "leave", click: () => {
+          s.leave();
           this.close();
         } }, w.leave),
-        el("button", { class: "go", style: "flex:1", type: "button", "data-k": "go", click: () => this.close() }, w.done)),
+        el("button", { class: "go", type: "button", "data-k": "go", click: () => this.close() }, w.done)),
     ];
   }
 
@@ -1267,60 +1220,54 @@ class Sheet {
     return picks.map(({ scene, choice }) => {
       const { name = choice, picture: image } = choices.find((c) => c.id === choice) ?? {};
       const arrow = (key: "before" | "after", way: 1 | -1): HTMLElement =>
-        el("button", { type: "button", "data-k": key + "-" + scene, "aria-label": w[key], click: () => this.#s.step(scene, way) }, picture(key));
+        el("button", { type: "button", "data-k": key + "-" + scene, "aria-label": w[key], click: () => this.#s.step(scene, way) }, drawing(ICONS[key]));
       return el("div", { class: "pick", role: "group", "aria-label": this.#scene(scene).name }, arrow("before", -1),
         el("span", { "aria-live": "polite" }, picks.length > 1 && this.#mark(this.#scene(scene)), image && el("img", { src: image, alt: "" }), name), arrow("after", 1));
     });
   }
 
-  /** A screen drawn small, split as it is. */
-  #mini(m: Told, me: boolean): HTMLElement {
-    const w = this.#w;
-    const { all, scenes, screen } = this.#s;
-    const shape = m.screen?.shape ?? 1.6;
-    const wide = Math.min(me ? 200 : 104, (me ? 124 : 72) * shape);
-    const shown = shownOn(all, scenes, m.n);
-    const slots = split(shown.length, shape).map((r, i) => {
-      const scene = this.#scene(shown[i] ?? "");
-      const by = inputs(all, scenes, m.n, scene.id);
-      const art = !by.length ? "look" : by.some((b) => b.startsWith("device")) ? "device" : by[0]?.startsWith("pad") ? "pad" : "here";
-      const own = me && !!scene.single && screen.holds.some((h) => h.scene === scene.id);
-      return el(own ? "button" : "span", {
-        class: by.length ? "slot" : "slot far", style: `${paint(scene)};left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%`,
-        ...(own ? { type: "button", "data-k": "scene-" + scene.id, click: () => {
-          this.#pop = { scene: scene.id };
-          this.draw();
-        } } : { role: "img" }),
-        "aria-label": scene.name + (by.length ? "" : ", " + w.other),
-      }, this.#mark(scene), me && wide / (shown.length > 1 ? 2 : 1) > 60 && picture(art));
-    });
-    const mini = el("div", { class: "mini", style: `width:${Math.round(wide)}px;height:${Math.round(wide / shape)}px` }, ...slots);
-    if (!me) return el("div", { class: "screen" }, mini, el("p", { class: "dim" }, w.screen + (m.connected ? "" : " …")));
+  /** A device that steers: whose view that is, and what they play as. */
+  #remote(id: string): Child[] {
+    const scene = this.#scene(id);
+    return [el("p", { class: "steering" }, this.#mark(scene), named(this.#w.steering, scene.name)), ...this.#picks()];
+  }
+
+  /** This screen: what it shows and where, what each on it has picked, and what more it can show. */
+  #mine(): Child[] {
+    const s = this.#s, w = this.#w, { screen, all, scenes, n, fits } = s;
+    const { board, rest, sizes } = s.controls([Math.min(340, innerWidth - 40), Math.min(190, innerHeight * 0.3)]);
     // What there is to choose from: the scenes somebody has, and those that all may use.
-    const held = holders(all, scenes);
-    const choice = scenes.filter((s) => !s.single || held.has(s.id));
-    const own = choice.filter((s) => s.single && inputs(all, scenes, m.n, s.id).length);
-    const look = screen.shows === "all";
-    return el("div", { class: "screen me" }, mini, ...this.#picks(),
-      this.#s.free.length > 0 && screen.holds.length < MAX_PANES && el("button", { class: "wide", type: "button", "data-k": "add", click: () => {
-        this.#pop = "add";
-        this.draw();
-      } }, picture("add"), w.add),
-      choice.length > own.length && choice.length > 1 && (this.#s.fits || shown.length > own.length) && el("div", { class: "seg", role: "group", "aria-label": w.shows },
-        (look || this.#s.fits) && el("button", { type: "button", "data-k": "show-all", "aria-pressed": String(look), click: () => this.#s.show("all") }, w.all),
-        ...choice.filter((s) => !own.includes(s) && (this.#s.fits || shown.includes(s.id))).map((s) => el("button", { type: "button", "data-k": "show-" + s.id, "aria-label": s.name,
-          "aria-pressed": String(shown.includes(s.id)), click: () => this.#s.show(s.id) }, this.#mark(s)))));
+    const held = holders(all, scenes), shown = shownOn(all, scenes, n);
+    const choice = scenes.filter((c) => !c.single || held.has(c.id)), own = choice.filter((c) => c.single && s.inputs(c.id).length);
+    const more = choice.filter((c) => !own.includes(c) && (fits || shown.includes(c.id))), look = screen.shows === "all";
+    return [el("p", { class: "dim" }, w.mine), board, ...this.#picks(), ...rest,
+      s.free.length > 0 && screen.holds.length < MAX_PANES && el("button", { class: "wide", type: "button", "data-k": "add", click: () => this.#show("add") }, drawing(ADD), w.add),
+      more.length > 0 && choice.length > 1 && el("div", { class: "shows" }, el("p", { class: "dim" }, w.shows), el("div", { class: "seg", role: "group", "aria-label": w.shows },
+        (look || fits) && el("button", { type: "button", "data-k": "show-all", "aria-pressed": String(look), click: () => s.show("all") }, w.all),
+        ...more.map((c) => el("button", { type: "button", "data-k": "show-" + c.id, "aria-label": c.name,
+          "aria-pressed": String(shown.includes(c.id)), click: () => s.show(c.id) }, this.#mark(c), more.length < 4 && el("span", {}, c.name))))), ...(this.#sizes ? sizes : [])];
+  }
+
+  /** Another's screen, drawn small as it is there. */
+  #mini(m: Told): HTMLElement {
+    const { all, scenes } = this.#s, screen = m.screen!, { layout, sizes, panes } = lying(shownOn(all, scenes, m.n), screen);
+    const wide = Math.min(116, 76 * screen.shape), { rects } = arrange(layout, panes.length, sizes);
+    return el("div", { class: "screen" }, el("div", { class: "board", style: `width:${Math.round(wide)}px;height:${Math.round(wide / screen.shape)}px` }, ...panes.map((id, i) => {
+      const scene = this.#scene(id), by = inputs(all, scenes, m.n, id), { x, y, w, h } = rects[i]!;
+      return el("span", { class: by.length ? "tile" : "tile far", role: "img", "aria-label": scene.name, style: `${paint(scene.color)};left:${x}%;top:${y}%;width:${w}%;height:${h}%` },
+        this.#mark(scene), by.some((b) => b.startsWith("device")) && drawing(ICONS.device));
+    })), el("p", { class: "dim" }, this.#w.screen + (m.connected ? "" : " …")));
   }
 
   /** The code and the link, or why there is none. */
   #joining(): HTMLElement {
-    const w = this.#w;
-    if (this.#failed && !this.#s.n) return el("div", { class: "join" }, el("div", { class: "none" }, w.noJoin),
-      el("div", {}, el("button", { class: "wide", style: "width:100%", type: "button", "data-k": "again", click: () => void this.#gather() }, w.again)));
+    const s = this.#s, w = this.#w;
+    if (this.#failed && !s.n) return el("div", { class: "join" }, el("div", { class: "none" }, w.noJoin),
+      el("div", {}, el("button", { class: "wide", type: "button", "data-k": "again", click: () => void this.#gather() }, w.again)));
     if (this.#link === "") return el("div", { class: "join" }, el("div", { class: "none" }, w.noReach));
     return el("div", { class: "join" }, this.#code(false), el("div", {},
-      el("p", {}, this.#s.vacant ? w.scan : w.full),
-      this.#link && el("button", { class: "wide", style: "width:100%", type: "button", "data-k": "share", click: () => this.#share() }, w.share),
+      el("p", {}, s.vacant ? w.scan : w.full), s.vacant && el("p", { class: "dim" }, s.steerable ? w.scanAbout : w.scanAny),
+      this.#link && el("button", { class: "wide", type: "button", "data-k": "share", click: () => this.#share() }, w.share),
       this.#typed && this.#field()));
   }
   #field(): HTMLElement {
@@ -1331,9 +1278,7 @@ class Sheet {
   #code(big: boolean): HTMLElement {
     const w = this.#w;
     if (!this.#link) return el("div", { class: "none" }, this.#link === "" ? w.noReach : this.#failed ? w.noJoin : w.loading);
-    return el("button", { class: big ? "big" : "code", type: "button", "data-k": "code", "aria-label": big ? w.smaller : w.bigger, click: () => {
-      this.#pop = big ? null : "code";
-      this.draw();
-    } }, el("img", { src: this.#picture, alt: "" }));
+    return el("button", { class: big ? "big" : "code", type: "button", "data-k": "code", "aria-label": big ? w.smaller : w.bigger,
+      click: () => big ? this.#sheet.back() : this.#show("code") }, el("img", { src: this.#picture, alt: "" }));
   }
 }

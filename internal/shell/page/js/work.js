@@ -5,6 +5,7 @@ import { connect, definitions, ready, reviewable, validInput } from "./actions.j
 import { Conversation, conversationDom, emptyConversation } from "./chat.js";
 import { byId as $, cardApp, h, icon, nameSaysId, refreshTimes, timeEl } from "./dom.js";
 import { icons } from "./icons.js";
+import { paneName } from "./layout.js";
 import { product, w } from "./words.js";
 function appName(app) {
     const name = app.name.replace(/[\p{Cc}\p{Bidi_Control}\u200b\u2028\u2029]/gu, "").trim();
@@ -29,7 +30,9 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
     const drawer = $("chat-drawer", HTMLDialogElement);
     const home = $("pane-chat");
     const stage = $("stage");
+    /** By their frames: an app can be open more than once. */
     const targets = new Map();
+    const nameOf = (t) => paneName(t.frame.dataset.pane ?? "", appName(t.app));
     const activity = h("button", { type: "button", class: "work-activity", "aria-controls": "work-feed" });
     const actions = h("button", { type: "button", text: w("actions"), hidden: true, "aria-controls": "work-form" });
     const feed = h("div", { id: "work-feed", hidden: true });
@@ -56,7 +59,7 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
     let polling;
     function current(t) {
         const app = appFor(t.app.id);
-        return !stopped() && targets.get(t.app.id) === t && stage.contains(t.frame) && t.frame.isConnected &&
+        return !stopped() && targets.get(t.frame) === t && stage.contains(t.frame) && t.frame.isConnected &&
             t.frame.matches("iframe.app-frame") && !t.frame.closest("[hidden]") &&
             t.frame.dataset.app === t.app.id && t.frame.src === t.src &&
             !!app && t.app.url === app.url && t.app.installation === app.installation && t.app.build === app.build;
@@ -65,7 +68,7 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
         activity.textContent = w("activity") + (requests + running ? " " + (requests + running) : "");
         activity.classList.toggle("waiting", requests > 0);
         quick.classList.toggle("waiting", requests > 0);
-        quick.title = w("chat") + (launcher ? " · " + appName(launcher.app) : "");
+        quick.title = w("chat") + (launcher ? " · " + nameOf(launcher) : "");
         quick.setAttribute("aria-label", quick.title + (requests ? ", " + w("waiting", String(requests)) : ""));
     }
     // Only a single pane is implicit. In a split the browser identifies the
@@ -78,8 +81,8 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
             : document.activeElement === quick ? launcher?.frame : document.activeElement;
         if (!(frame instanceof HTMLIFrameElement))
             return;
-        const t = targets.get(frame.dataset.app ?? "");
-        return t?.frame === frame && t.actions.length && current(t) ? t : undefined;
+        const t = targets.get(frame);
+        return t?.actions.length && current(t) ? t : undefined;
     }
     function syncLauncher() {
         if (drawer.open)
@@ -239,7 +242,7 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
             run: (args, signal) => signal && validInput(action, args) && reviewable(args) ? form(t, { action, args, signal }) : Promise.reject(new Error(w("actionUnavailable"))),
         }));
         const { id, installation = "", build = "" } = t.app;
-        const key = profileKey("work-" + id + ":" + installation + ":" + build);
+        const key = profileKey("work-" + (t.frame.dataset.pane ?? id) + ":" + installation + ":" + build);
         const { root, els } = conversationDom(key);
         t.root = root;
         drawer.append(root);
@@ -270,7 +273,7 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
         if (selected?.root)
             selected.root.hidden = true;
         selected = t;
-        title.textContent = t ? appName(t.app) : w(ask() ? "chat" : "activity");
+        title.textContent = t ? nameOf(t) : w(ask() ? "chat" : "activity");
         activity.hidden = !ask();
         home.hidden = !!t || showFeed;
         feed.hidden = !showFeed;
@@ -288,9 +291,9 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
         moved();
     }
     function release(t) {
-        if (targets.get(t.app.id) !== t)
+        if (targets.get(t.frame) !== t)
             return;
-        targets.delete(t.app.id);
+        targets.delete(t.frame);
         if (picker.open && t.choice === document.activeElement)
             dismiss.focus();
         t.choice?.remove();
@@ -304,12 +307,12 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
         syncLauncher();
     }
     function bind(frame, app, origin) {
-        const old = targets.get(app.id);
+        const old = targets.get(frame);
         if (old)
             release(old);
         const { port1, port2 } = new MessageChannel();
         const t = { frame, src: frame.src, app: { ...app }, channel: port1, actions: [], pending: new Map() };
-        targets.set(app.id, t);
+        targets.set(frame, t);
         port1.onmessage = ({ data }) => {
             if (!current(t) || !isRecord(data))
                 return release(t);
@@ -324,7 +327,7 @@ export function setupWork(appFor, stopped, ask, open, close, moved) {
                 catch {
                     return release(t);
                 }
-                t.choice = h("button", { class: "button", type: "button", dir: "auto", text: appName(t.app),
+                t.choice = h("button", { class: "button", type: "button", dir: "auto", text: nameOf(t),
                     dataset: { app: t.app.id }, onclick: () => {
                         if (!picker.open || drawer.open || !current(t))
                             return;

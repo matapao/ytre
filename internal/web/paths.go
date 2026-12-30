@@ -15,7 +15,7 @@ const (
 	NamesModule      = "/.webapps/names.js"      // their client
 	QRModule         = "/.webapps/qr.js"         // what it draws a link's QR code with
 	ScreensModule    = "/.webapps/screens.js"    // one app on several screens
-	LayoutModule     = "/.webapps/layout.js"     // how they and the shell's own panes are split
+	SplitModule      = "/.webapps/split.js"      // an area split between panes: theirs, an app's and the shell's own
 	Operations       = "/.webapps/operations"    // a page's operations
 	OperationsModule = "/.webapps/operations.js" // their client
 	MLKEMModule      = "/.webapps/mlkem.js"      // what it seals calls with, where the browser has none
@@ -44,7 +44,7 @@ const (
 
 // modules are the files of each module.
 var modules = map[string]string{
-	AppModule: "app.js", NamesModule: "names.js", QRModule: "qr.js", ScreensModule: "screens.js", LayoutModule: "layout.js",
+	AppModule: "app.js", NamesModule: "names.js", QRModule: "qr.js", ScreensModule: "screens.js", SplitModule: "split.js",
 	OperationsModule: "operations.js", MLKEMModule: "mlkem.js",
 	WiresModule: "wires.js", ResourcesModule: "resources.js", ActionsModule: "actions.js",
 }
@@ -55,7 +55,7 @@ func Modules() []string { return slices.Sorted(maps.Keys(modules)) }
 // PublicModule says whether p is a module that a page at a public address
 // loads too: the one most apps import, and what that is made of.
 func PublicModule(p string) bool {
-	return p == AppModule || p == NamesModule || p == QRModule || p == ScreensModule || p == LayoutModule
+	return p == AppModule || p == NamesModule || p == QRModule || p == ScreensModule || p == SplitModule
 }
 
 // InstalledModule says whether p is a module of an installed app's page

@@ -202,7 +202,7 @@ func module(t *testing.T, c *http.Client, url string) {
 	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
 	want := map[string]string{web.AppModule: "export function listen(", web.NamesModule: "export class Names", web.QRModule: "export function qrImage",
-		web.ScreensModule: "export async function openScreens", web.LayoutModule: "export function arrange"}
+		web.ScreensModule: "export async function openScreens", web.SplitModule: "export function arrange"}
 	_, file, _ := strings.Cut(url, "/.webapps/")
 	if text := want["/.webapps/"+file]; text == "" || res.StatusCode != 200 || !strings.Contains(string(b), text) ||
 		!strings.HasPrefix(res.Header.Get("Content-Type"), "text/javascript") {
@@ -218,7 +218,7 @@ func TestNames(t *testing.T) {
 	local := localPages(t, r.shellEnv)
 	demo := r.s.appOrigin("demo")
 	socket := "ws://" + strings.TrimPrefix(demo, "http://") + web.Names
-	modules := []string{web.AppModule, web.NamesModule, web.QRModule, web.ScreensModule, web.LayoutModule}
+	modules := []string{web.AppModule, web.NamesModule, web.QRModule, web.ScreensModule, web.SplitModule}
 
 	// Here: the app's own page alone, and its token says that it is one.
 	if _, st := namesAt(t, local, "ws"+strings.TrimPrefix(r.base, "http")+web.Names, r.base); st != 404 {

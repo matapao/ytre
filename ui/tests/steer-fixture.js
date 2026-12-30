@@ -193,35 +193,35 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     await until(() => frames().length === 2, "missing split frames");
     const original = frames();
     check(order.every((a, i) => original[i].src === a.url), "lost split selection order");
-    query(".split-handle").click();
-    const dialog = query("dialog.split-tools");
-    const turns = () => all("dialog.split-tools .split-turn");
+    const menu = (selector) => query("#stage webapps-split").shadowRoot.querySelector(selector), press = (k) => menu(`dialog[open] [data-k="${k}"]`).click();
+    menu(".handle").click();
     function split(layout, turned) {
-      check(dialog.open && dialog.isConnected, "split tools closed during an edit");
       const now = frames();
-      check(now.length === 2 && original.every((frame, i) => now[i] === frame), "split replaced an app");
-      const buttons = turns();
-      check(buttons.length === 2 && order.every((a, i) =>
-        (buttons[i].getAttribute("aria-label") || buttons[i].textContent).includes(a.name) &&
-        buttons[i].getAttribute("aria-pressed") === String(i === 1 && turned)), "wrong rotation controls");
-      const [first, second] = now.map(frame => frame.closest(".slot"));
-      check(!first.classList.contains("turned") && second.classList.contains("turned") === turned, "wrong pane turned");
+      check(menu("dialog").open && now.length === 2 && original.every((frame, i) => now[i] === frame), "the menu closed as it was used, or an app was opened anew");
+      check(order.every(a => menu(`[data-k="pane-${a.id}"]`).getAttribute("aria-label").includes(a.name)) &&
+        menu('[data-k="turn"]').getAttribute("aria-pressed") === String(turned), "wrong panes in the menu");
+      const [first, second] = now.map(frame => frame.closest(".slot")), turn = getComputedStyle(second).transform;
+      check(getComputedStyle(first).transform === "none" && turn !== "none" === turned, "wrong pane turned");
       if (turned) {
-        const matrix = new DOMMatrixReadOnly(getComputedStyle(second).transform);
+        const matrix = new DOMMatrixReadOnly(turn);
         check(matrix.a === -1 && matrix.d === -1 && Math.abs(matrix.b) < 1e-6 && Math.abs(matrix.c) < 1e-6, "missing half turn");
       }
       const [a, b] = [first, second].map(slot => slot.getBoundingClientRect());
       check(layout === "cols" ? b.left > a.left && b.top === a.top : b.top > a.top && b.left === a.left, "wrong split axis");
     }
+    press("pane-" + app.id);
     split("cols", false);
-    turns()[1].click();
+    press("turn");
     split("cols", true);
-    for (const axis of ["rows", "cols"]) {
-      query(".split-axis").click();
-      split(axis, true);
+    for (const layout of ["rows", "cols"]) {
+      press("place-" + layout);
+      split(layout, true);
     }
-    query(".split-close").click();
-    check(!dialog.open, "split tools stayed open");
+    press("add");
+    check(order.every(a => menu(`[data-k="add-${a.id}"]`)) && !menu('[data-k="add-creator"]'), "wrong apps to add");
+    press("close");
+    press("done");
+    check(!menu("dialog").open, "the menu stayed open");
     location.hash = "";
     await until(() => !query("#home").hidden && !frames().length, "did not return to the public home");
   } else {

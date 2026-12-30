@@ -1,14 +1,15 @@
-// The stage: one app (or an app's editor) filling the page, or apps side by
-// side with thin lines between, which drag. Browser tabs keep their own
+// The stage: one app (or an app's editor) filling the page, or several, split
+// as any page here splits an area (split.ts). Browser tabs keep their own
 // navigation. Installed windows share navigation across all panes.
 import { profileKey, requireHomeWorker, soon } from "./api.js";
-import { byId as $, h, icon, putFrames, reloadFrame } from "./dom.js";
+import { byId as $, h, icon, initial, putFrames, reloadFrame } from "./dom.js";
 import { starterPreview } from "./creator.js";
 import { icons } from "./icons.js";
-import { CREATOR, MIN_SHARE, arrange, invitedPage, isWebView, makeOf, viewOf } from "./layout.js";
+import { CREATOR, appIn, invitedPage, isWebView, makeOf, paneName, viewOf } from "./layout.js";
 import { appFrame } from "./home.js";
 import { keptPage } from "./keep.js";
 import { hearLaunches, launchPage } from "./launch.js";
+import { openSplit } from "./split.js";
 import { w } from "./words.js";
 /** The same name in the tab title and the split controls. */
 export function paneLabel(key, { app, viewTitle }) {
@@ -16,19 +17,24 @@ export function paneLabel(key, { app, viewTitle }) {
         return w("creator");
     if (isWebView(key))
         return viewTitle?.(key) ?? w("viewKind");
-    const made = makeOf(key);
-    const name = app(made || key)?.name || made || key;
-    return made ? w("making", name) : name;
+    const id = appIn(key), name = app(id)?.name || id;
+    return makeOf(key) ? w("making", name) : paneName(key, name);
+}
+/** A pane as the split's small picture shows it. */
+export function paneOf(key, o) {
+    const name = paneLabel(key, o);
+    return { id: key, name, mark: initial(name), picture: o.letters ? undefined : o.app(appIn(key))?.icon };
 }
 /** A narrow screen, as a phone's held upright: apps side by side there stack, each the screen's width. */
-const narrow = matchMedia("(max-width: 640px)");
+export const NARROW = 640;
+const narrow = matchMedia(`(max-width: ${NARROW}px)`);
 // Capture the launch mode before an app enters native fullscreen.
 export const standalone = matchMedia("(display-mode: standalone)").matches ||
     matchMedia("(display-mode: window-controls-overlay)").matches ||
     navigator.standalone === true;
 /** Back steps through the browser's joint history, including cross-origin frames.
  *  All apps always goes directly to the overview. No child message grants navigation. */
-function navigation(stage, home, appAction) {
+function navigation(stage, home, actions) {
     // A standalone deep link may have no earlier entry. Add the overview once.
     if (standalone && viewOf(location.hash).kind === "panes" && !history.state?.fromHome) {
         const target = location.href;
@@ -43,7 +49,7 @@ function navigation(stage, home, appAction) {
     const title = h("span", { class: "stage-title", dir: "auto" });
     const controls = h("nav", { class: "stage-controls", "aria-label": label }, h("button", { type: "button", class: "stage-back", text: w("back"),
         onclick: () => { menu.close(); history.back(); } }), h("button", { type: "button", class: "stage-home",
-        onclick: () => { menu.close(); home(); } }, icon(icons.grid), w("stageHome")), title, appAction, close);
+        onclick: () => { menu.close(); home(); } }, icon(icons.grid), w("stageHome")), title, ...actions, close);
     menu.onclick = (e) => { if (e.target === menu)
         menu.close(); };
     stage.append(edge, menu);
@@ -162,7 +168,8 @@ async function openOnDevice(slot, frame, invited) {
     }
     failed();
 }
-const frameOf = (key, app) => appFrame(app?.name || key, { src: app?.url ?? "about:blank", dataset: { app: key } });
+const frameOf = (key, app) => appFrame(paneName(key, app?.name || appIn(key)), { src: app?.url ?? "about:blank", dataset: { app: appIn(key), pane: key },
+    ...(key !== appIn(key) && { name: key }) }); // by which the page of a second window knows itself from the first's (app.ts)
 /** Opens app's page in slot as the stage of a device's home opens it, for the home to hold (holding.ts). Once more,
  *  it opens the page again. */
 export function heldFrame(slot, app) {
@@ -212,12 +219,21 @@ export function setupStage(o) {
         : o.creator && o.openCreator
             ? h("button", { type: "button", class: "stage-creator", hidden: true }, icon(icons.creator), w("openCreator"))
             : null;
-    let nav = standalone ? navigation(stage, o.home, appAction) : null;
+    const splitAction = h("button", { type: "button", class: "stage-split", hidden: true }, icon(icons.split), w("splitTools"));
+    const actions = [splitAction, ...(appAction ? [appAction] : [])];
+    let nav = standalone ? navigation(stage, o.home, actions) : null;
     const slots = new Map();
-    let lineEls = [];
-    let lines = [];
     let view = null;
-    let cancelDrag;
+    const split = openSplit({
+        area: stage, narrow: NARROW, turn: true, ...(o.add && { add: o.add }), ...(o.acts && { acts: o.acts }),
+        more: [{ id: "home", name: w("stageHome"), d: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", act: o.home }],
+        changed: ({ layout, sizes, panes }) => { if (view)
+            o.resized(view = { ...view, layout, sizes, panes }); },
+    });
+    splitAction.onclick = () => {
+        nav?.menu.close();
+        split.open(splitAction);
+    };
     // The apps used since they loaded: what was typed there may be lost if they load again. Their pages are on other
     // origins and say nothing of it here, but the focus goes to their frame.
     const used = new WeakSet();
@@ -229,7 +245,7 @@ export function setupStage(o) {
     }
     function singleApp() {
         const key = view?.panes.length === 1 ? view.panes[0] : undefined;
-        return key && key !== CREATOR && !makeOf(key) && o.app(key) ? key : undefined;
+        return key && !makeOf(key) && o.app(appIn(key)) ? appIn(key) : undefined;
     }
     if (appAction)
         appAction.onclick = () => {
@@ -242,79 +258,6 @@ export function setupStage(o) {
             else
                 o.openCreator?.(app);
         };
-    // The divider belongs to the shell. Turning a slot preserves its frame, origin and live session.
-    const handle = h("button", { type: "button", class: "split-handle", title: w("splitTools"),
-        "aria-label": w("splitTools"), "aria-haspopup": "dialog", hidden: true }, icon(icons.dots));
-    const axis = h("button", { type: "button", class: "split-axis" });
-    const tools = h("dialog", { class: "split-tools", "aria-label": w("splitTools") });
-    const range = h("input", { type: "range", min: MIN_SHARE, step: "any" });
-    const caption = h("span");
-    const size = h("label", { class: "split-size" }, caption, range);
-    let editing = 0;
-    stage.append(handle, tools);
-    let manualColumns = false;
-    let dragged = false;
-    function openTools(i, trigger) {
-        if (!view || !lines[i] || tools.open)
-            return;
-        editing = i;
-        const pair = view.panes.length === 2;
-        const turns = (pair ? view.panes : []).map((key) => {
-            const label = w("turnPane", paneLabel(key, o));
-            const turn = h("button", { type: "button", class: "split-turn",
-                "aria-pressed": String(slots.get(key)?.classList.contains("turned") ?? false) }, icon(icons.turn), label);
-            turn.onclick = () => {
-                const slot = slots.get(key);
-                if (slot)
-                    turn.setAttribute("aria-pressed", String(slot.classList.toggle("turned")));
-            };
-            return turn;
-        });
-        tools.replaceChildren(...(pair ? [axis] : []), size, ...turns, h("button", { type: "button", onclick: o.home }, icon(icons.grid), w("stageHome")), h("button", { type: "button", class: "split-close", onclick: () => tools.close() }, w("done")));
-        syncRange();
-        // Pointer capture prevented default focus. Native dialog dismissal
-        // restores it to the control that opened the dialog.
-        trigger.focus({ preventScroll: true });
-        tools.showModal();
-    }
-    handle.onclick = (e) => {
-        if (!handle.hidden && (!dragged || e.detail === 0))
-            openTools(0, handle);
-    };
-    tools.onclick = (e) => { if (e.target === tools)
-        tools.close(); };
-    range.oninput = () => resize(editing, range.valueAsNumber);
-    range.onchange = () => { if (view && tools.open)
-        o.resized(view); };
-    function syncRange() {
-        const el = lineEls[editing];
-        if (!el)
-            return;
-        const label = el.getAttribute("aria-label") ?? "";
-        range.max = el.getAttribute("aria-valuemax") ?? "";
-        range.value = el.getAttribute("aria-valuenow") ?? "";
-        range.setAttribute("aria-label", label);
-        range.setAttribute("aria-valuetext", range.value + "%");
-        caption.textContent = label + " · " + range.value + "%";
-    }
-    function resize(i, n) {
-        const divider = lines[i];
-        if (!view || !divider || !Number.isFinite(n))
-            return;
-        view = { ...view, sizes: divider.resize(n) };
-        place(view.sizes);
-    }
-    axis.onclick = () => {
-        const line = lines[0];
-        if (!view || !line || handle.hidden)
-            return;
-        const layout = line.dir === "v" ? "rows" : "cols";
-        const share = line.dir === "v" ? line.x : line.y;
-        manualColumns = layout === "cols";
-        view = { ...view, layout, sizes: [share, 100 - share] };
-        place(view.sizes);
-        o.resized(view);
-    };
     function openPaired(slot, frame, key) {
         const invited = invitation?.app === key ? invitation.page : undefined;
         if (invited)
@@ -323,7 +266,7 @@ export function setupStage(o) {
     }
     function slotFor(key) {
         let slot = slots.get(key);
-        const app = o.app(key);
+        const app = o.app(appIn(key));
         const edit = o.creatorOn?.() ? o.editStarter : undefined;
         const starter = !!(app?.starter && edit);
         if (slot && slot.classList.contains("starter") === starter)
@@ -354,146 +297,26 @@ export function setupStage(o) {
         putFrames(slot, (pane) => stage.append(pane));
         return slot;
     }
-    function place(sizes) {
-        if (!view)
+    /** An app's panes. Its editor is none of them. */
+    const panesOf = (app) => [...slots].filter(([key]) => !makeOf(key) && appIn(key) === app);
+    function reload(key, slot) {
+        const url = o.app(appIn(key))?.url;
+        if (!url)
             return;
-        const panes = view.panes;
-        const stack = !manualColumns && narrow.matches && view.layout === "cols";
-        const got = arrange(stack ? "rows" : view.layout, view.panes.length, sizes);
-        view.panes.forEach((key, i) => {
-            const r = got.rects[i];
-            const slot = slots.get(key);
-            if (!r || !slot)
-                return;
-            slot.id = "stage-pane-" + i;
-            Object.assign(slot.style, { left: r.x + "%", top: r.y + "%", width: r.w + "%", height: r.h + "%" });
-        });
-        lines = got.lines;
-        lines.forEach((l, i) => {
-            let el = lineEls[i];
-            if (!el) {
-                lineEls[i] = el = lineEl(i);
-                stage.append(el);
-            }
-            el.className = "line line-" + l.dir;
-            if (l.dir === "v")
-                Object.assign(el.style, { left: l.x + "%", top: l.y + "%", height: l.len + "%", width: "" });
-            else
-                Object.assign(el.style, { top: l.y + "%", left: l.x + "%", width: l.len + "%", height: "" });
-            const name = paneLabel(panes[l.pane] ?? "", o);
-            const value = String(Math.round(l.size * 10) / 10);
-            el.setAttribute("aria-label", w(l.dir === "v" ? "paneWidth" : "paneHeight", name));
-            el.setAttribute("aria-controls", "stage-pane-" + l.pane);
-            el.setAttribute("aria-orientation", l.dir === "v" ? "vertical" : "horizontal");
-            el.setAttribute("aria-valuemax", String(Math.round(l.max * 10) / 10));
-            el.setAttribute("aria-valuenow", value);
-            el.setAttribute("aria-valuetext", value + "%");
-        });
-        for (const extra of lineEls.splice(lines.length))
-            extra.remove();
-        if (tools.open) {
-            if (lines[editing])
-                syncRange();
-            else
-                tools.close();
+        const frame = slot.querySelector("iframe.app-frame");
+        if (!frame) {
+            slot.querySelector(".app-opening button")?.click();
+            return;
         }
-        const divider = lines[0];
-        handle.hidden = !divider || view.panes.length !== 2;
-        if (divider && !handle.hidden) {
-            const vertical = divider.dir === "v";
-            handle.style.left = vertical ? divider.x + "%" : "50%";
-            handle.style.top = vertical ? "50%" : divider.y + "%";
-            handle.onpointerdown = lineEls[0]?.onpointerdown ?? null;
-            if (axis.dataset["direction"] !== divider.dir) {
-                axis.dataset["direction"] = divider.dir;
-                axis.replaceChildren(icon(vertical ? icons.rows : icons.cols), w(vertical ? "layoutRows" : "layoutCols"));
-            }
-        }
-    }
-    function lineEl(i) {
-        const el = h("div", {
-            role: "separator",
-            tabindex: "0",
-            title: w("moveLine"),
-            "aria-valuemin": MIN_SHARE,
-            "aria-haspopup": "dialog",
-        });
-        el.onclick = (e) => { if (!dragged || e.detail === 0)
-            openTools(i, el); };
-        const moveTo = (pct) => {
-            const l = lines[i];
-            if (!l || !view || !Number.isFinite(pct))
-                return;
-            view = { ...view, sizes: l.move(pct) };
-            place(view.sizes);
-        };
-        el.onpointerdown = (e) => {
-            const dir = lines[i]?.dir;
-            if (!dir || !e.isPrimary || e.button !== 0)
-                return;
-            e.preventDefault();
-            cancelDrag?.();
-            dragged = false;
-            const grip = e.currentTarget === handle ? handle : el;
-            grip.setPointerCapture(e.pointerId);
-            document.body.classList.add("resizing", dir === "v" ? "resizing-v" : "resizing-h");
-            const box = stage.getBoundingClientRect();
-            const move = (ev) => {
-                if (ev.pointerId !== e.pointerId)
-                    return;
-                if (!dragged && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5)
-                    return;
-                dragged = true;
-                moveTo(dir === "v" ? ((ev.clientX - box.left) * 100) / box.width : ((ev.clientY - box.top) * 100) / box.height);
-            };
-            const up = (event) => {
-                if (event.pointerId !== e.pointerId)
-                    return;
-                cancelDrag?.();
-                if (dragged && view)
-                    o.resized(view);
-            };
-            cancelDrag = () => {
-                cancelDrag = undefined;
-                document.body.classList.remove("resizing", "resizing-v", "resizing-h");
-                grip.removeEventListener("pointermove", move);
-                grip.removeEventListener("pointerup", up);
-                grip.removeEventListener("pointercancel", up);
-                grip.removeEventListener("lostpointercapture", up);
-                if (grip.hasPointerCapture(e.pointerId))
-                    grip.releasePointerCapture(e.pointerId);
-            };
-            grip.addEventListener("pointermove", move);
-            grip.addEventListener("pointerup", up);
-            grip.addEventListener("pointercancel", up);
-            grip.addEventListener("lostpointercapture", up);
-        };
-        el.addEventListener("keydown", (e) => {
-            const l = lines[i];
-            if (!l || !view || e.metaKey || e.altKey || e.ctrlKey)
-                return;
-            const step = e.shiftKey ? 10 : 2;
-            let to;
-            if (e.key === (l.dir === "v" ? "ArrowLeft" : "ArrowUp"))
-                to = l.size - step;
-            else if (e.key === (l.dir === "v" ? "ArrowRight" : "ArrowDown"))
-                to = l.size + step;
-            else if (e.key === "Home")
-                to = MIN_SHARE;
-            else if (e.key === "End")
-                to = l.max;
-            else if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                openTools(i, el);
-                return;
-            }
-            else
-                return;
-            e.preventDefault();
-            resize(i, to);
-            o.resized(view);
-        });
-        return el;
+        slot.querySelector(".new-version")?.remove();
+        if (document.activeElement === frame)
+            frame.blur();
+        used.delete(frame);
+        if (o.paired)
+            frame.remove();
+        reloadFrame(frame, url);
+        if (o.paired)
+            openPaired(slot, frame, key);
     }
     const shown = {
         // The home entered fullscreen, hiding the browser's Back button.
@@ -503,24 +326,16 @@ export function setupStage(o) {
             nav?.menu.close();
             nav?.menu.remove();
             nav?.edge.remove();
-            nav = active ? navigation(stage, o.home, appAction) : null;
+            nav = active ? navigation(stage, o.home, actions) : null;
         },
         show(v) {
-            cancelDrag?.();
             if (nav && !history.state?.fromHome)
                 history.replaceState({ fromHome: true }, "");
-            if (view?.panes.join() !== v.panes.join())
-                tools.close();
-            // When Creator becomes an editor, keep the other pane's orientation.
-            if (v.panes.length !== 2 || view?.panes.length !== 2 || !v.panes.some((key) => slots.has(key))) {
-                manualColumns = false;
-                for (const slot of slots.values())
-                    slot.classList.remove("turned");
-            }
             view = v;
             watching ||= window.setInterval(noteUse, 1000);
             if (appAction)
                 appAction.hidden = !singleApp() || (!o.paired && !o.creatorOn?.());
+            splitAction.hidden = v.panes.length < 2 && !o.add?.choices().length;
             if (nav)
                 nav.title.textContent = v.panes.map((key) => paneLabel(key, o)).join(" · ");
             stage.hidden = false;
@@ -530,20 +345,15 @@ export function setupStage(o) {
                 slot.remove();
                 slots.delete(key);
             }
-            for (const key of v.panes)
-                slotFor(key);
-            place(v.sizes);
+            split.show(v.panes.map((key) => ({ ...paneOf(key, o), element: slotFor(key) })), v);
         },
         hide() {
             if (view && invitation) { // and not while the list of apps is waited for
                 invitation = undefined;
                 dropInvitation();
             }
-            cancelDrag?.();
             nav?.menu.close();
-            tools.close();
-            handle.hidden = true;
-            handle.onpointerdown = null;
+            split.show([]);
             view = null;
             clearInterval(watching);
             watching = 0;
@@ -551,57 +361,31 @@ export function setupStage(o) {
             for (const slot of slots.values())
                 slot.remove();
             slots.clear();
-            for (const el of lineEls)
-                el.remove();
-            lineEls = [];
         },
         forget(app) {
             nav?.menu.close();
-            tools.close();
+            split.close();
             for (const [key, slot] of slots) {
-                if ((makeOf(key) || key) !== app)
+                if (appIn(key) !== app)
                     continue;
                 slot.remove();
                 slots.delete(key);
             }
         },
         reload(app) {
-            const slot = slots.get(app);
-            const url = o.app(app)?.url;
-            if (!slot || !url)
-                return;
-            const frame = slot.querySelector("iframe.app-frame");
-            if (!frame) {
-                slot.querySelector(".app-opening button")?.click();
-                return;
-            }
-            slot.querySelector(".new-version")?.remove();
-            if (document.activeElement === frame)
-                frame.blur();
-            used.delete(frame);
-            if (o.paired)
-                frame.remove();
-            reloadFrame(frame, url);
-            if (o.paired)
-                openPaired(slot, frame, app);
+            for (const [key, slot] of panesOf(app))
+                reload(key, slot);
         },
         changed(app) {
             noteUse();
-            const slot = slots.get(app);
-            const frame = slot?.querySelector("iframe.app-frame");
-            if (!slot || !frame || !used.has(frame)) {
-                shown.reload(app);
-                return;
+            for (const [key, slot] of panesOf(app)) {
+                const frame = slot.querySelector("iframe.app-frame");
+                if (!frame || !used.has(frame))
+                    reload(key, slot);
+                else if (!slot.querySelector(".new-version"))
+                    slot.append(newerNotice(w("newVersion", o.app(app)?.name ?? app), w("newVersionShow"), () => reload(key, slot)));
             }
-            if (slot.querySelector(".new-version"))
-                return;
-            slot.append(newerNotice(w("newVersion", o.app(app)?.name ?? app), w("newVersionShow"), () => shown.reload(app)));
         },
     };
-    // Turned, or the window made narrower: the same apps, placed again.
-    narrow.addEventListener("change", () => {
-        if (view)
-            shown.show(view);
-    });
     return shown;
 }

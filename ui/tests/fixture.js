@@ -2066,6 +2066,10 @@ async function menus() {
   check(!open() && document.activeElement === button, "Escape left a menu open or lost the keyboard's place");
 }
 
+/** What the split draws over the panes, and in the bar where they are chosen: its lines, its menu and its picture. */
+const splitPart = (selector) => query("#stage webapps-split")?.shadowRoot.querySelector(selector);
+const picturePart = (k) => query("#mode-bar webapps-split-picture")?.shadowRoot.querySelector(`[data-k="${k}"]`);
+
 async function resize() {
   const seen = () => requests.filter((r) => r.path.endsWith("/seen")).length;
   const preview = query("#live-preview");
@@ -2075,7 +2079,7 @@ async function resize() {
   preview.click();
   check(query("#to-preview").getAttribute("aria-pressed") === "true", "preview status missing");
   location.hash = "split=cols&p=a,b";
-  await until(() => query("#stage .line"), "no divider");
+  await until(() => splitPart(".line"), "no divider");
   check(!query("#preview-pop.open"), "preview menu stayed over the apps");
   const first = seen();
   check(first === (seat ? 0 : 2), "wrong /seen count");
@@ -2106,22 +2110,62 @@ async function resize() {
   await until(() => query(".new-version"), "the next version wasn't offered");
   query(".new-version .primary").click();
   check(!query(".new-version") && loads(a) !== shown && document.activeElement !== a, "the new version didn't load");
-  const divider = query("#stage .line");
+  const divider = splitPart(".line"), focused = () => divider.getRootNode().activeElement === divider;
   divider.focus();
-  divider.dispatchEvent(new KeyboardEvent("keydown", { key: divider.classList.contains("line-v") ? "ArrowRight" : "ArrowDown" }));
-  check(divider === document.activeElement && divider.getAttribute("aria-valuenow") === "52" && seen() === first, "resize navigated away");
+  divider.dispatchEvent(new KeyboardEvent("keydown", { key: divider.classList.contains("v") ? "ArrowRight" : "ArrowDown" }));
+  check(focused() && divider.getAttribute("aria-valuenow") === "52" && seen() === first, "resize navigated away");
   const old = location.hash;
   divider.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-  const range = query("dialog.split-tools[open] .split-size input");
+  const range = splitPart("dialog[open] .size input");
   check(range?.value === "52" && range.getAttribute("aria-label") === divider.getAttribute("aria-label"), "wrong split range");
   range.value = "68";
   range.dispatchEvent(new Event("input"));
   check(divider.getAttribute("aria-valuenow") === "68" && location.hash === old, "slider navigated while dragging");
   range.dispatchEvent(new Event("change"));
-  query(".split-close").click();
-  check(location.hash !== old && document.activeElement === divider && seen() === first, "slider did not commit and restore focus");
+  splitPart('[data-k="done"]').click();
+  check(location.hash !== old && focused() && seen() === first, "slider did not commit and restore focus");
   location.hash = "";
   await until(() => !query("#home").hidden, "home not restored");
+}
+
+/** Apps get their places before they open, one of them twice, and are moved, closed and added once they have. */
+async function arranging() {
+  const panes = () => location.hash.replace(/&s=.*/, ""), open = () => query("#mode-bar .button.primary");
+  const app = (id) => query('#app-grid [data-app="' + id + '"]'), frame = (key) => query('#stage .app-frame[data-pane="' + key + '"]');
+  query("#to-split").click();
+  check(query("#mode-bar webapps-split-picture") && open().disabled, "no picture of what is chosen");
+  app("a").click();
+  check(open().disabled && document.activeElement === app("a"), "one app was a split, or the keyboard is lost");
+  picturePart("again-a").click();
+  check(app("a").querySelector(".pick-mark").textContent === "1 2" && !open().disabled, "the same app can't be chosen twice");
+  app("b").click();
+  picturePart("pane-b").click();
+  picturePart("swap").click();
+  picturePart("pane-a").click();
+  picturePart("place-main-right").click();
+  check(app("b").querySelector(".pick-mark").textContent === "1", "an app isn't where it was put");
+  open().click();
+  await until(() => document.querySelectorAll("#stage .app-frame").length === 3, "the apps didn't open");
+  check(panes() === "#split=main-right&p=b,a.2,a", "they lie otherwise: " + panes());
+  check(frame("a.2").name === "a.2" && !frame("a").name && frame("a.2").title !== frame("a").title && frame("a.2").dataset.app === "a" &&
+    new URL(frame("a.2").src).pathname === new URL(frame("a").src).pathname, "the second window of an app isn't one");
+  const b = frame("b"), history = globalThis.history.length;
+  splitPart(".handle").click();
+  splitPart('[data-k="pane-b"]').click();
+  splitPart('[data-k="swap"]').click();
+  splitPart('[data-k="pane-a"]').click();
+  check(panes() === "#split=main-right&p=a,a.2,b" && globalThis.history.length === history && frame("b") === b, "moving an app opened it anew, or is a page of its own in Back");
+  splitPart('[data-k="pane-a.2"]').click();
+  splitPart('[data-k="close-a.2"]').click();
+  await until(() => !frame("a.2"), "it wasn't closed");
+  check(panes() === "#split=cols&p=a,b" && frame("b") === b, "closing one changed another: " + panes());
+  splitPart('[data-k="add"]').click();
+  splitPart('[data-k="add-b"]').click();
+  await until(() => frame("b.2"), "it wasn't added");
+  check(panes() === "#split=grid&p=a,b,b.2" && frame("b") === b, "adding one changed another: " + panes());
+  splitPart('[data-k="home"]').click();
+  await until(() => !query("#home").hidden, "All apps did not leave the apps");
+  check(!query("#stage .app-frame") && !splitPart("dialog").open, "the apps or their menu stayed");
 }
 
 async function assistantPanel() {
@@ -2218,7 +2262,7 @@ async function focusedWork() {
   frame("a").contentWindow.focus();
   await open("split=cols&p=a,b", "b");
   check(launcher("a"), "background registration stole the launcher");
-  query("#stage .line").focus();
+  splitPart(".line").focus();
   await changed(() => !pick.hidden, "no Assistant in an unfocused split");
   pick.focus();
   pick.click();
@@ -3020,6 +3064,7 @@ async function exercise() {
   }
   await menus();
   await resize();
+  await arranging();
   await layoutOrReplacement();
 }
 

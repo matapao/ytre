@@ -2,6 +2,7 @@ package shell
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -65,13 +66,23 @@ func TestRejectAmbiguousViews(t *testing.T) {
 	}
 }
 
+// The same app may be there more than once, and is one app all the same.
+func TestViewOfOneAppTwice(t *testing.T) {
+	apps, making := viewApps("split=grid&p=demo,demo.2,other,:make=other")
+	if !slices.Equal(apps, []string{"demo", "other"}) || !making {
+		t.Fatalf("%v, making %t", apps, making)
+	}
+}
+
 func TestViewDimensions(t *testing.T) {
-	for _, s := range []string{"app=demo", "split=cols&p=demo,:make=demo", "split=rows&p=a,b,c&s=33.3,33.3,33.3", "split=grid&p=a,b,c,d&s=10,90", "split=main&p=a,b&s=62,100"} {
+	for _, s := range []string{"app=demo", "split=cols&p=demo,:make=demo", "split=rows&p=a,b,c&s=33.3,33.3,33.3", "split=grid&p=a,b,c,d&s=10,90", "split=main&p=a,b&s=62,100",
+		"split=main-right&p=a,b,c&s=70,40,60", "split=main-bottom&p=a,b,c,d&s=70,40,30,30", "split=main-top&p=a,a.2,b", "app=demo.2"} {
 		if apps, _ := viewApps(s); len(apps) == 0 {
 			t.Errorf("rejected %s", s)
 		}
 	}
-	for _, s := range []string{"app=shell", "split=grid&p=a,b&s=5,90", "split=cols&p=a,b&s=50,49", "split=cols&p=a,b&s=50,NaN", "split=main&p=a,b&s=92,100", "split=cols&p=a,b&p=b,c", "split=cols&p=a,b&s=40,60&other=1"} {
+	for _, s := range []string{"app=shell", "split=grid&p=a,b&s=5,90", "split=cols&p=a,b&s=50,49", "split=cols&p=a,b&s=50,NaN", "split=main&p=a,b&s=92,100", "split=cols&p=a,b&p=b,c", "split=cols&p=a,b&s=40,60&other=1",
+		"split=main-right&p=a,b&s=92,100", "split=main-left&p=a,b", "split=cols&p=a,a.1", "split=cols&p=a,a.2.3", "split=cols&p=a.2,a.2", "split=cols&p=a,:make=a.2", "app=shell.2", "app=a.10"} {
 		if apps, _ := viewApps(s); len(apps) > 0 {
 			t.Errorf("accepted %s", s)
 		}

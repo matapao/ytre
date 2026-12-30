@@ -65,7 +65,7 @@ var homeKept = map[string]string{
 	"/": "/shell/kept.html", "/shell/shell.css": "/shell/shell.css", "/shell/icon.svg": "/shell/icon.svg",
 	"/shell/manifest.json": "/shell/manifest.json", "/shell/js/kept.js": "/shell/js/kept.js", "/shell/js/dom.js": "/shell/js/dom.js",
 	"/shell/js/home.js": "/shell/js/home.js", "/shell/js/icons.js": "/shell/js/icons.js", "/shell/js/keeping.js": "/shell/js/keeping.js", "/shell/js/layout.js": "/shell/js/layout.js",
-	"/shell/js/words.js": "/shell/js/words.js",
+	"/shell/js/split.js": "/shell/js/split.js", "/shell/js/words.js": "/shell/js/words.js",
 }
 
 // ownBuild changes with any of the shell's own files.

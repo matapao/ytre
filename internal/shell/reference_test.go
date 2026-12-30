@@ -13,7 +13,7 @@ func TestReference(t *testing.T) {
 	r := newRemote(t)
 	for path, want := range map[string]struct{ text, title string }{
 		"/llms.txt":      {appAPI, "# Web apps for " + identity.This.Name + "\n"},
-		"/llms-data.txt": {dataAPI, "# Saved data, other sites and QR codes in " + identity.This.Name + ", without `app.js`\n"},
+		"/llms-data.txt": {dataAPI, "# Split views and QR codes in " + identity.This.Name + ", and saved data and other sites without `app.js`\n"},
 		"/llms-work.txt": {workAPI, "# Tools, agent runtimes and services for web apps in " + identity.This.Name + "\n"},
 	} {
 		st, text, h := r.fetch("GET", homeName, path)

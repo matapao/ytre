@@ -4,14 +4,14 @@ import { byId as $, h, icon, putFrames } from "./dom.js";
 import { appFrame, tileFor } from "./home.js";
 import { icons } from "./icons.js";
 import { kept } from "./keeping.js";
-import { viewOf } from "./layout.js";
+import { appIn, viewOf } from "./layout.js";
 import { lang, w } from "./words.js";
 let apps = [];
 let open = "";
 /** What the address says: an app, or the apps. */
 function route() {
     const view = viewOf(location.hash);
-    const app = view.kind === "panes" ? apps.find((a) => a.id === view.panes[0]) : undefined;
+    const app = view.kind === "panes" ? apps.find((a) => a.id === appIn(view.panes[0] ?? "")) : undefined;
     if (open === (app?.id ?? ""))
         return;
     open = app?.id ?? "";

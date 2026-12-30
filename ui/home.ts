@@ -1,7 +1,7 @@
 // Pictures and status marks for apps and saved views on the home page.
 
 import { h, initial, type AppIdentity } from "./dom.js";
-import { makeOf } from "./layout.js";
+import { appIn } from "./layout.js";
 import { w } from "./words.js";
 
 /** An installed app (shell.AppInfo). */
@@ -27,7 +27,7 @@ export interface App extends AppIdentity {
 const APP_ALLOW = "fullscreen; gamepad; accelerometer; gyroscope; autoplay; screen-wake-lock; clipboard-write; web-share";
 
 /** The frame an app's page shows in, wherever that is. */
-export const appFrame = (title: string, attrs: { class?: string; src?: string; hidden?: boolean; dataset?: Record<string, string> } = {}): HTMLIFrameElement =>
+export const appFrame = (title: string, attrs: { class?: string; name?: string; src?: string; hidden?: boolean; dataset?: Record<string, string> } = {}): HTMLIFrameElement =>
   h("iframe", { class: "app-frame", title, allow: APP_ALLOW, ...attrs });
 
 interface AppStatus {
@@ -86,8 +86,8 @@ export function tileFor(app: App, publicMode: boolean): HTMLElement {
 /** A tile's picture of apps saved together: each one's icon, or its letter on its colour. */
 export function savedArt(panes: readonly string[], apps: ReadonlyMap<string, App>): HTMLElement {
   return h("span", { class: "app-art view-art", "aria-hidden": "true" },
-    panes.map((id) => {
-      const app = apps.get(makeOf(id) || id);
+    panes.map((key) => {
+      const id = appIn(key), app = apps.get(id);
       const mini = h("span", { class: "view-mini", text: initial(app?.name || id) });
       mini.style.setProperty("--hue", String(hue(id)));
       if (app?.icon) {

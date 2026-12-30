@@ -1,10 +1,11 @@
-# Saved data, other sites and QR codes in {product}, without `app.js`
+# Split views and QR codes in {product}, and saved data and other sites without `app.js`
 
-> The HTTP addresses of an app's saved data and of the other sites it reaches, which `/.webapps/app.js` uses, and the module `qr.js`. Each is optional.
+> The modules `split.js` and `qr.js`, and the HTTP addresses of an app's saved data and of the other sites it reaches, which `/.webapps/app.js` uses. Each is optional.
 
 The package, what an app's pages can and can't do, and `app.js` are in {site}/llms.txt. This text comes with {product} and describes that version.
 
-- *Document*, *Folders* and *Outside addresses*: requests to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. The app's other pages have it only from the app. It gives this app's data and nothing of another app's, and stays the same on a device until the app is replaced or the device loses its access. A request without a good one gets 401. A page that an invitation opened has none, nor has any page at a public address: there, only *QR codes* works.
+- *Document*, *Folders* and *Outside addresses*: requests to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. The app's other pages have it only from the app. It gives this app's data and nothing of another app's, and stays the same on a device until the app is replaced or the device loses its access. A request without a good one gets 401. A page that an invitation opened has none, nor has any page at a public address: there, only the two modules work.
+- *Split views*, `/.webapps/split.js`: a page's area split between several views, which the person moves about.
 - *QR codes*, `/.webapps/qr.js`: any text as a picture to scan.
 
 ## Document: saved JSON
@@ -33,6 +34,50 @@ Files on the person's computer, in folders the app names. A request has the head
 - The page gets the service's status, `Date`, `Content-Type` and body. A redirect isn't followed.
 - At most 1 MiB goes out and 8 MiB comes back, within 30 seconds, with 64 of the app's requests at once.
 - A refusal by {product} itself has the header `X-Webapps-Shell: refused`.
+
+## Split views
+
+An area of a page split between up to 4 panes, as {product} splits its own window and `screens.js` its scenes. The person drags the lines between them, and in a menu moves the panes about and chooses how they lie. The module imports nothing.
+
+```ts
+import { openSplit } from "/.webapps/split.js"
+
+openSplit(o?: Options): Split
+interface Options {
+  area?: HTMLElement  // what is split, a positioned element. The whole page by default
+  draw?: (places: { id: string, x: number, y: number, width: number, height: number, turned: boolean }[]) => void  // where each pane is, in pixels, at each change
+  changed?: (now: Now) => void  // the person moved a line or a pane, or chose a layout
+  keep?: string  // the name under which this device remembers what the person chose
+  narrow?: number  // in an area at most this wide, in pixels, panes that are given side by side are stacked
+  add?: { name: string, choices: () => Pane[], pick: (id: string) => void }  // what more can be shown, and showing it
+  turn?: boolean  // true: a pane can be turned upside down
+  acts?: (pane: Pane) => Act[]  // what else can be done with a pane, such as closing it
+  more?: Act[]  // what else is in the menu
+  words?: object  // the app's own for some of the menu's words, by their keys in the module
+}
+interface Pane {
+  id: string; name: string
+  element?: HTMLElement  // the page's own for it
+  picture?: string; mark?: string; color?: string  // in the menu: an image's address, or one or two characters, on #rrggbb
+}
+interface Act { id: string, name: string, d: string, act: () => void, pressed?: boolean }  // d: its drawing, an SVG path in 24 by 24
+interface Now { layout: string, sizes: number[], panes: string[] }
+interface Split {
+  now: Now
+  size: [number, number]  // of the area, in pixels
+  handle: boolean  // whether the round handle between the panes is shown. Can be set
+  show(panes: Pane[], how?: { layout: string, sizes: number[] }): void
+  lay(layout: string): void  // as chosen in the menu
+  open(): void; close(): void  // the menu
+  end(): void  // takes the split away. The panes' elements stay
+}
+```
+
+- A pane's `element` gets its place in the area. A pane without one is drawn by the app, where `draw` says.
+- `layout` is `cols` (side by side), `rows` (stacked), `grid`, or one with a large pane, the first: `main` (on the left), `main-right`, `main-top` or `main-bottom`.
+- `sizes` are in percent, and a pane has at least 10. For `cols` and `rows` they are each pane's share. For `grid` they are where the line between the columns is, and the one between the rows. For the others they are the large pane's share, then each other's of the rest. `[]` divides evenly.
+- `show` without `how` lays the panes out as the person last had so many of them there, or else as suits the area.
+- The colours are `--webapps-paper`, `--webapps-ink`, `--webapps-dim`, `--webapps-raised`, `--webapps-hover`, `--webapps-well`, `--webapps-accent`, `--webapps-accent-ink` and `--webapps-line`, and the font `--webapps-font`, set in CSS on `webapps-split`, and on `webapps-screens` for the sheet of `screens.js`.
 
 ## QR codes
 
