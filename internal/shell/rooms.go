@@ -115,5 +115,10 @@ func (s *shell) roomsSocket(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// At its public name anyone may be; a device's page and one on this computer are the owner's.
+	if _, forwarded := r.Context().Value(pageOriginKey{}).(string); forwarded && r.Context().Value(deviceKey{}) == nil {
+		s.rooms.ServePublic(w, r, app, page, current)
+		return
+	}
 	s.rooms.ServeCurrent(w, r, app, page, current)
 }

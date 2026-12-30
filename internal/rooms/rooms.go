@@ -99,6 +99,7 @@ type room struct {
 	participants  int
 	observers     int
 	listed, open  bool
+	public        bool // opened at a public address
 	meta          json.RawMessage
 	grace         time.Duration
 	members       group.Members[*member]
@@ -204,10 +205,22 @@ func (c *client) unregister() {
 // supplies its origin. An empty origin allows only capability-based joins
 // and member messages in the joined room.
 func (m *Manager) ServeCurrent(w http.ResponseWriter, r *http.Request, app, origin string, current func() bool) {
+	m.serve(w, r, app, origin, false, current)
+}
+
+// ServePublic is ServeCurrent for a page at a public address, where anyone may
+// be. A listed or an open room is so for pages of the same kind: a stranger
+// finds none of the owner's, and gets in to one by its invite alone.
+func (m *Manager) ServePublic(w http.ResponseWriter, r *http.Request, app, origin string, current func() bool) {
+	m.serve(w, r, app, origin, true, current)
+}
+
+func (m *Manager) serve(w http.ResponseWriter, r *http.Request, app, origin string, public bool, current func() bool) {
 	c := m.admit(w, app, origin, current)
 	if c == nil {
 		return
 	}
+	c.public = public
 	defer c.unregister()
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{Protocol}})
 	if err != nil {
@@ -369,7 +382,7 @@ func (c *client) handle(e event.Event) {
 	case TypeJoin:
 		c.joinLocked(e)
 	case TypeList:
-		c.sendEvent(c.answer(e, TypeRooms, map[string]any{"rooms": m.listLocked(c.app)}))
+		c.sendEvent(c.answer(e, TypeRooms, map[string]any{"rooms": m.listLocked(c.app, c.public)}))
 	case TypeSend:
 		c.sendLocked(e)
 	case TypeState:
@@ -442,7 +455,7 @@ func (c *client) openLocked(e event.Event) {
 		return
 	}
 	r := &room{id: newID(6), app: c.app, owner: newID(24), invite: newID(24), participants: 8, observers: 4,
-		listed: d.Listed, open: d.Open, meta: d.Meta, grace: defaultGrace, members: map[int]*member{},
+		listed: d.Listed, open: d.Open, public: c.public, meta: d.Meta, grace: defaultGrace, members: map[int]*member{},
 		tickets: map[string]ticket{}, created: time.Now(), empty: time.Now()}
 	if d.Participants > 0 {
 		r.participants = d.Participants
@@ -574,7 +587,7 @@ func (c *client) joinLocked(e event.Event) {
 		}
 		observer = observer || t.observer
 	case d.Code != "", same(d.Invite, r.invite):
-	case c.origin != "" && (same(d.Owner, r.owner) || r.open):
+	case c.origin != "" && (same(d.Owner, r.owner) || r.open && r.public == c.public):
 	default:
 		c.fail(e, "forbidden", "an invite, ticket or code is needed")
 		return
@@ -871,10 +884,10 @@ type listed struct {
 	Created      time.Time       `json:"created"`
 }
 
-func (m *Manager) listLocked(app string) []listed {
+func (m *Manager) listLocked(app string, public bool) []listed {
 	out := []listed{}
 	for _, r := range m.app(app).rooms {
-		if !r.listed || r.closed {
+		if !r.listed || r.closed || r.public != public {
 			continue
 		}
 		p, w := r.counts()

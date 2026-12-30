@@ -29,6 +29,7 @@ type client struct {
 	m        *Manager
 	app      string
 	origin   string
+	public   bool // at a public address: see ServePublic
 	source   string
 	sock     stream.Socket // set once it is open
 	out      chan frame    // what waits to be sent; flowMu is held to add to it

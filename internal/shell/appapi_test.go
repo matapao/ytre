@@ -148,7 +148,9 @@ func TestAppAPI(t *testing.T) {
 			t.Errorf("app_api doesn't say where %s is", name)
 		}
 	}
-	equal("the modules", matches(allTexts, `(/\.webapps/\w+\.js)\b`), slices.DeleteFunc(web.Modules(), func(path string) bool { return path == web.MLKEMModule }))
+	// The screens of one app, and what splits a page, are in the interface's own description alone.
+	unsaid := []string{web.MLKEMModule, web.ScreensModule, web.LayoutModule}
+	equal("the modules", matches(allTexts, `(/\.webapps/\w+\.js)\b`), slices.DeleteFunc(web.Modules(), func(path string) bool { return slices.Contains(unsaid, path) }))
 
 	app, module := said(t, "## `/.webapps/app.js`"), code(t, "app.ts")
 	equal("app.js", matches(between(t, app, "import {", "}"), `(\w+)`), matches(module, `(?m)^export (?:async )?function (\w+)\(`))

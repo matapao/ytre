@@ -14,6 +14,8 @@ const (
 	Rooms            = "/.webapps/rooms"         // a page's rooms
 	RoomsModule      = "/.webapps/rooms.js"      // their client, which the page imports
 	QRModule         = "/.webapps/qr.js"         // what it draws a link's QR code with
+	ScreensModule    = "/.webapps/screens.js"    // one app on several screens, which meet in a room
+	LayoutModule     = "/.webapps/layout.js"     // how they and the shell's own panes are split
 	Operations       = "/.webapps/operations"    // a page's operations
 	OperationsModule = "/.webapps/operations.js" // their client
 	MLKEMModule      = "/.webapps/mlkem.js"      // what it seals calls with, where the browser has none
@@ -42,16 +44,20 @@ const (
 
 // modules are the files of each module.
 var modules = map[string]string{
-	AppModule: "app.js", RoomsModule: "rooms.js", QRModule: "qr.js", OperationsModule: "operations.js", MLKEMModule: "mlkem.js",
+	AppModule: "app.js", RoomsModule: "rooms.js", QRModule: "qr.js", ScreensModule: "screens.js", LayoutModule: "layout.js",
+	OperationsModule: "operations.js", MLKEMModule: "mlkem.js",
 	WiresModule: "wires.js", ResourcesModule: "resources.js", ActionsModule: "actions.js",
 }
 
 // Modules are the paths of every module, in order.
 func Modules() []string { return slices.Sorted(maps.Keys(modules)) }
 
-// RoomsClient says whether p is a module of the rooms' client, or the one that
-// most apps import and that uses it. Public pages load them too.
-func RoomsClient(p string) bool { return p == AppModule || p == RoomsModule || p == QRModule }
+// RoomsClient says whether p is a module of the rooms' client, or of what uses
+// it: the one that most apps import, and what brings an app's screens together
+// in one. Public pages load them too.
+func RoomsClient(p string) bool {
+	return p == AppModule || p == RoomsModule || p == QRModule || p == ScreensModule || p == LayoutModule
+}
 
 // InstalledModule says whether p is a module of an installed app's page,
 // apart from its sockets.
