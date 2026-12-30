@@ -193,6 +193,34 @@ const cases = {
     same(told.changed, [{ layout: "rows", sizes: [50, 50], panes: ["a", "b"] }], "it is told");
     same(JSON.parse(localStorage.getItem("webapps.split:/:own")).how, { "2w": { layout: "rows", sizes: [50, 50] } }, "and kept");
   },
+  "a page that can draws them all in one picture, until a person gives each a part of the area"() {
+    const { split, hit, key, lies, line, handle, root, told } = open({ one: true, keep: "one", turn: true });
+    split.show(panes("a", "b"));
+    same(lies(), ["a 0 0 800 400", "b 0 0 800 400"], "each has the whole of it");
+    assert(split.one && !line() && handle.hidden, "there is a line in the picture");
+    split.open();
+    same(["one", "cols", "rows"].map((l) => key("place-" + l).getAttribute("aria-pressed")), ["true", "false", "false"], "the menu says so");
+    assert(!key("swap") && !key("turn"), "there is something to move about");
+    assert(key("pane-a").getBoundingClientRect().right <= key("pane-b").getBoundingClientRect().left + 1, "one of them can't be chosen");
+    hit("place-rows");
+    same(lies(), ["a 0 0 800 200", "b 0 200 800 200"], "each has its part");
+    same(told.changed, [{ layout: "rows", sizes: [50, 50], panes: ["a", "b"] }], "it is told");
+    assert(line() && !handle.hidden && key("swap") && key("turn"), "they can't be moved about");
+    split.show(panes("a", "b", "c"));
+    assert(!split.one && line(), "one more brings the one picture back");
+    hit("place-one");
+    same(told.changed.at(-1), { layout: "grid", sizes: [50, 50], panes: ["a", "b", "c"], one: true }, "how they would lie is told too");
+    split.lay("cols");
+    split.one = true;
+    split.one = true;
+    same([told.changed.length, split.now.layout], [4, "cols"], "the page's own way to choose is told once");
+    split.show(panes("a"));
+    same(lies(), ["a 0 0 800 400"], "one alone");
+    const [again, other] = [{ one: true }, {}].map((o) => open({ ...o, keep: "one" }));
+    for (const { split } of [again, other]) split.show(["a", "b"].map((id) => ({ id, name: id })));
+    assert(again.split.one && !again.line(), "it isn't as it was left");
+    assert(!other.split.one && other.line(), "a page that can't draw one is asked to");
+  },
   "told how they lie, it remembers nothing of its own"() {
     const { split, hit, line, area } = open({ keep: "told" });
     split.show(panes("b", "a"), { layout: "rows", sizes: [20, 80] });

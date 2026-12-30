@@ -142,6 +142,7 @@ interface Options {
   area?: HTMLElement  // where the scenes go, a positioned element. The whole page by default
   steer?: boolean  // true: the app draws controls on a device that steers another screen
   turn?: boolean  // true: the app can draw a scene upside down
+  one?: boolean  // true: the app can draw all its scenes here in one picture, and does until the person divides the area
   button?: boolean  // false: no button until Screens.button is set
   watch?: boolean  // false: nobody is offered to look on when every single scene is taken
   share?: boolean  // false: no second person at the same keys or fingers
@@ -156,6 +157,8 @@ interface Screens {
   leading: boolean  // true on one page alone: the screen that has been there the longest
   namespace: string  // for the app's own names among these screens, "" by itself
   scenes: Scene[]; button: boolean  // can be set
+  one: boolean  // whether they are in one picture: each place then has the whole area. Can be set
+  corner: [number, number]  // what the button takes of the page's top right corner, in pixels
   send(data: JSON, to?: number | "all"): boolean
   steer(data: JSON): boolean  // from a device that steers, to the screen it steers
   state(data: JSON): void  // this page's own, for all the others, at most 6 KiB

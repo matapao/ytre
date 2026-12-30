@@ -73,10 +73,10 @@ export function screenOf(told) {
     const { shows, holds, steers, shape, used, split } = record(told);
     if (shows !== "all" && !Array.isArray(shows) || !Array.isArray(holds))
         return null;
-    const s = record(steers), { layout, sizes, panes } = record(split);
+    const s = record(steers), { layout, sizes, panes, one } = record(split);
     return Object.assign({ shows: shows === "all" ? "all" : shows.filter(isID).slice(0, MOST_SCENES), holds: holds.map(record).filter((h) => isID(h["scene"]) && typeof h["by"] === "string" && BY.test(h["by"]))
             .slice(0, MAX_PANES).map(({ scene, by, choice }) => (Object.assign({ scene, by }, (isID(choice) ? { choice } : {})))), steers: isID(s["scene"]) && Number.isInteger(s["of"])
-            ? Object.assign({ scene: s["scene"], of: s["of"], beside: s["beside"] === true }, (isID(s["choice"]) ? { choice: s["choice"] } : {})) : null, shape: typeof shape === "number" && shape > 0.1 && shape < 10 ? shape : 1.6, used: used === true }, (isLayout(layout) && Array.isArray(sizes) && Array.isArray(panes) ? { split: { layout, sizes: sizes.slice(0, MAX_PANES).map(Number), panes: panes.filter(isID).slice(0, MAX_PANES) } } : {}));
+            ? Object.assign({ scene: s["scene"], of: s["of"], beside: s["beside"] === true }, (isID(s["choice"]) ? { choice: s["choice"] } : {})) : null, shape: typeof shape === "number" && shape > 0.1 && shape < 10 ? shape : 1.6, used: used === true }, (isLayout(layout) && Array.isArray(sizes) && Array.isArray(panes) ? { split: Object.assign({ layout, sizes: sizes.slice(0, MAX_PANES).map(Number), panes: panes.filter(isID).slice(0, MAX_PANES) }, (one === true && { one })) } : {}));
 }
 /** The screen a member's inputs act on: its own, or the one it steers. One that went leaves the steering to the first that is there. */
 function screenAt(all, n) {
@@ -176,7 +176,7 @@ export function unused(all, scenes, n) {
 /** The scenes on another's screen, in their order there, and how they lie. */
 export function lying(shown, { shape, split }) {
     if (split && split.panes.length === shown.length && shown.every((id) => split.panes.includes(id)))
-        return { panes: split.panes, layout: split.layout, sizes: sizesFor(split.layout, shown.length, split.sizes) };
+        return Object.assign(Object.assign({}, split), { sizes: sizesFor(split.layout, shown.length, split.sizes) });
     return { panes: [...shown], layout: suited(shown.length, shape), sizes: [] };
 }
 const FIELD = "webapps.screens";
@@ -293,7 +293,7 @@ export class Screens {
             throw fail("invalid", "An app has up to 32 choices, each with an id of up to 24 of a-z, 0-9 and dashes.");
         __classPrivateFieldSet(this, _Screens_screen, { shows: [], holds: [], steers: null, shape: 1.6, used: false }, "f");
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_openHere).call(this);
-        __classPrivateFieldSet(this, _Screens_split, openSplit(Object.assign(Object.assign(Object.assign({}, (o.area && { area: o.area })), (o.turn && { turn: true })), { keep: "screens", acts: (pane) => __classPrivateFieldGet(this, _Screens_sheet, "f").acts(pane), menu: { open: () => __classPrivateFieldGet(this, _Screens_sheet, "f").open(true), draw: () => __classPrivateFieldGet(this, _Screens_sheet, "f").draw() }, draw: (laid) => {
+        __classPrivateFieldSet(this, _Screens_split, openSplit(Object.assign(Object.assign(Object.assign(Object.assign({}, (o.area && { area: o.area })), (o.turn && { turn: true })), (o.one && { one: true })), { keep: "screens", acts: (pane) => __classPrivateFieldGet(this, _Screens_sheet, "f").acts(pane), menu: { open: () => __classPrivateFieldGet(this, _Screens_sheet, "f").open(true), draw: () => __classPrivateFieldGet(this, _Screens_sheet, "f").draw() }, draw: (laid) => {
                 __classPrivateFieldSet(this, _Screens_laid, laid, "f");
                 if (__classPrivateFieldGet(this, _Screens_laying, "f"))
                     return;
@@ -410,6 +410,12 @@ export class Screens {
     /** Whether the sheet's button is drawn, and the handle between scenes, which opens it too. */
     get button() { return __classPrivateFieldGet(this, _Screens_sheet, "f").button; }
     set button(shown) { __classPrivateFieldGet(this, _Screens_split, "f").handle = __classPrivateFieldGet(this, _Screens_sheet, "f").button = shown; }
+    /** What the button takes of the page's top right corner: the width and height, in pixels. */
+    get corner() { return __classPrivateFieldGet(this, _Screens_sheet, "f").corner; }
+    /** Whether all the scenes here are in one picture, for an app that can draw it: every place has the whole area. Set, it is
+     * as chosen in the sheet. */
+    get one() { return __classPrivateFieldGet(this, _Screens_split, "f").one; }
+    set one(on) { __classPrivateFieldGet(this, _Screens_split, "f").one = on; }
     /** What this screen has first becomes another scene that is free, as when an app's places close up. */
     take(scene) {
         const [hold] = __classPrivateFieldGet(this, _Screens_screen, "f").holds;
@@ -634,7 +640,7 @@ async function _Screens_announce() {
     }
 }, _Screens_fits = function _Screens_fits(count) {
     const { least = 0 } = __classPrivateFieldGet(this, _Screens_o, "f"), [width, height] = __classPrivateFieldGet(this, _Screens_split, "f").size;
-    return arrange(suited(count, width / Math.max(1, height)), count, []).rects.every((r) => r.w * width >= least * 100 && r.h * height >= least * 100);
+    return __classPrivateFieldGet(this, _Screens_split, "f").one || arrange(suited(count, width / Math.max(1, height)), count, []).rects.every((r) => r.w * width >= least * 100 && r.h * height >= least * 100);
 }, _Screens_taken = function _Screens_taken(scene) {
     return new Set([...chosen(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"))].filter(([id]) => id !== scene).map(([, choice]) => choice));
 }, _Screens_openHere = function _Screens_openHere() {
@@ -832,9 +838,9 @@ async function _Screens_come(at, way) {
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_lead).call(this);
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_lay).call(this);
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_tell).call(this);
+    __classPrivateFieldGet(this, _Screens_sheet, "f").draw(); // with the button as it is now, which the app keeps clear of (corner)
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "members", { members: this.others });
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_draw).call(this);
-    __classPrivateFieldGet(this, _Screens_sheet, "f").draw();
 }, _Screens_draw = function _Screens_draw() {
     const now = this.now(), text = JSON.stringify(now);
     if (text === __classPrivateFieldGet(this, _Screens_drawn, "f"))
@@ -958,6 +964,10 @@ class Panel {
     }
     get button() { return !__classPrivateFieldGet(this, _Panel_button, "f").hidden; }
     set button(shown) { __classPrivateFieldGet(this, _Panel_button, "f").hidden = !shown; }
+    get corner() {
+        const { left, right, bottom } = __classPrivateFieldGet(this, _Panel_button, "f").getBoundingClientRect(), room = 6;
+        return right ? [Math.ceil(innerWidth - left) + room, Math.ceil(bottom) + room] : [0, 0];
+    }
     /** Whether something happened in the sheet or on its button, and not in the app. */
     has(e) { return e.composedPath().includes(__classPrivateFieldGet(this, _Panel_root, "f").host); }
     /** `sizes`: by a line between scenes, or their handle, and so with where that is. */
@@ -1143,9 +1153,9 @@ _Panel_s = new WeakMap(), _Panel_w = new WeakMap(), _Panel_root = new WeakMap(),
         more.length > 0 && choice.length > 1 && el("div", { class: "shows" }, el("p", { class: "dim" }, w.shows), el("div", { class: "seg", role: "group", "aria-label": w.shows }, (look || fits) && el("button", { type: "button", "data-k": "show-all", "aria-pressed": String(look), click: () => s.show("all") }, w.all), ...more.map((c) => el("button", { type: "button", "data-k": "show-" + c.id, "aria-label": c.name,
             "aria-pressed": String(shown.includes(c.id)), click: () => s.show(c.id) }, __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_mark).call(this, c), more.length < 4 && el("span", {}, c.name))))), ...(__classPrivateFieldGet(this, _Panel_sizes, "f") ? sizes : [])];
 }, _Panel_mini = function _Panel_mini(m) {
-    const { all, scenes } = __classPrivateFieldGet(this, _Panel_s, "f"), screen = m.screen, { layout, sizes, panes } = lying(shownOn(all, scenes, m.n), screen);
+    const { all, scenes } = __classPrivateFieldGet(this, _Panel_s, "f"), screen = m.screen, { layout, sizes, panes, one } = lying(shownOn(all, scenes, m.n), screen);
     const wide = Math.min(116, 76 * screen.shape), { rects } = arrange(layout, panes.length, sizes);
-    return el("div", { class: "screen" }, el("div", { class: "board", style: `width:${Math.round(wide)}px;height:${Math.round(wide / screen.shape)}px` }, ...panes.map((id, i) => {
+    return el("div", { class: "screen" }, el("div", { class: one ? "board one" : "board", style: `width:${Math.round(wide)}px;height:${Math.round(wide / screen.shape)}px` }, ...panes.map((id, i) => {
         const scene = __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_scene).call(this, id), by = inputs(all, scenes, m.n, id), { x, y, w, h } = rects[i];
         return el("span", { class: by.length ? "tile" : "tile far", role: "img", "aria-label": scene.name, style: `${paint(scene.color)};left:${x}%;top:${y}%;width:${w}%;height:${h}%` }, __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_mark).call(this, scene), by.some((b) => b.startsWith("device")) && drawing(ICONS.device));
     })), el("p", { class: "dim" }, __classPrivateFieldGet(this, _Panel_w, "f").screen + (m.connected ? "" : " …")));

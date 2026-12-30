@@ -342,6 +342,34 @@ const cases = {
     assert(getComputedStyle(again.page.querySelector("webapps-split").shadowRoot.querySelector(".handle")).display === "none", "the handle is in the way");
     globalThis.optionsNext = undefined;
   },
+  async "an app that can draws everyone here in one picture, until the person gives each a view"() {
+    globalThis.optionsNext = { one: true, least: 500, scenes: [1, 2, 3].map((n) => ({ id: "page-" + n, mark: String(n), name: "Page " + n, single: true })) };
+    const one = await open("/apps/pages/places.html"), link = await one.link();
+    const at = (screen) => screen.screens.now().places.map((p) => [p.x, p.y, p.width, p.height].join());
+    const [, tall] = one.screens.corner;
+    assert(one.screens.corner[0] > 44 && tall > 44, "the button takes nothing of the corner: " + one.screens.corner);
+    await one.hit("add");
+    await one.hit("here");
+    await one.is("1:here 2:here:2");
+    assert(at(one).join(" ") === "0,0,900,600 0,0,900,600", "each has the whole of it: " + at(one));
+    assert(one.screens.corner[0] > 64 && one.screens.corner[1] === tall, "two take more of the corner: " + one.screens.corner);
+    // Another screen draws it as one, with a tile for each.
+    const two = await open(link);
+    await two.hit("here");
+    await two.is("3:here");
+    await two.link();
+    const mini = () => [...two.root().querySelectorAll(".screen:not(.me) .tile")];
+    await until("it is drawn small", () => mini().length === 2);
+    assert(mini()[0].closest(".board.one") && mini()[1].style.left === "50%", "the two can't be told apart");
+    await one.hit("place-cols");
+    assert(!one.screens.one && at(one).join(" ") === "0,0,450,600 450,0,450,600", "each has a view: " + at(one));
+    await until("the other screen hears of it", () => !mini()[0]?.closest(".board.one"));
+    one.screens.one = true;
+    assert(at(one)[1] === "0,0,900,600" && one.key("place-one").getAttribute("aria-pressed") === "true", "the app's own way to choose does something else");
+    one.screens.button = false;
+    assert(one.screens.corner.join() === "0,0", "there is no button");
+    globalThis.optionsNext = undefined;
+  },
   async "with a copy of its own an app is one screen, split the same way"() {
     globalThis.optionsNext = { scenes: [1, 2, 3].map((n) => ({ id: "page-" + n, mark: String(n), name: "Page " + n, single: true })) };
     const one = await open("/apps/copy/");

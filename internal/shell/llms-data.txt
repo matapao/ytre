@@ -51,6 +51,7 @@ interface Options {
   narrow?: number  // in an area at most this wide, in pixels, panes that are given side by side are stacked
   add?: { name: string, choices: () => Pane[], pick: (id: string) => void }  // what more can be shown, and showing it
   turn?: boolean  // true: a pane can be turned upside down
+  one?: boolean  // true: the page can draw all the panes in one picture, and does until the person divides the area
   acts?: (pane: Pane) => Act[]  // what else can be done with a pane, such as closing it
   more?: Act[]  // what else is in the menu
   words?: object  // the app's own for some of the menu's words, by their keys in the module
@@ -61,11 +62,12 @@ interface Pane {
   picture?: string; mark?: string; color?: string  // in the menu: an image's address, or one or two characters, on #rrggbb
 }
 interface Act { id: string, name: string, d: string, act: () => void, pressed?: boolean }  // d: its drawing, an SVG path in 24 by 24
-interface Now { layout: string, sizes: number[], panes: string[] }
+interface Now { layout: string, sizes: number[], panes: string[], one?: true }
 interface Split {
   now: Now
   size: [number, number]  // of the area, in pixels
   handle: boolean  // whether the round handle between the panes is shown. Can be set
+  one: boolean  // whether the panes are in one picture: each then has the whole area. Can be set
   show(panes: Pane[], how?: { layout: string, sizes: number[] }): void
   lay(layout: string): void  // as chosen in the menu
   open(): void; close(): void  // the menu

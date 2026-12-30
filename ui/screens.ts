@@ -10,7 +10,7 @@
 // split.ts: there it is one device alone, split the same way.
 
 import type { Page, Status } from "./app.js";
-import { type Act, ADD, arrange, type Child, CLOSE, drawing, el, head, type How, isLayout, language, type Laid, MAX_PANES, named, openSplit, paint, type Pane, Sheet,
+import { type Act, ADD, arrange, type Child, CLOSE, drawing, el, head, isLayout, language, type Laid, type Lies, MAX_PANES, named, openSplit, paint, type Pane, Sheet,
   sizesFor, type Split, STYLE, suited } from "./split.js";
 
 /** What the shell serves beside this. A copy that an app carries has none, and no other device to reach. */
@@ -78,6 +78,8 @@ export interface Options {
   steer?: boolean;
   /** The app can draw a scene upside down (Place.turned). */
   turn?: boolean;
+  /** The app can draw all its scenes here in one picture too, and does until the person gives each a part of the area (Screens.one). */
+  one?: boolean;
   /** Draw no button at first: Screens.button shows it, as an app does that needs its corner at times. */
   button?: boolean;
   /** False: who finds every place taken isn't offered to look on. */
@@ -163,7 +165,7 @@ export interface Screen {
   /** Its shape: the width over the height. */
   shape: number;
   /** Which of its scenes is where, and how they lie: without it, as suits that many on such a screen. */
-  split?: How & { panes: string[] };
+  split?: Lies;
   /** Somebody has used the app here, with keys, fingers or a pad. */
   used: boolean;
 }
@@ -183,7 +185,7 @@ const isID = (v: unknown): v is string => typeof v === "string" && ID.test(v);
 export function screenOf(told: unknown): Screen | null {
   const { shows, holds, steers, shape, used, split } = record(told);
   if (shows !== "all" && !Array.isArray(shows) || !Array.isArray(holds)) return null;
-  const s = record(steers), { layout, sizes, panes } = record(split);
+  const s = record(steers), { layout, sizes, panes, one } = record(split);
   return {
     shows: shows === "all" ? "all" : (shows as unknown[]).filter(isID).slice(0, MOST_SCENES),
     holds: holds.map(record).filter((h): h is Record<string, unknown> & Hold => isID(h["scene"]) && typeof h["by"] === "string" && BY.test(h["by"]))
@@ -192,7 +194,7 @@ export function screenOf(told: unknown): Screen | null {
       ? { scene: s["scene"], of: s["of"] as number, beside: s["beside"] === true, ...(isID(s["choice"]) ? { choice: s["choice"] } : {}) } : null,
     shape: typeof shape === "number" && shape > 0.1 && shape < 10 ? shape : 1.6,
     used: used === true,
-    ...(isLayout(layout) && Array.isArray(sizes) && Array.isArray(panes) ? { split: { layout, sizes: sizes.slice(0, MAX_PANES).map(Number), panes: panes.filter(isID).slice(0, MAX_PANES) } } : {}),
+    ...(isLayout(layout) && Array.isArray(sizes) && Array.isArray(panes) ? { split: { layout, sizes: sizes.slice(0, MAX_PANES).map(Number), panes: panes.filter(isID).slice(0, MAX_PANES), ...(one === true && { one }) } } : {}),
   };
 }
 
@@ -280,9 +282,9 @@ export function unused(all: readonly Told[], scenes: readonly Scene[], n: number
 }
 
 /** The scenes on another's screen, in their order there, and how they lie. */
-export function lying(shown: readonly string[], { shape, split }: Pick<Screen, "shape" | "split">): How & { panes: string[] } {
+export function lying(shown: readonly string[], { shape, split }: Pick<Screen, "shape" | "split">): Lies {
   if (split && split.panes.length === shown.length && shown.every((id) => split.panes.includes(id)))
-    return { panes: split.panes, layout: split.layout, sizes: sizesFor(split.layout, shown.length, split.sizes) };
+    return { ...split, sizes: sizesFor(split.layout, shown.length, split.sizes) };
   return { panes: [...shown], layout: suited(shown.length, shape), sizes: [] };
 }
 
@@ -408,7 +410,7 @@ export class Screens {
     this.#screen = { shows: [], holds: [], steers: null, shape: 1.6, used: false };
     this.#openHere();
     this.#split = openSplit({
-      ...(o.area && { area: o.area }), ...(o.turn && { turn: true }), keep: "screens", acts: (pane) => this.#sheet.acts(pane), menu: { open: () => this.#sheet.open(true), draw: () => this.#sheet.draw() },
+      ...(o.area && { area: o.area }), ...(o.turn && { turn: true }), ...(o.one && { one: true }), keep: "screens", acts: (pane) => this.#sheet.acts(pane), menu: { open: () => this.#sheet.open(true), draw: () => this.#sheet.draw() },
       draw: (laid) => {
         this.#laid = laid;
         if (this.#laying) return;
@@ -527,6 +529,12 @@ export class Screens {
   /** Whether the sheet's button is drawn, and the handle between scenes, which opens it too. */
   get button(): boolean { return this.#sheet.button; }
   set button(shown: boolean) { this.#split.handle = this.#sheet.button = shown; }
+  /** What the button takes of the page's top right corner: the width and height, in pixels. */
+  get corner(): readonly [number, number] { return this.#sheet.corner; }
+  /** Whether all the scenes here are in one picture, for an app that can draw it: every place has the whole area. Set, it is
+   * as chosen in the sheet. */
+  get one(): boolean { return this.#split.one; }
+  set one(on: boolean) { this.#split.one = on; }
   /** What this screen has first becomes another scene that is free, as when an app's places close up. */
   take(scene: string): boolean {
     const [hold] = this.#screen.holds;
@@ -595,7 +603,7 @@ export class Screens {
   get fits(): boolean { return this.#fits(shownOn(this.all, this.#scenes, this.n).length + 1); }
   #fits(count: number): boolean {
     const { least = 0 } = this.#o, [width, height] = this.#split.size;
-    return arrange(suited(count, width / Math.max(1, height)), count, []).rects.every((r) => r.w * width >= least * 100 && r.h * height >= least * 100);
+    return this.#split.one || arrange(suited(count, width / Math.max(1, height)), count, []).rects.every((r) => r.w * width >= least * 100 && r.h * height >= least * 100);
   }
   /** What acts in a scene on this screen. */
   inputs(scene: string): string[] { return inputs(this.all, this.#scenes, this.n, scene); }
@@ -893,9 +901,9 @@ export class Screens {
     this.#lead();
     this.#lay();
     this.#tell();
+    this.#sheet.draw(); // with the button as it is now, which the app keeps clear of (corner)
     this.#emit("members", { members: this.others });
     this.#draw();
-    this.#sheet.draw();
   }
   #draw(): void {
     const now = this.now(), text = JSON.stringify(now);
@@ -1038,6 +1046,10 @@ class Panel {
 
   get button(): boolean { return !this.#button.hidden; }
   set button(shown: boolean) { this.#button.hidden = !shown; }
+  get corner(): readonly [number, number] {
+    const { left, right, bottom } = this.#button.getBoundingClientRect(), room = 6;
+    return right ? [Math.ceil(innerWidth - left) + room, Math.ceil(bottom) + room] : [0, 0];
+  }
   /** Whether something happened in the sheet or on its button, and not in the app. */
   has(e: Event): boolean { return e.composedPath().includes(this.#root.host); }
 
@@ -1250,9 +1262,9 @@ class Panel {
 
   /** Another's screen, drawn small as it is there. */
   #mini(m: Told): HTMLElement {
-    const { all, scenes } = this.#s, screen = m.screen!, { layout, sizes, panes } = lying(shownOn(all, scenes, m.n), screen);
+    const { all, scenes } = this.#s, screen = m.screen!, { layout, sizes, panes, one } = lying(shownOn(all, scenes, m.n), screen);
     const wide = Math.min(116, 76 * screen.shape), { rects } = arrange(layout, panes.length, sizes);
-    return el("div", { class: "screen" }, el("div", { class: "board", style: `width:${Math.round(wide)}px;height:${Math.round(wide / screen.shape)}px` }, ...panes.map((id, i) => {
+    return el("div", { class: "screen" }, el("div", { class: one ? "board one" : "board", style: `width:${Math.round(wide)}px;height:${Math.round(wide / screen.shape)}px` }, ...panes.map((id, i) => {
       const scene = this.#scene(id), by = inputs(all, scenes, m.n, id), { x, y, w, h } = rects[i]!;
       return el("span", { class: by.length ? "tile" : "tile far", role: "img", "aria-label": scene.name, style: `${paint(scene.color)};left:${x}%;top:${y}%;width:${w}%;height:${h}%` },
         this.#mark(scene), by.some((b) => b.startsWith("device")) && drawing(ICONS.device));

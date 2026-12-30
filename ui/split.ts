@@ -163,13 +163,13 @@ export function handleAt(lines: readonly Line[]): { x: number; y: number; on: nu
 
 const WORDS = {
   en: {
-    title: "Split screen", close: "Close", done: "Done", add: "Add", place: "How they are placed", line: "Drag to resize, or press for more",
+    title: "Split screen", close: "Close", done: "Done", add: "Add", place: "How they are placed", line: "Drag to resize, or press for more", one: "All in one view",
     cols: "Side by side", rows: "Stacked", grid: "Grid", main: "One large, on the left", "main-right": "One large, on the right",
     "main-top": "One large, at the top", "main-bottom": "One large, at the bottom",
     width: "Width of {name}", height: "Height of {name}", drag: "Drag to another place", swap: "Swap", swapWith: "Swap {name} with …", turn: "Turn",
   },
   nb: {
-    title: "Delt skjerm", close: "Lukk", done: "Ferdig", add: "Legg til", place: "Hvordan de ligger", line: "Dra for å endre størrelsen, eller trykk for mer",
+    title: "Delt skjerm", close: "Lukk", done: "Ferdig", add: "Legg til", place: "Hvordan de ligger", line: "Dra for å endre størrelsen, eller trykk for mer", one: "Alle i samme visning",
     cols: "Side om side", rows: "Over hverandre", grid: "Rutenett", main: "Én stor, til venstre", "main-right": "Én stor, til høyre",
     "main-top": "Én stor, øverst", "main-bottom": "Én stor, nederst",
     width: "Bredden på {name}", height: "Høyden på {name}", drag: "Dra til en annen plass", swap: "Bytt plass", swapWith: "Bytt {name} med …", turn: "Snu",
@@ -251,6 +251,7 @@ h2{font-size:18px;font-weight:650;overflow-wrap:anywhere}
 .list{display:flex;flex-direction:column;gap:4px}
 .face{width:32px;height:32px;flex:none;border-radius:8px;object-fit:cover}
 .board{position:relative;flex:none;margin:0 auto;border-radius:12px;overflow:hidden;background:var(--well);touch-action:none;-webkit-user-select:none;user-select:none}
+.board.one .tile{border-color:transparent}
 .tile{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px;border:1px solid var(--well);background:var(--raised);overflow:hidden;isolation:isolate}
 .tile::before{content:"";position:absolute;z-index:-1;top:0;right:0;bottom:0;left:0;background:var(--c,transparent);opacity:.26}
 button.tile{cursor:grab;touch-action:none}
@@ -464,6 +465,8 @@ export interface PictureOptions {
   /** Two panes change places. */
   swap: (a: number, b: number) => void;
   lay: (layout: Layout) => void;
+  /** They are all to be in one picture of the page's. */
+  one?: (() => void) | undefined;
   /** What more can be done with a pane. */
   acts?: ((pane: Pane) => Act[]) | undefined;
   /** Another pane is chosen: it is to be drawn again. */
@@ -480,6 +483,8 @@ export interface Pictured {
   layouts?: readonly Layout[] | undefined;
   /** How many places it has at least. Those with no pane yet are drawn as free. */
   places?: number;
+  /** Whether they are all in one picture of the page's, where it can draw one. How they lie is then how they would. */
+  one?: boolean | undefined;
 }
 
 /** The split drawn small, in which its panes are moved about; the ways to lay them out; and what can be done with the pane
@@ -497,11 +502,12 @@ class Picture {
     this.#moves = false;
   }
 
-  draw({ panes, how, shape, room: [most, tall], layouts = offered(panes.length, how.layout), places = 0 }: Pictured): { board: HTMLElement; tiles: HTMLElement[]; rest: HTMLElement[] } {
-    const { words: w, swap, lay: choose, acts, again } = this.#o, n = panes.length, all = Math.max(n, places);
+  draw({ panes, how, shape, room: [most, tall], layouts = offered(panes.length, how.layout), places = 0, one }: Pictured): { board: HTMLElement; tiles: HTMLElement[]; rest: HTMLElement[] } {
+    const { words: w, swap, lay: choose, one: join, acts, again } = this.#o, n = panes.length, all = Math.max(n, places);
     const width = Math.round(Math.min(most, tall * shape)), height = Math.round(width / shape);
     const { rects } = arrange(how.layout, all, how.sizes), at = Math.max(0, panes.findIndex((p) => p.id === this.#chosen)), pane = panes[at];
-    const moves = this.#moves && n > 2;
+    // In one picture there is nothing to move about.
+    const many = n > 1 && !one, moves = this.#moves && n > 2 && many;
     const over = (x: number, y: number): number => rects.slice(0, n).findIndex((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
     const press = (i: number): void => {
       const from = at, { id } = panes[i]!;
@@ -515,14 +521,14 @@ class Picture {
     const tiles = panes.map((pane, i) => {
       const r = rects[i]!;
       let moved = false;
-      const tile = el("button", { class: moves && i !== at ? "tile aim" : "tile", type: "button", "data-k": "pane-" + pane.id, title: n > 1 && w.drag,
+      const tile = el("button", { class: moves && i !== at ? "tile aim" : "tile", type: "button", "data-k": "pane-" + pane.id, title: many && w.drag,
         "aria-label": pane.name + (pane.about ? ", " + pane.about : ""), "aria-pressed": String(i === at), ...(pane.color ? { style: paint(pane.color) } : {}),
         click: () => { if (!moved) press(i); } },
         face(pane), r.w * width > 6400 && r.h * height > 6000 && el("span", { class: "name", dir: "auto" }, el("span", {}, pane.name), pane.d ? drawing(pane.d) : null));
       lay(tile, r);
       tile.onpointerdown = (e) => {
         moved = false;
-        if (n < 2 || !e.isPrimary || e.button !== 0) return;
+        if (!many || !e.isPrimary || e.button !== 0) return;
         const box = board.getBoundingClientRect();
         const to = (ev: PointerEvent): number => over((ev.clientX - box.left) * 100 / box.width, (ev.clientY - box.top) * 100 / box.height);
         tile.setPointerCapture(e.pointerId);
@@ -550,9 +556,11 @@ class Picture {
       lay(place, r);
       return place;
     });
-    const board = el("div", { class: "board", role: "group", "aria-label": w.title, style: `width:${width}px;height:${height}px` }, ...tiles, ...free);
+    const board = el("div", { class: one ? "board one" : "board", role: "group", "aria-label": w.title, style: `width:${width}px;height:${height}px` }, ...tiles, ...free);
+    const way = (to: Layout | "one", is: boolean, art: SVGElement, does: () => void): HTMLElement =>
+      el("button", { type: "button", "data-k": "place-" + to, title: w[to], "aria-label": w[to], "aria-pressed": String(is), click: does }, art);
     const can: Act[] = pane ? [
-      ...(n > 1 ? [{ id: "swap", name: w.swap, d: SWAP, ...(n > 2 ? { pressed: moves } : {}), act: () => {
+      ...(many ? [{ id: "swap", name: w.swap, d: SWAP, ...(n > 2 ? { pressed: moves } : {}), act: () => {
         if (n === 2) return swap(0, 1);
         this.#chosen = pane.id;
         this.#moves = !moves;
@@ -561,8 +569,8 @@ class Picture {
       ...acts?.(pane) ?? [],
     ] : [];
     return { board, tiles, rest: [
-      ...(n > 1 && layouts.length > 1 ? [el("div", { class: "seg places", role: "group", "aria-label": w.place }, ...layouts.map((l) =>
-        el("button", { type: "button", "data-k": "place-" + l, title: w[l], "aria-label": w[l], "aria-pressed": String(l === how.layout), click: () => choose(l) }, drawn(l, n))))] : []),
+      ...(n > 1 && layouts.length > 1 ? [el("div", { class: "seg places", role: "group", "aria-label": w.place },
+        join && way("one", !!one, drawn("cols", 1), join), ...layouts.map((l) => way(l, !one && l === how.layout, drawn(l, n), () => choose(l))))] : []),
       ...(pane && can.length > (n > 1 ? 0 : 1) ? [el("div", { class: "acts", role: "group", "aria-label": pane.name },
         n > 1 && el("p", { class: "dim", role: "status" }, moves ? named(w.swapWith, pane.name) : pane.name), el("div", {}, ...can.map((a) => button(a, "act"))))] : can.map((a) => button(a))),
     ] };
@@ -587,7 +595,7 @@ export interface SplitOptions {
   /** Called with where each pane is, as they are shown and whenever that changes. */
   draw?: (laid: Laid[]) => void;
   /** The person moved a line or a pane, or chose a layout: how it lies now. It is not called while a line is on its way. */
-  changed?: (now: How & { panes: string[] }) => void;
+  changed?: (now: Lies) => void;
   /** Remember on this device what the person chose, under this name of the app's own: for each number of panes, held
    *  upright and not. Without it that lasts as long as the page. */
   keep?: string;
@@ -595,6 +603,8 @@ export interface SplitOptions {
   narrow?: number;
   /** What more it can show, and showing it. */
   add?: { name: string; choices: () => Pane[]; pick: (id: string) => void };
+  /** The page can draw all the panes in one picture too, and does until the person gives each a part of the area (Split.one). */
+  one?: boolean;
   /** A pane can be turned upside down, for two at a table. */
   turn?: boolean;
   /** What else can be done with a pane, such as closing it, and what else is in the menu. */
@@ -605,9 +615,13 @@ export interface SplitOptions {
   words?: Partial<Words>;
 }
 
+/** How the panes lie, in their order: or how they would, while they are all in one picture. */
+export type Lies = How & { panes: string[]; one?: true };
+
 interface Kept {
   order: string[];
   how: Record<string, How>;
+  one: boolean;
 }
 
 /** Splits an area between the panes it is shown. */
@@ -654,8 +668,9 @@ export class Split {
         this.#set({});
       },
       lay: (layout) => this.lay(layout),
+      ...(o.one && { one: () => { this.one = true; } }),
       acts: (pane) => [
-        ...(o.turn && this.#panes.length > 1 ? [{ id: "turn", name: this.#w.turn, d: TURN, pressed: this.#turned.has(pane.id), act: () => {
+        ...(o.turn && this.#panes.length > 1 && !this.one ? [{ id: "turn", name: this.#w.turn, d: TURN, pressed: this.#turned.has(pane.id), act: () => {
           if (!this.#turned.delete(pane.id)) this.#turned.add(pane.id);
           this.#set({});
         } }] : []),
@@ -698,13 +713,22 @@ export class Split {
   /** Lays them out that way, as the menu does: for a page that has buttons of its own for it. */
   lay(layout: Layout): void {
     this.#across = layout === "cols";
+    this.#kept.one = false;
     this.#set({ layout, sizes: sizesFor(layout, this.#panes.length, this.#how().sizes) });
   }
 
   /** How the panes lie, for show or an address. */
-  get now(): How & { panes: string[] } {
+  get now(): Lies {
     const { layout, sizes } = this.#given ?? this.#how();
-    return { layout, sizes: sizesFor(layout, this.#panes.length, sizes), panes: this.#panes.map((p) => p.id) };
+    return { layout, sizes: sizesFor(layout, this.#panes.length, sizes), panes: this.#panes.map((p) => p.id), ...(this.one && { one: true }) };
+  }
+
+  /** Whether the panes are all in one picture, for a page that can draw it: each has the whole area. Set, it is as chosen in the menu. */
+  get one(): boolean { return !!this.#o.one && this.#kept.one; }
+  set one(on: boolean) {
+    if (on === this.one) return;
+    this.#kept.one = on;
+    this.#set({});
   }
 
   /** The width and height of what is split, in pixels: 0 while it is hidden. */
@@ -732,7 +756,7 @@ export class Split {
   /** Its picture, what goes with it, and its lines' places, for a sheet of the page's own (`menu`). */
   controls(room: readonly [number, number]): { board: HTMLElement; rest: HTMLElement[]; sizes: HTMLElement[] } {
     const [width, height] = this.#area();
-    const { board, tiles, rest } = this.#picture.draw({ panes: this.#panes, how: this.#how(), shape: clamp(width / height || 1.6, 0.4, 3), room });
+    const { board, tiles, rest } = this.#picture.draw({ panes: this.#panes, how: this.#how(), one: this.one, shape: clamp(width / height || 1.6, 0.4, 3), room });
     this.#tiles = tiles;
     this.#ranges.clear();
     return { board, rest, sizes: this.#on.filter((i) => this.#lines[i]).map((i) => this.#range(i)) };
@@ -767,11 +791,12 @@ export class Split {
     else this.#sheet.draw();
   }
   #recall(): Kept {
-    const fresh: Kept = { order: [], how: {} };
+    const fresh: Kept = { order: [], how: {}, one: true };
     if (this.#o.keep === undefined) return fresh;
     try {
       const got = JSON.parse(localStorage.getItem(this.#store()) ?? "{}") as Partial<Kept>;
       if (Array.isArray(got.order)) fresh.order = got.order.filter((id) => typeof id === "string");
+      fresh.one = got.one !== false;
       for (const [key, how] of Object.entries(got.how ?? {}))
         if (isLayout(how.layout) && Array.isArray(how.sizes) && how.sizes.every((s) => typeof s === "number")) fresh.how[key] = how;
     } catch { /* No storage, or something else's: as suits the area. */ }
@@ -788,18 +813,18 @@ export class Split {
   /** Lays the panes out, and what lies between them. */
   #place(): void {
     const [width, height] = this.#area(), { layout, sizes } = this.#how(), n = this.#panes.length;
-    const got = arrange(layout, n, sizes);
-    this.#lines = n ? got.lines : [];
+    const got = arrange(layout, n, sizes), one = this.one && n > 1, [whole] = arrange("cols", 1, []).rects;
+    this.#lines = n && !one ? got.lines : [];
     const px = (percent: number, of: number): number => Math.round(percent * of / 100);
     const laid = this.#panes.map(({ id, element }, i) => {
-      const r = got.rects[i]!, turned = this.#turned.has(id), x = px(r.x, width), y = px(r.y, height);
+      const r = one ? whole! : got.rects[i]!, turned = !one && this.#turned.has(id), x = px(r.x, width), y = px(r.y, height);
       if (element) {
         lay(element, r);
         element.style.position = "absolute";
         element.style.transform = turned ? "rotate(180deg)" : "";
       }
       const tile = this.#tiles[i];
-      if (tile) lay(tile, r);
+      if (tile) lay(tile, got.rects[i]!);
       return { id, x, y, width: px(r.x + r.w, width) - x, height: px(r.y + r.h, height) - y, turned };
     });
     this.#lines.forEach((l, i) => this.#bar(l, i));

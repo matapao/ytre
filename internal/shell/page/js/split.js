@@ -134,13 +134,13 @@ export function handleAt(lines) {
 // ---- What is drawn over a page, in a shadow tree of its own ----
 const WORDS = {
     en: {
-        title: "Split screen", close: "Close", done: "Done", add: "Add", place: "How they are placed", line: "Drag to resize, or press for more",
+        title: "Split screen", close: "Close", done: "Done", add: "Add", place: "How they are placed", line: "Drag to resize, or press for more", one: "All in one view",
         cols: "Side by side", rows: "Stacked", grid: "Grid", main: "One large, on the left", "main-right": "One large, on the right",
         "main-top": "One large, at the top", "main-bottom": "One large, at the bottom",
         width: "Width of {name}", height: "Height of {name}", drag: "Drag to another place", swap: "Swap", swapWith: "Swap {name} with …", turn: "Turn",
     },
     nb: {
-        title: "Delt skjerm", close: "Lukk", done: "Ferdig", add: "Legg til", place: "Hvordan de ligger", line: "Dra for å endre størrelsen, eller trykk for mer",
+        title: "Delt skjerm", close: "Lukk", done: "Ferdig", add: "Legg til", place: "Hvordan de ligger", line: "Dra for å endre størrelsen, eller trykk for mer", one: "Alle i samme visning",
         cols: "Side om side", rows: "Over hverandre", grid: "Rutenett", main: "Én stor, til venstre", "main-right": "Én stor, til høyre",
         "main-top": "Én stor, øverst", "main-bottom": "Én stor, nederst",
         width: "Bredden på {name}", height: "Høyden på {name}", drag: "Dra til en annen plass", swap: "Bytt plass", swapWith: "Bytt {name} med …", turn: "Snu",
@@ -220,6 +220,7 @@ h2{font-size:18px;font-weight:650;overflow-wrap:anywhere}
 .list{display:flex;flex-direction:column;gap:4px}
 .face{width:32px;height:32px;flex:none;border-radius:8px;object-fit:cover}
 .board{position:relative;flex:none;margin:0 auto;border-radius:12px;overflow:hidden;background:var(--well);touch-action:none;-webkit-user-select:none;user-select:none}
+.board.one .tile{border-color:transparent}
 .tile{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px;border:1px solid var(--well);background:var(--raised);overflow:hidden;isolation:isolate}
 .tile::before{content:"";position:absolute;z-index:-1;top:0;right:0;bottom:0;left:0;background:var(--c,transparent);opacity:.26}
 button.tile{cursor:grab;touch-action:none}
@@ -419,12 +420,13 @@ class Picture {
         __classPrivateFieldSet(this, _Picture_chosen, id, "f");
         __classPrivateFieldSet(this, _Picture_moves, false, "f");
     }
-    draw({ panes, how, shape, room: [most, tall], layouts = offered(panes.length, how.layout), places = 0 }) {
+    draw({ panes, how, shape, room: [most, tall], layouts = offered(panes.length, how.layout), places = 0, one }) {
         var _a;
-        const { words: w, swap, lay: choose, acts, again } = __classPrivateFieldGet(this, _Picture_o, "f"), n = panes.length, all = Math.max(n, places);
+        const { words: w, swap, lay: choose, one: join, acts, again } = __classPrivateFieldGet(this, _Picture_o, "f"), n = panes.length, all = Math.max(n, places);
         const width = Math.round(Math.min(most, tall * shape)), height = Math.round(width / shape);
         const { rects } = arrange(how.layout, all, how.sizes), at = Math.max(0, panes.findIndex((p) => p.id === __classPrivateFieldGet(this, _Picture_chosen, "f"))), pane = panes[at];
-        const moves = __classPrivateFieldGet(this, _Picture_moves, "f") && n > 2;
+        // In one picture there is nothing to move about.
+        const many = n > 1 && !one, moves = __classPrivateFieldGet(this, _Picture_moves, "f") && n > 2 && many;
         const over = (x, y) => rects.slice(0, n).findIndex((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
         const press = (i) => {
             const from = at, { id } = panes[i];
@@ -439,12 +441,12 @@ class Picture {
         const tiles = panes.map((pane, i) => {
             const r = rects[i];
             let moved = false;
-            const tile = el("button", Object.assign(Object.assign({ class: moves && i !== at ? "tile aim" : "tile", type: "button", "data-k": "pane-" + pane.id, title: n > 1 && w.drag, "aria-label": pane.name + (pane.about ? ", " + pane.about : ""), "aria-pressed": String(i === at) }, (pane.color ? { style: paint(pane.color) } : {})), { click: () => { if (!moved)
+            const tile = el("button", Object.assign(Object.assign({ class: moves && i !== at ? "tile aim" : "tile", type: "button", "data-k": "pane-" + pane.id, title: many && w.drag, "aria-label": pane.name + (pane.about ? ", " + pane.about : ""), "aria-pressed": String(i === at) }, (pane.color ? { style: paint(pane.color) } : {})), { click: () => { if (!moved)
                     press(i); } }), face(pane), r.w * width > 6400 && r.h * height > 6000 && el("span", { class: "name", dir: "auto" }, el("span", {}, pane.name), pane.d ? drawing(pane.d) : null));
             lay(tile, r);
             tile.onpointerdown = (e) => {
                 moved = false;
-                if (n < 2 || !e.isPrimary || e.button !== 0)
+                if (!many || !e.isPrimary || e.button !== 0)
                     return;
                 const box = board.getBoundingClientRect();
                 const to = (ev) => over((ev.clientX - box.left) * 100 / box.width, (ev.clientY - box.top) * 100 / box.height);
@@ -476,9 +478,10 @@ class Picture {
             lay(place, r);
             return place;
         });
-        const board = el("div", { class: "board", role: "group", "aria-label": w.title, style: `width:${width}px;height:${height}px` }, ...tiles, ...free);
+        const board = el("div", { class: one ? "board one" : "board", role: "group", "aria-label": w.title, style: `width:${width}px;height:${height}px` }, ...tiles, ...free);
+        const way = (to, is, art, does) => el("button", { type: "button", "data-k": "place-" + to, title: w[to], "aria-label": w[to], "aria-pressed": String(is), click: does }, art);
         const can = pane ? [
-            ...(n > 1 ? [Object.assign(Object.assign({ id: "swap", name: w.swap, d: SWAP }, (n > 2 ? { pressed: moves } : {})), { act: () => {
+            ...(many ? [Object.assign(Object.assign({ id: "swap", name: w.swap, d: SWAP }, (n > 2 ? { pressed: moves } : {})), { act: () => {
                         if (n === 2)
                             return swap(0, 1);
                         __classPrivateFieldSet(this, _Picture_chosen, pane.id, "f");
@@ -488,7 +491,7 @@ class Picture {
             ...(_a = acts === null || acts === void 0 ? void 0 : acts(pane)) !== null && _a !== void 0 ? _a : [],
         ] : [];
         return { board, tiles, rest: [
-                ...(n > 1 && layouts.length > 1 ? [el("div", { class: "seg places", role: "group", "aria-label": w.place }, ...layouts.map((l) => el("button", { type: "button", "data-k": "place-" + l, title: w[l], "aria-label": w[l], "aria-pressed": String(l === how.layout), click: () => choose(l) }, drawn(l, n))))] : []),
+                ...(n > 1 && layouts.length > 1 ? [el("div", { class: "seg places", role: "group", "aria-label": w.place }, join && way("one", !!one, drawn("cols", 1), join), ...layouts.map((l) => way(l, !one && l === how.layout, drawn(l, n), () => choose(l))))] : []),
                 ...(pane && can.length > (n > 1 ? 0 : 1) ? [el("div", { class: "acts", role: "group", "aria-label": pane.name }, n > 1 && el("p", { class: "dim", role: "status" }, moves ? named(w.swapWith, pane.name) : pane.name), el("div", {}, ...can.map((a) => button(a, "act"))))] : can.map((a) => button(a))),
             ] };
     }
@@ -527,9 +530,7 @@ export class Split {
         __classPrivateFieldSet(this, _Split_o, o, "f");
         __classPrivateFieldSet(this, _Split_w, Object.assign(Object.assign({}, WORDS[language()]), o.words), "f");
         __classPrivateFieldSet(this, _Split_kept, __classPrivateFieldGet(this, _Split_instances, "m", _Split_recall).call(this), "f");
-        __classPrivateFieldSet(this, _Split_picture, new Picture({
-            words: __classPrivateFieldGet(this, _Split_w, "f"), again: () => __classPrivateFieldGet(this, _Split_instances, "m", _Split_redraw).call(this),
-            swap: (a, b) => {
+        __classPrivateFieldSet(this, _Split_picture, new Picture(Object.assign(Object.assign({ words: __classPrivateFieldGet(this, _Split_w, "f"), again: () => __classPrivateFieldGet(this, _Split_instances, "m", _Split_redraw).call(this), swap: (a, b) => {
                 const panes = [...__classPrivateFieldGet(this, _Split_panes, "f")];
                 __classPrivateFieldGet(this, _Split_picture, "f").choose(panes[a].id);
                 [panes[a], panes[b]] = [panes[b], panes[a]];
@@ -537,17 +538,14 @@ export class Split {
                 const ids = panes.map((p) => p.id);
                 __classPrivateFieldGet(this, _Split_kept, "f").order = [...ids, ...__classPrivateFieldGet(this, _Split_kept, "f").order.filter((id) => !ids.includes(id))].slice(0, 64);
                 __classPrivateFieldGet(this, _Split_instances, "m", _Split_set).call(this, {});
-            },
-            lay: (layout) => this.lay(layout),
-            acts: (pane) => { var _a; var _b; return [
-                ...(o.turn && __classPrivateFieldGet(this, _Split_panes, "f").length > 1 ? [{ id: "turn", name: __classPrivateFieldGet(this, _Split_w, "f").turn, d: TURN, pressed: __classPrivateFieldGet(this, _Split_turned, "f").has(pane.id), act: () => {
+            }, lay: (layout) => this.lay(layout) }, (o.one && { one: () => { this.one = true; } })), { acts: (pane) => { var _a; var _b; return [
+                ...(o.turn && __classPrivateFieldGet(this, _Split_panes, "f").length > 1 && !this.one ? [{ id: "turn", name: __classPrivateFieldGet(this, _Split_w, "f").turn, d: TURN, pressed: __classPrivateFieldGet(this, _Split_turned, "f").has(pane.id), act: () => {
                             if (!__classPrivateFieldGet(this, _Split_turned, "f").delete(pane.id))
                                 __classPrivateFieldGet(this, _Split_turned, "f").add(pane.id);
                             __classPrivateFieldGet(this, _Split_instances, "m", _Split_set).call(this, {});
                         } }] : []),
                 ...(_b = (_a = o.acts) === null || _a === void 0 ? void 0 : _a.call(o, pane)) !== null && _b !== void 0 ? _b : [],
-            ]; },
-        }), "f");
+            ]; } })), "f");
         if (!o.area)
             __classPrivateFieldGet(this, _Split_host, "f").setAttribute("whole", "");
         const { title } = __classPrivateFieldGet(this, _Split_w, "f");
@@ -594,13 +592,22 @@ export class Split {
     /** Lays them out that way, as the menu does: for a page that has buttons of its own for it. */
     lay(layout) {
         __classPrivateFieldSet(this, _Split_across, layout === "cols", "f");
+        __classPrivateFieldGet(this, _Split_kept, "f").one = false;
         __classPrivateFieldGet(this, _Split_instances, "m", _Split_set).call(this, { layout, sizes: sizesFor(layout, __classPrivateFieldGet(this, _Split_panes, "f").length, __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this).sizes) });
     }
     /** How the panes lie, for show or an address. */
     get now() {
         var _a;
         const { layout, sizes } = (_a = __classPrivateFieldGet(this, _Split_given, "f")) !== null && _a !== void 0 ? _a : __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this);
-        return { layout, sizes: sizesFor(layout, __classPrivateFieldGet(this, _Split_panes, "f").length, sizes), panes: __classPrivateFieldGet(this, _Split_panes, "f").map((p) => p.id) };
+        return Object.assign({ layout, sizes: sizesFor(layout, __classPrivateFieldGet(this, _Split_panes, "f").length, sizes), panes: __classPrivateFieldGet(this, _Split_panes, "f").map((p) => p.id) }, (this.one && { one: true }));
+    }
+    /** Whether the panes are all in one picture, for a page that can draw it: each has the whole area. Set, it is as chosen in the menu. */
+    get one() { return !!__classPrivateFieldGet(this, _Split_o, "f").one && __classPrivateFieldGet(this, _Split_kept, "f").one; }
+    set one(on) {
+        if (on === this.one)
+            return;
+        __classPrivateFieldGet(this, _Split_kept, "f").one = on;
+        __classPrivateFieldGet(this, _Split_instances, "m", _Split_set).call(this, {});
     }
     /** The width and height of what is split, in pixels: 0 while it is hidden. */
     get size() { return __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this); }
@@ -627,7 +634,7 @@ export class Split {
     /** Its picture, what goes with it, and its lines' places, for a sheet of the page's own (`menu`). */
     controls(room) {
         const [width, height] = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this);
-        const { board, tiles, rest } = __classPrivateFieldGet(this, _Split_picture, "f").draw({ panes: __classPrivateFieldGet(this, _Split_panes, "f"), how: __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this), shape: clamp(width / height || 1.6, 0.4, 3), room });
+        const { board, tiles, rest } = __classPrivateFieldGet(this, _Split_picture, "f").draw({ panes: __classPrivateFieldGet(this, _Split_panes, "f"), how: __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this), one: this.one, shape: clamp(width / height || 1.6, 0.4, 3), room });
         __classPrivateFieldSet(this, _Split_tiles, tiles, "f");
         __classPrivateFieldGet(this, _Split_ranges, "f").clear();
         return { board, rest, sizes: __classPrivateFieldGet(this, _Split_on, "f").filter((i) => __classPrivateFieldGet(this, _Split_lines, "f")[i]).map((i) => __classPrivateFieldGet(this, _Split_instances, "m", _Split_range).call(this, i)) };
@@ -664,13 +671,14 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
         __classPrivateFieldGet(this, _Split_sheet, "f").draw();
 }, _Split_recall = function _Split_recall() {
     var _a, _b;
-    const fresh = { order: [], how: {} };
+    const fresh = { order: [], how: {}, one: true };
     if (__classPrivateFieldGet(this, _Split_o, "f").keep === undefined)
         return fresh;
     try {
         const got = JSON.parse((_a = localStorage.getItem(__classPrivateFieldGet(this, _Split_instances, "m", _Split_store).call(this))) !== null && _a !== void 0 ? _a : "{}");
         if (Array.isArray(got.order))
             fresh.order = got.order.filter((id) => typeof id === "string");
+        fresh.one = got.one !== false;
         for (const [key, how] of Object.entries((_b = got.how) !== null && _b !== void 0 ? _b : {}))
             if (isLayout(how.layout) && Array.isArray(how.sizes) && how.sizes.every((s) => typeof s === "number"))
                 fresh.how[key] = how;
@@ -687,11 +695,11 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
 }, _Split_store = function _Split_store() { return "webapps.split:" + location.pathname + ":" + __classPrivateFieldGet(this, _Split_o, "f").keep; }, _Split_place = function _Split_place() {
     var _a, _b;
     const [width, height] = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this), { layout, sizes } = __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this), n = __classPrivateFieldGet(this, _Split_panes, "f").length;
-    const got = arrange(layout, n, sizes);
-    __classPrivateFieldSet(this, _Split_lines, n ? got.lines : [], "f");
+    const got = arrange(layout, n, sizes), one = this.one && n > 1, [whole] = arrange("cols", 1, []).rects;
+    __classPrivateFieldSet(this, _Split_lines, n && !one ? got.lines : [], "f");
     const px = (percent, of) => Math.round(percent * of / 100);
     const laid = __classPrivateFieldGet(this, _Split_panes, "f").map(({ id, element }, i) => {
-        const r = got.rects[i], turned = __classPrivateFieldGet(this, _Split_turned, "f").has(id), x = px(r.x, width), y = px(r.y, height);
+        const r = one ? whole : got.rects[i], turned = !one && __classPrivateFieldGet(this, _Split_turned, "f").has(id), x = px(r.x, width), y = px(r.y, height);
         if (element) {
             lay(element, r);
             element.style.position = "absolute";
@@ -699,7 +707,7 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
         }
         const tile = __classPrivateFieldGet(this, _Split_tiles, "f")[i];
         if (tile)
-            lay(tile, r);
+            lay(tile, got.rects[i]);
         return { id, x, y, width: px(r.x + r.w, width) - x, height: px(r.y + r.h, height) - y, turned };
     });
     __classPrivateFieldGet(this, _Split_lines, "f").forEach((l, i) => __classPrivateFieldGet(this, _Split_instances, "m", _Split_bar).call(this, l, i));

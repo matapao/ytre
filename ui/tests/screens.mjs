@@ -110,6 +110,7 @@ test("another's screen is drawn as it says its scenes lie, or else as suits its 
   assert.deepEqual(lying(["a", "b", "c"], { shape: 0.5, split }).layout, "grid");
   assert.deepEqual(lying(["a", "b"], { shape: 0.5 }).layout, "rows");
   assert.deepEqual(lying(["a", "b"], { shape: 1, split: { ...split, sizes: [99, 100] } }).sizes, [62, 100]);
+  assert.equal(lying(["a", "b"], { shape: 1, split: { ...split, one: true } }).one, true);
 });
 
 const browser = [process.env.CHROME_BIN, "/usr/bin/google-chrome", "/usr/bin/chromium",
