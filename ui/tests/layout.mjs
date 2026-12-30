@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SETTINGS, CREATOR, LAYOUTS, MIN_SHARE, arrange, roomPage, hashOf, makeKey, makeOf, sizesFor, viewOf } from "../../internal/shell/page/js/layout.js";
+import { SETTINGS, CREATOR, LAYOUTS, MIN_SHARE, arrange, hashOf, invitedPage, makeKey, makeOf, sizesFor, viewOf } from "../../internal/shell/page/js/layout.js";
 
 test("Creator has its own route even if an app is named create", () => {
   assert.equal(CREATOR, ":create");
@@ -77,18 +77,19 @@ test("a middle divider changes only adjacent panes and reports their available s
   assert.deepEqual(lines[1].resize(27), lines[1].move(42));
 });
 
-test("room invitations stay inside the indicated installation and carry only room fields", () => {
+test("an app's invitation opens a page of the indicated installation, with its own fragment and nothing else", () => {
   const origin = "https://a" + "b".repeat(26) + ".p.example.test";
-  const hash = (page, extra = "") => "#webapps.open=" + encodeURIComponent(page) +
-    "&webapps.room=test&webapps.ticket=ticket&webapps.key=key" + extra;
+  const hash = (page, fragment = "to=1&webapps.join=game.1:secret", extra = "") => "#webapps.open=" + encodeURIComponent(page) +
+    "&webapps.fragment=" + encodeURIComponent(fragment) + extra;
   const target = origin + "/apps/demo/board/?state=1";
-  const got = roomPage(hash(target));
+  const got = invitedPage(hash(target));
   assert.equal(got.app, "demo");
-  assert.equal(got.page.href, target + "#webapps.room=test&webapps.ticket=ticket&webapps.key=key");
+  assert.equal(got.page.href, target + "#to=1&webapps.join=game.1:secret");
   for (const bad of ["", "https://other.test/apps/demo/", target.replace("https:", "http:"),
     target.replace("https://", "https://user@"), target + "#token=bad", origin + "/shell/seat",
-    origin + "/apps/demo/../../shell/", origin + "/apps/shell/"]) assert.equal(roomPage(hash(bad)), undefined);
-  for (const extra of ["&token=no", "&app=different", "&webapps.room=two", "&webapps.ticket=two"]) {
-    assert.equal(roomPage(hash(target, extra)), undefined);
+    origin + "/apps/demo/../../shell/", origin + "/apps/shell/"]) assert.equal(invitedPage(hash(bad)), undefined);
+  for (const fragment of ["", "token=bad", "to=1&launch=bad"]) assert.equal(invitedPage(hash(target, fragment)), undefined);
+  for (const extra of ["&token=no", "&app=different", "&webapps.fragment=two", "&webapps.open=two"]) {
+    assert.equal(invitedPage(hash(target, "to=1", extra)), undefined);
   }
 });

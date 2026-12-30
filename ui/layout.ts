@@ -31,9 +31,9 @@ const validID = (id: string): boolean => id !== "shell" && /^[a-z0-9][a-z0-9-]{0
 /** How many fields an address has. Older browsers have no size for them. */
 const count = (params: URLSearchParams): number => [...params].length;
 
-/** A room invitation names a page in one installation. The app must also
+/** The page an app's invitation opens (names.ts), in one installation. The app must also
  * be available to the paired device. Check its exact origin at launch. */
-export function roomPage(hash: string): { app: string; page: URL } | undefined {
+export function invitedPage(hash: string): { app: string; page: URL } | undefined {
   if (!hash.startsWith("#webapps.open=") || hash.length > 8192) return;
   const params = new URLSearchParams(hash.slice(1));
   const raw = params.get("webapps.open");
@@ -47,16 +47,10 @@ export function roomPage(hash: string): { app: string; page: URL } | undefined {
   // An invitation, which the page host's page has used or, one of an earlier build, passed on as it was.
   for (const key of ["n", "k", "h", "c"]) params.delete(key);
   const fragment = params.get("webapps.fragment");
-  if (fragment && count(params) === 1) {
-    const fields = new URLSearchParams(fragment);
-    if (fields.has("token") || fields.has("launch") || fields.has("webapps.room")) return;
-    page.hash = fragment;
-    return { app, page };
-  }
-  if (!params.get("webapps.room") || !params.get("webapps.ticket")) return;
-  const allowed = ["webapps.room", "webapps.ticket", "webapps.key"];
-  for (const key of params.keys()) if (!allowed.includes(key) || params.getAll(key).length !== 1) return;
-  page.hash = params.toString();
+  if (!fragment || count(params) !== 1) return;
+  const fields = new URLSearchParams(fragment);
+  if (fields.has("token") || fields.has("launch")) return;
+  page.hash = fragment;
   return { app, page };
 }
 

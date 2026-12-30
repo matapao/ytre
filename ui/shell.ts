@@ -1636,7 +1636,7 @@ async function startPublic(): Promise<boolean> {
   renderApps();
   if (steering()) {
     $("home").hidden = false;
-    void phone(appOf);
+    phone(appOf);
     return true;
   }
   renderDock(listIn<Installer>(got, "installers"));

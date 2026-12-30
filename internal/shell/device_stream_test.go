@@ -15,8 +15,9 @@ import (
 
 // The fixture supplies the identity the encrypted channel authenticates.
 // Exercise the actual shell routes and both shipped clients, including
-// revocation while a stream is open.
-func TestDeviceRoomStream(t *testing.T) { deviceStream(t, web.Rooms, "testdata/room-stream.mjs") }
+// revocation while a stream is open. A page here and one on the device meet in
+// a namespace.
+func TestDeviceNameStream(t *testing.T) { deviceStream(t, web.Names, "testdata/name-stream.mjs") }
 
 // The same for wires: a page here and one on the device meet at a name, and
 // each changes its names while connected.
@@ -45,7 +46,7 @@ func deviceStream(t *testing.T, path, script string) {
 		}
 		r.Host = remoteName
 		r.Header.Set("Origin", via.origin)
-		r = r.WithContext(withRoomDevice(r.Context(), []byte("verified")))
+		r = r.WithContext(withChannelDevice(r.Context(), []byte("verified")))
 		rm.serveApp(w, r, e.h, "demo", via)
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

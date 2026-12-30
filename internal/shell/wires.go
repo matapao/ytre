@@ -42,7 +42,7 @@ func (s *shell) wireSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the app's own page alone", http.StatusForbidden)
 		return
 	}
-	key, wrapped := r.Context().Value(roomDeviceKey{}).([32]byte)
+	key, wrapped := r.Context().Value(channelDeviceKey{}).([32]byte)
 	var binding string
 	if wrapped {
 		if s.streamDevice(r, page.app) == nil {
@@ -114,13 +114,30 @@ type wirePage struct {
 // admits says whether a page with this token in its first message has names.
 // A device's token isn't in an address that anyone else can make. So a page a
 // link opened has none, and on a device the person paired it may still use the
-// app's own names, as it may its rooms. Nothing of another app is reached.
+// app's own names. Nothing of another app is reached.
 func (p *wirePage) admits(token, want string) bool {
 	if token == "" && p.device != nil && !p.device.Welcomed {
 		p.bare = true
 		return true
 	}
 	return want != "" && subtle.ConstantTimeCompare([]byte(token), []byte(want)) == 1
+}
+
+// owns says whether a page with this token has the app's own names, now.
+func (p *wirePage) owns(token string) bool {
+	lease := p.s.appAccess(p.app)
+	lease.RLock()
+	defer lease.RUnlock()
+	return p.ownsLocked(token)
+}
+
+// ownsLocked is owns with the app's lease held.
+func (p *wirePage) ownsLocked(token string) bool {
+	origin, want := p.s.appAddress(p.app, metaOf(p.s.data, p.app))
+	if p.device != nil {
+		want = p.token
+	}
+	return web.SameOrigin("http://"+p.host, origin) && p.admits(token, want)
 }
 
 // wirePage admits a page of an app: from this computer with the app's own
@@ -233,12 +250,7 @@ func (s *shell) bindWires(ctx context.Context, cancel context.CancelFunc, c page
 	lease := s.appAccess(page.app)
 	lease.RLock()
 	defer lease.RUnlock()
-	settings := metaOf(s.data, page.app)
-	origin, token := s.appAddress(page.app, settings)
-	if page.device != nil {
-		token = page.token
-	}
-	if !web.SameOrigin("http://"+page.host, origin) || !page.admits(first.Token, token) {
+	if !page.ownsLocked(first.Token) {
 		return nil
 	}
 	out := &boundWires{s: s, page: page, installation: s.wireHost(page.app), cancel: cancel}

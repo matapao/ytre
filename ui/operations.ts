@@ -9,7 +9,7 @@
 // carries them and can't read them in passing.
 
 import { encapsulate, PUBLIC, pair, type Pair } from "./mlkem.js";
-import { PageStream, wrappedPage } from "./rooms.js";
+import { PageStream, wrappedPage } from "./names.js";
 
 const wrapped = wrappedPage();
 const PATH = "/.webapps/operations";

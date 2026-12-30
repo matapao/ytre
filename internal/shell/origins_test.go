@@ -78,13 +78,45 @@ func TestAppPagePolicy(t *testing.T) {
 		if id == "demo" {
 			worker = "/shell/folders/demo/work?op=read&path=worker.js"
 		}
-		for _, p := range []string{"/apps/" + id + "/", worker, web.RoomsModule, web.QRModule, web.WiresModule, web.ResourcesModule, web.ActionsModule} {
+		for _, p := range []string{"/apps/" + id + "/", worker, web.AppModule, web.NamesModule, web.QRModule, web.WiresModule, web.ResourcesModule, web.ActionsModule} {
 			res, _ := e.do("GET", p, "", e.as(id, map[string]string{"X-Forwarded-Host": "outside.example"}))
 			if res.StatusCode != 200 {
 				t.Fatalf("%s: %d", p, res.StatusCode)
 			}
 			checkAppPolicy(t, res.Header, e.s.appOrigin(id), "")
 		}
+	}
+}
+
+// An app's sandboxed folders are served as content it doesn't trust: their
+// own opaque origin, framed by the app's pages alone, their files readable
+// from it; the app's other files as they were.
+func TestSandboxed(t *testing.T) {
+	e := newShell(t)
+	installAnother(t, e, `{"id":"host","name":"Host","sandboxed":["game"]}`)
+	dir := filepath.Join(e.data, "apps", "host", "game")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{filepath.Join(dir, "a.js"), filepath.Join(e.data, "apps", "host", "b.js")} {
+		if err := os.WriteFile(f, []byte("<p>x</p>"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host := map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin("host"), "http://")}
+	res, _ := e.do("GET", "/apps/host/game/a.js", "", host)
+	if res.StatusCode != 200 || res.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("sandboxed: %d %v", res.StatusCode, res.Header)
+	}
+	checkAppPolicy(t, res.Header, e.s.appOrigin("host"), "sandbox allow-scripts allow-pointer-lock; frame-ancestors 'self'")
+	if res, _ := e.do("GET", "/apps/host/b.js", "", host); res.StatusCode != 200 || res.Header.Get("Access-Control-Allow-Origin") != "" ||
+		strings.Contains(res.Header.Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("its own page: %d %v", res.StatusCode, res.Header)
+	}
+	src := t.TempDir()
+	_ = os.WriteFile(filepath.Join(src, "app.json"), []byte(`{"id":"bad","sandboxed":["../x"]}`), 0o600)
+	if _, err := installFolder(e.data, src, nil); err == nil {
+		t.Fatal("a sandboxed folder outside the app")
 	}
 }
 

@@ -1,13 +1,12 @@
-// A screen keeps each phone in its own sealed room, with a single-use ticket.
-// Only the active app supplies its controller. The home never handles the controller's input.
+// A screen gives each phone a namespace of its own, sealed, and what a phone does there waits for the person at the screen
+// (pair.ts). Only the active app supplies its controller. The home never handles the controller's input.
 import { isRecord } from "./api.js";
 import { byId as $, h, icon, putFrames } from "./dom.js";
 import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { MAX_PANES } from "./layout.js";
 import { qrImage } from "./qr.js";
-import { joinFromLocation } from "./rooms.js";
-import { pairing, socket } from "./pair.js";
+import { invitation, meet, pairing } from "./pair.js";
 import { w } from "./words.js";
 const dot = () => h("span", { class: "steer-dot", "aria-hidden": "true" });
 function announce(el, text) {
@@ -38,8 +37,8 @@ export function announcement(app, frame, event) {
         return;
     return controllerURL(app, event.data.url);
 }
-export function command(data, sender, app) {
-    if (!sender?.observer || !sender.connected || !isRecord(data) || typeof data.id !== "string")
+export function command(data, app) {
+    if (!isRecord(data) || typeof data.id !== "string")
         return;
     return data.id === "" || app(data.id) ? data.id : undefined;
 }
@@ -98,10 +97,10 @@ export function screen(app, panes, open) {
             document.body.classList.toggle("steer-live", !!phones);
             stop.hidden = !phones && !large.hasAttribute("src");
         },
-        receive(data, r, from) {
+        receive(data) {
             if (performance.now() < nextAction)
                 return;
-            const id = command(data, r.members.find(m => m.n === from), app);
+            const id = command(data, app);
             if (id === undefined || (id && panes().length))
                 return;
             nextAction = performance.now() + 200;
@@ -157,13 +156,6 @@ export function screen(app, panes, open) {
     picture();
     return changed;
 }
-// Remove the whole invitation from history before joining. Never try an unsealed fallback.
-export function invitation() {
-    if (/^#webapps\.room=[a-f0-9]{12}&webapps\.ticket=[a-f0-9]{36}&webapps\.key=[\w-]{43}$/.test(location.hash))
-        return joinFromLocation();
-    history.replaceState(null, "", location.pathname + location.search);
-    return undefined;
-}
 export function controls(data, app) {
     if (!isRecord(data))
         return;
@@ -189,9 +181,9 @@ function number(digits) {
     return [h("strong", { class: "pair-number", dir: "ltr", "aria-hidden": "true", text: digits }),
         h("span", { class: "visually-hidden", id: "pair-digits", text: digits.split("").join(" ") })];
 }
-export async function phone(app) {
+export function phone(app) {
     const join = invitation();
-    const r = socket();
+    let screen;
     const grid = $("app-grid");
     const status = $("bar-tagline");
     status.setAttribute("role", "status");
@@ -206,7 +198,6 @@ export async function phone(app) {
     let live = false;
     let active = "";
     let current = "";
-    let leader = 0;
     let available = [];
     function show(pads, id) {
         const focused = document.activeElement;
@@ -249,20 +240,12 @@ export async function phone(app) {
         match.hidden = true;
         grid.inert = true;
         document.body.classList.remove("steer-live");
-        if (ended)
-            r.end();
         show([], "");
         announce(status, w(ended ? "steerLost" : "steerReaching"));
     }
     function send(id) {
-        if (!live || !leader || r.leader !== leader || !r.sealed)
-            return;
-        try {
-            r.send({ id }, { to: "leader" });
-        }
-        catch {
+        if (live && !screen?.tell({ id }))
             wait(false);
-        }
     }
     grid.addEventListener("click", event => {
         event.preventDefault();
@@ -270,15 +253,8 @@ export async function phone(app) {
         if (id && app(id))
             send(id);
     });
-    function refresh(data) {
-        if (!leader || !r.sealed || !r.you?.observer)
-            return;
-        const screen = r.members.find(m => m.n === leader && !m.observer);
-        if (!screen)
-            return wait(true);
-        if (!screen.connected || leader !== r.leader)
-            return wait(false);
-        const value = data ?? screen.state;
+    /** Shows what the screen says: the number to compare, and once its person has allowed this phone, what is on it. */
+    function refresh(value) {
         if (!live && isRecord(value) && typeof value.compare === "string" && /^[0-9]{6}$/.test(value.compare)) {
             match.replaceChildren(h("h2", { text: w("pairTitle") }), ...number(value.compare), h("p", { text: w("pairWait") }));
             match.hidden = false;
@@ -294,31 +270,12 @@ export async function phone(app) {
         document.body.classList.add("steer-live");
         show(pads, active);
     }
-    wait(false);
+    wait(!join);
     if (!join)
-        return wait(true);
-    r.on("state", ({ from, data }) => { if (from === leader)
-        refresh(data); });
-    r.on("members", () => refresh());
-    r.on("leader", e => { if (leader && e.leader !== leader)
-        wait(false); });
-    r.on("closed", () => wait(true));
-    r.on("connection", e => { if (!e.connected)
-        wait(!r.room); });
+        return;
+    screen = meet(join, { said: refresh, away: () => wait(false), over: () => wait(true) });
     window.addEventListener("pagehide", () => {
-        if (r.you?.observer)
-            void r.leave().catch(() => { });
+        screen.end();
         wait(true);
     });
-    try {
-        await r.start();
-        const joined = await r.join({ ...join, observer: true });
-        if (!r.sealed || !joined.you.observer || !joined.leader || joined.leader === joined.you.n)
-            return wait(true);
-        leader = joined.leader;
-        refresh();
-    }
-    catch {
-        wait(true);
-    }
 }

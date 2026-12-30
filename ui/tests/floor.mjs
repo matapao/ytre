@@ -85,7 +85,7 @@ test("no script in ui uses a member that came to its type after the oldest brows
     writeFileSync(join(folder, "index.d.ts"), older.join("\n"));
   }
   assert.deepEqual([...left], [], "names the library doesn't have");
-  for (const project of ["tsconfig.json", "tsconfig.rooms.json", "tsconfig.worker.json"]) {
+  for (const project of ["tsconfig.json", "tsconfig.apps.json", "tsconfig.worker.json"]) {
     writeFileSync(join(work, "tsconfig.json"), JSON.stringify({ extends: root + "ui/" + project, compilerOptions: { libReplacement: true, noEmit: true } }));
     assert.equal(tsc("-p", work), "", project);
   }

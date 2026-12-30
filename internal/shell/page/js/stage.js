@@ -5,7 +5,7 @@ import { profileKey, requireHomeWorker, soon } from "./api.js";
 import { byId as $, h, icon, putFrames, reloadFrame } from "./dom.js";
 import { starterPreview } from "./creator.js";
 import { icons } from "./icons.js";
-import { CREATOR, MIN_SHARE, arrange, isWebView, makeOf, roomPage, viewOf } from "./layout.js";
+import { CREATOR, MIN_SHARE, arrange, invitedPage, isWebView, makeOf, viewOf } from "./layout.js";
 import { appFrame } from "./home.js";
 import { keptPage } from "./keep.js";
 import { hearLaunches, launchPage } from "./launch.js";
@@ -95,12 +95,12 @@ function navigation(stage, home, appAction) {
  *  without an app credential before navigating. An opaque response means
  *  the other address answered. The real launch still checks every grant.
  *  An app kept on this device opens from it when nothing answers. */
-async function openOnDevice(slot, frame, room) {
+async function openOnDevice(slot, frame, invited) {
     const status = h("div", { class: "app-opening", role: "status" }, w("openingApp", frame.title));
     slot.replaceChildren(status);
     let message = w("appUnreachable");
-    const failed = () => status.replaceChildren(h("strong", { text: frame.title }), h("span", { text: message }), h("button", { type: "button", class: "button", text: w("retry"), onclick: () => void openOnDevice(slot, frame, room) }));
-    const kept = room ? undefined : keptPage(frame.dataset.app ?? "");
+    const failed = () => status.replaceChildren(h("strong", { text: frame.title }), h("span", { text: message }), h("button", { type: "button", class: "button", text: w("retry"), onclick: () => void openOnDevice(slot, frame, invited) }));
+    const kept = invited ? undefined : keptPage(frame.dataset.app ?? "");
     let slow = 0;
     let early;
     if (kept)
@@ -132,10 +132,11 @@ async function openOnDevice(slot, frame, room) {
             if (!status.isConnected)
                 return;
             requireHomeWorker();
-            if (target && (!room || room.origin === target)) {
-                launchPage(status, frame, target, failed, target + (room ? "/#" + new URLSearchParams({ room: room.href, home: location.origin }) : "/.webapps/launch"));
+            if (target && (!invited || invited.origin === target)) {
+                // The page host's page calls the one it goes on to room.
+                launchPage(status, frame, target, failed, target + (invited ? "/#" + new URLSearchParams({ room: invited.href, home: location.origin }) : "/.webapps/launch"));
             }
-            else if (room)
+            else if (invited)
                 failed();
             else
                 putFrames(frame, () => status.replaceWith(frame));
@@ -175,7 +176,7 @@ export function newerNotice(said, loads, load) {
 /** The invitation that led this tab to a page of an app. The tab keeps it instead of the address, which shows, so that
  *  the same page opens when the tab is loaded again. At the home the tab lets go of it, and the app's tile opens the app. */
 function takeInvitation() {
-    const asked = roomPage(location.hash);
+    const asked = invitedPage(location.hash);
     if (asked) {
         try {
             sessionStorage.setItem(profileKey("invitation"), location.hash);
@@ -186,7 +187,7 @@ function takeInvitation() {
     }
     let before;
     try {
-        before = roomPage(sessionStorage.getItem(profileKey("invitation")) ?? "");
+        before = invitedPage(sessionStorage.getItem(profileKey("invitation")) ?? "");
     }
     catch { /* It kept none. */ }
     const at = viewOf(location.hash);
@@ -315,10 +316,10 @@ export function setupStage(o) {
         o.resized(view);
     };
     function openPaired(slot, frame, key) {
-        const room = invitation?.app === key ? invitation.page : undefined;
-        if (room)
-            used.add(frame); // loaded again, it would leave the room for a while
-        void openOnDevice(slot, frame, room);
+        const invited = invitation?.app === key ? invitation.page : undefined;
+        if (invited)
+            used.add(frame); // loaded again, it would be away from the others for a while
+        void openOnDevice(slot, frame, invited);
     }
     function slotFor(key) {
         let slot = slots.get(key);

@@ -25,8 +25,8 @@ import (
 )
 
 // A hub administrator can read every subject, including enrollment replies.
-// Use a public room whose outer TLS ends at the data edge: only room sealing
-// can hide that conversation. Device TLS and the connector pin are independent.
+// Use a public app whose outer TLS ends at the data edge: only what its pages
+// seal hides their conversation. Device TLS and the connector pin are independent.
 func TestHubPrivacy(t *testing.T) {
 	h := newOperatorHub(t)
 	tap := h.connect(t, "tap")
@@ -42,8 +42,8 @@ func TestHubPrivacy(t *testing.T) {
 	}
 	r.pairSealed(t, secrets)
 	r.privateChat(t, h, secrets)
-	secrets["room message"] = randID()
-	secrets["room key"] = r.publicRoom(t, secrets["room message"])
+	secrets["message on a name"] = randID()
+	secrets["key of names"] = r.publicPages(t, secrets["message on a name"])
 
 	// A barrier on this subscription bounds the capture after all the clients
 	// received their replies. Test complete streams, even at NATS chunk splits.
@@ -65,14 +65,14 @@ func TestHubPrivacy(t *testing.T) {
 		t.Fatalf("tap dropped %d messages", dropped)
 	}
 	// Positive controls: both channels carried data and a sealed message
-	// actually passed the public edge in the clear as a CloudEvent.
-	seen := map[string]bool{"control": false, "tunnel": false, "room": false}
+	// actually passed the public edge, with its name in the clear.
+	seen := map[string]bool{"control": false, "tunnel": false, "name": false}
 	for subject, b := range streams {
 		if channel, _, ok := strings.Cut(subject, "."); ok && strings.HasSuffix(subject, ".up") && len(b) > 0 {
 			seen[channel] = true
 		}
-		if bytes.Contains(b, []byte("webapps.room.message")) && bytes.Contains(b, []byte(`"sealed"`)) {
-			seen["room"] = true
+		if bytes.Contains(b, []byte(".game.steer")) {
+			seen["name"] = true
 		}
 		for label, secret := range secrets {
 			if secret == "" {
@@ -229,7 +229,7 @@ func (r *remoteEnv) privateChat(t *testing.T, h *operatorHub, secrets map[string
 // Node supplies only the two page clients. All services and the public TLS
 // hop run in this test process. The proxy supplies the page's browser Origin
 // and the test-only dialer and CA without changing the machine's DNS or trust.
-func (r *remoteEnv) publicRoom(t *testing.T, marker string) string {
+func (r *remoteEnv) publicPages(t *testing.T, marker string) string {
 	t.Helper()
 	const origin = "https://" + pubName
 	ws := httptest.NewServer(&httputil.ReverseProxy{Transport: r.device.Transport, Rewrite: func(p *httputil.ProxyRequest) {
@@ -239,13 +239,13 @@ func (r *remoteEnv) publicRoom(t *testing.T, marker string) string {
 	defer ws.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", "testdata/room-privacy.mjs")
-	args, err := json.Marshal([]string{"ws" + strings.TrimPrefix(ws.URL, "http") + web.Rooms, origin + "/apps/other/", marker})
+	cmd := exec.CommandContext(ctx, "node", "testdata/name-privacy.mjs")
+	args, err := json.Marshal([]string{"ws" + strings.TrimPrefix(ws.URL, "http") + web.Names, origin + "/apps/other/", marker})
 	checkHubOperation(t, err)
 	cmd.Stdin = bytes.NewReader(args)
 	b, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("sealed room did not round-trip: %v", err)
+		t.Fatalf("what the pages sealed did not round-trip: %v", err)
 	}
 	return string(b)
 }

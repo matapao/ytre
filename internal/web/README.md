@@ -14,7 +14,7 @@ What the shell tells a browser, and what it checks of a browser's requests. The 
 - `OriginIs` takes exactly one Origin, compared as ASCII without case. `OriginIsOrAbsent` also takes none, for callers that aren't pages. A post from a page's own origin needs its exact Origin or its Fetch Metadata, and neither may say otherwise.
 - The person's page is told apart by its one exact Origin, the header only its script sends, and Fetch Metadata that agrees. No other page can send that header, because the shell answers no preflight for it.
 - A module is served from the shell's page as a script that is read as nothing else.
-- Routing, grants, approvals, the MCP server, the envelopes of rooms, operations and state, resources and the drivers import nothing, at any depth, from here, [pagehost](../pagehost/README.md), [channel](../channel/README.md) or [pairpage](../pairpage/README.md).
+- Routing, grants, approvals, the MCP server, the envelopes of names, operations and state, resources and the drivers import nothing, at any depth, from here, [pagehost](../pagehost/README.md), [channel](../channel/README.md) or [pairpage](../pairpage/README.md).
 
 **Relies on** the browser to keep to the headers, and to send Origin and Fetch Metadata as it does. A program that isn't a browser sends what it likes: the shell's tokens and keys stand between it and anything it may not reach.
 
@@ -22,6 +22,6 @@ What the shell tells a browser, and what it checks of a browser's requests. The 
 
 - know which app, device or person asks. Its callers decide what a request may do.
 - cover pagehost, pairpage and channel, which set their own headers as the pages they serve need.
-- hold the handlers under `/.webapps/` that need the shell's devices, rooms and apps. Those stay in the shell, by the paths named here.
+- hold the handlers under `/.webapps/` that need the shell's devices, names and apps. Those stay in the shell, by the paths named here.
 
 **Proved by** `headers_test.go` (each rule's exact headers), `requests_test.go` (which requests pass each check), `paths_test.go` (the modules), `boundary_test.go` (what imports none of it) and the shell's tests, which check the headers on its answers.

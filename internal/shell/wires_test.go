@@ -547,7 +547,7 @@ func wirePages(t *testing.T, e *shellEnv) func(names ...string) wirePageTest {
 	}
 }
 
-// A visitor's page that its scan opened has rooms, but no names.
+// A visitor's page that its scan opened has no wires.
 func TestWiresNotForVisitor(t *testing.T) {
 	d, at := welcoming(t, true)
 	if !d.scan(t, at, d.invite(t), nil) {

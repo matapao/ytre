@@ -1,5 +1,7 @@
-// Two fresh public homes. Only the room transport and the public catalogue are simulated.
-import { Rooms } from "/shell/js/rooms.js";
+// Two fresh public homes, a screen's and a phone's, each with the other as the page has it (pair.js). Only the names they
+// meet by and the public catalogue are simulated.
+import { names } from "/names-fixture.js";
+import { meet, pairing } from "/shell/js/pair.js";
 import { qrImage } from "/shell/js/qr.js";
 
 function publicControls({ query, check }) {
@@ -31,22 +33,51 @@ function publicControls({ query, check }) {
   };
 }
 
-export async function exerciseSteering(phone, { query, check, until }) {
-  const room = "0123456789ab", ticket = "b".repeat(36), key = "A".repeat(43);
-  const link = `${location.origin}/?steer#webapps.room=${room}&webapps.ticket=${ticket}&webapps.key=${key}`;
+export async function exerciseSteering(phone, { query, check, nextTask, afterReading }) {
+  // Sealing takes the browser's own time. Nothing is given up while it is under way.
+  let sealing = 0, seal = "";
+  for (const what of ["importKey", "encrypt", "decrypt"]) {
+    const real = crypto.subtle[what].bind(crypto.subtle);
+    crypto.subtle[what] = (...args) => {
+      sealing++;
+      return real(...args).finally(() => { sealing--; });
+    };
+  }
+  async function until(is, why) {
+    for (let idle = 0; idle < 100; idle += sealing ? 0 : 1) {
+      if (is()) return check(true);
+      await nextTask();
+    }
+    throw new Error(why);
+  }
+  // The key of a screen's picture is nowhere but in the picture.
+  const random = crypto.getRandomValues.bind(crypto);
+  crypto.getRandomValues = (bytes) => {
+    if (random(bytes).length === 32) seal = btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace("=", "");
+    return bytes;
+  };
+  const server = names();
+  window.WebSocket = server.WebSocket;
+  const invited = () => server.sockets.flatMap(ws => ws.asked).filter(a => a.do === "invite" && !a.off).at(-1);
   const app = { id: "a", name: "Atlas", url: "https://a.example/apps/a/" };
   const other = { id: "b", name: "Birch", url: "https://b.example/apps/b/" };
   const all = selector => [...document.querySelectorAll(selector)];
   const home = { id: "", url: "" };
-  const leader = { n: 1, name: "", connected: true, observer: false, state: phone ? { compare: "072816" } : null };
-  const observer = { n: 2, name: "", connected: true, observer: true };
-  const sent = [], unexpected = [];
-  const events = new Map();
-  let opened, joined, active;
+  const unexpected = [];
   const mobile = location.search.endsWith("&mobile");
   const store = location.search.endsWith("&store");
   if (mobile) Object.defineProperty(navigator, "userAgent", { value: "Android Mobile" });
-  history.replaceState(null, "", phone ? link : "/");
+  const link = () => `${location.origin}/?steer#webapps.join=${invited().at}:${invited().invite}:${seal}`;
+  // The screen that the phone scanned: what it asked its person, and what the phone asked of it.
+  const asked = [];
+  let screen, digits, decide, shown = home;
+  if (phone) {
+    screen = pairing({ picture() {}, status() {}, update: () => shown, receive: data => asked.push(data),
+      confirm(...args) { [digits, decide] = args; return () => {}; } });
+    screen.show(true);
+    await until(() => invited(), "no picture to scan");
+    history.replaceState(null, "", link());
+  } else history.replaceState(null, "", "/");
   window.BroadcastChannel = undefined; // This public tab has no peer with a token.
   window.fetch = async (path, { method = "GET" } = {}) => {
     if (method === "GET" && path === "/shell/seat") return new Response(null, { status: 404 });
@@ -66,29 +97,6 @@ export async function exerciseSteering(phone, { query, check, until }) {
     return new Response(null, { status: 404 });
   };
 
-  Object.defineProperty(Rooms.prototype, "sealed", { get() { return !!this.room; } });
-  Object.assign(Rooms.prototype, {
-    async start() {},
-    async open(options) {
-      opened = options;
-      return { room, owner: "c".repeat(36), invite: "d".repeat(36), key, code: "" };
-    },
-    async join(options) {
-      joined = options;
-      active = this;
-      this.room = room;
-      this.leader = leader.n;
-      this.you = phone ? observer : leader;
-      this.members = phone ? [leader, observer] : [leader];
-      return { room, leader: this.leader, you: this.you, members: this.members, resume: "e".repeat(36) };
-    },
-    async link() { return { room, ticket, url: link, until: new Date(Date.now() + 120000).toISOString() }; },
-    on(type, fn) { events.set(type, fn); return () => events.delete(type); },
-    state(data) { leader.state = data; },
-    send(data, options) { sent.push({ data, to: options?.to }); },
-    async close() {},
-    async leave() {},
-  });
   const tools = !phone && publicControls({ query, check });
   await import("/shell/js/shell.js");
   await until(() => query("#app-grid a"), "public home did not load");
@@ -105,7 +113,7 @@ export async function exerciseSteering(phone, { query, check, until }) {
   } else if (mobile) {
     check(!query("#dock a[download], #launch-hint"), "computer downloads on a phone");
     check(query("#to-split").hidden && query("#to-split").disabled, "split offered on a phone");
-    check(!query("#steer-preview, #steer-pop, #to-steer") && !opened && !joined, "phone offered a QR code");
+    check(!query("#steer-preview, #steer-pop, #to-steer") && !server.sockets.length, "phone offered a QR code");
     location.hash = "split=cols&p=a,b";
     await until(() => all(".app-frame").length === 2, "shared split link stopped working on a phone");
   } else if (!phone) {
@@ -138,25 +146,36 @@ export async function exerciseSteering(phone, { query, check, until }) {
       query('#dock-linux [href$="/ytre-linux-amd64.run"][download]')?.textContent === "Intel or AMD" &&
       query('#dock-linux [href$="/ytre-linux-arm64.run"][download]')?.textContent === "Arm", "Linux processor menu");
     tools();
-    const image = qrImage(link);
-    await until(() => query("#steer-preview img")?.src === image, "missing local QR preview");
-    check(opened?.sealed && joined?.room === room, "home opened an unsealed room");
+    const pictured = () => invited() && query("#steer-preview img")?.src === qrImage(link());
+    await until(pictured, "missing local QR preview");
     query("#steer-preview").click();
     await until(() => query("#steer-pop.open"), "QR preview did not open");
-    check(query("#steer-qr").src === image && query("#steer-stop"), "missing invitation or stop control");
-    check(opened.observers === 1 && !leader.state, "controller state shared before pairing");
-    active.members.push(observer);
-    events.get("members")();
-    const digits = query("dialog.pair-card[open] .pair-number")?.textContent;
-    check(/^\d{6}$/.test(digits) && digits === leader.state.compare, "missing comparison number");
-    events.get("message")({ from: observer.n, data: { id: app.id } });
+    check(query("#steer-qr").src === qrImage(link()) && query("#steer-stop"), "missing invitation or stop control");
+    async function scan() {
+      const heard = [], [, at, by, invite, key] = /=(~(.{16})\..+):(.+):(.+)$/.exec(link());
+      const it = { heard, ...meet({ at, screen: by, invite, seal: key }, { said: data => heard.push(data), away() {}, over: () => heard.push("over") }) };
+      await until(() => heard.length && query("dialog.pair-card[open]"), "the person was not asked about the phone");
+      return it;
+    }
+    const denied = await scan(), digits = query(".pair-number").textContent;
+    check(/^\d{6}$/.test(digits) && denied.heard.length === 1 && denied.heard[0].compare === digits, "missing comparison number");
+    denied.tell({ id: app.id });
+    for (let i = 0; i < 20; i++) await nextTask();
     check(!location.hash && !query("#steer-qr").hasAttribute("src"), "unapproved command or reusable QR");
     query("#pair-deny").click();
-    await until(() => query("#steer-preview img")?.src === image, "QR did not renew on denial");
-    active.members.push(observer);
-    events.get("members")();
+    await until(pictured, "QR did not renew on denial");
+    const allowed = await scan();
     query("#pair-allow").click();
-    check(!query("dialog.pair-card") && leader.state.id === "", "approval did not open the home");
+    await until(() => allowed.heard.length === 2, "approval did not reach the phone");
+    check(denied.heard[1] === "over" && !query("dialog.pair-card") && allowed.heard[1].id === "", "approval did not open the home");
+    allowed.tell({ id: app.id });
+    await until(() => query("#stage .app-frame")?.src === app.url && allowed.heard.at(-1).id === app.id, "the phone did not open an app");
+    allowed.tell({ id: "" });
+    for (let i = 0; i < 20; i++) await nextTask();
+    check(query("#stage .app-frame"), "a second command within a moment was taken");
+    afterReading();
+    allowed.tell({ id: "" });
+    await until(() => !query("#home").hidden && allowed.heard.at(-1).id === "", "the phone did not return home");
 
     // Pick in reverse catalogue order. Each choice redraws the tiles and the mode bar.
     const order = [other, app];
@@ -206,23 +225,21 @@ export async function exerciseSteering(phone, { query, check, until }) {
     location.hash = "";
     await until(() => !query("#home").hidden && !frames().length, "did not return to the public home");
   } else {
-    await until(() => events.has("state") && joined, "phone did not join");
-    check(joined.room === room && joined.ticket === ticket && joined.observer, "wrong room or role");
-    check(!location.hash, "room credentials remained in the address");
-    const publish = (data) => {
-      leader.state = data;
-      events.get("state")({ from: leader.n, data });
+    await until(() => query(".pair-number"), "phone did not join");
+    check(!location.hash, "the invitation remained in the address");
+    const publish = (now) => {
+      shown = now;
+      screen.publish();
     };
-    check(query(".pair-number")?.textContent === "072816" && query("#app-grid").inert, "phone skipped verification");
+    check(query(".pair-number").textContent === digits && query("#app-grid").inert, "phone skipped verification");
     query('#app-grid a[data-app="a"]').click();
-    check(!sent.length, "unapproved phone sent a command");
-    publish(home);
-    check(query(".pair-card").hidden && !query("#app-grid").inert, "phone stayed on the number");
+    decide(true);
+    await until(() => query(".pair-card").hidden && !query("#app-grid").inert, "phone stayed on the number");
+    check(!asked.length, "unapproved phone sent a command");
     const request = async (button, id) => {
       query(button).click();
-      await until(() => sent.length, "missing steering command");
-      const message = sent.shift();
-      check(message.to === "leader" && message.data.id === id && !sent.length, "wrong target or app");
+      await until(() => asked.length, "missing steering command");
+      check(asked.shift().id === id && !asked.length, "wrong app");
     };
     await request('#app-grid a[data-app="a"]', app.id);
     const url = app.url + "pad/#sealed";
@@ -231,11 +248,12 @@ export async function exerciseSteering(phone, { query, check, until }) {
     const pads = [{ id: app.id, url }, { id: other.id, url: other.url + "#sealed" }];
     publish({ pads });
     const choices = () => all("#steer-choose button");
-    check(choices().length === 2 && choices()[0].textContent === app.name && choices()[1].textContent === other.name &&
+    await until(() => choices().length === 2, "missing controller choices");
+    check(choices()[0].textContent === app.name && choices()[1].textContent === other.name &&
       choices()[0].getAttribute("aria-pressed") === "true", "missing controller choices");
     choices()[1].click();
     check(choices()[1].getAttribute("aria-pressed") === "true" && choices()[0].getAttribute("aria-pressed") === "false" &&
-      all("#steer-controller").length === 1 && query("#steer-controller").src === pads[1].url && !sent.length,
+      all("#steer-controller").length === 1 && query("#steer-controller").src === pads[1].url && !asked.length,
       "switching controllers changed the display or left the wrong controller open");
     await request("#steer-home", "");
     publish(home);

@@ -1,14 +1,15 @@
 // The module most apps import, as the pages of one app have it: each page here has its own tab, sockets and visibility, a
-// browser's pages share what it keeps, and all meet in rooms kept as internal/rooms keeps them.
+// browser's pages share what it keeps, and all meet by names kept as internal/names keeps them (names-fixture.js).
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { names } from "./names-fixture.js";
 
 const built = fileURLToPath(new URL("../../internal/shell/page/js/", import.meta.url));
-const FILES = ["app.js", "rooms.js", "qr.js", "operations.js", "mlkem.js"].map(f => [f, readFileSync(join(built, f), "utf8")]);
+const FILES = ["app.js", "names.js", "qr.js", "operations.js", "mlkem.js"].map(f => [f, readFileSync(join(built, f), "utf8")]);
 const NAMES = ["document", "location", "navigator", "sessionStorage", "localStorage", "addEventListener", "removeEventListener", "WebSocket", "fetch",
   "setTimeout", "setInterval", "caches"];
 const folder = mkdtempSync(join(tmpdir(), "app-"));
@@ -18,7 +19,8 @@ after(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-const PATH = "/apps/demo/";
+// Where the app is on the person's computer, with its token, and at a public address.
+const HOME = "http://demo.localhost:4721/apps/demo/", OWN = "#token=t0k3n", PUBLIC = "https://demo.example/apps/demo/";
 
 class Storage {
   #all = new Map();
@@ -47,12 +49,12 @@ class Locks {
   drop(page) { for (const [name, by] of [...this.held]) if (by === page) this.held.delete(name); }
 }
 
-const newBrowser = () => ({ storage: new Storage(), locks: new Locks(), pages: new Set(), kept: [] });
+const newBrowser = () => ({ storage: new Storage(), locks: new Locks(), kept: [] });
 
 /** A page of the app: its module, and what a browser does to it. */
-async function page(server, { of = newBrowser(), at = "", tab = new Storage(), shell } = {}) {
-  const n = pages.length, events = new EventTarget(), doc = new EventTarget(), sockets = new Set();
-  const href = new URL(at, "http://demo.localhost:4721" + PATH);
+async function page(server, { of = newBrowser(), at = "", tab = new Storage(), shell = reach } = {}) {
+  const n = pages.length, events = new EventTarget(), doc = new EventTarget(), sockets = [];
+  const href = Object.assign(new URL(at, HOME), { reload: () => { me.reloads++; } });
   const timers = new Set();
   let closed = false;
   const timed = (start) => (fn, ms) => {
@@ -62,7 +64,7 @@ async function page(server, { of = newBrowser(), at = "", tab = new Storage(), s
     return timer;
   };
   const me = {
-    tab, of, sockets,
+    tab, of, sockets, reloads: 0, errors: [],
     document: Object.assign(doc, { hidden: false }),
     location: href,
     navigator: { locks: of.locks.of(n) },
@@ -72,9 +74,10 @@ async function page(server, { of = newBrowser(), at = "", tab = new Storage(), s
     addEventListener: (type, fn) => events.addEventListener(type, fn),
     removeEventListener: (type, fn) => events.removeEventListener(type, fn),
     fetch: (url, init) => shell(new URL(url, href), init),
-    setTimeout: timed(setTimeout),
+    // What the module reports as a page's own error comes here.
+    setTimeout: (fn, ms) => timed(setTimeout)(() => { try { fn(); } catch (err) { me.errors.push(err); } }, ms),
     setInterval: timed(setInterval),
-    WebSocket: class extends Socket { constructor(url, protocol) { super(server, url, protocol); sockets.add(this); } },
+    WebSocket: server && class extends server.WebSocket { constructor(url, protocol) { super(url, protocol); sockets.push(this); } },
     show(on) {
       doc.hidden = !on;
       doc.dispatchEvent(new Event("visibilitychange"));
@@ -88,12 +91,10 @@ async function page(server, { of = newBrowser(), at = "", tab = new Storage(), s
     close() {
       closed = true;
       for (const timer of timers) clearTimeout(timer);
-      of.pages.delete(me);
-      for (const s of sockets) s.drop();
+      for (const s of sockets) s.cut();
       of.locks.drop(n);
     },
   };
-  of.pages.add(me);
   pages.push(me);
   const dir = join(folder, String(n));
   mkdirSync(dir);
@@ -103,591 +104,564 @@ async function page(server, { of = newBrowser(), at = "", tab = new Storage(), s
   return me;
 }
 
-/** A page's socket to the rooms. */
-class Socket {
-  static CONNECTING = 0;
-  static OPEN = 1;
-  static CLOSED = 3;
-  readyState = 0;
-  bufferedAmount = 0;
-  constructor(server, url, protocol) {
-    assert.equal(url, "ws://demo.localhost:4721/.webapps/rooms");
-    assert.equal(protocol, "webapps.rooms.v1");
-    this.server = server;
-    queueMicrotask(() => {
-      if (server.away) return this.drop();
-      this.readyState = 1;
-      this.onopen?.();
-    });
-  }
-  send(data) {
-    this.server.wire.push(data);
-    queueMicrotask(() => { if (this.readyState === 1) this.server.heard(this, data); });
-  }
-  give(data) {
-    queueMicrotask(() => { if (this.readyState === 1) this.onmessage?.({ data: typeof data === "string" ? data : data.slice().buffer }); });
-  }
-  close() { this.drop(1000); }
-  drop(code = 1006, reason = "") {
-    if (this.readyState === 3) return;
-    this.readyState = 3;
-    this.server.left(this);
-    queueMicrotask(() => this.onclose?.({ code, reason }));
-  }
-}
-
-/** The rooms, as internal/rooms keeps them. */
-class Server {
-  rooms = new Map();
-  wire = []; // all that pages sent
-  asked = []; // the types, in order
-  away = false;
-  #n = 0;
-  #secret = (what) => `${what}${(++this.#n).toString().padStart(3, "0")}`;
-  #say(ws, type, data, more = {}) { ws.give(JSON.stringify({ specversion: "1.0", type, source: PATH.slice(0, -1) + "/rooms", id: this.#secret("e"), data, ...more })); }
-  #all(r, type, data, more) { for (const m of r.members.values()) if (m.ws) this.#say(m.ws, type, data, more); }
-  #view = (m) => ({ n: m.n, name: "", observer: m.observer || undefined, connected: !!m.ws, state: m.state });
-  #list = (r) => ({ members: [...r.members.values()].sort((a, b) => a.n - b.n).map(this.#view), leader: r.leader });
-
-  heard(ws, data) {
-    if (typeof data !== "string") {
-      const [channel, to, flags] = data, r = ws.me?.room;
-      const out = new Uint8Array(data);
-      out[1] = ws.me.n;
-      assert.ok(flags === 0 || flags === 1);
-      for (const m of r.members.values()) if (m.ws && m !== ws.me && (!to || m.n === to)) m.ws.give(out);
-      return void channel;
-    }
-    const e = JSON.parse(data), d = e.data ?? {};
-    this.asked.push(e.type);
-    const answer = (type, more) => this.#say(ws, type, more, { inreplyto: e.id });
-    const refuse = (code) => answer("webapps.room.error", { code, message: code });
-    const me = ws.me, r = me?.room;
-    switch (e.type) {
-      case "webapps.room.open": {
-        assert.deepEqual(d, { participants: 1, observers: 252, grace: 1200 });
-        const room = { id: this.#secret("room"), owner: this.#secret("owner"), invite: this.#secret("invite"), observers: d.observers, members: new Map(), leader: 0 };
-        this.rooms.set(room.id, room);
-        return answer("webapps.room.opened", { room: room.id, owner: room.owner, invite: room.invite, code: "" });
-      }
-      case "webapps.room.join": {
-        const room = this.rooms.get(d.room);
-        assert.ok(!("key" in d), "the key stays with the page");
-        if (!room) return refuse("gone");
-        let m;
-        if (d.resume) {
-          m = [...room.members.values()].find(x => x.resume === d.resume);
-          if (!m) return refuse("expired");
-        } else {
-          if (d.invite !== room.invite && d.owner !== room.owner) return refuse("forbidden");
-          const observer = !!d.observer || [...room.members.values()].some(x => !x.observer);
-          if (observer && [...room.members.values()].filter(x => x.observer).length >= room.observers) return refuse("full");
-          let n = 1;
-          while (room.members.has(n)) n++;
-          m = { n, observer, resume: this.#secret("resume"), room };
-          room.members.set(n, m);
-        }
-        const old = m.ws;
-        m.ws = ws;
-        ws.me = m;
-        if (old) {
-          old.me = null;
-          old.drop(4001, "connected again");
-        }
-        if (!m.observer) room.leader = m.n;
-        answer("webapps.room.welcome", { room: room.id, code: "", meta: null, resume: m.resume, you: this.#view(m), ...this.#list(room) });
-        return this.#all(room, "webapps.room.members", this.#list(room));
-      }
-      case "webapps.room.state":
-        assert.ok(data.length < 8 << 10, "within what the rooms take");
-        me.state = d;
-        return this.#all(r, "webapps.room.state", d, { from: me.n });
-      case "webapps.room.send":
-        for (const m of r.members.values())
-          if (m.ws && m !== me && (e.to === undefined || String(m.n) === e.to)) this.#say(m.ws, "webapps.room.message", d, { from: me.n, to: e.to ?? "all" });
-        return;
-      case "webapps.room.leave":
-        r.members.delete(me.n);
-        ws.me = null;
-        answer("webapps.room.ok");
-        return this.#all(r, "webapps.room.members", this.#list(r));
-      case "webapps.room.close":
-        if (this.rooms.get(d.room)?.owner !== d.owner) return refuse("forbidden");
-        answer("webapps.room.ok");
-        return this.end(d.room);
-      case "webapps.time":
-        return this.silent || answer("webapps.time", { time: Date.now() });
-      default:
-        assert.fail(e.type);
-    }
-  }
-  left(ws) {
-    const m = ws.me;
-    ws.me = null;
-    if (!m) return;
-    m.ws = null;
-    this.#all(m.room, "webapps.room.members", this.#list(m.room));
-  }
-  /** Lets go of a member who was away for longer than its place is kept. */
-  lapse(room, n) {
-    this.rooms.get(room).members.delete(n);
-    this.#all(this.rooms.get(room), "webapps.room.members", this.#list(this.rooms.get(room)));
-  }
-  end(room) {
-    const r = this.rooms.get(room);
-    this.rooms.delete(room);
-    this.#all(r, "webapps.room.closed", { reason: "closed" });
-    for (const m of r.members.values()) {
-      const ws = m.ws;
-      m.ws = null;
-      if (!ws) continue;
-      ws.me = null;
-      setImmediate(() => ws.drop(4002, "closed"));
-    }
-  }
-}
-
-/** Resolves once is holds, looked at with each change of the room. */
-function until(room, is) {
-  if (is()) return Promise.resolve();
-  return new Promise(resolve => {
-    const stop = room.on("change", () => {
-      if (!is()) return;
-      stop();
-      resolve();
-    });
-  });
-}
-const next = (room) => new Promise(resolve => { const stop = room.on("message", m => { stop(); resolve(m); }); });
-/** The next link an invitation gives. */
-function linkOf(room, to = "pad.html") {
-  return new Promise(resolve => {
-    const stop = room.invite(to, (link, picture) => queueMicrotask(() => { stop(); resolve({ link, picture }); }));
-  });
-}
-const hashOf = (link) => new URL(link).hash;
 const reach = async (url) => url.pathname === "/.webapps/reach" ? Response.json({ app: "https://demo.example" }) : new Response("", { status: 404 });
+const settled = async () => { for (let i = 0; i < 40; i++) await new Promise(setImmediate); };
 
-/** A screen that is open for phones, and what their address has. */
-async function screen(server, o = {}) {
-  const host = await page(server, { shell: reach, ...o.page });
-  const room = host.app.room(o.guests ? { guests: o.guests } : undefined);
-  await until(room, () => room.status === "open");
-  const { link, picture } = await linkOf(room);
-  return { host, room, link, picture, at: "pad.html" + hashOf(link) };
+/** Who is here in a namespace, as a page's app has it: with and status as last told, and until resolves once is holds. */
+function watch(p, namespace) {
+  let more = () => {};
+  const w = { pages: [], status: "", told: 0, stop: p.app.who(namespace, (pages, status) => { Object.assign(w, { pages, status }); w.told++; more(); }),
+    get you() { return w.pages.find(x => x.you); },
+    async until(is) { while (!is(w)) await new Promise(r => { more = r; }); return w; } };
+  return w;
 }
-async function phone(server, at, o = {}) {
+/** The next message on a name, as [data, name, from]. */
+const next = (p, name) => new Promise(resolve => { const stop = p.app.listen(name, (data, m) => { stop(); resolve([data, m.name, m.from]); }); });
+/** The next link an invitation gives, which is still given. */
+const linkOf = (p, namespace = "game.1", to = "pad.html") =>
+  new Promise(resolve => { const stop = p.app.invite(namespace, to, (link, picture) => resolve({ link, picture, stop })); });
+const hashOf = (link) => new URL(link).hash;
+
+/** A screen that others may come to: in game.1, here itself. */
+async function screen(server, { from = HOME + OWN, ...o } = {}) {
+  const p = await page(server, { at: from, ...o });
+  p.app.here("game.1", "screen");
+  const seen = watch(p, "game.1"), given = await linkOf(p);
+  await seen.until(w => w.you?.connected);
+  return { ...given, p, seen, at: "pad.html" + hashOf(given.link) };
+}
+/** A page that an invitation opened, here in the namespace. */
+async function phone(server, at, { about, max, ...o } = {}) {
   const p = await page(server, { at, ...o });
-  return { ...p, page: p, room: p.app.room() };
+  p.app.here(p.app.invited, about, { max });
+  return { p, seen: watch(p, p.app.invited) };
+}
+const open = (w) => w.status === "open" && w.you;
+
+// ------------------------------------------------------------- names ---
+
+for (const [where, from] of [["the person's computer", HOME + OWN], ["a public address", PUBLIC]]) {
+  test(`pages meet by names: a screen at ${where}, and phones that scan`, async () => {
+    const server = names(), { p, seen, link, picture, at } = await screen(server, { from });
+    assert.match(link, /^https:\/\/demo\.example\/apps\/demo\/pad\.html#webapps\.join=/);
+    assert.match(picture, /^data:image\/svg\+xml/);
+    const base = new URL(at, from).href;
+    const a = await phone(server, base, { about: { name: "Ada" } });
+    assert.equal(a.p.app.invited, "game.1");
+    await a.seen.until(open);
+    const b = await phone(server, base);
+    await b.seen.until(open);
+    await seen.until(w => w.pages.length === 3);
+    assert.deepEqual(seen.pages.map(x => [x.n, x.you, x.connected, x.about]),
+      [[1, true, true, "screen"], [2, false, true, { name: "Ada" }], [3, false, true, null]]);
+    assert.deepEqual([a.seen.you.n, a.seen.you.id, b.seen.you.n], [2, seen.pages[1].id, 3]);
+
+    // To all who listen, to one of them, and to those a pattern takes.
+    const id = seen.you.id, ada = seen.pages[1].id;
+    let heard = Promise.all([next(p, "game.1.steer"), next(p, "game.*.steer"), next(p, "game.>"), next(b.p, "game.1.steer")]);
+    await settled();
+    assert.equal(a.p.app.send("game.1.steer", { x: 1 }), true);
+    assert.deepEqual(await heard, Array(4).fill([{ x: 1 }, "game.1.steer", ada]));
+    heard = next(a.p, "game.1.map");
+    let other = false;
+    b.p.app.listen("game.1.map", () => { other = true; });
+    p.app.listen("game.1.map", () => { other = true; });
+    await settled();
+    assert.equal(p.app.send("game.1.map", new Uint8Array([1, 2, 3]), { to: ada }), true);
+    const [bytes, ...of] = await heard;
+    assert.deepEqual([bytes, ...of], [new Uint8Array([1, 2, 3]), "game.1.map", id]);
+    assert.equal(bytes.buffer.byteLength, 3, "and nothing else in what they are in");
+    heard = next(a.p, "game.1.map");
+    await settled();
+    p.app.send("game.1.map", null, { to: ada, droppable: true });
+    assert.deepEqual(await heard, [null, "game.1.map", id]);
+    assert.equal(other, false, "neither another page's nor its own");
+
+    // What a page says of itself reaches those who come later.
+    a.p.app.here("game.1", { name: "Ada", ready: true });
+    await seen.until(w => w.pages[1].about.ready);
+    const c = await phone(server, base);
+    await c.seen.until(w => open(w) && w.pages.length === 4);
+    assert.deepEqual(c.seen.pages[1].about, { name: "Ada", ready: true });
+
+    // Two strangers have no names in common but those they were invited to.
+    heard = false;
+    b.p.app.listen("talk", () => { heard = true; });
+    const talk = watch(b.p, "talk");
+    a.p.app.here("talk");
+    await settled();
+    assert.equal(a.p.app.send("talk", "psst"), true);
+    await settled();
+    assert.deepEqual([heard, talk.pages.length, talk.status], [false, 0, "open"]);
+    assert.deepEqual([p, a.p, b.p, c.p].flatMap(x => x.errors), []);
+
+    const sent = server.sockets.flatMap(s => s.raw).map(d => typeof d === "string" ? d : Buffer.from(d).toString("latin1")).join("\n");
+    const readable = ["screen", "Ada", "ready", '"x"', "psst"].filter(word => sent.includes(word));
+    assert.deepEqual(readable, from === PUBLIC ? [] : ["screen", "Ada", "ready", '"x"'], "what the computer can read");
+    if (from === PUBLIC) assert.ok(!sent.includes(at.split(":").at(-1)), "the key stays with the pages");
+  });
 }
 
-// ------------------------------------------------------------- rooms ---
-
-test("phones that scan are guests by number, and each side has the other's state and messages", async () => {
-  const server = new Server();
-  const { room, link, picture, at } = await screen(server);
-  assert.equal(room.you, room.host);
-  assert.deepEqual([room.host.n, room.host.connected, room.guests.length], [0, true, 0]);
-  assert.match(link, /^https:\/\/demo\.example\/apps\/demo\/pad\.html#webapps\.join=/);
-  assert.match(picture, /^data:image\/svg\+xml/);
-
-  const a = await phone(server, at);
-  assert.deepEqual([a.room.status, a.room.you, a.room.host.connected], ["connecting", null, false], "there at once");
-  await until(a.room, () => a.room.status === "open");
-  const b = await phone(server, at);
-  await until(b.room, () => b.room.status === "open");
-  assert.deepEqual([a.room.you.n, b.room.you.n], [1, 2]);
-  await until(room, () => room.guests.length === 2 && room.guests.every(g => g.connected));
-  assert.deepEqual(room.guests.map(g => [g.n, g.state]), [[1, null], [2, null]]);
-
-  a.room.state({ forward: true });
-  await until(room, () => room.guests[0].state?.forward === true);
-  assert.equal(room.guests[1].state, null);
-  room.state({ left: 90 });
-  await until(b.room, () => b.room.host.state?.left === 90);
-  await until(b.room, () => b.room.guests[0].state?.forward === true);
-
-  let heard = next(room);
-  assert.equal(b.room.send("horn", { to: 0 }), true);
-  assert.deepEqual(await heard, { from: 2, data: "horn" });
-  heard = next(a.room);
-  assert.equal(room.send({ crash: 1 }, { to: 1 }), true);
-  assert.deepEqual(await heard, { from: 0, data: { crash: 1 } });
-  heard = Promise.all([next(a.room), next(b.room)]);
-  assert.equal(room.send([1, 2]), true);
-  assert.deepEqual(await heard, [{ from: 0, data: [1, 2] }, { from: 0, data: [1, 2] }]);
-  heard = next(room);
-  a.room.send(new Uint8Array([1, 2, 3]), { to: 0 });
-  assert.deepEqual((await heard).data, new Uint8Array([1, 2, 3]));
-  heard = next(room);
-  const long = { text: "x".repeat(200_000) };
-  a.room.send(long, { to: 0 });
-  assert.deepEqual((await heard).data, long, "JSON too long for a message of the rooms");
-  heard = next(room);
-  assert.equal(a.room.send({ x: 1 }, { to: 0, droppable: true }), true);
-  assert.deepEqual((await heard).data, { x: 1 });
-  assert.equal(room.send("to nobody", { to: 3 }), false);
-
-  const sent = server.wire.map(d => typeof d === "string" ? d : new TextDecoder("latin1").decode(d)).join("\n");
-  for (const word of ["forward", "horn", "crash", "left", "xxxxxxxx", at.split(".").at(-1)]) assert.ok(!sent.includes(word), `the rooms can read ${word}`);
+test("whoever has been connected the longest is first, for every page alike", async () => {
+  const server = names(), { p, seen, link, at } = await screen(server, {});
+  const base = new URL(at, HOME).href, of = newBrowser();
+  const a = await phone(server, base, { about: "a", of });
+  await a.seen.until(open);
+  const b = await phone(server, base, { about: "b" });
+  await b.seen.until(open);
+  const all = [seen, a.seen, b.seen], order = async (...want) => {
+    for (const w of all) await w.until(x => x.pages.filter(y => y.connected).map(y => y.about ?? "").join() === want.join());
+  };
+  await order("screen", "a", "b");
+  a.p.app.here("game.1", "A");
+  await order("screen", "A", "b");
+  // Its connection goes, and it is back with the number it had.
+  server.sockets.find(s => s.id === seen.you.id && s.readyState === 1).cut();
+  await order("A", "b", "screen");
+  assert.equal(seen.you.n, 1);
+  // The computer still has the connection of a page that is loaded again.
+  a.p.sockets.length = 0;
+  a.p.close();
+  const again = await phone(server, base, { about: "again", of, tab: a.p.tab });
+  all[1] = again.seen;
+  await order("b", "screen", "again");
+  assert.deepEqual([again.seen.you.n, again.seen.you.id === seen.pages.at(-1).id], [2, true]);
+  assert.ok(link && p.errors.length === 0);
 });
 
-test("a page that is loaded again has the same place, and what it gave before is gone", async () => {
-  const server = new Server();
-  const { host, room, at } = await screen(server);
-  const a = await phone(server, at), b = await phone(server, at);
-  await Promise.all([a, b].map(p => until(p.room, () => p.room.status === "open")));
-  const [first, second] = a.room.you.n === 1 ? [a, b] : [b, a];
-  first.room.state({ forward: true });
-  await until(room, () => room.guests[0].state?.forward === true);
-
-  first.page.close();
-  await until(room, () => !room.guests[0].connected);
-  assert.deepEqual(room.guests[0].state, { forward: true }, "what it gave last");
-  assert.equal(room.guests.length, 2);
-  const again = await phone(server, at, { of: first.of, tab: first.tab });
-  await until(again.room, () => again.room.status === "open");
-  assert.equal(again.room.you.n, 1);
-  await until(room, () => room.guests[0].connected && room.guests[0].state === null);
-
-  // The screen too: the same room, so the phones stay, and by the same numbers.
-  host.close();
-  await until(second.room, () => !second.room.host.connected);
-  assert.equal(second.room.status, "open");
-  const back = await page(server, { of: host.of, tab: host.tab, shell: reach });
-  const same = back.app.room();
-  await until(same, () => same.guests.length === 2 && same.guests.every(g => g.connected));
-  assert.deepEqual(same.guests.map(g => g.n), [1, 2]);
-  await until(second.room, () => second.room.host.connected);
-  assert.equal(server.rooms.size, 1);
-  second.room.state("here");
-  await until(same, () => same.guests[1].state === "here");
-
-  // In another tab of the browser as well, once this one is gone.
-  back.close();
-  const other = await page(server, { of: host.of, shell: reach });
-  const third = other.app.room();
-  await until(third, () => third.guests.length === 2 && third.guests[1].connected);
-  assert.equal(server.rooms.size, 1);
-  assert.equal(third.guests[1].state, "here");
+test("a list that is open has this page too, from the first time and once it is back", async () => {
+  const server = names(), { at } = await screen(server), a = await page(server, { at }), told = [];
+  let more = () => {};
+  const open = async (times) => { while (told.filter(([is], i) => is && !told[i - 1]?.[0]).length < times) await new Promise(r => { more = r; }); };
+  a.app.here("game.1");
+  a.app.who("game.1", (pages, status) => { told.push([status === "open", pages.some(x => x.you && x.connected)]); more(); });
+  await open(1);
+  a.sockets[0].cut();
+  await open(2);
+  assert.deepEqual(told.filter(([is, there]) => is !== there), []);
 });
 
-test("a phone that scans again goes on in the page that is shown, and two windows side by side are two guests", async () => {
-  const server = new Server();
-  const { room, at } = await screen(server);
-  const of = newBrowser();
+test("the person's own pages use a namespace with no invitation, and two at a public address don't", async () => {
+  const server = names(), of = newBrowser();
+  const one = await page(server, { at: OWN, of }), two = await page(server, { at: "board.html" + OWN });
+  const seen = watch(two, "game.1");
+  one.app.here("game.1");
+  await seen.until(w => w.pages.length === 1);
+  const far = await page(server, { at: PUBLIC }), farther = await page(server, { at: PUBLIC }), there = watch(farther, "game.1");
+  far.app.here("game.1");
+  await there.until(w => w.status === "open");
+  await settled();
+  assert.deepEqual([seen.pages.length, there.pages.length], [1, 0]);
+});
+
+test("a page that is loaded again is the same, with the same invitation, and so is one opened again soon", async () => {
+  const server = names(), { p, seen, link, at } = await screen(server, { from: PUBLIC });
+  const a = await phone(server, PUBLIC + at, { about: "a" });
+  await a.seen.until(open);
+  await seen.until(w => w.pages.length === 2);
+  const was = a.seen.you.id, screenId = seen.you.id;
+  a.p.close();
+  await seen.until(w => !w.pages[1].connected);
+  assert.equal(seen.pages[1].about, "a", "what it said last");
+  const again = await phone(server, PUBLIC + at, { of: a.p.of, tab: a.p.tab });
+  await again.seen.until(open);
+  assert.deepEqual([again.seen.you.id, again.seen.you.n], [was, 2]);
+  await seen.until(w => w.pages[1].connected && w.pages[1].about === null);
+
+  // The screen too, in this tab and in another: the same link opens the same namespace, and the phone stays.
+  p.close();
+  await again.seen.until(w => !w.pages[0].connected);
+  const back = await screen(server, { from: PUBLIC, of: p.of, tab: p.tab });
+  assert.deepEqual([back.link, back.seen.you.id, back.seen.pages.length], [link, screenId, 2]);
+  await again.seen.until(w => w.pages[0].connected);
+  back.p.close();
+  const third = await screen(server, { from: PUBLIC, of: p.of });
+  assert.deepEqual([third.link, third.seen.you.id], [link, screenId]);
+  const heard = next(third.p, "game.1.steer");
+  await settled();
+  again.p.app.send("game.1.steer", 1);
+  assert.deepEqual(await heard, [1, "game.1.steer", was]);
+});
+
+test("a page opened again much later is a new one, and its invitations are new", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const server = names(), { p, seen, link } = await screen(server);
+  p.close();
+  t.mock.timers.tick(21 * 60_000);
+  const back = await screen(server, { of: p.of, tab: p.tab });
+  assert.notEqual(back.seen.you.id, seen.you.id);
+  assert.notEqual(back.link, link);
+});
+
+test("a phone that scans again goes on in the page that is shown, and two windows side by side are two pages", async () => {
+  const server = names(), { seen, at } = await screen(server), of = newBrowser();
   const old = await phone(server, at, { of });
-  await until(old.room, () => old.room.status === "open");
-  old.page.show(false);
+  await old.seen.until(open);
+  const { id } = old.seen.you;
+  old.p.show(false);
   const now = await phone(server, at, { of });
-  await until(now.room, () => now.room.status === "open");
-  assert.equal(now.room.you.n, 1);
-  await until(old.room, () => old.room.status === "connecting");
-  assert.equal(room.guests.length, 1);
+  await now.seen.until(open);
+  assert.equal(now.seen.you.id, id);
+  await old.seen.until(w => w.status === "connecting");
+  assert.equal(seen.pages.length, 2);
 
-  // Back in the first tab, it is that one's again.
-  now.page.show(false);
-  old.page.show(true);
-  await until(old.room, () => old.room.status === "open");
-  assert.equal(old.room.you.n, 1);
-  await until(now.room, () => now.room.status === "connecting");
+  // Back in the first tab, it is that one again.
+  now.p.show(false);
+  old.p.show(true);
+  await old.seen.until(open);
+  assert.equal(old.seen.you.id, id);
+  await now.seen.until(w => w.status === "connecting");
 
-  // Shown together, each has a place.
-  now.page.show(true);
-  await until(now.room, () => now.room.status === "open");
-  assert.deepEqual([old.room.you.n, now.room.you.n], [1, 2]);
-  await until(room, () => room.guests.length === 2 && room.guests.every(g => g.connected));
+  // Shown together, they are two.
+  now.p.show(true);
+  await now.seen.until(open);
+  assert.deepEqual([old.seen.you.n, now.seen.you.n], [2, 3]);
+  await seen.until(w => w.pages.length === 3 && w.pages.every(x => x.connected));
 });
 
-test("when all places are taken a guest waits, and gets that of one who left or was away for long", async (t) => {
-  const server = new Server();
-  const { room, at } = await screen(server, { guests: 2 });
-  const a = await phone(server, at);
-  await until(a.room, () => a.room.status === "open");
-  const b = await phone(server, at);
-  await until(b.room, () => b.room.status === "open");
-  const c = await phone(server, at);
-  await until(c.room, () => c.room.status === "full");
-  assert.equal(c.room.you, null);
-  assert.equal(c.room.send("hello"), false);
-  assert.equal(room.guests.length, 2);
-
-  a.room.leave();
-  assert.equal(a.room.status, "ended");
-  await until(c.room, () => c.room.status === "open");
-  assert.equal(c.room.you.n, 1);
-  assert.deepEqual(room.guests.map(g => g.n), [1, 2]);
-
-  // One who only went away keeps its place at first.
-  const d = await phone(server, at);
-  await until(d.room, () => d.room.status === "full");
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
-  b.page.close();
-  await until(room, () => !room.guests[1].connected);
-  t.mock.timers.tick(20_000);
-  assert.equal(d.room.status, "full");
-  t.mock.timers.tick(11_000);
-  await until(d.room, () => d.room.status === "open");
-  assert.equal(d.room.you.n, 2);
-  t.mock.timers.reset();
-
-  // And then waits itself, with nobody away.
-  const e = await phone(server, at, { of: b.of, tab: b.tab });
-  await until(e.room, () => e.room.status === "full");
+test("a phone that scans another screen's code for the same namespace is the same page there, and another one elsewhere", async () => {
+  const server = names(), one = await screen(server), two = await page(server, { at: OWN }), of = newBrowser();
+  const again = await linkOf(two), other = await linkOf(two, "game.2");
+  assert.notEqual(hashOf(again.link), hashOf(one.link));
+  const comes = async (link) => {
+    const a = await phone(server, "pad.html" + hashOf(link), { of });
+    await a.seen.until(open);
+    a.p.close();
+    return a.seen.you;
+  };
+  const was = await comes(one.link), now = await comes(again.link);
+  assert.deepEqual([now.id, now.n], [was.id, 2]);
+  assert.notEqual((await comes(other.link)).id, was.id);
 });
 
-test("a page that lost its connection reaches nobody, and is back with what it gave meanwhile", async () => {
-  const server = new Server();
-  const { host, room, at } = await screen(server);
-  const a = await phone(server, at);
-  await until(a.room, () => a.room.status === "open");
-  a.room.state({ forward: true });
-  await until(room, () => room.guests[0].state?.forward === true);
+test("a page that is hidden while it opens leaves its place to the one that is shown", async () => {
+  const server = names(), { seen, at } = await screen(server), of = newBrowser(), a = await phone(server, at, { of });
+  a.p.show(false);
+  await seen.until(w => w.pages.length === 2);
+  const b = await phone(server, at, { of });
+  await b.seen.until(open);
+  assert.deepEqual([b.seen.you.id, seen.pages.length], [seen.pages[1].id, 2]);
+});
 
-  for (const s of host.sockets) s.drop();
-  await until(room, () => room.status === "connecting");
-  assert.deepEqual([room.host.connected, room.guests.length, room.guests[0].connected], [false, 1, false]);
-  assert.equal(room.send("lost"), false);
-  room.state({ left: 12 });
-  a.room.state({ forward: false });
-  await until(room, () => room.status === "open" && room.guests[0].connected);
-  assert.deepEqual(room.guests[0].state, { forward: false });
-  await until(a.room, () => a.room.host.connected && a.room.host.state?.left === 12);
+test("each listener gets what its name or pattern takes, and no more", async () => {
+  const server = names(), a = await page(server, { at: OWN }), b = await page(server, { at: OWN }), heard = {};
+  const sent = ["a", "a.b", "a.b.c", "x.b"], seen = watch(b, "a");
+  for (const name of ["a", "a.b", "a.*", "a.>", "*.b", "*.*", "a.*.c", "*.>", ">"]) a.app.listen(name, (_, m) => { (heard[name] ??= []).push(m.name); });
+  a.app.here("a"); // told after what it listens to
+  await seen.until(w => w.pages.length === 1);
+  for (const name of sent) b.app.send(name, 1);
+  while (heard[">"]?.length !== 4) await new Promise(setImmediate);
+  assert.deepEqual(heard, { "a": ["a"], "a.b": ["a.b"], "a.*": ["a.b"], "a.>": ["a.b", "a.b.c"], "*.b": ["a.b", "x.b"], "*.*": ["a.b", "x.b"],
+    "a.*.c": ["a.b.c"], "*.>": ["a.b", "a.b.c", "x.b"], ">": sent });
+});
+
+test("a page waits while as many are here as it said, and comes in when one goes", async (t) => {
+  const server = names(), { seen, at } = await screen(server);
+  const a = await phone(server, at, { max: 3 }), b = await phone(server, at, { max: 3 });
+  await Promise.all([a, b].map(x => x.seen.until(open)));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = await phone(server, at, { max: 3 });
+  await c.seen.until(w => w.status === "full");
+  assert.deepEqual([c.seen.you, c.seen.pages.length], [undefined, 3]);
+  assert.equal(c.p.app.send("game.1.hello", 1), true, "it is invited, and has the names");
+  const stop = a.p.app.here("game.1");
+  stop();
+  await seen.until(w => w.pages.length === 2);
+  await settled();
+  t.mock.timers.tick(1000);
+  await c.seen.until(open);
+  assert.equal(c.seen.you.n, a.seen.you?.n ?? 2);
+  // One that went away keeps its place at first.
+  const d = await phone(server, at, { max: 3 });
+  await d.seen.until(w => w.status === "full");
+  b.p.close();
+  await seen.until(w => w.pages.some(x => !x.connected));
+  t.mock.timers.tick(1000);
+  await settled();
+  assert.equal(d.seen.status, "full");
+  server.later(31);
+  t.mock.timers.tick(1000);
+  await d.seen.until(open);
+});
+
+test("a page that lost its connection reaches nobody, and is back with what it said meanwhile", async () => {
+  const server = names(), { p, seen, at } = await screen(server);
+  const a = await phone(server, at, { about: 1 });
+  await a.seen.until(open);
+  await seen.until(w => w.pages.length === 2);
+  const { id } = seen.you, heard = [];
+  p.app.listen("game.1.steer", d => heard.push(d));
+  await settled();
+  for (const s of p.sockets) s.cut();
+  assert.equal(seen.status, "connecting");
+  assert.deepEqual(seen.pages.map(x => x.connected), [false, false]);
+  assert.equal(p.app.send("game.1.map", "lost"), false);
+  p.app.here("game.1", "again");
+  a.p.app.here("game.1", 2);
+  await seen.until(w => w.status === "open" && w.you.connected);
+  assert.deepEqual([seen.you.id, seen.pages.map(x => x.about)], [id, [2, "again"]]);
+  await a.seen.until(w => w.pages[1].connected && w.pages[1].about === "again");
+  a.p.app.send("game.1.steer", 7);
+  await settled();
+  assert.deepEqual(heard, [7]);
 });
 
 test("a phone that slept finds out that its connection is gone", async (t) => {
-  const server = new Server();
-  const { room, at } = await screen(server);
-  const a = await phone(server, at);
-  await until(a.room, () => a.room.status === "open");
-  const before = a.sockets.size;
-  a.page.show(false);
+  const server = names(), { at } = await screen(server), a = await phone(server, at);
+  await a.seen.until(open);
+  const { id } = a.seen.you;
+  a.p.show(false);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  server.silent = true;
-  a.page.show(true);
-  while (server.asked.at(-1) !== "webapps.time") await new Promise(setImmediate);
+  server.slow = true;
+  a.p.show(true);
+  while (a.p.sockets[0].asked.at(-1).do !== "time") await new Promise(setImmediate);
   t.mock.timers.tick(4000);
+  server.slow = false;
+  t.mock.timers.tick(250);
   t.mock.timers.reset();
-  await until(a.room, () => a.room.status === "connecting");
-  await until(a.room, () => a.room.status === "open");
-  assert.equal(a.sockets.size, before + 1);
-  assert.equal(a.room.you.n, 1);
-  await until(room, () => room.guests.length === 1 && room.guests[0].connected);
+  await a.seen.until(w => w.status === "connecting");
+  await a.seen.until(open);
+  assert.deepEqual([a.p.sockets.length, a.seen.you.id], [2, id]);
 });
 
-test("the room ends when its host leaves, and an invitation to it no longer works", async () => {
-  const server = new Server();
-  const { host, room, at } = await screen(server);
+test("an invitation is over once nobody has used it for a while, and works again when its page is back", async (t) => {
+  const server = names(), { p, at, link, stop } = await screen(server);
   const a = await phone(server, at);
-  await until(a.room, () => a.room.status === "open");
-  room.leave();
-  await until(a.room, () => a.room.status === "ended");
-  assert.equal(server.rooms.size, 0);
+  await a.seen.until(open);
+  // One that is no longer shown is still good for those who came by it, and for who comes while they are there.
+  stop();
+  await settled();
+  server.later(121);
+  const b = await phone(server, at);
+  await b.seen.until(open);
+  for (const x of [a, b, { p }]) x.p.close();
+  server.later(121);
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   const late = await phone(server, at);
-  await until(late.room, () => late.room.status === "ended");
-  assert.equal((await phone(server, "pad.html#webapps.join=cut-off")).room.status, "connecting");
+  await settled();
+  assert.equal(late.seen.status, "connecting");
+  for (let i = 0; i < 10; i++) {
+    t.mock.timers.tick(2000);
+    await settled();
+  }
+  assert.deepEqual([late.seen.status, late.seen.pages], ["closed", []]);
+  assert.equal(late.p.app.send("game.1.x", 1), false);
+  // It still has names of its own, and may invite others to them.
+  late.p.app.here("other", "me");
+  const stood = [], given = linkOf(late.p, "other");
+  late.p.app.who("other", (_, status) => stood.push(status));
+  await settled();
+  assert.deepEqual([...new Set(stood)], ["connecting", "open"]);
+  const c = await phone(server, "pad.html" + hashOf((await given).link));
+  await settled();
+  assert.deepEqual([c.seen.status, c.seen.pages.map(x => x.about)], ["open", ["me", null]]);
+  const cut = await phone(server, "pad.html#webapps.join=cut-off").catch(e => e);
+  assert.equal(cut.code, "invalid", "a link that was cut off is an invitation to nothing");
 
-  // The screen opens another when it asks for one, and a phone that is given its link goes there.
-  const other = host.app.room();
-  assert.notEqual(other, room);
-  assert.equal(host.app.room(), other, "one at a time");
-  await until(other, () => other.status === "open");
-  const { link } = await linkOf(other);
-  assert.notEqual(hashOf(link), hashOf(at.replace("pad.html", "http://x/")));
-  const b = await phone(server, at.replace(/room\d+/, "room000"));
-  await until(b.room, () => b.room.status === "ended");
-  const c = await phone(server, "pad.html" + hashOf(link));
-  await until(c.room, () => c.room.status === "open");
+  const back = await page(server, { at: OWN, of: p.of, tab: p.tab });
+  assert.equal((await linkOf(back)).link, link);
+  for (let i = 0; i < 6; i++) {
+    t.mock.timers.tick(2000);
+    await settled();
+  }
+  assert.ok(open(late.seen), "by itself");
+  assert.equal(late.p.app.send("game.1.x", 1), true);
+  t.mock.timers.reset();
+  assert.deepEqual(late.p.errors, []);
 });
 
-test("a page whose address gets another invitation goes to that room", async () => {
-  const server = new Server();
-  const one = await screen(server), two = await screen(server);
-  const a = await phone(server, one.at);
-  await until(a.room, () => a.room.status === "open");
-  await until(one.room, () => one.room.guests.length === 1);
-  a.page.go(hashOf(two.link));
-  await until(two.room, () => two.room.guests.length === 1 && two.room.guests[0].connected);
-  await until(a.room, () => a.room.status === "open");
-  await until(one.room, () => !one.room.guests[0].connected);
+test("a page whose address gets another invitation is loaded again", async () => {
+  const server = names(), one = await screen(server), a = await phone(server, one.at);
+  a.p.go("#/route");
+  a.p.go(hashOf(one.link));
+  assert.equal(a.p.reloads, 0);
+  a.p.go("#webapps.join=game.2:" + "a".repeat(22));
+  assert.equal(a.p.reloads, 1);
 });
 
-test("a host whose room ended opens another, and offers its link", async () => {
-  const server = new Server();
-  const { room, link } = await screen(server);
-  const links = [];
-  let more;
-  room.invite("pad.html", (l) => { links.push(l); more?.(); });
-  while (!links.length) await new Promise(r => { more = r; });
-  assert.equal(links[0], link);
-  server.end([...server.rooms.keys()][0]);
-  while (links.length < 2) await new Promise(r => { more = r; });
-  assert.notEqual(links[1], link);
-  await until(room, () => room.status === "open");
-});
-
-test("a host that was away for longer than its place is kept is the host again", async () => {
-  const server = new Server();
-  const { host, room, at } = await screen(server);
-  const a = await phone(server, at);
-  await until(a.room, () => a.room.status === "open");
-  const id = [...server.rooms.keys()][0];
-  host.close();
-  await until(a.room, () => !a.room.host.connected);
-  server.lapse(id, 1);
-  const back = await page(server, { of: host.of, tab: host.tab, shell: reach });
-  const same = back.app.room();
-  await until(same, () => same.guests.length === 1 && same.guests[0].connected);
-  assert.deepEqual([...server.rooms.keys()], [id]);
-  await until(a.room, () => a.room.host.connected && a.room.status === "open");
-  let heard = next(same);
-  a.room.send("still", { to: 0 });
-  assert.deepEqual(await heard, { from: 1, data: "still" });
-  void room;
-});
-
-test("a state and a message have limits, and are JSON or bytes", async () => {
-  const server = new Server();
-  const { room } = await screen(server);
+test("names, what a page says and what it sends have limits", async () => {
+  const server = names(), { p, at } = await screen(server), { app } = p;
   const code = (c) => (e) => e.code === c;
-  assert.throws(() => room.state("x".repeat(4096)), code("limit"));
-  assert.throws(() => room.state(undefined), code("invalid"));
-  assert.throws(() => room.send(() => {}), code("invalid"));
-  assert.throws(() => room.send(new Uint8Array((4 << 20) + 1)), code("limit"));
-  assert.throws(() => room.invite("https://elsewhere.example/", () => {}), code("invalid"));
+  for (const bad of ["", ".", "a.", "a b", "blåbær", "~x.a", "a.>.b", "x".repeat(201), undefined]) assert.throws(() => app.listen(bad, () => {}), code("invalid"), String(bad));
+  for (const f of [n => app.send(n, 1), n => app.here(n), n => app.who(n, () => {}), n => app.invite(n, "", () => {})]) assert.throws(() => f("a.*"), code("invalid"));
+  assert.throws(() => app.here("a", "x".repeat(8 << 10)), code("limit"));
+  assert.throws(() => app.here("a", () => {}), code("invalid"));
+  assert.throws(() => app.send("a", undefined), code("invalid"));
+  assert.throws(() => app.send("a", new Uint8Array(5_000_001)), code("limit"));
+  const { length } = p.sockets[0].raw;
+  for (const to of [null, "", 1, "1", "unknown", "x".repeat(17), {}]) assert.throws(() => app.send("a", "for one page", { to }), code("invalid"), String(to));
+  assert.equal(p.sockets[0].raw.length, length, "and not to all instead");
+  assert.throws(() => app.invite("a", "https://elsewhere.example/", () => {}), code("invalid"));
+  // What it says is what it was then, and its place is kept for 20 minutes at most.
+  const me = { score: 1 };
+  app.here("a", me, { keep: 1e9 });
+  me.score = 2;
   await settled();
-  const before = server.wire.length;
-  room.state({ a: 1 });
-  await until(room, () => room.host.state?.a === 1);
-  room.state({ a: 1 });
-  while (server.wire.length === before) await new Promise(setImmediate);
+  const { about, keep } = p.sockets[0].asked.at(-1);
+  assert.deepEqual([about, keep], [{ score: 1 }, 1200]);
+  // A page that was invited passes on its own link, and no part of it.
+  const a = await phone(server, at);
+  await a.seen.until(open);
+  assert.throws(() => a.p.app.invite("game.1.steer", "", () => {}), code("invalid"));
+  assert.equal(hashOf((await linkOf(a.p)).link), hashOf("https://x/" + at));
+  const its = await linkOf(a.p, "mine"), b = await phone(server, "pad.html" + hashOf(its.link));
+  assert.equal(b.p.app.invited, "mine");
+  const seen = watch(a.p, "mine");
+  await seen.until(w => w.pages.length === 1);
+});
+
+test("a function of the app's that fails is reported, and keeps nothing from the others", async () => {
+  const server = names(), { p, seen, at } = await screen(server), heard = [], fails = (what) => () => { throw new Error(what); };
+  p.app.listen("game.1.>", fails("a pattern"));
+  p.app.listen("game.1.x", fails("a name"));
+  p.app.listen("game.1.x", d => heard.push(d));
+  p.app.who("game.1", fails("who"));
+  const a = await phone(server, at);
+  await a.seen.until(open);
+  await seen.until(w => w.pages.length === 2);
   await settled();
-  assert.equal(server.wire.length, before + 1, "the same state again isn't sent");
+  for (const n of [1, 2]) a.p.app.send("game.1.x", n);
+  while (p.errors.filter(e => e.message === "a name").length < 2) await new Promise(setImmediate);
+  assert.deepEqual(heard, [1, 2]);
+  assert.deepEqual([...new Set(p.errors.map(e => e.message))].sort(), ["a name", "a pattern", "who"]);
 });
 
 test("a page with no connection says so, and gets one when it can", async () => {
-  const server = new Server();
+  const server = names();
   server.away = true;
-  const host = await page(server, { shell: reach });
-  const room = host.app.room();
-  await until(room, () => host.sockets.size === 1 && room.status === "connecting");
+  const p = await page(server, { at: OWN }), seen = watch(p, "game.1");
+  await seen.until(w => w.status === "connecting");
+  assert.equal(p.app.send("game.1", 1), false);
+  await settled();
   server.away = false;
-  await until(room, () => room.status === "open");
+  await seen.until(w => w.status === "open");
+  // One whose token no longer holds isn't a stranger that nobody hears.
+  const lost = await page(server, { at: "#token=0ld" }), there = watch(lost, "game.1");
+  lost.app.here("game.1");
+  await settled();
+  assert.deepEqual([there.status, lost.app.send("game.1", 1), seen.pages.length], ["connecting", false, 0]);
 });
 
-const settled = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
-
-test("what the host sends as soon as it sees a guest reaches it, also at its first visit", async () => {
-  const server = new Server();
-  const { room, at } = await screen(server);
-  room.on("change", () => { if (room.guests[0]?.connected && !room.sent) room.sent = room.send("map", { to: 1 }); });
-  const p = await page(server, { at }), pad = p.app.room();
-  assert.deepEqual(await next(pad), { from: 0, data: "map" });
+test("what is sent as soon as a page is seen reaches it, and what no longer listens or is here is gone", async () => {
+  const server = names(), { p, seen, at } = await screen(server);
+  p.app.who("game.1", pages => { for (const x of pages) if (!x.you && x.connected && !p.sent) p.sent = p.app.send("game.1.map", "map", { to: x.id }); });
+  const a = await page(server, { at });
+  const stop = a.app.here("game.1"); // said first, and still nothing is missed
+  assert.deepEqual((await next(a, "game.1.map"))[0], "map");
+  const heard = [], off = a.app.listen("game.1.map", d => heard.push(d));
+  await settled();
+  p.app.send("game.1.map", 1);
+  await settled();
+  off();
+  await settled();
+  p.app.send("game.1.map", 2);
+  await settled();
+  assert.deepEqual(heard, [1]);
+  stop();
+  await seen.until(w => w.pages.length === 1);
+  seen.stop();
+  await settled();
+  const { told } = seen;
+  a.app.here("game.1");
+  await settled();
+  assert.equal(seen.told, told);
+  assert.deepEqual([...p.errors, ...a.errors], []);
 });
 
-test("a room opened after an earlier one was found over is this window's own", async () => {
-  const server = new Server(), of = newBrowser();
-  const old = await screen(server, { page: { of } });
-  old.host.close();
-  server.rooms.clear();
-  const one = await page(server, { of, shell: reach }), first = one.app.room();
-  await until(first, () => first.status === "open");
+test("what a page says of itself is told before what it sends after, however fast", async () => {
+  const server = names(), { p, at } = await screen(server), a = await phone(server, at, { about: 0 });
+  await a.seen.until(open);
+  const heard = [];
+  let last = 0;
+  p.app.who("game.1", pages => { const { about } = pages.find(x => x.n === 2); if (about !== last) heard.push("is " + (last = about)); });
+  p.app.listen("game.1.hello", d => heard.push("said " + d));
   await settled();
-  const two = await page(server, { of, shell: reach }), second = two.app.room();
-  await until(second, () => second.status === "open");
+  for (const n of [1, 2, 3]) {
+    a.p.app.here("game.1", n);
+    a.p.app.send("game.1.hello", n);
+  }
   await settled();
-  assert.equal(server.rooms.size, 2);
-  assert.equal(first.status, "open");
+  assert.deepEqual(heard, ["is 1", "said 1", "is 2", "said 2", "is 3", "said 3"]);
 });
 
 test("a hidden page that lost its connection leaves its place to the page that is shown", async () => {
-  const server = new Server();
-  const { room, at } = await screen(server);
-  const of = newBrowser(), a = await phone(server, at, { of });
-  await until(a.room, () => a.room.status === "open");
-  a.page.show(false);
-  for (const s of a.sockets) s.drop();
+  const server = names(), { seen, at } = await screen(server), of = newBrowser(), a = await phone(server, at, { of });
+  await a.seen.until(open);
+  const { id } = a.seen.you;
+  a.p.show(false);
+  for (const s of a.p.sockets) s.cut();
   const b = await phone(server, at, { of });
-  await until(b.room, () => b.room.status === "open");
+  await b.seen.until(open);
   await new Promise(r => setTimeout(r, 400)); // the first page would have connected again by now
-  assert.deepEqual([b.room.status, b.room.you.n, a.room.status, room.guests.length], ["open", 1, "connecting", 1]);
-});
-
-test("a host that leaves while it has no connection still ends the room, and offers its link no more", async () => {
-  const server = new Server();
-  const { host, room, at } = await screen(server);
-  const a = await phone(server, at);
-  await until(a.room, () => a.room.status === "open");
-  const links = [];
-  room.invite("pad.html", l => links.push(l));
-  await settled();
-  const had = links.length;
-  for (const s of host.sockets) s.drop();
-  await until(room, () => room.status === "connecting");
-  room.leave();
-  const other = host.app.room();
-  await until(a.room, () => a.room.status === "ended");
-  await until(other, () => other.status === "open");
-  assert.equal(server.rooms.size, 1);
-  assert.equal(links.length, had);
-
-  // One that left before it was in the room gives its number back.
-  const { link } = await linkOf(other);
-  const b = await phone(server, "pad.html" + hashOf(link));
-  b.room.leave();
-  const again = b.page.app.room();
-  await until(again, () => again.status === "open");
-  await until(other, () => other.guests.length === 1);
-  assert.equal(again.you.n, 1);
+  assert.deepEqual([b.seen.status, b.seen.you.id, a.seen.status, seen.pages.length], ["open", id, "connecting", 2]);
 });
 
 test("an invitation is read as the page loads, and passes on nothing of the page that gives it", async () => {
-  const server = new Server();
-  const host = await page(server, { at: "#token=t0k3n&view=map", shell: reach }), room = host.app.room();
-  await until(room, () => room.status === "open");
-  const { link } = await linkOf(room, host.location.href);
+  const server = names(), p = await page(server, { at: OWN + "&view=map" });
+  const { link } = await linkOf(p, "game.1", p.location.href);
   assert.match(hashOf(link), /^#view=map&webapps\.join=/);
-  const p = await page(server, { at: "pad.html" + hashOf(link) });
-  p.location.hash = "#/route";
-  const pad = p.app.room();
-  await until(pad, () => pad.status === "open");
-  assert.equal(room.guests.length, 1);
+  const a = await page(server, { at: "pad.html" + hashOf(link) });
+  const its = await linkOf(a, "its", a.location.href);
+  assert.deepEqual(new URLSearchParams(hashOf(its.link).slice(1)).getAll("webapps.join").length, 1, "nor the one it came by");
+  a.location.hash = "#/route";
+  a.app.here(a.app.invited);
+  await watch(p, "game.1").until(w => w.pages.length === 1);
 });
 
-test("a browser that stores nothing still has its place while the page is there", async () => {
-  const server = new Server(), off = { getItem() { throw new Error("off"); }, setItem() { throw new Error("off"); } };
-  const { room, at } = await screen(server);
-  const a = await phone(server, at, { tab: off, of: { ...newBrowser(), storage: off } });
-  await until(a.room, () => a.room.status === "open");
-  a.page.show(false);
-  for (const s of a.sockets) s.drop();
-  a.page.show(true);
-  await until(a.room, () => a.room.status === "open");
-  assert.equal(a.room.you.n, 1);
-  assert.equal(room.guests.length, 1);
+test("a namespace has one invitation, to any of the app's pages, which ends with the last that gives it", async () => {
+  const server = names(), p = await page(server, { at: OWN }), pad = await linkOf(p), board = await linkOf(p, "game.1", "board.html");
+  assert.equal(board.link, pad.link.replace("pad.html", "board.html"));
+  const off = () => p.sockets[0].asked.filter(a => a.do === "invite" && a.off).length;
+  pad.stop();
+  await settled();
+  assert.equal(off(), 0);
+  board.stop();
+  await settled();
+  assert.equal(off(), 1);
 });
 
-test("many pages that give states all the time stay within what an app's rooms carry", async () => {
-  const server = new Server();
-  const { room, at } = await screen(server);
-  const pads = [];
+test("a browser that stores nothing, or has no locks, still has its place while the page is there", async () => {
+  const server = names(), off = { getItem() { throw new Error("off"); }, setItem() { throw new Error("off"); } };
+  const { seen, at } = await screen(server);
+  const a = await phone(server, at, { tab: off, of: { ...newBrowser(), storage: off, locks: { of: () => undefined, drop() {} } } });
+  await a.seen.until(open);
+  const { id } = a.seen.you;
+  a.p.show(false);
+  for (const s of a.p.sockets) s.cut();
+  a.p.show(true);
+  await a.seen.until(w => w.status === "connecting");
+  await a.seen.until(open);
+  assert.equal(a.seen.you.id, id);
+  await settled();
+  assert.equal(seen.pages.length, 2);
+  // The same page twice, as in a tab that was copied: the one that came first goes on as a new one.
+  const of = { ...newBrowser(), locks: { of: () => undefined, drop() {} } }, b = await phone(server, at, { of });
+  await b.seen.until(open);
+  const was = b.seen.you.id, c = await phone(server, at, { of });
+  await c.seen.until(open);
+  await b.seen.until(w => open(w) && w.you.id !== was);
+  assert.equal(c.seen.you.id, was);
+});
+
+test("many pages that change what they say all the time stay within what an app may send", async () => {
+  const server = names(), { seen, at } = await screen(server), pads = [];
   for (let i = 0; i < 11; i++) {
-    const p = await phone(server, at);
-    await until(p.room, () => p.room.status === "open");
-    pads.push(p.room);
+    const a = await phone(server, at);
+    await a.seen.until(open);
+    pads.push(a.p);
   }
-  await until(room, () => room.guests.length === 11);
-  const before = server.asked.length, began = Date.now();
+  await seen.until(w => w.pages.length === 12);
+  const said = () => server.sockets.flatMap(s => s.asked).filter(a => a.do === "here").length;
+  const before = said(), began = Date.now();
   let n = 0;
   while (Date.now() - began < 300) {
     n++;
-    for (const [i, p] of pads.entries()) p.state({ i, n });
+    for (const [i, p] of pads.entries()) p.app.here("game.1", { i, n });
     await new Promise(r => setTimeout(r, 2));
   }
-  const states = server.asked.slice(before).filter(type => type === "webapps.room.state").length;
-  assert.ok(states * 13 / (Date.now() - began) * 1000 < 8192, `${states} states`);
-  await until(room, () => room.guests.every((g, i) => g.state?.n === n), "the latest");
-  assert.throws(() => room.send(new Uint8Array(4 << 20)), (e) => e.code === "limit");
+  const changes = said() - before;
+  assert.ok(changes * 13 / (Date.now() - began) * 1000 < 8192, `${changes} changes`);
+  await seen.until(w => w.pages.slice(1).every(x => x.about?.n === n), "the latest");
 });
 
 // ---------------------------------------------------------- document ---
@@ -824,12 +798,12 @@ test("an app the device keeps has no document while the computer is away, and wh
   await assert.rejects(app.load(), (e) => e.code === "unavailable");
   await assert.rejects(app.save({ best: 4 }), (e) => e.code === "unavailable");
   assert.equal(of.storage.getItem("webapps.document"), null);
-  const phone = await page(null, { of, at: "phone.html#webapps.join=r.i.k", shell: never });
+  const phone = await page(null, { of, at: "phone.html#webapps.join=game.1:s", shell: never });
   assert.deepEqual(await phone.app.save({ name: "Kari" }), { name: "Kari" });
   // Not even in a tab that has the app's token.
   const tab = new Storage();
   tab.setItem("webapps.token", '"t0k3n"');
-  const same = await page(null, { of, tab, at: "phone.html#webapps.join=r.i.k", shell: never });
+  const same = await page(null, { of, tab, at: "phone.html#webapps.join=game.1:s", shell: never });
   assert.deepEqual(await same.app.load(), { name: "Kari" });
 });
 

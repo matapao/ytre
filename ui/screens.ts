@@ -3,14 +3,14 @@
 // scenes it has, each a way to look at its content that any screen may show.
 // Every screen chooses for itself which of them it shows, and lays them out as
 // the shell lays out panes (layout.ts). It tells the others what it chose, and
-// is never told. The screens meet in a room (rooms.ts), which is opened when
-// the person first asks for it: until then nothing is sent, and an app that is
-// never shared needs no connection. It knows no app: what a scene holds and
-// what an input does to it are the app's.
+// is never told. The screens meet in a namespace of their own (app.ts) from
+// when the person first asks for it: until then a page says nothing of itself.
+// It knows no app: what a scene holds and what an input does to it are the
+// app's.
 
+import { here, invite, invited, listen, type Page, send, type Status, who } from "./app.js";
 import { arrange, MAX_PANES } from "./layout.js";
-import { qrImage } from "./qr.js";
-import { canSeal, connect, offer, RoomsError, type JoinOptions, type Rooms } from "./rooms.js";
+import { NamesError, over } from "./names.js";
 
 /** Something the app can show, on any screen. */
 export interface Scene {
@@ -92,6 +92,8 @@ export interface ScreensEvents {
 }
 
 export interface Other {
+  /** Its page, for what the app sends it by names of its own (Screens.namespace). */
+  id: string;
   n: number;
   connected: boolean;
   /** What its page set with state(). */
@@ -104,7 +106,7 @@ const WORDS = {
     steer: "Use as a remote", steerAbout: "Look at the other screen, and steer it from here", watch: "Watch", watchAbout: "Every place is taken. Look on until one is free.",
     join: "Join", alone: "On my own", add: "Add someone here", all: "All", shows: "This screen shows", device: "This device",
     scan: "Scan to join", share: "Share link", copied: "Link copied", bigger: "Show the code larger", smaller: "Show the code smaller",
-    noReach: "Other devices can’t reach this app yet. Turn them on under Settings, Other devices.", noRoom: "Other devices can’t join now.",
+    noReach: "Other devices can’t reach this app yet. Turn them on under Settings, Other devices.", noJoin: "Other devices can’t join now.",
     again: "Try again", full: "Every place is taken", addPad: "Gamepad: press any button", addDevice: "Phone: scan the code", addHere: "Share this device",
     withDevice: "Steer it from a phone", remove: "Leave this place", before: "Previous", after: "Next", leave: "Leave", screen: "Screen",
     cut: "Connecting again …", ended: "The others are gone. You go on by yourself.", other: "on another screen", loading: "Making a code …",
@@ -114,7 +116,7 @@ const WORDS = {
     steer: "Bruk som fjernkontroll", steerAbout: "Se på den andre skjermen, og styr den herfra", watch: "Se på", watchAbout: "Alle plassene er tatt. Se på til en blir ledig.",
     join: "Bli med", alone: "For meg selv", add: "Legg til noen her", all: "Alle", shows: "Denne skjermen viser", device: "Denne enheten",
     scan: "Skann for å bli med", share: "Del lenke", copied: "Lenken er kopiert", bigger: "Vis koden større", smaller: "Vis koden mindre",
-    noReach: "Andre enheter når ikke denne appen ennå. Slå dem på under Innstillinger, Andre enheter.", noRoom: "Andre enheter kan ikke bli med nå.",
+    noReach: "Andre enheter når ikke denne appen ennå. Slå dem på under Innstillinger, Andre enheter.", noJoin: "Andre enheter kan ikke bli med nå.",
     again: "Prøv igjen", full: "Alle plassene er tatt", addPad: "Spillkontroll: trykk på en knapp", addDevice: "Telefon: skann koden", addHere: "Del denne enheten",
     withDevice: "Styr den fra en telefon", remove: "Forlat plassen", before: "Forrige", after: "Neste", leave: "Forlat", screen: "Skjerm",
     cut: "Kobler til igjen …", ended: "De andre er borte. Du fortsetter alene.", other: "på en annen skjerm", loading: "Lager en kode …",
@@ -145,7 +147,11 @@ export interface Screen {
   /** Somebody has used the app here, with keys, fingers or a pad. */
   used: boolean;
 }
-export interface Told { n: number; connected: boolean; screen: Screen | null }
+export interface Told {
+  n: number;
+  connected: boolean;
+  screen: Screen | null;
+}
 
 const ID = /^[a-z0-9-]{1,24}$/;
 const BY = /^(here(:[2-9])?|pad:\d{1,2})$/;
@@ -257,20 +263,19 @@ export function split(count: number, shape: number): { x: number; y: number; w: 
   return count ? arrange(count > 2 ? "grid" : shape < 1 ? "rows" : "cols", count, []).rects : [];
 }
 
-// ---- The link to a screen's room, which a page takes out of its address ----
+// ---- The link to a screen: what it says beside the invitation in it (app.ts), which a page takes out of its address ----
 
-/** `as`: what the one who comes is, without being asked. A room without an invite is one the person's own devices enter. */
-interface Way { room: string; invite: string; key: string; of: number; scene: string; as: "" | "steer" }
+/** `as`: what the one who comes is, without being asked. */
+interface Way { of: number; scene: string; as: "" | "steer" }
 const FIELD = "webapps.screens";
-const PART = /^[\w-]{0,64}$/;
 
-/** Reads a link's way in, or null. */
+/** Reads which screen a link leads to, or null. */
 export function wayIn(hash: string): Way | null {
-  const [room = "", invite = "", key = "", of = "", scene = "", as = "", ...more] = (new URLSearchParams(hash.replace(/^#/, "")).get(FIELD) ?? "").split("~");
-  if (!room || as && as !== "steer" || more.length || ![room, invite, key].every((p) => PART.test(p)) || !/^\d{1,3}$/.test(of) || scene && !ID.test(scene)) return null;
-  return { room, invite, key, of: Number(of), scene, as: as === "steer" ? as : "" };
+  const [of = "", scene = "", as = "", ...more] = (new URLSearchParams(hash.replace(/^#/, "")).get(FIELD) ?? "").split("~");
+  if (!/^\d{1,3}$/.test(of) || scene && !ID.test(scene) || as && as !== "steer" || more.length) return null;
+  return { of: Number(of), scene, as: as === "steer" ? as : "" };
 }
-export const wayText = ({ room, invite, key, of, scene, as }: Way): string => FIELD + "=" + [room, invite, key, of, scene, ...(as ? [as] : [])].join("~");
+export const wayText = ({ of, scene, as }: Way): string => FIELD + "=" + [of, scene, ...(as ? [as] : [])].join("~");
 
 /** Takes the way in out of this page's address, and leaves the rest of it. */
 function takeWay(): Way | null {
@@ -281,13 +286,18 @@ function takeWay(): Way | null {
   return way;
 }
 
+/** Where some screens are together: a namespace of theirs alone, under the one where all of the person's own say so. */
+const ALL = "webapps.screens";
+const GROUP = /^webapps\.screens\.[a-z0-9]{10}$/;
+const newGroup = (): string => ALL + "." + Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => (b % 36).toString(36)).join("");
+
 /** What this tab goes back to when it is loaded again. */
-interface Kept { room: string; invite: string; key: string; resume: string; guest: boolean; screen: unknown }
+interface Kept { at: string; guest: boolean; screen: unknown }
 const KEY = "webapps.screens";
 function kept(): Kept | null {
   try {
-    const k = record(JSON.parse(sessionStorage.getItem(KEY) ?? "null"));
-    return [k["room"], k["invite"], k["key"], k["resume"]].every((v) => typeof v === "string") ? k as unknown as Kept : null;
+    const { at, guest, screen } = record(JSON.parse(sessionStorage.getItem(KEY) ?? "null"));
+    return typeof at === "string" && GROUP.test(at) ? { at, guest: guest === true, screen } : null;
   } catch {
     return null; // no storage, or something else's
   }
@@ -312,10 +322,14 @@ function last(choice?: string): string {
   }
 }
 
-/** Screens in one room, with the devices that steer them. */
+/** Screens together, with the devices that steer them. */
 const MOST = 16;
 /** Seconds the place of one that is away is kept: who sends a link from a phone leaves the page for a while. */
 const GRACE = 120;
+/** Milliseconds a page tries to reach the others, more than an invitation takes to be over (app.ts). */
+const WAIT = 8000;
+/** What the app says of its page: with what this module says there is room for 8 KiB. */
+const STATE = 6 << 10;
 
 /** The home round this page where anyone can open the app, or "" on the person's own devices. */
 let home: Promise<string> | null = null;
@@ -327,17 +341,25 @@ export class Screens {
   readonly #o: Options;
   readonly #sheet: Sheet;
   #scenes: Scene[] = [];
-  #rooms: Rooms | null = null;
-  #opening: Promise<boolean> | null = null;
-  #way: { room: string; invite: string; key: string } | null = null;
+  /** The namespace this page is in with the others, or "" by itself. */
+  #at = "";
+  /** Everyone there as last told, this page among them: nobody before it is in. */
+  #pages: readonly Page[] = [];
+  /** What this page asked for there, to be stopped: what it says of itself, and the link it has shown, are changed. */
+  #stops: (() => void)[] = [];
+  #said: (() => void) | null = null;
+  #offered: (() => void) | null = null;
+  /** While it is on its way in: whether it got there, and what says so. */
+  #entering: Promise<boolean> | null = null;
+  #entered: ((is: boolean) => void) | null = null;
   #guest = false;
   /** It came by a link and has yet to say what this device is to be. */
   #asks: Way | null = null;
   #cut = false;
-  /** Goes up as this page leaves. */
-  #turn = 0;
-  /** A room of another of the person's devices, found without a code. */
+  #leading = true;
+  /** Where others of the person's devices are together, found without a code. */
   #near = "";
+  #looks: Promise<void> | null = null;
   #screen: Screen;
   #state: unknown = null;
   #sent = "";
@@ -348,7 +370,7 @@ export class Screens {
     this.#o = o;
     this.#check(o.scenes);
     if (o.choices && (o.choices.length > MOST_SCENES || !o.choices.every((c) => ID.test(c.id))))
-      throw new RoomsError("invalid", "An app has up to 32 choices, each with an id of up to 24 of a-z, 0-9 and dashes.");
+      throw new NamesError("invalid", "An app has up to 32 choices, each with an id of up to 24 of a-z, 0-9 and dashes.");
     this.#screen = { shows: [], holds: [], steers: null, shape: this.#shape(), used: false };
     this.#openHere();
     this.#sheet = new Sheet(this, { ...WORDS[language()], ...o.words }, o.button !== false);
@@ -365,24 +387,18 @@ export class Screens {
     for (const type of ["keydown", "pointerdown", "gamepadconnected"]) addEventListener(type, used, { capture: true, passive: true });
   }
 
-  /** As the page loads: along with whoever sent its link, or back to the room it was in. */
+  /** As the page loads: along with whoever sent its link, or back to where it was. */
   async start(): Promise<void> {
     const way = takeWay();
     const before = way ? null : kept();
-    if (way) {
-      this.#screen.holds = [];
-      this.#screen.shows = [];
-      this.#asks = way;
-      this.#guest = true;
-      this.#changed();
-      if (!await this.#join(way)) this.#alone();
-    } else if (before) {
+    if (way) await this.#come(invited, way);
+    else if (before) {
       const screen = screenOf(before.screen);
       if (screen) this.#screen = { ...screen, shape: this.#shape() };
       // It was loaded again before it was said what it is to be.
-      else this.#asks = { ...before, of: 0, scene: "", as: "" };
+      else this.#asks = { of: 0, scene: "", as: "" };
       this.#guest = before.guest;
-      if (!await this.#join(before, before.resume) && !await this.#join(before)) this.#alone();
+      if (!await this.#enter(before.at)) this.#alone();
     }
     this.#changed();
     void this.#announce();
@@ -395,30 +411,33 @@ export class Screens {
     const to = await publicHome();
     if (!to || !await this.together()) return;
     const link = this.link("", "steer");
-    if (link) parent.postMessage({ type: "webapps.controller", url: new URL(link, location.href).href }, to);
+    if (link) this.#stops.push(invite(this.#at, link, (url) => { if (url) parent.postMessage({ type: "webapps.controller", url }, to); }));
   }
 
-  /** Whether another of the person's devices has the app open for more. Among strangers only a link leads to anybody. */
-  async look(): Promise<void> {
-    if (this.n || await publicHome()) return;
-    let rooms: Rooms | null = null;
-    let near = "";
-    try {
-      rooms = await connect();
-      near = (await rooms.list()).find((r) => r.open && r.players > 0 && r.players < r.participants
-        && record(r.meta)["screens"] === location.pathname)?.room ?? "";
-    } catch {
-      // Then there is nobody to be found.
-    }
-    rooms?.end();
-    if (this.n || near === this.#near) return;
-    this.#near = near;
-    this.#sheet.draw();
+  /** Has it told whether others of the person's devices are together in this page of the app, from now on: resolves once it
+   * is known. Among strangers only a link leads to anybody. */
+  look(): Promise<void> {
+    return this.#looks ??= publicHome().then((home) => home ? undefined : new Promise<void>((known) => {
+      setTimeout(known, WAIT);
+      who(ALL, (pages, status) => {
+        const groups = new Map<string, number>();
+        for (const { you, connected, about } of pages) {
+          const { page, at } = record(about);
+          if (!you && connected && page === location.pathname && typeof at === "string" && GROUP.test(at)) groups.set(at, (groups.get(at) ?? 0) + 1);
+        }
+        const near = [...groups].find(([, count]) => count < MOST)?.[0] ?? "";
+        if (near !== this.#near) {
+          this.#near = near;
+          this.#sheet.draw();
+        }
+        if (status === "open") known();
+      });
+    }));
   }
 
   #check(scenes: Scene[]): void {
     if (!scenes.length || scenes.length > MOST_SCENES || new Set(scenes.map((s) => s.id)).size !== scenes.length || !scenes.every((s) => ID.test(s.id)))
-      throw new RoomsError("invalid", "An app has 1 to 32 scenes, each with an id of its own: up to 24 of a-z, 0-9 and dashes.");
+      throw new NamesError("invalid", "An app has 1 to 32 scenes, each with an id of its own: up to 24 of a-z, 0-9 and dashes.");
     this.#scenes = scenes.map((s, i) => ({ ...s, color: s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : COLORS[i % COLORS.length] ?? "#ffffff" }));
   }
 
@@ -431,32 +450,31 @@ export class Screens {
     this.#changed();
   }
   /** This page's number among the screens, or 0 by itself. */
-  get n(): number { return this.#rooms?.you?.n ?? 0; }
+  get n(): number { return this.#pages.find((p) => p.you)?.n ?? 0; }
   /** Everyone there but this page. */
   get others(): Other[] {
-    return (this.#rooms?.members ?? []).filter((m) => m.n !== this.n)
-      .map(({ n, connected, state }) => ({ n, connected, state: record(state)["app"] ?? null }));
+    return this.#pages.filter((p) => !p.you).map(({ id, n, connected, about }) => ({ id, n, connected, state: record(about)["app"] ?? null }));
   }
-  /** The one page that decides where one has to, never a device that steers. Every page finds the same one. By itself it is this one. */
-  get leading(): boolean {
-    if (!this.#rooms?.you) return true;
-    const screens = this.all.filter((m) => m.connected && m.screen && !m.screen.steers).map((m) => m.n);
-    return (screens.includes(this.#rooms.leader) ? this.#rooms.leader : screens[0]) === this.n;
-  }
+  /** Names of the app's own among these screens begin with this, for send and listen of app.js: "" by itself. */
+  get namespace(): string { return this.n ? this.#at + ".app" : ""; }
+  /** The one page that decides where one has to: the screen that has been there the longest, never a device that steers.
+   * Every page finds the same one. By itself it is this one. */
+  get leading(): boolean { return this.#leading; }
   on<K extends keyof ScreensEvents>(type: K, fn: (e: ScreensEvents[K]) => void): () => void {
     const set = this.#handlers.get(type) ?? new Set();
     this.#handlers.set(type, set.add(fn));
     return () => set.delete(fn);
   }
   /** To every other page there, or to one. It says whether it was sent. */
-  send(data: unknown, to: number | "all" = "all"): boolean { return this.#post({ app: data }, to); }
+  send(data: unknown, to: number | "all" = "all"): boolean { return this.#post("message", data, to); }
   /** From a device that steers, to the page of the screen it steers. */
   steer(data: unknown): boolean {
     const to = screenAt(this.all, this.n);
-    return !!this.#screen.steers && !!to && this.#post({ steer: data }, to);
+    return !!this.#screen.steers && !!to && this.#post("steer", data, to);
   }
   /** What the others hear of this page now and whoever joins later finds: at most 6 KiB of JSON. */
   state(data: unknown): void {
+    if (over(JSON.stringify(data) as string | undefined ?? "", STATE)) throw new NamesError("limit", "What a page says of itself has at most 6 KiB.");
     this.#state = data;
     this.#tell();
   }
@@ -482,7 +500,7 @@ export class Screens {
     const own = holds.find((h) => h.scene === scene) ?? (steers?.scene === scene && !steers.beside ? steers : null);
     if (own) own.choice = choice;
     // The scene is the other screen's: it is asked.
-    else if (steers?.scene !== scene || !this.#post({ choice }, screenAt(this.all, this.n))) return false;
+    else if (steers?.scene !== scene || !this.#post("choice", choice, screenAt(this.all, this.n))) return false;
     last(choice);
     this.#changed();
     return true;
@@ -491,14 +509,10 @@ export class Screens {
   /** The sheet lies over the app, or no longer does. */
   over(open: boolean): void { this.#emit("sheet", { open }); }
 
-  #post(data: unknown, to: number | "all"): boolean {
-    if (!this.#rooms?.you || this.#cut) return false;
-    try {
-      this.#rooms.send(data, { to });
-      return true;
-    } catch {
-      return false; // between two connections
-    }
+  #post(what: string, data: unknown, to: number | "all"): boolean {
+    const page = this.#pages.find((p) => p.n === to);
+    if (!this.n || to !== "all" && !page) return false;
+    return send(`${this.#at}.${what}`, data, page ? { to: page.id } : {});
   }
   #emit<K extends keyof ScreensEvents>(type: K, e: ScreensEvents[K]): void {
     for (const fn of this.#handlers.get(type) ?? []) {
@@ -514,10 +528,9 @@ export class Screens {
 
   /** Every screen, this one as it is now. */
   get all(): Told[] {
-    const { n } = this;
-    const others = (this.#rooms?.members ?? []).filter((m) => m.n !== n)
-      .map((m) => ({ n: m.n, connected: m.connected, screen: screenOf(record(m.state)["screen"]) }));
-    return [...others, { n, connected: true, screen: this.#asks ? null : this.#screen }].sort((a, b) => a.n - b.n);
+    const others = this.#pages.filter((p) => !p.you).map(({ n, connected, about }) =>
+      ({ n, connected, screen: screenOf(record(about)["screen"]) }));
+    return [...others, { n: this.n, connected: true, screen: this.#asks ? null : this.#screen }].sort((a, b) => a.n - b.n);
   }
   get screen(): Screen { return this.#screen; }
   get asks(): boolean { return this.#asks !== null; }
@@ -530,7 +543,7 @@ export class Screens {
     return !!this.#o.steer && this.all.some((m) => m.n !== this.n && m.screen && !m.screen.steers);
   }
   /** Another of the person's devices has the app open, and this page could join it. */
-  get near(): boolean { return !!this.#near && !this.n; }
+  get near(): boolean { return !!this.#near && !this.#at; }
   get watches(): boolean { return this.#o.watch !== false || this.#scenes.some((s) => !s.single); }
   get shares(): boolean { return this.#o.share !== false; }
   /** There is room to look at one more scene here. */
@@ -539,23 +552,13 @@ export class Screens {
     const { least = 0 } = this.#o;
     return split(count, innerWidth / Math.max(1, innerHeight)).every((r) => r.w * innerWidth >= least * 100 && r.h * innerHeight >= least * 100);
   }
-  /** Joins the one that is near, as a code would. */
-  async come(): Promise<void> {
-    const way = { room: this.#near, invite: "", key: "", of: 0, scene: "", as: "" as const };
-    this.#near = "";
-    if (!way.room || this.n) return;
-    this.#screen.holds = [];
-    this.#screen.shows = [];
-    this.#asks = way;
-    this.#guest = true;
-    this.#changed();
-    if (!await this.#join(way)) this.#alone();
-  }
+  /** Joins those that are near, as a code would. */
+  come(): Promise<void> { return this.near ? this.#come(this.#near, { of: 0, scene: "", as: "" }) : Promise.resolve(); }
   /** Its app draws controls for a device that steers. */
   get steerable(): boolean { return !!this.#o.steer; }
   get free(): string[] { return freeScenes(this.all, this.#scenes); }
   /** There is a place for one more: a single scene that is free, or any that all may use. */
-  get room(): boolean { return this.free.length > 0 || this.#scenes.some((s) => !s.single); }
+  get vacant(): boolean { return this.free.length > 0 || this.#scenes.some((s) => !s.single); }
 
   get choices(): Choice[] { return this.#o.choices ?? []; }
   /** The scenes this device acts in, each with something to pick. */
@@ -639,121 +642,114 @@ export class Screens {
     if (!this.#screen.holds.length && !this.#screen.shows.length) this.#screen.shows = "all";
     this.#changed();
   }
-  /** Where another device is to come, or null while there is no room for it: this page, without a query, which is this device's own. */
+  /** The page another device is to open, or null while this one is by itself. It has no query, which is this device's own. */
   link(scene = "", as: Way["as"] = ""): string | null {
-    const way = this.#way;
     const of = screenAt(this.all, this.n);
-    return way && this.n && of ? location.pathname + "#" + wayText({ ...way, of, scene, as }) : null;
+    return this.n && of ? location.pathname + "#" + wayText({ of, scene, as }) : null;
   }
-  /** Opens a room, if there is none yet. */
-  together(): Promise<boolean> {
-    if (this.n) return Promise.resolve(true);
-    return this.#opening ??= this.#open().finally(() => { this.#opening = null; });
+  /** Has the link that leads others to that page shown, and a picture of it, now and as they change. It leads here for as
+   * long as this page is there, as one that was sent to somebody may be opened later. */
+  offer(page: string, show: (link: string, picture: string) => void): void {
+    const before = this.#offered;
+    this.#offered = invite(this.#at, page, show);
+    before?.();
   }
-  /** Out of the room, and by itself again. */
+  /** Lets others come, from the first time it is asked for: whether they can. */
+  together(): Promise<boolean> { return this.n ? Promise.resolve(true) : this.#entering ?? this.#enter(newGroup()); }
+  /** Away from the others, and by itself again. */
   leave(): void {
-    const rooms = this.#rooms;
-    this.#rooms = this.#asks = null;
-    this.#turn++;
+    this.#asks = null;
     this.#alone(true);
-    void rooms?.leave().catch(() => undefined).finally(() => rooms.end());
   }
 
-  // ---- The room ----
+  // ---- Among the others ----
 
-  async #open(): Promise<boolean> {
-    let rooms: Rooms | null = null;
-    try {
-      rooms = await connect();
-      // The person's own devices find it and need no invite, which makes for a code that is easy to scan. Among strangers
-      // the link alone leads there, and only who has it reads what is said.
-      const open = !await publicHome();
-      const { room, owner, invite, key = "" } = await rooms.open({ participants: MOST, observers: 1, grace: GRACE,
-        ...(open ? { open, listed: true, meta: { screens: location.pathname } } : { sealed: canSeal() }) });
-      return await this.#enter(rooms, { room, owner }, { room, invite: open ? "" : invite, key });
-    } catch {
-      rooms?.end();
-      return false;
-    }
-  }
-  async #join({ room, invite, key }: { room: string; invite: string; key: string }, resume = ""): Promise<boolean> {
-    let rooms: Rooms | null = null;
-    try {
-      rooms = await connect();
-      return await this.#enter(rooms, { room, ...(resume ? { resume } : invite ? { invite } : {}), ...(key ? { key } : {}) }, { room, invite, key });
-    } catch {
-      rooms?.end();
-      return false;
-    }
-  }
-  async #enter(rooms: Rooms, how: JoinOptions, way: { room: string; invite: string; key: string }): Promise<boolean> {
-    const turn = this.#turn;
-    const { resume, you } = await rooms.join(how);
-    // The person has chosen to go on by themselves meanwhile.
-    if (turn !== this.#turn) {
-      void rooms.leave().catch(() => undefined).finally(() => rooms.end());
-      return true;
-    }
-    // With every place taken the room lets a page in only to look on.
-    if (you.observer) {
-      rooms.end();
-      return false;
-    }
-    this.#rooms = rooms;
-    this.#way = way;
-    this.#cut = false;
-    this.#sent = "";
-    const ours = (): boolean => rooms === this.#rooms;
-    rooms.on("members", () => { if (ours()) this.#changed(); });
-    rooms.on("state", () => { if (ours()) this.#changed(); });
-    rooms.on("leader", () => { if (ours()) this.#changed(); });
-    rooms.on("message", ({ from, data }) => { if (ours()) this.#heard(from, record(data)); });
-    rooms.on("connection", ({ connected, code }) => {
-      if (!ours()) return;
-      this.#cut = !connected;
-      // This tab's place was taken by a copy of it, or the room refused what it sent.
-      if (rooms.ended && (code === 4001 || code === 1008)) return this.#lost();
-      if (connected) this.#sent = "";
-      this.#emit("connection", { connected });
-      this.#changed();
-    });
-    rooms.on("closed", () => { if (ours()) this.#lost(); });
-    this.#resume = resume;
-    this.#emit("connection", { connected: true });
+  /** Along with others, once the person has said what this device is to be. */
+  async #come(at: string, way: Way): Promise<void> {
+    this.#screen.holds = [];
+    this.#screen.shows = [];
+    this.#asks = way;
+    this.#guest = true;
     this.#changed();
-    return true;
+    if (!GROUP.test(at) || !await this.#enter(at)) this.#alone();
   }
-  #resume = "";
-
-  #heard(from: number, data: Record<string, unknown>): void {
-    if ("app" in data) return this.#emit("message", { from, data: data["app"] });
-    // Which scene a device steers is what the room has of it, never what the message says.
+  /** Says where the others are that it is here, and hears of them: resolves with whether it got in, or true if the person
+   * chose to go on by themselves meanwhile. */
+  #enter(at: string): Promise<boolean> {
+    this.#at = at;
+    return this.#entering = new Promise((done) => {
+      const late = setTimeout(() => this.#entered?.(false), WAIT);
+      this.#entered = (is) => {
+        clearTimeout(late);
+        this.#entering = this.#entered = null;
+        if (!is) this.#leave();
+        done(is);
+      };
+      const from = (id: string): number => this.#pages.find((p) => p.id === id)?.n ?? 0;
+      this.#stops = [
+        listen(at + ".message", (data, m) => { if (from(m.from)) this.#emit("message", { from: from(m.from), data }); }),
+        listen(at + ".steer", (data, m) => this.#steered(from(m.from), { data })),
+        listen(at + ".choice", (choice, m) => this.#steered(from(m.from), { choice })),
+        who(at, (pages, status) => this.#told(pages, status)),
+        // The person's own devices find it here, and need no code. A page at a public address says it to nobody.
+        here(ALL, { page: location.pathname, at }),
+      ];
+      this.#tell();
+    });
+  }
+  /** Who is there, and whether this page is. */
+  #told(pages: readonly Page[], status: Status): void {
+    const is = status === "open" && pages.some((p) => p.you), entered = this.#entered;
+    if (entered) {
+      // A link that leads to nobody is an old one, and so is the way back of a tab that came by one.
+      if (is && (!this.#guest && !this.#asks || pages.length > 1)) entered(true);
+      else return is || status === "closed" || status === "full" ? entered(false) : undefined;
+    } else if (status === "closed") return this.#lost();
+    const changes = !!entered || this.#cut === is;
+    this.#pages = pages;
+    this.#cut = !is;
+    this.#lead();
+    if (changes) this.#emit("connection", { connected: is });
+    this.#changed();
+  }
+  /** What a device that steers does. Which scene it steers is what it told everyone, never what the message says. */
+  #steered(from: number, { data, choice }: { data?: unknown; choice?: unknown }): void {
     const scene = this.#scenes.find((s) => inputs(this.all, this.#scenes, this.n, s.id).includes("device:" + from));
-    const own = "choice" in data && this.choices.some((c) => c.id === data["choice"]) && this.#screen.holds.find((h) => h.scene === scene?.id);
-    if (own) {
-      own.choice = data["choice"] as string;
-      this.#changed();
-    } else if (scene && "steer" in data) this.#emit("steer", { from, scene: scene.id, data: data["steer"] });
+    if (!scene) return;
+    if (choice === undefined) return this.#emit("steer", { from, scene: scene.id, data });
+    const own = this.choices.some((c) => c.id === choice) && this.#screen.holds.find((h) => h.scene === scene.id);
+    if (!own) return;
+    own.choice = choice as string;
+    this.#changed();
   }
   #lost(): void {
-    this.#rooms = null;
     this.#alone();
     this.#sheet.say("ended");
     void this.#announce();
   }
+  /** It is no longer there, nor hears of it. */
+  #leave(): void {
+    for (const stop of [...this.#stops.splice(0), this.#said, this.#offered]) stop?.();
+    this.#said = this.#offered = null;
+    this.#at = this.#sent = "";
+    this.#pages = [];
+    this.#cut = false;
+    this.#leading = true;
+    keep(null);
+    this.#entered?.(true);
+  }
   /** By itself, with what it had where it can. */
   #alone(left = false): void {
     const asked = this.#asks !== null;
-    const was = this.n || this.#way !== null;
-    this.#rooms?.end();
-    this.#rooms = this.#way = this.#asks = null;
-    this.#guest = this.#cut = false;
+    const was = this.n > 0;
+    this.#leave();
+    this.#asks = null;
+    this.#guest = false;
     this.#screen.holds = [];
     this.#openHere();
-    keep(null);
     if (was) this.#emit("connection", { connected: false, left });
     this.#changed();
-    if (asked) this.#sheet.say("noRoom");
+    if (asked) this.#sheet.say("noJoin");
   }
 
   // ---- What follows from a change, the person's or another's ----
@@ -788,7 +784,7 @@ export class Screens {
     }
     // Every place is taken, and its app has nothing for who only looks on: the person says what this device is to be.
     if (!s.steers && !s.holds.length && this.n && !this.watches) {
-      this.#asks = { ...(this.#way ?? { room: "", invite: "", key: "" }), of: 0, scene: "", as: "" };
+      this.#asks = { of: 0, scene: "", as: "" };
       return;
     }
     if (!s.steers && !shownOn(this.all, this.#scenes, this.n).length) s.shows = "all";
@@ -801,22 +797,25 @@ export class Screens {
         ?? choices[this.#scenes.findIndex((one) => one.id === own.scene) % choices.length]?.id ?? "";
     }
   }
+  /** While this page is cut off it goes by what it knew. */
+  #lead(): void {
+    if (this.#cut) return;
+    const { all } = this;
+    const first = this.#pages.find((p) => p.connected && all.some((m) => m.n === p.n && m.screen && !m.screen.steers));
+    this.#leading = !this.n || !!first?.you;
+  }
   #tell(): void {
-    const rooms = this.#rooms;
-    if (!rooms?.you) return;
-    if (this.#way) keep({ ...this.#way, resume: this.#resume, guest: this.#guest, screen: this.#asks ? null : this.#screen });
+    if (!this.#at) return;
     const now = { screen: this.#asks ? null : this.#screen, app: this.#state };
     const text = JSON.stringify(now);
-    if (this.#cut || text === this.#sent) return;
-    try {
-      rooms.state(now);
-      this.#sent = text;
-    } catch {
-      // Between two connections: it is told again once there is one.
-    }
+    if (text === this.#sent) return;
+    this.#sent = text;
+    keep({ at: this.#at, guest: this.#guest, screen: now.screen });
+    this.#said = here(this.#at, now, { keep: GRACE, max: MOST });
   }
   #changed(): void {
     this.#settle();
+    this.#lead();
     this.#tell();
     this.#emit("members", { members: this.others });
     const now = this.now();
@@ -989,10 +988,11 @@ class Sheet {
   #pop: Pop = null;
   #failed = false;
   #link: string | null = null;
+  #picture = "";
   #typed = false;
+  /** The page the link opens. */
   #offered = "";
-  #stop: (() => void) | null = null;
-  #note: "" | "copied" | "ended" | "noRoom" = "";
+  #note: "" | "copied" | "ended" | "noJoin" = "";
   #pads = new Map<number, boolean>();
   #polling = 0;
   /** The person chose to go on by themselves, though there is another screen. */
@@ -1043,7 +1043,7 @@ class Sheet {
     this.#focus(".go");
     this.#poll();
   }
-  say(note: "ended" | "noRoom"): void {
+  say(note: "ended" | "noJoin"): void {
     this.#note = note;
     if (!this.#dialog.open) this.#dialog.showModal();
     this.draw();
@@ -1124,19 +1124,17 @@ class Sheet {
   #scene(id: string): Scene { return this.#s.scenes.find((s) => s.id === id) ?? { id, mark: "?", name: id }; }
   #mark(scene: Scene): HTMLElement { return el("span", { class: "n", style: paint(scene) }, scene.mark.slice(0, 2)); }
 
-  /** The link follows what it is for, and is asked for only while it is on the screen. */
+  /** The link follows what it is for, and is first asked for when it is on the screen. */
   #offer(): void {
     const scene = typeof this.#pop === "object" && this.#pop ? this.#pop.scene : "";
-    const href = this.#dialog.open && !this.#s.asks ? this.#s.link(scene) ?? "" : "";
-    if (href === this.#offered) return;
-    this.#stop?.();
-    this.#stop = null;
-    this.#offered = href;
+    const page = this.#s.asks ? null : this.#s.link(scene);
+    if (page && (page === this.#offered || !this.#dialog.open)) return;
+    this.#offered = page ?? "";
     this.#link = null;
     this.#typed = false;
-    if (href) this.#stop = offer(href, (link) => {
-      if (href !== this.#offered) return;
+    if (page) this.#s.offer(page, (link, picture) => {
       this.#link = link;
+      this.#picture = picture;
       this.draw();
     });
   }
@@ -1197,14 +1195,14 @@ class Sheet {
         this.#s.be(what);
         if (!this.#s.asks) this.close();
       } }, picture(art), el("span", {}, el("b", {}, name), el("span", { class: "dim" }, about)));
-    const { room } = this.#s;
-    const steer = this.#s.steers && room && way("steer", "device", w.steer, w.steerAbout);
-    const here = room ? way("here", "here", w.here, w.hereAbout) : this.#s.watches && way("here", "look", w.watch, w.watchAbout);
-    // A small one beside another screen is most often its remote. Small is the room this page has, not the device:
-    // it may be one pane of several, which no page is told.
+    const { vacant } = this.#s;
+    const steer = this.#s.steers && vacant && way("steer", "device", w.steer, w.steerAbout);
+    const here = vacant ? way("here", "here", w.here, w.hereAbout) : this.#s.watches && way("here", "look", w.watch, w.watchAbout);
+    // A small one beside another screen is most often its remote. Small is this page, not the device: it may be one
+    // pane of several, which no page is told.
     const small = Math.min(innerWidth, innerHeight) < 600;
     const waits = !this.#s.n;
-    return [this.#head(document.title || w.join, room && this.#s.free[0] ? this.#scene(this.#s.free[0]).name : ""), this.#status,
+    return [this.#head(document.title || w.join, vacant && this.#s.free[0] ? this.#scene(this.#s.free[0]).name : ""), this.#status,
       waits ? el("p", { class: "dim" }, "…") : el("div", { class: "ask" }, ...(small ? [steer, here] : [here, steer]).filter((one): one is HTMLElement => !!one),
         !here && el("p", { class: "none", style: "min-height:84px" }, w.full),
         el("button", { class: "wide", type: "button", "data-k": "alone", click: () => {
@@ -1317,11 +1315,11 @@ class Sheet {
   /** The code and the link, or why there is none. */
   #joining(): HTMLElement {
     const w = this.#w;
-    if (this.#failed && !this.#s.n) return el("div", { class: "join" }, el("div", { class: "none" }, w.noRoom),
+    if (this.#failed && !this.#s.n) return el("div", { class: "join" }, el("div", { class: "none" }, w.noJoin),
       el("div", {}, el("button", { class: "wide", style: "width:100%", type: "button", "data-k": "again", click: () => void this.#gather() }, w.again)));
     if (this.#link === "") return el("div", { class: "join" }, el("div", { class: "none" }, w.noReach));
     return el("div", { class: "join" }, this.#code(false), el("div", {},
-      el("p", {}, this.#s.room ? w.scan : w.full),
+      el("p", {}, this.#s.vacant ? w.scan : w.full),
       this.#link && el("button", { class: "wide", style: "width:100%", type: "button", "data-k": "share", click: () => this.#share() }, w.share),
       this.#typed && this.#field()));
   }
@@ -1332,10 +1330,10 @@ class Sheet {
   }
   #code(big: boolean): HTMLElement {
     const w = this.#w;
-    if (!this.#link) return el("div", { class: "none" }, this.#link === "" ? w.noReach : this.#failed ? w.noRoom : w.loading);
+    if (!this.#link) return el("div", { class: "none" }, this.#link === "" ? w.noReach : this.#failed ? w.noJoin : w.loading);
     return el("button", { class: big ? "big" : "code", type: "button", "data-k": "code", "aria-label": big ? w.smaller : w.bigger, click: () => {
       this.#pop = big ? null : "code";
       this.draw();
-    } }, el("img", { src: qrImage(this.#link, "#fff"), alt: "" }));
+    } }, el("img", { src: this.#picture, alt: "" }));
   }
 }

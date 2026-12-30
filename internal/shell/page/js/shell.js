@@ -1630,7 +1630,7 @@ async function startPublic() {
     renderApps();
     if (steering()) {
         $("home").hidden = false;
-        void phone(appOf);
+        phone(appOf);
         return true;
     }
     renderDock(listIn(got, "installers"));

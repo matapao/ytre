@@ -2885,7 +2885,7 @@ async function exercise() {
     "a time told in another language than the page's");
   if (role === "display" || role === "steer" || role === "mobile" || role === "store") {
     const { exerciseSteering } = await import("/steer-fixture.js");
-    await exerciseSteering(role === "steer", { query, check, until });
+    await exerciseSteering(role === "steer", { query, check, nextTask, afterReading });
     if (role === "display") await noCreator();
     return;
   }

@@ -1,7 +1,6 @@
 // Local app mounts. The shell still decides what the authenticated app owns,
 // what it may import and which calls need a person's approval.
-import { connect as rooms } from "./rooms.js";
-import { connect as wires } from "./wires.js";
+import { connect } from "./wires.js";
 function component(value) {
     return typeof value === "string" && !!value && value !== "." && value !== ".." && !/[/\\\0]/.test(value);
 }
@@ -26,29 +25,23 @@ export function resources(token, mounts) {
             headers: { Authorization: "Bearer " + token, ...headers },
         });
     }
-    // Share concurrent opens, and the client until it ends. A failed connection may be retried, and a
-    // connection that finishes after close is immediately released.
-    function connection(start, close, ended) {
-        let pending, open;
-        signal.addEventListener("abort", () => { if (open !== undefined)
-            close(open); }, { once: true });
-        return () => {
-            if (open !== undefined && ended(open))
-                pending = open = undefined;
-            return pending ??= start().then(client => {
-                if (signal.aborted) {
-                    close(client);
-                    signal.throwIfAborted();
-                }
-                return open = client;
-            }, err => {
-                pending = undefined;
-                throw err;
-            });
-        };
-    }
     const bindings = [];
-    const subjects = connection(() => wires(token, bindings), client => client.close(), client => client.closed);
+    let pending, wires;
+    signal.addEventListener("abort", () => wires?.close(), { once: true });
+    function subjects() {
+        if (wires?.closed)
+            pending = wires = undefined;
+        return pending ??= connect(token, bindings).then(client => {
+            if (signal.aborted) {
+                client.close();
+                signal.throwIfAborted();
+            }
+            return wires = client;
+        }, err => {
+            pending = undefined;
+            throw err;
+        });
+    }
     const json = { "Content-Type": "application/json" };
     function document() {
         const path = "/shell/apps/" + app + "/state";
@@ -122,9 +115,6 @@ export function resources(token, mounts) {
         switch (target.kind) {
             case "document":
                 table.set(name, document);
-                break;
-            case "room":
-                table.set(name, connection(rooms, client => client.end(), client => client.ended));
                 break;
             case "subject":
                 table.set(name, subject(target));

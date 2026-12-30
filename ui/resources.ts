@@ -1,12 +1,10 @@
 // Local app mounts. The shell still decides what the authenticated app owns,
 // what it may import and which calls need a person's approval.
-import { connect as rooms } from "./rooms.js";
-import { connect as wires, type Binding } from "./wires.js";
+import { connect, type Binding } from "./wires.js";
 
 export type Mount =
   | { kind: "document" }
   | { kind: "folder"; folder: string }
-  | { kind: "room" }
   | ({ kind: "subject" } & Binding)
   | { kind: "service" | "graph"; tool: string; instance?: string };
 
@@ -36,28 +34,26 @@ export function resources<T extends Record<string, Mount>>(token: string, mounts
     });
   }
 
-  // Share concurrent opens, and the client until it ends. A failed connection may be retried, and a
+  // The subjects share concurrent opens, and the client until it ends. A failed connection may be retried, and a
   // connection that finishes after close is immediately released.
-  function connection<C>(start: () => Promise<C>, close: (client: C) => void, ended: (client: C) => boolean) {
-    let pending: Promise<C> | undefined, open: C | undefined;
-    signal.addEventListener("abort", () => { if (open !== undefined) close(open); }, { once: true });
-    return () => {
-      if (open !== undefined && ended(open)) pending = open = undefined;
-      return pending ??= start().then(client => {
-        if (signal.aborted) {
-          close(client);
-          signal.throwIfAborted();
-        }
-        return open = client;
-      }, err => {
-        pending = undefined;
-        throw err;
-      });
-    };
+  type Client = Awaited<ReturnType<typeof connect>>;
+  const bindings: Binding[] = [];
+  let pending: Promise<Client> | undefined, wires: Client | undefined;
+  signal.addEventListener("abort", () => wires?.close(), { once: true });
+  function subjects(): Promise<Client> {
+    if (wires?.closed) pending = wires = undefined;
+    return pending ??= connect(token, bindings).then(client => {
+      if (signal.aborted) {
+        client.close();
+        signal.throwIfAborted();
+      }
+      return wires = client;
+    }, err => {
+      pending = undefined;
+      throw err;
+    });
   }
 
-  const bindings: Binding[] = [];
-  const subjects = connection(() => wires(token, bindings), client => client.close(), client => client.closed);
   const json = { "Content-Type": "application/json" };
   function document() {
     const path = "/shell/apps/" + app + "/state";
@@ -123,7 +119,6 @@ export function resources<T extends Record<string, Mount>>(token: string, mounts
   type Handles = {
     document: ReturnType<typeof document>;
     folder: ReturnType<typeof folder>;
-    room: Awaited<ReturnType<typeof rooms>>;
     subject: Awaited<ReturnType<ReturnType<typeof subject>>>;
     service: ReturnType<typeof agent>;
     graph: ReturnType<typeof agent>;
@@ -133,7 +128,6 @@ export function resources<T extends Record<string, Mount>>(token: string, mounts
   for (const [name, target] of Object.entries(mounts)) {
     switch (target.kind) {
       case "document": table.set(name, document); break;
-      case "room": table.set(name, connection(rooms, client => client.end(), client => client.ended)); break;
       case "subject": table.set(name, subject(target)); break;
       case "folder": table.set(name, folder.bind(null, target.folder)); break;
       case "service":

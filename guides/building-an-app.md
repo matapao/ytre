@@ -1,9 +1,9 @@
 # Building an app
 
 [llms.txt](../internal/shell/llms.txt) has what a web app consists of, what its pages can and can't do and the module most
-apps use, [llms-rooms.txt](../internal/shell/llms-rooms.txt) what that module is made of, and
+apps use, [llms-data.txt](../internal/shell/llms-data.txt) how to reach the saved data without that module, and
 [llms-work.txt](../internal/shell/llms-work.txt) the interfaces for tools, agent runtimes and services. Each stands alone.
-ytre serves them at `/llms.txt`, `/llms-rooms.txt` and `/llms-work.txt`, also at a public home, and gives them as the MCP
+ytre serves them at `/llms.txt`, `/llms-data.txt` and `/llms-work.txt`, also at a public home, and gives them as the MCP
 tool `app_api`.
 
 An app is a folder with `index.html`, its local assets and an `app.json` manifest. Links in it, and names that start
@@ -30,7 +30,10 @@ answers its requests, so show what the page can without them.
 
 | Need | Interface |
 | --- | --- |
-| Save data, use declared addresses and connect pages on several devices, such as a phone that steers a screen | [app.ts](../ui/app.ts) via `/.webapps/app.js`, in one import |
+| Save data, use declared addresses, and send messages between the app’s pages on any devices | [app.ts](../ui/app.ts) via `/.webapps/app.js`, in one import |
+| Let a phone steer a screen, or players on several devices play together | Names, in the same module. A page sends on a name the app makes up, such as `game.4821.steer`, and every page that listens to it gets that. `here` and `who` say which pages are in a namespace, such as `game.4821`, and `invite` gives a link into it, with a QR code. On the person’s own computer, a device must be paired and given the app, unless the person lets devices in to the app as they scan. The app does nothing different either way, and can’t ask for it. The link changes every few minutes then, so draw each one. At a public address anyone with the link can open it. Knowing a name lets nobody in. |
+| Show the app on several screens, each with what its person chooses | `openScreens` from [screens.ts](../ui/screens.ts) via `/.webapps/screens.js`, with a sheet of its own for choosing and joining |
+| Draw any text as a QR code | `qrImage(text)` from [qr.ts](../ui/qr.ts) via `/.webapps/qr.js` |
 | Persist a document | `/shell/apps/<id>/state`. Save with the current ETag and handle conflicts, and a refusal when the computer’s disk is nearly full. |
 | Work with files | `/shell/folders/<app>/<folder>`. Of two writes to one file, the last stays. |
 | Use a declared GET or POST address | `/shell/apps/<id>/https/<name>` |
@@ -38,9 +41,6 @@ answers its requests, so show what the page can without them.
 | Delegate a task and follow it | `/shell/work` and `/shell/turns`. ytre selects the runtime. |
 | Use a service in a task | Register its MCP server or web API at `/shell/connections`, or use a connector the person shares with the app. |
 | Separate connector sessions | `/shell/apps/<id>/resources` and [named resources](../ui/resources.ts) via `/.webapps/resources.js`, on the computer itself |
-| Carry bytes between the app’s pages by names of its own, on the computer and the person’s devices. A page adds and removes names while connected. | [Wires](../ui/wires.ts) via `/.webapps/wires.js` |
-| Share live state | [Rooms](../ui/rooms.ts) via `/.webapps/rooms.js`. Sealed rooms require a link with the key in its fragment. |
-| Let other devices open a page of the app, such as a phone that steers it | `offer(page, show)` via `/.webapps/rooms.js`. Draw the link it gives as a code in the app’s own style. `qrImage(link)` from `/.webapps/qr.js` gives a picture of it, for an app that doesn’t draw its own. It is empty while no other device reaches the app, and changes with how they do: directly, through the hub or at a public name. On the person’s own computer, a device must be paired and given the app, unless the person lets devices in to the app as they scan. The app does nothing different either way, and can’t ask for it. The link changes every few minutes then, so draw each one. At a public name anyone with the link can open it. |
 | Serve and call the app’s operations, and follow its state | `serve`, `call`, `list` and `follow` from [operations](../internal/operations/README.md) via `/.webapps/operations.js` |
 
 Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root. It is at most

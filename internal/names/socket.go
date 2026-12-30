@@ -1,4 +1,4 @@
-package rooms
+package names
 
 import (
 	"context"
@@ -9,14 +9,13 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/matapao/indre/event"
 	"github.com/matapao/indre/group"
-
+	"github.com/matapao/ytre/internal/jsonutil"
 	"github.com/matapao/ytre/internal/stream"
 )
 
 // errBusy is a message over a traffic limit, which has room again a moment later.
-var errBusy = errors.New("room traffic limit")
+var errBusy = errors.New("too much at once")
 
 // frame is a message to send: text, binary, or the socket's close.
 type frame struct {
@@ -25,25 +24,25 @@ type frame struct {
 	close websocket.StatusCode
 }
 
+// client is one connection of a page.
 type client struct {
 	m        *Manager
-	app      string
-	origin   string
-	public   bool // at a public address: see ServePublic
-	source   string
+	access   Access
+	app      *app
 	sock     stream.Socket // set once it is open
 	out      chan frame    // what waits to be sent; flowMu is held to add to it
 	done     chan struct{}
 	gone     sync.Once
-	group    *appRooms
 	traffic  traffic
 	stopping bool // guarded by flowMu
 
 	// The manager's lock guards these.
-	room    *room
-	me      *member
-	wrong   int
-	refresh bool // send a fresh membership snapshot when shared capacity returns
+	page    *page                    // who it is, once it has said so
+	scope   string                   // what the names that are the page's own begin with
+	own     bool                     // it may use the app's own names
+	in      map[*invitation]struct{} // those it gives, and those it came by
+	names   map[string]struct{}      // what it listens to
+	follows map[*list]struct{}
 }
 
 // traffic counts both directions, including each copy in a broadcast. A
@@ -61,11 +60,11 @@ func (t *traffic) fits(now time.Time, count, n, queued int, limit group.Limit) b
 }
 
 func (c *client) sharedFits(now time.Time, count, n, queued int) bool {
-	return c.group.traffic.fits(now, count, n, queued, group.Installation) && c.m.traffic.fits(now, count, n, queued, group.Host)
+	return c.app.traffic.fits(now, count, n, queued, group.Installation) && c.m.traffic.fits(now, count, n, queued, group.Host)
 }
 
 func (c *client) account(n, queued int) {
-	for _, t := range []*traffic{&c.traffic, &c.group.traffic, &c.m.traffic} {
+	for _, t := range []*traffic{&c.traffic, &c.app.traffic, &c.m.traffic} {
 		t.count++
 		t.bytes += n
 		t.queued += queued
@@ -90,7 +89,7 @@ func (c *client) release(n int) {
 func (c *client) releaseLocked(n int) {
 	n = min(n, c.traffic.queued) // end may already have released the whole queue
 	c.traffic.queued -= n
-	c.group.traffic.queued -= n
+	c.app.traffic.queued -= n
 	c.m.traffic.queued -= n
 }
 
@@ -145,13 +144,10 @@ func (c *client) send(f frame) bool {
 	return n != 0
 }
 
-func eventFrame(e event.Event) frame {
-	b, _ := json.Marshal(e)
+// text is something the manager says, as JSON.
+func text(said any) frame {
+	b, _ := json.Marshal(said)
 	return frame{typ: websocket.MessageText, b: b}
-}
-
-func (c *client) sendEvent(e event.Event) bool {
-	return c.send(eventFrame(e))
 }
 
 // closeAfter closes the socket once what is queued before it is sent.
@@ -230,33 +226,45 @@ func (c *client) receive(typ websocket.MessageType, msg []byte) (websocket.Statu
 		return CloseBusy, errBusy.Error()
 	}
 	if typ == websocket.MessageBinary {
-		if err := c.binary(msg); errors.Is(err, errBusy) {
-			return CloseBusy, err.Error()
-		} else if err != nil {
-			return ClosePolicy, err.Error()
+		if broken := c.message(msg); broken != nil {
+			return ClosePolicy, broken.message
 		}
 		return 0, ""
 	}
-	e, err := readEvent(msg)
-	if errors.Is(err, event.ErrNotEvent) {
-		return CloseData, err.Error()
+	var a ask
+	if jsonutil.DecodeCommand(msg, &a) != nil {
+		var asked struct{ ID *uint64 }
+		if json.Unmarshal(msg, &asked) != nil || asked.ID == nil {
+			return ClosePolicy, "a request is a JSON object with its number"
+		}
+		c.send(text(map[string]any{"re": *asked.ID, "error": "invalid", "message": "not a request that can be read"}))
+		return 0, ""
 	}
-	if err != nil {
-		c.sendEvent(c.answer(e, TypeError, map[string]string{"code": "invalid", "message": err.Error()}))
-	} else {
-		c.handle(e)
+	// The app's lease is taken to compare a token, never inside the manager's lock.
+	own := a.Do == doPage && c.access.Own != nil && c.access.Own(a.Token)
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	if c.m.closed || c.m.apps[c.access.App] != c.app {
+		return 0, ""
+	}
+	if no := c.do(&a, own); no != nil {
+		c.send(text(map[string]any{"re": a.ID, "error": no.code, "message": no.message}))
 	}
 	return 0, ""
 }
 
-func (c *client) answer(to event.Event, typ string, data any) event.Event {
-	e := newEvent(c.source, typ, data)
-	if to.ID != "" {
-		_ = e.SetExtension(extReplyTo, to.ID)
+// answer says that a was done, with what it gives. It says whether the page can
+// hear it: a page too far behind is on its way out.
+func (c *client) answer(a *ask, with map[string]any) bool {
+	if with == nil {
+		with = map[string]any{}
 	}
-	return e
+	with["re"] = a.ID
+	return c.send(text(with))
 }
 
-func (c *client) fail(to event.Event, code, message string) {
-	c.sendEvent(c.answer(to, TypeError, map[string]string{"code": code, "message": message}))
+// refuse tells a page that a message on name reached nobody. Nothing says that
+// one did.
+func (c *client) refuse(name string, no *refusal) {
+	c.send(text(map[string]string{"error": no.code, "name": name, "message": no.message}))
 }

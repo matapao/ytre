@@ -1,16 +1,13 @@
 package shell
 
-// Rooms: an app's pages' live messaging (internal/rooms), one socket a page
-// at /.webapps/rooms on its app's origin, as a page here, on a device or on
-// a public name opens it. The same rooms whichever way: a page here and one
-// on another device meet in them.
+// An app's pages' live connections, for names, wires and operations: which page
+// may open one, from this computer, a device or a public address, and for how
+// long it holds.
 
 import (
 	"context"
 	"crypto/sha256"
-	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/matapao/ytre/internal/web"
 )
@@ -21,10 +18,10 @@ type pageOriginKey struct{}
 
 // Only the authenticated browser channel sets this value. Neither an
 // Origin header nor a device cookie can select the stream transport.
-type roomDeviceKey struct{}
+type channelDeviceKey struct{}
 
-func withRoomDevice(ctx context.Context, device []byte) context.Context {
-	return context.WithValue(ctx, roomDeviceKey{}, sha256.Sum256(device))
+func withChannelDevice(ctx context.Context, device []byte) context.Context {
+	return context.WithValue(ctx, channelDeviceKey{}, sha256.Sum256(device))
 }
 
 // pageSocket admits a request for one of an app's live sockets: from the
@@ -83,42 +80,4 @@ func (s *shell) streamDevice(r *http.Request, app string) *Device {
 		return nil
 	}
 	return d
-}
-
-// roomsSocket is a page's socket to its app's rooms.
-func (s *shell) roomsSocket(w http.ResponseWriter, r *http.Request) {
-	app, ok := s.pageSocket(w, r)
-	if !ok {
-		return
-	}
-	var page string
-	if web.FromPage(r) {
-		page, _ = r.Context().Value(pageOriginKey{}).(string)
-		if page == "" {
-			page = "http://" + strings.ToLower(r.Host)
-		}
-	}
-	// Checked while holding the rooms lock: it never waits, and keeps no
-	// lease for the socket.
-	current := s.liveApp(r, app).current
-	if key, ok := r.Context().Value(roomDeviceKey{}).([32]byte); ok {
-		d := s.streamDevice(r, app)
-		if d == nil {
-			http.NotFound(w, r)
-			return
-		}
-		binding := fmt.Sprintf("%s:%d:%x", d.ID, d.Revision, key)
-		s.rooms.ServeStream(w, r, app, page, binding, current)
-		return
-	}
-	if r.Method != http.MethodGet {
-		http.NotFound(w, r)
-		return
-	}
-	// At its public name anyone may be; a device's page and one on this computer are the owner's.
-	if _, forwarded := r.Context().Value(pageOriginKey{}).(string); forwarded && r.Context().Value(deviceKey{}) == nil {
-		s.rooms.ServePublic(w, r, app, page, current)
-		return
-	}
-	s.rooms.ServeCurrent(w, r, app, page, current)
 }

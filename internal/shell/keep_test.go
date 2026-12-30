@@ -181,7 +181,7 @@ func TestKeepOnDevice(t *testing.T) {
 	app := list(base)
 	if app.Build != keep.Build || app.Files["/apps/demo/"] != "/apps/demo/index.html" || app.Files["/apps/demo/sound/rain.txt"] == "" ||
 		app.Files["/apps/demo/index.html"] == "" || app.Files["/apps/demo/sound/"] != "/apps/demo/sound/index.html" || app.Files["/apps/demo/sound/F%23%20100%25.txt"] == "" ||
-		app.Files[web.RoomsModule] == "" || app.Apps != nil {
+		app.Files[web.AppModule] == "" || app.Files[web.NamesModule] == "" || app.Apps != nil {
 		t.Fatalf("demo's list: %+v", app)
 	}
 	away := list(home)

@@ -9,10 +9,10 @@ The package, what an app's pages can and can't do, and the other interfaces are 
 - *Work*: a task for an agent runtime on the person's computer.
 - *Connections*: the MCP servers and web APIs that work uses.
 - *Calls that wait for the person*: what the person approves.
-- *Resources and wires*: separate sessions at a service, and bytes between pages by name.
+- *Resources*: separate sessions at a service or an outside address.
 - *At a public home*: a page of the app on the phones that are connected to a public home.
 
-A request here goes to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. `operations.js` takes it from there, and `resources.js` and `wires.js` are given it. A public address has no token, and of these interfaces only *At a public home*. *Actions* and `resources.js` are on the computer alone, the others also on the person's other devices.
+A request here goes to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. `operations.js` takes it from there, and `resources.js` is given it. A public address has no token, and of these interfaces only *At a public home*. *Actions* and `resources.js` are on the computer alone, the others also on the person's other devices.
 
 Signatures are TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value.
 
@@ -114,7 +114,7 @@ What work sends to a service or an operation, and what comes back, waits for the
 - With the `digest` and `instance` that the page showed in it, a decision is refused when the item has changed since.
 - A page can reject any of its app's own. It can approve one with `inApp: true`, which the person turns on for the app. The others are decided in {product}, under **Waiting for you**. One with `borrowed: true` uses a connection the person shared, and a page can't approve it.
 
-## Resources and wires
+## Resources
 
 A resource is a session of its own at a service or an outside address, beside the app's ordinary one.
 
@@ -125,29 +125,12 @@ A resource is a session of its own at a service or an outside address, beside th
 - An app has at most 64. A name is unique among its kind. A restart, a new installation and a withdrawn permission end them, and no id is used again.
 
 ```ts
-import { resources } from "/.webapps/resources.js"  // one client for the document, folders, rooms, services and wires
-resources(token: string, mounts: { [name]: { kind: "document" } | { kind: "folder", folder } | { kind: "room" }
-  | { kind: "service" | "graph", tool, instance? } | { kind: "subject", name } }): { async open(name), close(): void }
+import { resources } from "/.webapps/resources.js"  // one client for the document, folders and services
 
-import { connect } from "/.webapps/wires.js"  // bytes between the pages that give the same name, on any of the person's devices
-async connect(token: string, names: string[]): Wires  // the first name has the id 1, the next 2
-interface Wires {
-  async add(names: string[]): number[]  // their ids
-  remove(...ids: number[]): void
-  send(id: number, bytes: Uint8Array, flags?: number): boolean
-  async read(id: number): { flags: number, bytes: Uint8Array }
-  closed: boolean
-  close(): void
-}
+resources(token: string, mounts: { [name]: { kind: "document" } | { kind: "folder", folder }
+  | { kind: "service" | "graph", tool, instance? } }): { async open(name), close(): void }
 ```
-
-- A name is words of letters, digits, `-` and `_` with dots between, and at most 255 characters. In a name that only listens, `*` stands for one word, and a last `>` for all that follow. What a page sends on a name reaches every page that has it at that moment, and nothing is kept for later.
-- `add` and `remove` change a page's names while the others go on. The last is left with `close`.
-- `flags` is `1` for bytes that a newer message replaces while they wait. `send` gives `false` while 64 KiB wait on a name. `read` gives `flags` `4` on a name that was read too slowly, which has nothing after it.
-- A message has at most 64 KiB, and a page sends at most 2,048 messages and 16 MiB a second. An app has at most 16 connected pages and 128 names in all of them together, on all devices.
-- A page connects with the token in its address. A page that a link opened has none: on a device the person paired it connects with `""`, and on any other it has no wires. A lost connection makes `closed` true and `read` fail, and the page connects again itself.
-- {product} on the computer can read what passes. Between the devices and the computer it is encrypted.
 
 ## At a public home: a controller on its phones
 
-A public home is the page of a {product} that serves apps as a website. When a public home shows the app, the app's public address answers with the header `WebApps-Home`: the home's origin. The page can post `{ type: "webapps.controller", url }` to `parent` at that origin, and phones connected to the home then show the page at `url` while the app is open. `""` takes it back. `url` is on the app's own public origin, under `/apps/{id}/`, with a fragment, no query and at most 1,024 characters. Names in its path have letters, digits, `_` and `-`, and at most a last `.html`. The home frames it with `sandbox="allow-same-origin allow-scripts"`, and allows `accelerometer`, `gyroscope`, `autoplay` and `screen-wake-lock`.
+A public home is the page of a {product} that serves apps as a website. When a public home shows the app, the app's public address answers with the header `WebApps-Home`: the home's origin. The page can post `{ type: "webapps.controller", url }` to `parent` at that origin, and phones connected to the home then show the page at `url` while the app is open. `""` takes it back. `url` is on the app's own public origin, under `/apps/{id}/`, with a fragment, no query and at most 1,024 characters. Names in its path have letters, digits, `_` and `-`, and at most a last `.html`. The home frames it with `sandbox="allow-same-origin allow-scripts"`, and allows `accelerometer`, `gyroscope`, `autoplay` and `screen-wake-lock`. An app that opens its screens with `steer: true` in `/.webapps/screens.js` posts this itself.

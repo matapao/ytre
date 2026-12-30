@@ -135,7 +135,7 @@ func TestChannelTransport(t *testing.T) {
 	const path = web.Channel
 	check("OPTIONS", path, 204, http.Header{"Origin": {origin}, "Access-Control-Request-Method": {"POST"}, "Access-Control-Request-Headers": {"content-type"}})
 	check("GET", asMetaPath, 200, nil)
-	for _, p := range []string{"/", web.Pair, web.Wait, "/shell/seat", "/shell/apps", "/shell/tools", "/apps/demo/", "/shell/steer", web.Rooms, assistantPath + "fake", "/%6dcp", "/mcp?x=y", "/oauth/%74oken", path} {
+	for _, p := range []string{"/", web.Pair, web.Wait, "/shell/seat", "/shell/apps", "/shell/tools", "/apps/demo/", "/shell/steer", web.Names, assistantPath + "fake", "/%6dcp", "/mcp?x=y", "/oauth/%74oken", path} {
 		check("GET", p, 404, nil)
 	}
 	for _, header := range []http.Header{

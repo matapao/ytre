@@ -1,7 +1,0 @@
-{
-  "//": "The clients an app's page loads on any device, for rooms, operations and wires: compiled for older browsers than the rest.",
-  "extends": "./tsconfig.json",
-  "compilerOptions": { "target": "ES2017", "lib": ["ES2020", "DOM", "DOM.Iterable"] },
-  "include": ["app.ts", "rooms.ts", "screens.ts", "operations.ts", "wires.ts", "mlkem.ts"],
-  "exclude": []
-}

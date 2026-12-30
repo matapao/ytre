@@ -51,6 +51,7 @@ test("device access, approvals, connectors, offers and installation changes in t
     ["/guest-view.js", ["text/javascript", await readFile(new URL("guest-view.js", import.meta.url))]],
     ["/fixture.js", ["text/javascript", await readFile(new URL("fixture.js", import.meta.url))]],
     ["/steer-fixture.js", ["text/javascript", await readFile(new URL("steer-fixture.js", import.meta.url))]],
+    ["/names-fixture.js", ["text/javascript", await readFile(new URL("names-fixture.js", import.meta.url))]],
     ["/setup-fixture.js", ["text/javascript", await readFile(new URL("setup-fixture.js", import.meta.url))]],
     ["/kept-fixture.js", ["text/javascript", await readFile(new URL("kept-fixture.js", import.meta.url))]],
     ["/frames.js", ["text/javascript", await readFile(new URL("frames.js", import.meta.url))]],

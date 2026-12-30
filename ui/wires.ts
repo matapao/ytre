@@ -1,7 +1,7 @@
 // The owner authenticates the session and agrees on the bindings
 // before handing this client an open, dedicated socket. The page may change
 // its bindings while the socket lasts, in text beside the wires' messages.
-import { PageStream, wrappedPage } from "./rooms.js";
+import { PageStream, wrappedPage } from "./names.js";
 
 const PATH = "/.webapps/wires";
 export const protocol = "indre.wires.v1";

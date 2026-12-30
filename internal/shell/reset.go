@@ -178,8 +178,8 @@ func (s *shell) clearInstallation(id, host string, st *appState) {
 	if s.storage != nil {
 		s.storage.forget(id)
 	}
-	if s.rooms != nil {
-		s.rooms.Forget(id)
+	if s.names != nil {
+		s.names.Forget(id)
 	}
 	if s.ops != nil {
 		s.ops.Forget(id)

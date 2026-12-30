@@ -9,7 +9,6 @@ import (
 
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/ytre/internal/pairpage"
-	"github.com/matapao/ytre/internal/rooms"
 	"github.com/matapao/ytre/internal/web"
 )
 
@@ -49,31 +48,24 @@ func TestMixedRelayMigration(t *testing.T) {
 			t.Fatal("unexpected device scope")
 		}
 	}
-	// A room and public app for each host. A capability on one host is no
-	// authority on the other even when the app and path are identical.
-	open := func(r *remoteEnv, name string) heard {
-		st, _, _ := r.at(name, "GET", "/apps/other/", "", nil)
-		if st != 200 {
+	// A public app for each host, whose page invites others. An invitation on
+	// one host is none on the other, even when the app and path are identical.
+	open := func(r *remoteEnv, name, key string) *namesPage {
+		if st, _, _ := r.at(name, "GET", "/apps/other/", "", nil); st != 200 {
 			t.Fatalf("public page: %d", st)
 		}
 		c := *r.device
 		c.Timeout = 0
-		ws, st := roomsAt(t, &c, "wss://"+name+web.Rooms, "https://"+name)
-		if st != 101 {
-			t.Fatalf("public socket: %d", st)
-		}
-		o := say(t, ws, rooms.TypeOpen, map[string]bool{"code": true}, rooms.TypeOpened)
-		say(t, ws, rooms.TypeJoin, map[string]string{"room": o.Room, "owner": o.Owner}, rooms.TypeWelcome)
-		return o
+		return pageAt(t, &c, "wss://"+name+web.Names, "https://"+name, key, "")
 	}
-	left, right := open(legacy, pubName), open(private, otherPublic)
-	if left.Room == right.Room {
-		t.Fatal("room ids collided")
+	left, right := open(legacy, pubName, "host"), open(private, otherPublic, "host")
+	if left.id != right.id {
+		t.Fatal("one key makes two pages")
 	}
-	c := *private.device
-	c.Timeout = 0
-	ws, _ := roomsAt(t, &c, "wss://"+otherPublic+web.Rooms, "https://"+otherPublic)
-	say(t, ws, rooms.TypeJoin, map[string]string{"room": left.Room, "owner": left.Owner}, rooms.TypeError)
+	invitation := fields{"at": "~" + left.id + ".game", "invite": pageKey("ticket")}
+	left.ask("invite", invitation)
+	open(legacy, pubName, "guest").ask("enter", invitation)
+	open(private, otherPublic, "guest").refused("gone", "enter", invitation)
 	_, address := legacy.addAssistant("Legacy")
 	cs := legacy.chat(address)
 	if _, bad := call(t, cs, "app_api", nil); bad {

@@ -48,7 +48,7 @@ func opDial(t *testing.T, e *shellEnv, app, origin string) (*websocket.Conn, int
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	url := "ws://" + strings.TrimPrefix(e.s.appOrigin(app), "http://") + web.Operations
-	ws, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: localRoomClient(t, e),
+	ws, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: localPages(t, e),
 		Subprotocols: []string{operations.Protocol}, HTTPHeader: http.Header{"Origin": {origin}}})
 	if res != nil && res.Body != nil {
 		_ = res.Body.Close()
@@ -154,7 +154,7 @@ func TestOperations(t *testing.T) {
 
 	// The client is served on the app's origin.
 	req, _ := http.NewRequestWithContext(t.Context(), "GET", notes+web.OperationsModule, nil)
-	res, err := localRoomClient(t, e).Do(req)
+	res, err := localPages(t, e).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,11 +31,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/matapao/indre/transport"
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/pairpage"
-	"github.com/matapao/ytre/internal/rooms"
 	"github.com/matapao/ytre/internal/web"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
@@ -71,9 +69,9 @@ func TestDeviceAppDispatch(t *testing.T) {
 		status                         int
 	}{
 		{"/apps/%64emo/", "", "", "/apps/demo/", 204},
-		{web.RoomsModule, "other", via.origin, web.RoomsModule, 204},
-		{web.Rooms, "", via.origin, web.Rooms, 204},
-		{web.Rooms, "", "https://" + pubName, "", 403},
+		{web.AppModule, "other", via.origin, web.AppModule, 204},
+		{web.Names, "", via.origin, web.Names, 204},
+		{web.Names, "", "https://" + pubName, "", 403},
 		{web.Wires, "", via.origin, web.Wires, 204},
 		{web.Wires, "", "https://" + pubName, "", 403},
 		{api, "", via.origin, "", 401},
@@ -107,7 +105,7 @@ func TestDeviceAppDispatch(t *testing.T) {
 				t.Errorf("%s: wrong path or credentials at the local handler", test.path)
 			}
 			if livePath(test.forwarded) && !rm.connectedLocked()["phone"] {
-				t.Error("room lost its device before the socket closed")
+				t.Error("the connection lost its device before it closed")
 			}
 			w.WriteHeader(204)
 		}), "demo", via)
@@ -1695,19 +1693,15 @@ func TestReplacingAnAppLeavesTheOthers(t *testing.T) {
 	r.approve()
 	device := *r.device
 	device.Timeout = 0 // the socket's context ends it
-	open := func(app string) *websocket.Conn {
+	open := func(app string) *namesPage {
 		t.Helper()
 		name := r.open(app)
-		ws, st := roomsAt(t, &device, "wss://"+name+web.Rooms, "https://"+name)
-		if st != 101 {
-			t.Fatalf("%s: %d", app, st)
-		}
-		return ws
+		return pageAt(t, &device, "wss://"+name+web.Names, "https://"+name, app, "")
 	}
 	stays, goes := open("demo"), open("other")
 	replaceFromFile(t, r.shellEnv, "other")
-	requireRoomClosed(t, goes)
-	say(t, stays, rooms.TypeOpen, map[string]any{"listed": true}, rooms.TypeOpened)
+	goes.closed()
+	stays.ask("here", fields{"at": "game"})
 	// The person chose among the apps as they were: a choice of the one before is none of this one.
 	rm := r.s.remote
 	rm.mu.Lock()

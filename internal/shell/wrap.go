@@ -235,7 +235,7 @@ func wrappedRequest(r *http.Request, host string, device, data []byte) (*http.Re
 		strings.Contains(strings.ToLower(u.RawPath), "%2f") { // it would say another path once decoded
 		return nil, errChannelRequest
 	}
-	ctx := withRoomDevice(r.Context(), device)
+	ctx := withChannelDevice(r.Context(), device)
 	q, err := http.NewRequestWithContext(ctx, meta.Method, "https://"+host+meta.Path, bytes.NewReader(body))
 	if err != nil || q.URL.Path != pagePath(q) || q.Host != host {
 		return nil, errChannelRequest

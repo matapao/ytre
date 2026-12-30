@@ -12,7 +12,7 @@ import (
 )
 
 // Routing (graph), grants, approvals and the MCP server (gates), the
-// envelopes of rooms, operations and state (rooms, operations, stream),
+// envelopes of names, operations and state (names, operations, stream),
 // resources and the drivers import nothing, at any depth, that serves a
 // browser. Every file counts, whatever system it builds for.
 func TestNoBrowserBelow(t *testing.T) {
@@ -44,7 +44,7 @@ func TestNoBrowserBelow(t *testing.T) {
 		return out
 	}
 	for _, start := range []string{"internal/gates", "internal/graph", "internal/operations", "internal/resources",
-		"internal/rooms", "internal/stream", "internal/drivers"} {
+		"internal/names", "internal/stream", "internal/drivers"} {
 		seen := map[string]bool{}
 		var walk func(dir string, via []string)
 		walk = func(dir string, via []string) {

@@ -51,7 +51,7 @@ type relayConn struct {
 	hub         []*nats.Conn       // one for each road, nil while the hub refuses it
 	stop        context.CancelFunc // ends them; nil while the relay is off
 	stopped     chan struct{}      // closed once the connections stop ends have closed
-	publicRooms map[net.Conn]bool  // public room connections handed off by HTTP
+	publicPages map[net.Conn]bool  // connections HTTP handed off to the live sockets of pages at a public address
 }
 
 // atHubLocked says whether the hub passes the shell all it should now.
@@ -455,7 +455,7 @@ func (rm *remote) connect(ctx context.Context) error {
 	stopped, hub := make(chan struct{}), make([]*nats.Conn, len(roads))
 	rm.mu.Lock()
 	rm.hub, rm.stop, rm.stopped = hub, stop, stopped
-	rm.publicRooms = make(map[net.Conn]bool)
+	rm.publicPages = make(map[net.Conn]bool)
 	rm.mu.Unlock()
 	at := func(i int, nc *nats.Conn) {
 		rm.mu.Lock()
@@ -627,15 +627,15 @@ func (rm *remote) dataTLS(conf RemoteConf) (*tls.Config, error) {
 	return tc, nil
 }
 
-// HTTP handed WebSockets off to rooms. Send their EOF and flush it before
+// HTTP handed the pages' WebSockets off. Send their EOF and flush it before
 // closing NATS, otherwise the gateway can wait indefinitely.
 func (rm *remote) closeRelaySockets() {
 	rm.mu.Lock()
 	active := rm.deviceConnsLocked(func(d *Device) bool { return !d.Direct })
-	for c := range rm.publicRooms {
+	for c := range rm.publicPages {
 		active = append(active, c)
 	}
-	rm.publicRooms = nil
+	rm.publicPages = nil
 	rm.mu.Unlock()
 	closeDeviceConns(active)
 }

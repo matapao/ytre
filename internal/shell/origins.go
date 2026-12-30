@@ -195,7 +195,7 @@ func forApp(value string, h http.HandlerFunc) http.HandlerFunc {
 
 // hosts serves each origin its own: the shell's everything but the apps'
 // pages; an app's its own page, the API under /shell/ (but the shell's page
-// there, which its route refuses), /boxes and its rooms, never another app's page, the
+// there, which its route refuses), /boxes and its live connections, never another app's page, the
 // shell's MCP servers or the rules; and no other name. It finds the origin
 // once, for the handlers after it (origin).
 func (s *shell) hosts(next http.Handler) http.Handler {
@@ -217,7 +217,7 @@ func (s *shell) hosts(next http.Handler) http.Handler {
 		case app == "" && under("/apps"):
 			http.NotFound(w, r)
 		case app != "" && !under("/apps/"+app) && !under("/shell") && !under("/boxes") &&
-			!livePath(p) && !web.RoomsClient(p) && !web.InstalledModule(p) && p != web.Reach:
+			!livePath(p) && !web.PublicModule(p) && !web.InstalledModule(p) && p != web.Reach:
 			http.NotFound(w, r)
 		default:
 			// A worker has the policy of its own response. Cover shell
@@ -238,7 +238,7 @@ func (s *shell) appPolicy(h http.Header, r *http.Request, app string) {
 	if !forwarded {
 		page = s.appOrigin(app)
 	} else if r.Context().Value(deviceKey{}) == nil {
-		return // the public player serves files and rooms alone
+		return // a public address has files and names alone
 	}
 	// Keep inline apps and their self-contained game frames.
 	web.App(h, page)

@@ -52,21 +52,22 @@ One JSON object. Only `id` is required.
 
 Each is a module or an address at the app's own origin. One that a {product} doesn't have is a 404.
 
-- `/.webapps/app.js`, in this text: saved data, requests to other sites, and rooms that connect pages on several devices, such as a phone and the screen it steers.
-- {site}/llms-rooms.txt: what that module is made of. It has rooms with a code to type, a list of rooms, a lead that passes on, QR codes of any text, and the HTTP addresses of the saved data.
+- `/.webapps/app.js`, in this text: saved data, requests to other sites, and messages between the app's pages on any devices, such as a phone and the screen it steers.
+- `/.webapps/screens.js`, in this text: one app on several screens, each with what its person chose, and devices that steer them.
+- {site}/llms-data.txt: the saved data and other sites without that module, by their HTTP addresses, and QR codes of any text.
 - {site}/llms-work.txt: what the app can do as MCP tools, tasks for an agent runtime on the person's computer, the services they use, and what the person approves.
 
 An app runs in four places:
 
 - **On the computer.** It has all of the interfaces.
 - **On the person's other devices**, those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network and once it trusts the computer's certificate. Both are HTTPS. When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
-- **At a public address**, where a {product} serves some of its apps as a website, for anyone. It has rooms. The document is each browser's own, and there are no folders or other sites.
+- **At a public address**, where a {product} serves some of its apps as a website, for anyone. Its pages meet by invitation. The document is each browser's own, and there are no folders or other sites.
 - **On any other web server, or opened as a file.** It has its files and none of the interfaces.
 
 ## `/.webapps/app.js`
 
 ```ts
-import { load, save, follow, folder, outside, request, room } from "/.webapps/app.js"
+import { load, save, follow, folder, outside, request, send, listen, here, who, invite, invited } from "/.webapps/app.js"
 
 async load(): JSON  // the app's saved document, {} before the first save
 async save(next: JSON | ((document) => JSON)): JSON  // saves it whole, and gives what was saved
@@ -83,21 +84,16 @@ interface Folder {  // saved files
 async outside(name: string, init?: RequestInit): Response  // an address that app.json names in https
 async request(path: string, init?: RequestInit): Response  // fetch at the app's own origin, with the app's access
 
-room(o?: { guests?: number }): Room  // pages connected live
-interface Room {
-  status: "connecting" | "open" | "full" | "ended"
-  host: Member; guests: Member[]; you: Member | null
-  state(data: JSON): void  // this page's own, for everyone in the room
-  send(data: JSON | Uint8Array, o?: { to?: number, droppable?: boolean }): boolean  // whether it went
-  on(type: "change", fn: () => void): () => void  // anything above changed, other than by this page's own state. Returns what stops it
-  on(type: "message", fn: (message: { from: number, data }) => void): () => void
-  invite(page: string, show: (link: string, picture: string) => void): () => void
-  leave(): void
-}
-interface Member { n: number, connected: boolean, state: JSON | null }
+send(name: string, data: JSON | Uint8Array, o?: { to?: string, droppable?: boolean }): boolean  // to every other page that listens to the name. Whether it went
+listen(name: string, fn: (data, message: { name: string, from: string }) => void): () => void
+here(namespace: string, about?: JSON, o?: { keep?: number, max?: number }): () => void  // this page is there, and says this of itself
+who(namespace: string, fn: (pages: Page[], status: "connecting" | "open" | "full" | "closed") => void): () => void  // who is there, now and at each change
+invite(namespace: string, page: string, show: (link: string, picture: string) => void): () => void  // a link that opens a page of the app on another device
+invited: string  // the namespace that this page was invited to, "" for any other page
+interface Page { id: string, n: number, connected: boolean, about: JSON, you: boolean }
 ```
 
-This is TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value. An error has a `code`: `unavailable` (the computer doesn't answer, or the page has no access to the saved data), `refused` ({product} said no or couldn't reach the site, and `message` has why), `limit` (too large) or `invalid`.
+This is TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value. What `listen`, `here`, `who` and `invite` return ends what they began. An error has a `code`: `unavailable` (the computer doesn't answer, or the page has no access to the saved data), `refused` ({product} said no or couldn't reach the site, and `message` has why), `limit` (too large) or `invalid`.
 
 ### Saved data: a document and folders
 
@@ -107,19 +103,21 @@ This is TypeScript, with `async` before a function that returns a promise of the
 - A page that an invitation opened has no access to the saved data. There, and at a public address, the document is the browser's own, and a folder is `unavailable`.
 - A folder's name has at most 128 characters, no `/` or `\`, and doesn't start with a dot. A path has at most 32 names, and none starts with a dot. `write` makes the folders in its path. No call deletes or renames one file.
 
-### Rooms: a phone as a controller, players on several devices
+### Names: messages between pages, a phone as a controller, players on several devices
 
-- In a page that an invitation opened, `room()` is the room of the page that invited it, and this page is a guest there. The invitation is `webapps.join` in the page's fragment, read as `app.js` loads and again when the page is loaded again. In any other page it is a room of its own, and this page is the host. The room is there at once, connects by itself, and connects again after a break.
-- `invite` calls `show` with a link that opens `page`, one of the app's pages, on another device as a guest, and with `picture`, the link as a QR code: an image as a `data:` address. It calls it again when they change, and with `""` for both while no other device can reach the computer: neither **Hub** nor **Direct** is on under **Settings → Other devices**, or there is no network. What it returns ends that.
+- A message is sent on a name, such as `game.4821.steer`: words of letters, digits, `-` and `_` with dots between, at most 200 characters. The app makes its names up, and registers none. Names that begin with the same words are a namespace: `game.4821.steer` is in `game.4821`.
+- `send` reaches every other page that listens to the name at that moment, on any device, or only the page with the `id` in `to`. What a page sends comes in the order it was sent. Nothing is kept for a page that comes later. `send` gives `false` while this page isn't connected. A message has at most 5 MB. With `droppable`, a page that is behind doesn't get it.
+- In the name given to `listen`, `*` stands for one word, and a last `>` for all that follow. Bytes come as a `Uint8Array`, and anything else as the JSON that was sent. `from` is the `id` of the page that sent it.
+- `here` puts this page on a namespace's list, with `about`: what it says of itself, at most 8 KiB, for everyone who follows the list with `who`, also from later on. `here` again changes it. With `max`, the page waits while that many are on the list.
+- `who` gives everyone on the list, this page too, in the same order on every page: the one connected the longest first. `n` is the lowest number from 1 that was free. `id` stays the same when the page is loaded again, or opened again in the same browser, within 20 minutes.
+- `connected` is `false` at once when a page closes, and within 35 seconds, or 75 through a hub, when a device just disappears. The page stays on the list with its `n` for `keep` seconds: 30 unless given, at most 20 minutes. `here` before that takes its place back.
+- `status` is `"open"` when the list is whole, with this page on it if it said `here`, and `"connecting"` while this page isn't connected. It connects by itself, and again after a break. `"full"` is while the page waits because of `max`, and `"closed"` when the invitation that opened it doesn't work.
+- On the person's computer and paired devices, all pages of the app have the same names, and a namespace keeps none of them out. Any other page, such as each one at a public address, has names of its own, which reach no other page until it invites to a namespace of them. Knowing a name lets no page in.
+- `invite` calls `show` with a link that opens `page`, one of the app's pages, on another device, and with `picture`, the link as a QR code: an image as a `data:` address. It calls it again when they change, and with `""` for both while no other device can reach the computer: neither **Hub** nor **Direct** is on under **Settings → Other devices**, or there is no network.
+- The invitation is `webapps.join` in the fragment of the page that opens, read as `app.js` loads, also when the page is loaded again. It works while a page that gives it or came by it is connected, and 2 minutes more. A page that is loaded again gives the same one, and a page that was invited passes on its own.
 - The link works for the paired devices that the person gave the app. Any other device gets a page of {product's} about pairing, unless the person has turned the app on under **Settings → Other devices → Let devices in when they scan**. Then whoever opens the link within 5 minutes is let in to this app for a day, at most 32 devices at a time. The app can't turn this on or see it. From a page that is itself on another device, the link is for paired devices only. At a public address, it is for anyone.
-- The host has the number 0. A guest has the lowest number from 1 that is free, and keeps it for 20 minutes when its page is loaded again, is closed or loses the network. So does the host, with the same invitation: guests stay when the host's page is loaded again. A browser that opens the link again, with its earlier page closed or hidden, is the same guest.
-- `guests` in `room()` is how many numbers there are, at most 100, which it is unless given. When all are taken, one more guest has the status `"full"` and `you` is `null`, until it gets the number of one who left or has been away for 30 seconds.
-- `guests` in the room has those with a number, also one who is away. `connected` is `false` at once when a page closes, and within 35 seconds, or 75 through a hub, when a device just disappears.
-- `state` is whole, and at most 4 KiB. With five pages or more in the room, states given in quick succession are sent less often. Everyone gets the latest in `host.state` and `guests[].state`, also who comes later. It is `null` until the page gives one, and when the page is loaded again.
-- `send` goes to everyone else, or to the member with the number `to`, in the order sent. One who isn't connected doesn't get it later. A message has at most 4 MiB, and 24 MiB in all its copies. With `droppable`, one who is behind doesn't get it.
-- States and messages are encrypted between the pages, with a key that only the invitation has.
-- An app has at most 64 rooms and 128 pages in them at a time. A room or page past that is `"connecting"` until there is space. Its pages together send and get at most 8,192 messages and states a second and 64 MiB, and one page a quarter of that. A page that sends more loses its connection, and connects again.
-- A room ends when its host leaves, when nobody has been there for 20 minutes, or when {product} is started again. Its guests then have the status `"ended"`, and the host's next `room()` is a new one.
+- Messages and `about` are encrypted between each device and the computer, where {product} can read them. On names of a page's own they are encrypted between the pages, with a key that only the invitation has, and the server of a public address can read the names alone.
+- An app has at most 128 pages connected and 64 invitations at a time. A page listens to at most 256 names, 32 of them with `*` or `>`, and is on at most 64 lists and follows as many. All of an app's pages together send and get at most 8,192 messages a second and 64 MiB, and one page a quarter of that. A page that sends more loses its connection, and connects again. With five pages or more on a list, what they say of themselves in quick succession is sent less often, and the latest always comes.
 
 ### Other sites
 
@@ -129,9 +127,52 @@ This is TypeScript, with `async` before a function that returns a promise of the
 - The page gets the site's status, `Date`, `Content-Type` and body. A redirect isn't followed.
 - At most 1 MiB goes out and 8 MiB comes back, within 30 seconds, with 64 of the app's requests at once.
 
+## `/.webapps/screens.js`
+
+One app on several screens at once, such as those of a game's players. A button in the page's corner opens a sheet where each person chooses what their screen shows, adds a gamepad, and lets other devices join by a QR code. It is made with `app.js`, and its link lets in the same devices as that of `invite`.
+
+```ts
+import { openScreens } from "/.webapps/screens.js"
+
+async openScreens(o: Options): Screens
+interface Options {
+  scenes: Scene[]  // what the app can show, 1 to 32
+  draw: (now: { places: Place[], steers: string | null }) => void  // at once, and at each change
+  choices?: { id: string, name: string, picture?: string }[]  // what each single scene has one of, such as cars, at most 32
+  steer?: boolean  // true: the app draws controls on a device that steers another screen
+  button?: boolean  // false: no button until Screens.button is set
+  watch?: boolean  // false: nobody is offered to look on when every single scene is taken
+  share?: boolean  // false: no second person at the same keys or fingers
+  least?: number  // the least width and height, in pixels, of a scene that is only looked at
+  words?: object  // the app's own for some of the sheet's words, by their keys in the module
+}
+interface Scene { id: string, mark: string, name: string, color?: string, single?: boolean }
+interface Place { scene: string, x: number, y: number, width: number, height: number, acts: boolean, by: string[], choice: string | null }
+interface Screens {
+  n: number  // this page's number among the screens, 0 by itself
+  others: { id: string, n: number, connected: boolean, state: JSON }[]
+  leading: boolean  // true on one page alone: the screen that has been there the longest
+  namespace: string  // for the app's own names among these screens, "" by itself
+  scenes: Scene[]; button: boolean  // can be set
+  send(data: JSON, to?: number | "all"): boolean
+  steer(data: JSON): boolean  // from a device that steers, to the screen it steers
+  state(data: JSON): void  // this page's own, for all the others, at most 6 KiB
+  choose(scene: string, choice: string): boolean
+  take(scene: string): boolean  // this screen's first scene becomes another that is free
+  open(): void; close(): void  // the sheet
+  on(type: string, fn: (event) => void): () => void
+}
+```
+
+- In a scene with `single: true`, one screen at a time acts, as in a player's place. In any other, every screen that shows it does. An `id` has up to 24 lowercase letters, digits and dashes, `mark` one or two characters, and `color` is `#rrggbb`.
+- `places` has where each scene goes on this page, in pixels, at most 4 at a time. `acts` is whether this screen acts in it or only looks on, and `by` what acts there: `"here"`, `"here:2"` for the next person at this device, `"pad:0"` for the browser's gamepad 0, and `"device:3"` for the device with the number 3. `choice` is what was picked for it.
+- On a device that steers, `steers` is the scene, and there are no places. The phones connected to a public home can steer too.
+- `on` tells of `"message"` `{ from, data }`, `"steer"` `{ from, scene, data }`, `"members"` `{ members }`, `"connection"` `{ connected, left? }` and `"sheet"` `{ open }`.
+- At most 16 pages are together. The place of one that is away is kept for 2 minutes. The person's other devices find the screens without a code, and at a public address only the link leads there.
+
 ## Adding an app
 
 - **Add a web app** in {product} takes a `.webapp` file, its address, or the address of a site with a catalogue. It also takes a ZIP, a folder or one HTML file without an `app.json`, and makes that from the page's title. The person sees the app and what it reaches before it is installed.
 - An app that comes again from the address it came from is updated, and keeps its data and permissions. A file doesn't say where it is from. When it has the `id` of an app that is there, the person chooses: it takes that app's place, without its data and permissions, or is kept beside it with an `id` of its own.
 - A site's catalogue is `/.well-known/webapps.json`: `{ "name"?, "apps": [{ "id", "name", "version"?, "description"?, "icon"?, "package", "sha256"? }] }`. `package` is the address of a `.webapp` file, and `sha256` that file's checksum in hex. `icon` is the address of an image of at most 1 MiB. An address can be relative.
-- An MCP client that the person connected to {product} adds and changes apps without a file: `deploy_app` takes an app's files as text and `install_app` the path of a folder on that computer, and `list_apps`, `read_app`, `app_history`, `app_changes` and `restore_version` show and restore what is there. What an AI chat asks to change waits until the person approves it. `app_api` gives this text, and the two others as its parts `rooms` and `work`.
+- An MCP client that the person connected to {product} adds and changes apps without a file: `deploy_app` takes an app's files as text and `install_app` the path of a folder on that computer, and `list_apps`, `read_app`, `app_history`, `app_changes` and `restore_version` show and restore what is there. What an AI chat asks to change waits until the person approves it. `app_api` gives this text, and the two others as its parts `data` and `work`.

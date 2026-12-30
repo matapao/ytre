@@ -1,0 +1,44 @@
+# Saved data, other sites and QR codes in {product}, without `app.js`
+
+> The HTTP addresses of an app's saved data and of the other sites it reaches, which `/.webapps/app.js` uses, and the module `qr.js`. Each is optional.
+
+The package, what an app's pages can and can't do, and `app.js` are in {site}/llms.txt. This text comes with {product} and describes that version.
+
+- *Document*, *Folders* and *Outside addresses*: requests to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. The app's other pages have it only from the app. It gives this app's data and nothing of another app's, and stays the same on a device until the app is replaced or the device loses its access. A request without a good one gets 401. A page that an invitation opened has none, nor has any page at a public address: there, only *QR codes* works.
+- *QR codes*, `/.webapps/qr.js`: any text as a picture to scan.
+
+## Document: saved JSON
+
+One JSON document for the app, saved on the person's computer, the same from each of their devices. A request has the header `Authorization: Bearer {token}`.
+
+- `GET /shell/apps/{id}/state` gives the document, or `null` before the first save. The `ETag` is its revision, also for `null`.
+- `PUT /shell/apps/{id}/state` saves the whole document, at most 64 MiB, over the revision in `If-Match`, which it has to have. 204: saved, and the `ETag` is the new revision. 412: that isn't the revision now, as when another page saved first. 400: not JSON, or too large. 500: not saved, such as when the disk is nearly full.
+- `import { follow } from "/.webapps/operations.js"`: `follow(fn)` calls `fn({ subject, data })` with the document's revision, and then with each change to the document or a folder, from any page and this one too. `subject` is `"document"`, with the `ETag` as `data.etag`, `"folders/{folder}"`, or `"folders"` when work that the app sent has ended. What `follow` returns ends it.
+
+## Folders: saved files
+
+Files on the person's computer, in folders the app names. A request has the header `Authorization: Bearer {token}`. A folder's name has at most 128 characters, no `/` or `\`, and doesn't start with a dot. A path has at most 32 names, and none starts with a dot.
+
+- `GET /shell/folders/{id}/{folder}?op=list&path={path}` gives `[{ name, directory }]`. An empty path is the folder itself.
+- `GET /shell/folders/{id}/{folder}?op=read&path={path}` gives the file. 404, here and for a list: not there. A folder is there from the first write in it.
+- `POST /shell/folders/{id}/{folder}?op=write&path={path}` saves the body as the file, at most 512 MiB, and makes the folders in its path. 204: saved. Of two writes, the last stays.
+- `POST /shell/folders/{id}/{folder}?op=mkdir&path={path}` makes a folder in it.
+- `DELETE /shell/folders/{id}/{folder}` deletes the whole folder. 409: a task that the app sent works in it. No request deletes or renames one file.
+
+## Outside addresses: requests to other sites
+
+`https` in `app.json` is `[{ "name", "method": "GET" | "POST", "url" }]`: exact HTTPS addresses. The person sees them before the app is installed, and before a change to them takes effect. The page reaches one by its name, with `GET /shell/apps/{id}/https/{name}` or `POST /shell/apps/{id}/https/{name}` and the header `Authorization: Bearer {token}`.
+
+- The service gets the body, its `Content-Type`, and as `Authorization` what the page sends as `X-Authorization`. A query isn't passed on.
+- The page gets the service's status, `Date`, `Content-Type` and body. A redirect isn't followed.
+- At most 1 MiB goes out and 8 MiB comes back, within 30 seconds, with 64 of the app's requests at once.
+- A refusal by {product} itself has the header `X-Webapps-Shell: refused`.
+
+## QR codes
+
+```ts
+import { qrImage, qrModules } from "/.webapps/qr.js"
+
+qrImage(text: string, paper = "none"): string  // an SVG as a data: address, with the clear margin a code needs. paper is the colour behind it
+qrModules(text: string): { size: number, dark: Uint8Array }  // row by row, 1 where it is dark
+```

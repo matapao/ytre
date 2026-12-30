@@ -15,13 +15,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/matapao/indre/group"
-	"github.com/matapao/indre/mount"
 
 	"github.com/matapao/ytre/internal/web"
 )
 
 // texts are what app_api gives, by the file each is in, and allTexts all of it.
-var texts = map[string]string{"llms.txt": appAPI, "llms-rooms.txt": roomsAPI, "llms-work.txt": workAPI}
+var texts = map[string]string{"llms.txt": appAPI, "llms-data.txt": dataAPI, "llms-work.txt": workAPI}
 
 var allTexts = strings.Join(slices.Collect(maps.Values(texts)), "\n")
 
@@ -84,14 +83,14 @@ func jsonFields(v reflect.Type) []string {
 }
 
 // Both kinds of caller get the same app_api, and what it gives has the names the code has: each field of app.json and of a
-// task, each request, tool, module and event, all of app.js and of a room's calls, and every code a call fails with.
+// task, each request, tool, module and event, all of app.js and screens.js, and every code a call fails with.
 func TestAppAPI(t *testing.T) {
 	e := newShell(t)
 	own, chat := e.s.appTools(nil), e.s.assistantTools("a")
 	if own[0].tool.Name != "app_api" || !reflect.DeepEqual(own[0].tool, chat[0].tool) {
 		t.Fatalf("two descriptions of app_api: %+v and %+v", own[0].tool, chat[0].tool)
 	}
-	for part, text := range map[string]string{"": appAPI, "app": appAPI, "rooms": roomsAPI, "work": workAPI} {
+	for part, text := range map[string]string{"": appAPI, "app": appAPI, "data": dataAPI, "work": workAPI} {
 		args := map[string]any{}
 		if part != "" {
 			args["part"] = part
@@ -148,50 +147,52 @@ func TestAppAPI(t *testing.T) {
 			t.Errorf("app_api doesn't say where %s is", name)
 		}
 	}
-	// The screens of one app, and what splits a page, are in the interface's own description alone.
-	unsaid := []string{web.MLKEMModule, web.ScreensModule, web.LayoutModule}
+	// What the others are made of has no text of its own, nor what is there for the apps that were made with it.
+	unsaid := []string{web.MLKEMModule, web.NamesModule, web.LayoutModule, web.WiresModule}
 	equal("the modules", matches(allTexts, `(/\.webapps/\w+\.js)\b`), slices.DeleteFunc(web.Modules(), func(path string) bool { return slices.Contains(unsaid, path) }))
 
 	app, module := said(t, "## `/.webapps/app.js`"), code(t, "app.ts")
-	equal("app.js", matches(between(t, app, "import {", "}"), `(\w+)`), matches(module, `(?m)^export (?:async )?function (\w+)\(`))
-	equal("app.js's signatures", matches(app, `(?m)^(?:async )?([a-z]\w*)\(`), matches(module, `(?m)^export (?:async )?function (\w+)\(`))
-	for _, kind := range []string{"Room", "Folder"} {
-		equal(kind, matches(between(t, app, "interface "+kind+" {", "\n}"), `(?m)(?:^  |; )(?:async )?([a-z]\w*)[(:]`),
-			matches(between(t, module, "export interface "+kind+" {", "\n}"), `(?m)^  (?:readonly )?([a-z]\w*)[(:]`))
+	equal("app.js", matches(between(t, app, "import {", "}"), `(\w+)`), matches(module, `(?m)^export (?:async )?(?:function|const) (\w+)\b`))
+	equal("app.js's functions", matches(app, `(?m)^(?:async )?([a-z]\w*)\(`), matches(module, `(?m)^export (?:async )?function (\w+)\(`))
+	equal("app.js's constants", matches(app, `(?m)^([a-z]\w*): `), matches(module, `(?m)^export const (\w+)\b`))
+	equal("Folder", matches(between(t, app, "interface Folder {", "\n}"), `(?m)^  (?:async )?([a-z]\w*)\(`),
+		matches(between(t, module, "export interface Folder {", "\n}"), `(?m)^  ([a-z]\w*)\(`))
+	equal("Page", matches(between(t, app, "interface Page {", "}"), `(\w+): `), matches(between(t, module, "export interface Page {", "\n}"), `readonly (\w+): `))
+	equal("a status", matches(between(t, app, "status: ", ")"), `"(\w+)"`), matches(between(t, module, "export type Status = ", ";"), `"(\w+)"`))
+	for _, name := range []string{"send", "here"} {
+		_, options, _ := strings.Cut(between(t, app, "\n"+name+"(", "\n"), "o?: ")
+		equal(name+"'s options", matches(options, `[{,] (\w+)\?: `), matches(between(t, module, "export function "+name+"(", " {\n"), `[{;] (\w+)\?: `))
 	}
-	equal("a member", matches(between(t, app, "interface Member {", "}"), `(\w+): `), matches(between(t, module, "export interface Member {", "\n}"), `readonly (\w+): `))
-	equal("a room's status", matches(between(t, app, "  status: ", "\n"), `"(\w+)"`), matches(between(t, module, "export type Status = ", ";"), `"(\w+)"`))
 	equal("app.js's codes", matches(between(t, app, "An error has a `code`: ", "\n"), "`(unavailable|[a-z]+)`(?: \\(| or |\\.|,)"),
-		slices.DeleteFunc(matches(strings.Join(matches(module, `\bfail\(([^,]+),`), " "), `"(\w+)"`), func(code string) bool { return code == "closed" })) // join's own
+		matches(strings.Join(matches(module, `\bfail\(([^,]+),`), " "), `"(\w+)"`))
 
-	rooms, client := said(t, "## Rooms"), code(t, "rooms.ts")
-	equal("rooms", matches(between(t, rooms, "interface Rooms {", "\n}"), `(?m)(?:^  |; )(?:async )?([a-z]\w*)[(:]`),
-		slices.DeleteFunc(matches(between(t, client, "export class Rooms {", "\n}"), `(?m)^  (?:async |get )?([a-z]\w*)(?:<[^>]*>)?(?:\(| ?[:=])`),
-			func(name string) bool { return name == "constructor" || name == "start" })) // connect starts it
-	equal("the rooms' events", matches(rooms, "(?m)^- `\"(\\w+)\"`"), matches(between(t, client, "type Events = {", "\n}"), `(?m)^  (\w+): `))
-	for _, why := range append(matches(code(t, "../rooms/rooms.go"), `c\.fail\(e, "([a-z-]+)"`), matches(client, `new RoomsError\("([a-z-]+)"`)...) {
-		if why != "unknown-type" && !strings.Contains(rooms, "`"+why+"`") { // no call of the client's gets that one
-			t.Errorf("app_api doesn't have the rooms' code %q", why)
-		}
+	screens, client := said(t, "## `/.webapps/screens.js`"), code(t, "screens.ts")
+	for kind, text := range map[string]string{
+		"Options": between(t, screens, "interface Options {", "\n}"),
+		"Scene":   "\n " + strings.ReplaceAll(between(t, screens, "interface Scene {", "}"), ", ", "\n  "),
+		"Place":   "\n " + strings.ReplaceAll(between(t, screens, "interface Place {", "}"), ", ", "\n  "),
+	} {
+		const field = `(?m)^  (\w+)\??: `
+		equal(kind, matches(text, field), matches(between(t, client, "export interface "+kind+" {", "\n}"), field))
 	}
+	equal("Screens", matches(between(t, screens, "interface Screens {", "\n}"), `(?m)(?:^  |; )([a-z]\w*)[(:]`),
+		matches(between(t, client, "// ---- What the app uses ----", "/** The sheet lies over the app"), `(?m)^  (?:get |set )?([a-z]\w*)(?:<[^>]*>)?\(`))
+	equal("the screens' events", matches(between(t, screens, "`on` tells of ", "\n"), "`\"(\\w+)\"`"), matches(between(t, client, "export interface ScreensEvents {", "\n}"), `(?m)^  (\w+): \{`))
+
 	operations := said(t, "## Operations")
 	equal("a call's codes", matches(between(t, operations, "has a `code`: ", "\n"), "`([a-z]+)`"), matches(between(t, code(t, "operations.ts"), " Codes: ", "*/"), `([a-z]+)`))
 	for file, m := range map[string]struct {
 		heading string
 		names   []string
 	}{
-		"rooms.ts":      {"## Rooms", []string{"connect", "joinFromLocation", "canSeal"}},
-		"qr.ts":         {"## Pages on other devices", []string{"qrImage", "qrModules"}},
+		"qr.ts":         {"## QR codes", []string{"qrImage", "qrModules"}},
 		"operations.ts": {"## Operations", []string{"serve", "call", "list", "follow", "use", "end"}},
 		"actions.ts":    {"## Actions", []string{"registerActions"}},
-		"resources.ts":  {"## Resources and wires", []string{"resources"}},
-		"wires.ts":      {"## Resources and wires", []string{"connect"}},
+		"resources.ts":  {"## Resources", []string{"resources"}},
+		"screens.ts":    {"## `/.webapps/screens.js`", []string{"openScreens"}},
 	} {
-		if file == "rooms.ts" { // two sections have it
-			m.names = append(m.names, "offer", "pageLink")
-		}
 		address := "/.webapps/" + strings.TrimSuffix(file, ".ts") + ".js"
-		text := said(t, m.heading) + said(t, "## Pages on other devices")
+		text := said(t, m.heading)
 		if !strings.Contains(text, address) {
 			t.Errorf("%s doesn't have %s", m.heading, address)
 		}
@@ -271,10 +272,15 @@ func TestAppAPINumbers(t *testing.T) {
 		{"## `/.webapps/app.js`", "A file has at most 512 MiB", "shell.go", []string{"r.Body, 512<<20"}},
 		{"## `/.webapps/app.js`", "at most 128 characters, no `/` or `\\`, and doesn't start with a dot. A path has at most 32 names", "shell.go",
 			[]string{`^[^./\\\x00][^/\\\x00]{0,127}$`, `strings.Count(filepath.ToSlash(p), "/") >= maxAppDepth`}},
-		{"## `/.webapps/app.js`", "The host has the number 0. A guest has the lowest number from 1 that is free, and keeps it for 20 minutes", "app.ts",
-			[]string{"host: Person = { n: 0,", "p = was?.n === i + 1 ? was : { n: i + 1,", "GRACE = 20 * 60;"}},
-		{"## `/.webapps/app.js`", "at most 100, which it is unless given", "app.ts", []string{"MOST = 100;", "Math.min(MOST, Math.max(1, Math.floor(o.guests ?? MOST)))"}},
-		{"## `/.webapps/app.js`", "been away for 30 seconds", "app.ts", []string{"AWAY = 30_000;", "now - (away.get(n) ?? now) >= AWAY"}},
+		{"## `/.webapps/app.js`", "such as `game.4821.steer`", "app.ts", nil},
+		{"## `/.webapps/app.js`", "`game.4821.steer` is in `game.4821`", "app.ts", []string{`name === namespace || name.startsWith(namespace + ".")`}},
+		{"## `/.webapps/app.js`", "words of letters, digits, `-` and `_` with dots between, at most 200 characters", "app.ts", []string{"MAX_NAME = 200;", "name.length > MAX_NAME"}},
+		{"## `/.webapps/app.js`", "A message has at most 5 MB", "app.ts", []string{"MAX_MESSAGE = 5_000_000;", "bytes.length > MAX_MESSAGE"}},
+		{"## `/.webapps/app.js`", "what it says of itself, at most 8 KiB", "app.ts", []string{"MAX_ABOUT = 8 << 10;", "over(said, MAX_ABOUT)"}},
+		{"## `/.webapps/app.js`", "`n` is the lowest number from 1 that was free", "../names/here.go", []string{"n = l.lowest()", "n := 1 for taken[n] {"}},
+		{"## `/.webapps/app.js`", "or opened again in the same browser, within 20 minutes", "app.ts", []string{"AGAIN = 20 * 60;", "Date.now() - p.at < AGAIN * 1000"}},
+		{"## `/.webapps/app.js`", "for `keep` seconds: 30 unless given, at most 20 minutes", "app.ts", []string{"KEEP = 30;", "keep = KEEP", "keep = Math.min(AGAIN, keep)"}},
+		{"## `/.webapps/app.js`", "is connected, and 2 minutes more", "../names/names.go", []string{"unused = 2 * time.Minute"}},
 		{"## `/.webapps/app.js`", "within 35 seconds, or 75 through a hub", "../stream/stream.go",
 			[]string{"KeepAlive = 25 * time.Second", "WriteWait = 10 * time.Second", "if missed >= 2 {"}},
 		{"## `/.webapps/app.js`", "let in to this app for a day", "welcome.go", []string{"welcomeLife = 24 * time.Hour"}},
@@ -282,41 +288,28 @@ func TestAppAPINumbers(t *testing.T) {
 		{"## `/.webapps/app.js`", "as `d => d.best = 7` does, is `invalid`", "app.ts", []string{"made !== now && JSON.stringify(now) !== before"}},
 		{"## `/.webapps/app.js`", "opens the link within 5 minutes", "welcome.go", []string{"welcomeTurn = 5 * time.Minute"}},
 		{"## `/.webapps/app.js`", "at most 32 devices at a time", "welcome.go", []string{"welcomeMost = 32"}},
-		{"## `/.webapps/app.js`", "With five pages or more in the room", "app.ts", []string{"here > 4 ? here ** 2 / 6 : 0"}},
-		{"## `/.webapps/app.js`", "and 24 MiB in all its copies", "app.ts", []string{"MAX_COPIES = 24 << 20;"}},
-		{"## `/.webapps/app.js`", "at most 64 rooms and 128 pages", "../rooms/rooms.go", []string{"appRoomLimit, totalRoomLimit = 64,", "appClients, totalClients = 128,"}},
-		{"## `/.webapps/app.js`", "at most 8,192 messages and states a second and 64 MiB, and one page a quarter of that", "../rooms/socket.go",
+		{"## `/.webapps/app.js`", "With five pages or more on a list", "app.ts", []string{"of > 4 ? of ** 2 / 6 : 0"}},
+		{"## `/.webapps/app.js`", "at most 128 pages connected and 64 invitations at a time", "../names/names.go",
+			[]string{"appClients, totalClients = 128,", "appInvitations, totalInvitations = 64,"}},
+		{"## `/.webapps/app.js`", "at most 256 names, 32 of them with `*` or `>`, and is on at most 64 lists and follows as many", "../names/names.go",
+			[]string{"pageNames, pagePatterns = 256, 32", "pageLists = 64"}},
+		{"## `/.webapps/app.js`", "at most 8,192 messages a second and 64 MiB, and one page a quarter of that", "../names/socket.go",
 			[]string{"queued, group.Connection)", "queued, group.Installation)"}},
-		{"## `/.webapps/app.js`", "`state` is whole, and at most 4 KiB", "app.ts", []string{"MAX_STATE = 4 << 10;", "encode(next).length > MAX_STATE"}},
-		{"## `/.webapps/app.js`", "A message has at most 4 MiB", "app.ts", []string{"MAX_MESSAGE = 4 << 20;", "bytes.length > MAX_MESSAGE"}},
-		{"## `/.webapps/app.js`", "nobody has been there for 20 minutes", "../rooms/rooms.go", []string{"idleRoom = 20 * time.Minute"}},
 		{"## `/.webapps/app.js`", "At most 1 MiB goes out and 8 MiB comes back, within 30 seconds", "https.go", []string{"r.Body, 1<<20", "readLimit(res.Body, 8<<20)", "timeout = 30 * time.Second"}},
 		{"## `/.webapps/app.js`", "with 64 of the app's requests at once", "../resources/resources.go", []string{"const MaxPerApp = 64", "r.uses[s] >= MaxPerApp"}},
 
-		{"llms-rooms.txt", "without a good one gets 401", "../gates/approvals.go", []string{`http.Error(w, "approver token required", http.StatusUnauthorized)`}},
-		{"## Rooms", "`participants` is 8 and `observers` 4 unless given, and a room has at most 253 members. `code: true` gives it a code of five letters", "../rooms/rooms.go",
-			[]string{"participants: 8, observers: 4", "if n > 253 {", "codeLen = 5"}},
-		{"## Rooms", "up to 24 lowercase letters, digits and dashes, and `name` up to 24 characters", "../rooms/rooms.go", []string{"clean(d.Name, 24)"}},
-		{"## Rooms", "been away for 2.5 seconds", "../rooms/rooms.go", []string{"leaderGrace = 2500 * time.Millisecond"}},
-		{"## Rooms", "a number from 0 to 255", "../rooms/event.go", []string{"channel is 0 to 255"}},
-		{"## Rooms", "within 5 minutes or `ttl` seconds, at most a day", "../rooms/rooms.go", []string{"ticketLife = 5 * time.Minute", "min(d.TTL, int(maxLifetime/time.Second))"}},
-		{"## Rooms", "away after up to 35 seconds, or 75 through a hub", "../stream/stream.go",
-			[]string{"KeepAlive = 25 * time.Second", "WriteWait = 10 * time.Second", "if missed >= 2 {"}},
-		{"## Rooms", "for `grace` seconds: 90 unless given to `open`, at most a day", "../rooms/rooms.go",
-			[]string{"defaultGrace = 90 * time.Second", "maxLifetime = 24 * time.Hour", "min(d.Grace, int(maxLifetime/time.Second))"}},
-		{"## Rooms", "after 0.25 seconds, then after twice as long each time and at most 10 seconds", "rooms.ts", []string{"Math.min(10_000, 250 * 2 ** this.#tries++)"}},
-		{"## Rooms", "code 4001 (the member connected elsewhere), 4002 (the room ended) or 1008 (a message that breaks the protocol)", "rooms.ts",
-			[]string{"unless the page left, the room ended (4002), the same member // connected elsewhere (4001) or the page broke the protocol (1008)."}},
-		{"## Rooms", "nobody has been connected for 20 minutes, or when it has had no members for 2 minutes", "../rooms/rooms.go", []string{"idleRoom = 20 * time.Minute", "unjoined = 2 * time.Minute"}},
-		{"## Rooms", "A message has at most 128 KiB, a state 8 KiB, `meta` 4 KiB, and bytes 5 MiB. An app has at most 64 rooms, 128 connections and 512 members, and a room 128 unused links",
-			"../rooms/rooms.go", []string{"maxText = 128 << 10", "maxState = 8 << 10", "maxMeta = 4 << 10", "maxFrame = 5 << 20", "maxTickets = 128",
-				"appClients, totalClients = 128,", "appMembers, totalMembers = 512,", "appRoomLimit, totalRoomLimit = 64,"}},
-		{"## Rooms", "A connection carries at most 2,048 messages, states and pieces of bytes a second, in and out together, and 16 MiB", "../rooms/socket.go",
-			[]string{"c.traffic.fits(now, 1, n, queued, group.Connection)", "c.group.traffic.fits(now, count, n, queued, group.Installation)"}},
+		{"## `/.webapps/screens.js`", "what the app can show, 1 to 32", "screens.ts", []string{"MOST_SCENES = 32;", "scenes.length > MOST_SCENES"}},
+		{"## `/.webapps/screens.js`", "such as cars, at most 32", "screens.ts", []string{"o.choices.length > MOST_SCENES"}},
+		{"## `/.webapps/screens.js`", "0 by itself", "screens.ts", []string{"find((p) => p.you)?.n ?? 0"}},
+		{"## `/.webapps/screens.js`", "for all the others, at most 6 KiB", "screens.ts", []string{"STATE = 6 << 10;"}},
+		{"## `/.webapps/screens.js`", "An `id` has up to 24 lowercase letters, digits and dashes", "screens.ts", []string{"ID = /^[a-z0-9-]{1,24}$/;"}},
+		{"## `/.webapps/screens.js`", "at most 4 at a time", "layout.ts", []string{"MAX_PANES = 4;"}},
+		{"## `/.webapps/screens.js`", "`\"here:2\"` for the next person at this device, `\"pad:0\"` for the browser's gamepad 0, and `\"device:3\"` for the device with the number 3", "screens.ts",
+			[]string{`"here:2" for the next at the same device, "pad:0" for the browser's gamepad 0, "device:3" for member 3`}},
+		{"## `/.webapps/screens.js`", "At most 16 pages are together. The place of one that is away is kept for 2 minutes", "screens.ts", []string{"MOST = 16;", "GRACE = 120;"}},
 
-		{"## Pages on other devices", "row by row, 1 where it is dark", "qr.ts", []string{"The modules of a code row by row, 1 where it is dark."}},
-		{"## Pages on other devices", "for a day. A link like that can be opened for 5 to 10 minutes, and `show` gets a new one every 5. At most 32 devices are let in", "welcome.go",
-			[]string{"welcomeLife = 24 * time.Hour", "invitation(key, now, 1)", "welcomeTurn = 5 * time.Minute", "welcomeMost = 32"}},
+		{"llms-data.txt", "without a good one gets 401", "../gates/approvals.go", []string{`http.Error(w, "approver token required", http.StatusUnauthorized)`}},
+		{"## QR codes", "row by row, 1 where it is dark", "qr.ts", []string{"The modules of a code row by row, 1 where it is dark."}},
 		{"## Document", "at most 64 MiB, over the revision in `If-Match`, which it has to have. 204: saved", "state.go", []string{"const maxState = 64 << 20", "if ifMatch != rev {", "return documentETag(b), 204, nil"}},
 		{"## Document", "412: that isn't the revision now, as when another page saved first. 400: not JSON, or too large. 500: not saved", "state.go", []string{`"", 412, errStale`, "writeJSON(w, 400,", `"", 500, err`}},
 		{"## Folders", "at most 128 characters, no `/` or `\\`, and doesn't start with a dot. A path has at most 32 names", "shell.go",
@@ -343,15 +336,7 @@ func TestAppAPINumbers(t *testing.T) {
 		{"## Connections", "its answer is at most 16 MiB", "../graph/kinds.go", []string{"const maxServiceResponse = 16 << 20"}},
 		{"## Calls that wait for the person", "`GET /boxes?all=1` also gives what was decided", "../gates/approvals.go", []string{`s.boxes.List(r.URL.Query().Get("all") == "", app)`}},
 		{"## Calls that wait for the person", ", for up to an hour after the call ended", "../gates/boxes.go", []string{"heldLifetime = time.Hour"}},
-		{"## Resources and wires", "An app has at most 64", "../resources/resources.go", []string{"const MaxPerApp = 64", "len(items) >= MaxPerApp"}},
-		{"## Resources and wires", "the first name has the id 1, the next 2", "wires.ts", []string{"names.map((_, i) => i + 1)"}},
-		{"## Resources and wires", "at most 255 characters", "wires.go", nil}, // indre's, tried below, as are the names of an app
-		{"## Resources and wires", "`flags` is `1` for bytes that a newer message replaces while they wait", "wires.ts", []string{"Droppable = 1", "if (replace) s.outgoing.pop()"}},
-		{"## Resources and wires", "`false` while 64 KiB wait on a name", "wires.ts", []string{"Window = 65536", "if (s.queued + extra > Window) return false"}},
-		{"## Resources and wires", "`flags` `4` on a name that was read too slowly", "wires.go", []string{`Flags: wire.Error, Bytes: []byte("reader too slow")`}},
-		{"## Resources and wires", "A message has at most 64 KiB", "wires.ts", []string{"if (bytes.length > Window) invalid()"}},
-		{"## Resources and wires", "at most 2,048 messages and 16 MiB a second", "wires.go", []string{"group.Connection.Allows(frames, size, 0)"}},
-		{"## Resources and wires", "at most 16 connected pages and 128 names in all of them together", "wires.go", []string{"b.s.wires.OpenWith(b.installation, names)"}},
+		{"## Resources", "An app has at most 64", "../resources/resources.go", []string{"const MaxPerApp = 64", "len(items) >= MaxPerApp"}},
 		{"## At a public home", "at most 1,024 characters", "steer.ts", []string{"value.length > 1024"}},
 	} {
 		text, ok := left[n.heading]
@@ -368,25 +353,8 @@ func TestAppAPINumbers(t *testing.T) {
 	}
 	for limit, times := range map[group.Limit]int{group.Connection: 1, group.Installation: 4} {
 		if frames, bytes := 2048*times, times*16<<20; !limit.Allows(frames, bytes, 0) || limit.Allows(frames+1, 0, 0) || limit.Allows(0, bytes+1, 0) {
-			t.Errorf("a room's traffic isn't what app_api says, %d times", times)
+			t.Errorf("what an app's pages send and get isn't what app_api says, %d times", times)
 		}
-	}
-	var names mount.Table
-	defer names.Close()
-	bind := func(app string, n, long int) error {
-		_, err := names.Open(app, slices.Repeat([]string{strings.Repeat("a", long)}, n))
-		return err
-	}
-	if bind("a", 128, 255) != nil || bind("a", 1, 1) == nil || bind("b", 1, 256) == nil {
-		t.Error("an app's names aren't what app_api says")
-	}
-	for range 16 {
-		if bind("c", 1, 1) != nil {
-			t.Error("an app has fewer pages on its wires than app_api says")
-		}
-	}
-	if bind("c", 1, 1) == nil {
-		t.Error("an app has more pages on its wires than app_api says")
 	}
 	for heading, text := range left {
 		if more := matches(text, `(.{0,40}\b\d.{0,20})`); len(more) > 0 {

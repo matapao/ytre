@@ -12,9 +12,9 @@ import (
 func TestReference(t *testing.T) {
 	r := newRemote(t)
 	for path, want := range map[string]struct{ text, title string }{
-		"/llms.txt":       {appAPI, "# Web apps for " + identity.This.Name + "\n"},
-		"/llms-rooms.txt": {roomsAPI, "# Rooms, QR codes and saved data in " + identity.This.Name + ", without `app.js`\n"},
-		"/llms-work.txt":  {workAPI, "# Tools, agent runtimes and services for web apps in " + identity.This.Name + "\n"},
+		"/llms.txt":      {appAPI, "# Web apps for " + identity.This.Name + "\n"},
+		"/llms-data.txt": {dataAPI, "# Saved data, other sites and QR codes in " + identity.This.Name + ", without `app.js`\n"},
+		"/llms-work.txt": {workAPI, "# Tools, agent runtimes and services for web apps in " + identity.This.Name + "\n"},
 	} {
 		st, text, h := r.fetch("GET", homeName, path)
 		if st != 200 || h.Get("Content-Type") != "text/plain; charset=utf-8" || h.Get("X-Content-Type-Options") != "nosniff" {

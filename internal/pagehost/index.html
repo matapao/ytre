@@ -201,8 +201,8 @@ const scan = @SCAN@
       void dropKept()
       return fail()
     }
-    // Open a room only inside an app that Home has already launched.
-    // The ticket and encryption key stay in URL fragments on this device.
+    // Open an invitation only inside an app that Home has already launched.
+    // Its secrets stay in URL fragments on this device.
     const f = new URLSearchParams(fragment)
     if (app && f.has("room")) {
       check(sw.controller && [...f].length === 2)
@@ -212,8 +212,8 @@ const scan = @SCAN@
       check(launch.origin === location.origin && /^\/apps\/[a-z0-9-]+\/$/.test(launch.pathname) &&
         /^#token=[a-f0-9]{64}$/.test(launch.hash) && page.origin === location.origin &&
         !page.username && !page.password && page.pathname.startsWith(launch.pathname))
-      // App-defined invitations retain their exact fragment. The normal
-      // rooms client also expects its own page token on a fresh launch.
+      // An invitation keeps its exact fragment. One to a room, which an earlier
+      // shell can still have, also expects its page's own token on a fresh launch.
       const fields = new URLSearchParams(page.hash.slice(1))
       check(!fields.has("token") && !fields.has("launch"))
       if (fields.has("webapps.room")) page.hash = launch.hash + "&" + page.hash.slice(1)

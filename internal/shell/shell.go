@@ -39,9 +39,9 @@ import (
 	"github.com/matapao/ytre/internal/graph"
 	"github.com/matapao/ytre/internal/identity"
 	"github.com/matapao/ytre/internal/jsonutil"
+	"github.com/matapao/ytre/internal/names"
 	"github.com/matapao/ytre/internal/operations"
 	"github.com/matapao/ytre/internal/resources"
-	"github.com/matapao/ytre/internal/rooms"
 	pagestream "github.com/matapao/ytre/internal/stream"
 	"github.com/matapao/ytre/internal/web"
 )
@@ -83,7 +83,7 @@ type shell struct {
 
 	remoteUnavailable bool
 	remote            *remote // nil until `remote join`
-	rooms             *rooms.Manager
+	names             *names.Manager
 	ops               *operations.Pages
 	opStreams         *pagestream.Set
 	resources         resources.Registry
@@ -220,8 +220,8 @@ func openShell(ctx context.Context, srv *gates.Server, data, addr string) (*shel
 	}
 	srv.SetMCPAuth(s.mcpAuth)
 	s.mcp = gates.NewMCP()
-	s.rooms = rooms.New()
-	context.AfterFunc(ctx, s.rooms.Close)
+	s.names = names.New()
+	context.AfterFunc(ctx, s.names.Close)
 	s.openOperations(ctx)
 	context.AfterFunc(ctx, s.resources.Close)
 	s.binding = make(map[string]int)
@@ -888,8 +888,8 @@ func (s *shell) Routes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET "+web.Reach, s.reachable)
-	mux.HandleFunc("GET "+web.Rooms, s.roomsSocket)
-	mux.HandleFunc("POST "+web.Rooms, s.roomsSocket)
+	mux.HandleFunc("GET "+web.Names, s.namesSocket)
+	mux.HandleFunc("POST "+web.Names, s.namesSocket)
 	mux.HandleFunc("GET "+web.Wires, s.wireSocket)
 	mux.HandleFunc("POST "+web.Wires, s.wireSocket)
 	mux.HandleFunc("GET "+web.Operations, s.operationsSocket)
@@ -905,7 +905,7 @@ func (s *shell) Routes(mux *http.ServeMux) {
 	files := http.FileServer(http.FS(page))
 	mux.Handle("GET /{$}", servePage("/", files))
 	mux.HandleFunc("GET /llms.txt", serveReference(appAPI))
-	mux.HandleFunc("GET /llms-rooms.txt", serveReference(roomsAPI))
+	mux.HandleFunc("GET /llms-data.txt", serveReference(dataAPI))
 	mux.HandleFunc("GET /llms-work.txt", serveReference(workAPI))
 	// The shell's page shares /shell/ with its API, which an app's origin is
 	// served: the page itself is the shell's origin's alone.

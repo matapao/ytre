@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/matapao/ytre/internal/rooms"
 	"github.com/matapao/ytre/internal/web"
 )
 
@@ -20,11 +19,11 @@ func TestPublicSteering(t *testing.T) {
 	const home = "https://" + homeName
 	const app = "https://" + pubName
 	for _, origins := range [][]string{nil, {""}, {"null"}, {app}, {home, home}, {home, app}, {home + "/"}, {home + ":443"}, {"http://" + homeName}} {
-		if _, st := roomsAt(t, &visitor, socket, origins...); st != http.StatusForbidden {
+		if _, st := namesAt(t, &visitor, socket, origins...); st != http.StatusForbidden {
 			t.Fatalf("steering from %q: %d", origins, st)
 		}
 	}
-	if _, st := roomsAt(t, &visitor, "wss://"+pubName+path, app); st != http.StatusNotFound {
+	if _, st := namesAt(t, &visitor, "wss://"+pubName+path, app); st != http.StatusNotFound {
 		t.Fatalf("steering on the app: %d", st)
 	}
 	if res, _ := r.do("GET", path, "", nil); res.StatusCode != http.StatusNotFound {
@@ -39,35 +38,28 @@ func TestPublicSteering(t *testing.T) {
 		t.Fatalf("steering on an approved device: %d", st)
 	}
 
-	screen, st := roomsAt(t, &visitor, socket, home)
-	if st != http.StatusSwitchingProtocols {
-		t.Fatalf("screen handshake: %d", st)
+	screen := pageAt(t, &visitor, socket, home, "screen", r.token)
+	phone := pageAt(t, &visitor, socket, home, "phone", "")
+	game := pageAt(t, &visitor, "wss://"+pubName+web.Names, app, "game", "")
+	if screen.own || phone.own {
+		t.Fatal("a public home's page has names of the home's own")
 	}
-	phone, st := roomsAt(t, &visitor, socket, home)
-	if st != http.StatusSwitchingProtocols {
-		t.Fatalf("phone handshake: %d", st)
-	}
-	game, st := roomsAt(t, &visitor, "wss://"+pubName+web.Rooms, app)
-	if st != http.StatusSwitchingProtocols {
-		t.Fatalf("app handshake: %d", st)
-	}
-	// Even with an invitation, a room is invisible outside its own namespace.
-	opened := say(t, screen, rooms.TypeOpen, map[string]bool{"listed": true}, rooms.TypeOpened)
-	if got := say(t, game, rooms.TypeList, nil, rooms.TypeRooms); len(got.Rooms) != 0 {
-		t.Fatal("app listed a steering room")
-	}
-	other := say(t, game, rooms.TypeOpen, struct{}{}, rooms.TypeOpened)
-	say(t, phone, rooms.TypeJoin, map[string]string{"room": other.Room, "invite": other.Invite}, rooms.TypeError)
-	join := map[string]string{"room": opened.Room, "invite": opened.Invite}
-	say(t, game, rooms.TypeJoin, join, rooms.TypeError)
-	say(t, screen, rooms.TypeJoin, map[string]string{"room": opened.Room, "owner": opened.Owner}, rooms.TypeWelcome)
-	say(t, phone, rooms.TypeJoin, join, rooms.TypeWelcome)
-	hear(t, screen, rooms.TypeMembers)
+	// Even with an invitation, a screen's names are of its home alone.
+	at, theirs := "~"+screen.id+".p1", "~"+game.id+".p1"
+	invited := func(at string) fields { return fields{"at": at, "invite": pageKey("ticket")} }
+	screen.ask("invite", invited(at))
+	game.refused("gone", "enter", invited(at))
+	game.ask("invite", invited(theirs))
+	phone.refused("gone", "enter", invited(theirs))
+	phone.ask("enter", invited(at))
+	phone.ask("listen", fields{"names": []string{at + ".screen"}})
+	screen.send(at+".screen", phone.id, "123456")
+	phone.hears(at+".screen", screen.id, "123456")
 	if res, _ := r.do("PUT", "/shell/remote", `{"on":false}`, nil); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("relay off: %d", res.StatusCode)
 	}
-	requireRoomClosed(t, screen)
-	requireRoomClosed(t, phone)
+	screen.closed()
+	phone.closed()
 }
 
 func TestPublicAppHomeOrigin(t *testing.T) {

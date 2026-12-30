@@ -1,60 +1,15 @@
-// Several screens of the sample app side by side, in frames, and a room between them. The room is as much of
-// internal/rooms as they use: who is there, their states, who leads, and messages passed on as they came.
-const rooms = new Map();
+// Several screens of the sample app side by side, in frames, which meet by names kept as internal/names keeps them
+// (names-fixture.js). A frame opened by its address is a page of the person's own. One opened by a link has nothing but
+// the invitation in it, as a device that was let in by scanning, or a stranger's.
+import { names } from "/names-fixture.js";
+
+const OWN = "#token=t0k3n";
 const frames = [];
-globalThis.RoomSocket = class {
-  readyState = 1;
-  bufferedAmount = 0;
-  constructor() { queueMicrotask(() => this.onopen()); }
-  tell(type, data, more = {}) {
-    if (this.readyState === 1) queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ specversion: "1.0", type: "webapps.room." + type, data, ...more }) }));
-  }
-  all(type, more) { for (const m of this.room.members.values()) if (m.socket !== this) m.socket?.tell(type, undefined, more); }
-  list() {
-    const { members, leader } = this.room;
-    return { leader, members: [...members.values()].map(({ n, socket, state }) => ({ n, name: "", connected: !!socket, ...(state === undefined ? {} : { state }) })) };
-  }
-  changed() { for (const m of this.room.members.values()) m.socket?.tell("members", this.list()); }
-  send(text) {
-    const e = JSON.parse(text), type = e.type.replace("webapps.room.", "");
-    const answer = (to, data) => this.tell(to, data, { inreplyto: e.id, source: "/apps/pages/rooms" });
-    if (type === "open") {
-      const room = "room" + (rooms.size + 1);
-      rooms.set(room, { members: new Map(), leader: 0, ...e.data });
-      answer("opened", { room, owner: "owner", invite: "invite", code: "" });
-    } else if (type === "list") {
-      answer("rooms", { rooms: [...rooms].filter(([, r]) => r.listed).map(([room, r]) => ({ room, open: r.open, meta: r.meta, participants: r.participants,
-        players: [...r.members.values()].filter((m) => m.socket).length })) });
-    } else if (type === "join") {
-      const room = rooms.get(e.data.room);
-      const back = room && [...room.members.values()].find((m) => m.resume === e.data.resume);
-      if (!room || e.data.resume && !back || !e.data.resume && !room.open && e.data.owner !== "owner" && e.data.invite !== "invite") return answer("error", { code: "gone", message: "no such room" });
-      this.room = room;
-      let n = back?.n ?? 1;
-      while (!back && room.members.has(n)) n++;
-      this.me = back ?? { n, resume: "place" + n };
-      this.me.socket = this;
-      room.members.set(n, this.me);
-      room.leader ||= n;
-      const { members, leader } = this.list();
-      answer("welcome", { room: e.data.room, code: "", meta: null, leader, members, resume: this.me.resume, you: members.find((m) => m.n === n) });
-      this.changed();
-    } else if (type === "state") {
-      this.me.state = e.data;
-      this.all("state", { from: this.me.n, data: e.data });
-    } else if (type === "send") {
-      const more = { from: this.me.n, to: e.to ?? "all", data: e.data };
-      if (e.to) this.room.members.get(Number(e.to))?.socket?.tell("message", undefined, more);
-      else this.all("message", more);
-    } else if (type === "leave") {
-      this.room.members.delete(this.me.n);
-      this.room.leader = Math.min(...this.room.members.keys());
-      this.changed();
-      answer("ok");
-    }
-  }
-  close() { this.readyState = 3; }
-};
+/** The names all frames of one case meet by. */
+let hub;
+const meet = (o) => { hub = names(o); globalThis.Names = hub.WebSocket; };
+/** What pages asked for so far, of one kind. */
+const asked = (what) => hub.sockets.flatMap((s) => s.asked).filter((a) => a.do === what);
 
 const until = async (what, is) => {
   for (const end = performance.now() + 5000; ; await new Promise((r) => setTimeout(r, 10))) {
@@ -65,13 +20,15 @@ const until = async (what, is) => {
 };
 async function open(address, width = 900, height = 600) {
   const frame = document.createElement("iframe");
-  Object.assign(frame, { width, height, src: address });
+  Object.assign(frame, { width, height, src: /#|\?public/.test(address) ? address : address + OWN });
   document.body.append(frame);
   await until("a screen opens", () => !!frame.contentWindow.sample);
   const { sample, document: page } = frame.contentWindow;
   const root = () => page.querySelector("webapps-screens").shadowRoot;
   const one = {
-    frame, page, screens: sample.screens, pages: sample.pages, root,
+    frame, page, screens: sample.screens, pages: sample.pages, root, names: frame.contentWindow.names,
+    /** The namespace it is in with the others. */
+    at: () => one.screens.namespace.replace(/\.app$/, ""),
     key: (k) => root().querySelector(`[data-k="${k}"]`),
     hit: async (k) => {
       await until("there is " + k, () => !!one.key(k));
@@ -79,11 +36,14 @@ async function open(address, width = 900, height = 600) {
     },
     shows: () => [...page.querySelectorAll("section")].map((s) => s.dataset.scene.slice(-1) + ":" + s.dataset.by).sort().join(" "),
     is: (want) => until("it shows " + want, () => one.shows() === want || one.shows()),
+    /** Opens the sheet, and is the link its code has. */
     link: async () => {
-      page.querySelector("webapps-screens").shadowRoot.querySelector(".open").click();
-      await until("a room opens", () => !!one.screens.link());
-      return one.screens.link();
+      root().querySelector(".open").click();
+      await until("there is a code", () => !!one.key("code"));
+      return new Promise((resolve) => one.screens.offer(one.screens.link(), (link) => link && resolve(link)));
     },
+    /** Its connection goes, and it doesn't know yet that it can have another. */
+    cut: () => frame.contentWindow.sockets.at(-1).cut(),
     gone: () => {
       one.screens.leave();
       frame.remove();
@@ -92,11 +52,23 @@ async function open(address, width = 900, height = 600) {
   frames.push(one);
   return one;
 }
-/** As in a tab of its own: these frames are in one, and share its storage. */
+/** As in a tab of its own: these frames are in one, and share its storage. A page that is there keeps who it is. */
 const another = (...how) => {
   sessionStorage.clear();
   return open(...how);
 };
+/** Pages that take part and say nothing of what they show, by their sockets alone. */
+async function crowd(count, at) {
+  for (let i = 0; i < count; i++) await new Promise((there) => {
+    const ws = new hub.WebSocket(), says = (o) => ws.send(JSON.stringify({ id: 1, ...o }));
+    ws.onopen = () => {
+      says({ do: "page", key: String(i).padEnd(22, "x"), token: "t0k3n" });
+      says({ do: "here", at, keep: 60 });
+      says({ do: "here", at: "webapps.screens", about: { page: "/apps/pages/places.html", at } });
+      there();
+    };
+  });
+}
 const assert = (is, what) => { if (!is) throw new Error(what); };
 const clear = () => { while (frames.length) frames.pop().frame.remove(); };
 
@@ -104,11 +76,12 @@ const cases = {
   async "each screen chooses what it shows"() {
     const one = await open("/apps/pages/?mine");
     await one.is("1:here");
-    assert(rooms.size === 0, "a page by itself opened a room");
+    assert(!asked("here").length, "a page by itself said something of itself");
+    assert(one.screens.namespace === "" && one.screens.leading, "it is by itself");
     const link = await one.link();
     const two = await open(link);
     assert(two.frame.contentWindow.location.search === "", "what one device's address asks for went along to another");
-    assert(!two.frame.contentWindow.location.hash, "the way in stayed in the address");
+    assert(!two.frame.contentWindow.location.hash.includes("screens="), "which screen it leads to stayed in the address");
     assert(two.shows() === "", "it showed something before the person chose");
     await two.hit("here");
     await two.is("1:here");
@@ -129,8 +102,22 @@ const cases = {
     text.value = "<b>hello</b>";
     text.dispatchEvent(new Event("input"));
     await until("the content is shared", () => two.pages["page-3"].text === "<b>hello</b>");
+    // An app has names of its own among them, for what it sends beside.
+    let heard = "";
+    one.names.listen(one.screens.namespace + ".map", (data, { from }) => { heard = data + from; });
+    assert(two.screens.namespace === one.screens.namespace, "they have one namespace");
+    await until("what one sends the other hears", () => {
+      two.names.send(two.screens.namespace + ".map", 7, { to: two.screens.others[0].id });
+      return heard === 7 + one.screens.others[0].id || heard;
+    });
+    assert(!one.screens.send("x", 9), "it was sent to one that isn't there");
+    // Its link ends with it. Whoever came by it is still there.
+    const off = () => asked("invite").filter((a) => a.off).length, before = off();
+    one.screens.leave();
+    await until("its invitation ends", () => off() > before);
+    assert(two.screens.n === 2, "the other went too");
   },
-  async "a device steers the screen whose code it scanned, as the room has it"() {
+  async "a device steers the screen whose code it scanned, as it told everyone"() {
     const one = await open("/apps/pages/"), phone = await open(await one.link(), 390, 700);
     await until("the ways in", () => !!phone.key("steer"));
     await phone.hit("steer");
@@ -144,8 +131,16 @@ const cases = {
     await phone.hit("be-here");
     await one.is("1:here");
     assert(!phone.screens.steer({}), "a screen of its own steers no other");
+    // What comes on their names is from a page that is there, and only one that steers does anything.
+    const heard = [], other = await another("/apps/pages/"), at = one.at();
+    for (const type of ["message", "steer"]) one.screens.on(type, ({ from }) => heard.push(type + from));
+    await until("another page can send", () => other.names.send(at + ".message", {}));
+    for (const by of [other, phone]) by.names.send(at + ".steer", {});
+    phone.screens.send({});
+    await until("the last is heard", () => heard.includes("message2"));
+    assert(heard.join() === "message2" && one.pages["page-1"].stars === 1, heard.join());
   },
-  async "a page goes by the room it has, whatever the device or the panes beside it"() {
+  async "a page goes by the space it has, whatever the device or the panes beside it"() {
     const one = await open("/apps/pages/", 1200, 700), link = await one.link();
     const order = (page) => [...page.root().querySelectorAll(".way")].map((b) => b.dataset.k).join();
     const pane = await open(link, 420, 330), whole = await open(link, 1200, 700);
@@ -176,7 +171,7 @@ const cases = {
     await two.hit("here");
     await two.is("2:here");
     await one.is("1:here");
-    // One that would go on by itself does, and has a room of its own then.
+    // One that would go on by itself does, and is apart from them then.
     const three = await another("/apps/pages/places.html");
     await until("it is offered to join", () => three.root().querySelector(".open").textContent === "Join");
     three.root().querySelector(".open").click();
@@ -184,7 +179,69 @@ const cases = {
     await three.is("1:here");
     assert(three.screens.n === 0 && !three.root().querySelector("dialog").open, "it is by itself, and nothing is in the way");
     await three.link();
-    assert(rooms.size === 2 && one.screens.others.length === 1, "it has a room of its own");
+    assert(three.screens.n === 1 && one.screens.others.length === 1, "it is apart from them");
+    for (const gone of [one, two, three]) gone.frame.remove();
+    // Nobody is found who is away, on another page of the app, or where no more can be.
+    const near = async (address) => {
+      const late = await another(address);
+      await late.screens.look();
+      return late.screens.near;
+    };
+    assert(!await near("/apps/pages/places.html"), "one that is away was found");
+    const elsewhere = await another("/apps/pages/");
+    await elsewhere.link();
+    assert(!await near("/apps/pages/places.html"), "one on another page was found");
+    assert(await near("/apps/pages/"), "the one on that page wasn't");
+    meet();
+    await crowd(16, "webapps.screens.0123456789");
+    assert(!await near("/apps/pages/places.html"), "there is no room there");
+  },
+  async "with 16 there, or with no answer, a page that comes says so and goes on by itself"() {
+    const one = await open("/apps/pages/places.html"), link = await one.link();
+    const alone = async () => {
+      const late = await open(link);
+      await until("it says so", () => late.root().querySelector("[role=status]")?.textContent.includes("join") || "nothing");
+      await late.is("1:here");
+      assert(late.screens.n === 0, "it is there all the same");
+    };
+    await crowd(15, one.at());
+    await until("all are there", () => one.screens.others.length === 15);
+    await alone();
+    hub.away = globalThis.hurry = true;
+    await alone();
+    globalThis.hurry = false;
+  },
+  async "the screen that has been there the longest leads, and none that comes or comes back takes it over"() {
+    const one = await open("/apps/pages/places.html"), link = await one.link();
+    const two = await open(link), three = await open(link);
+    for (const next of [two, three]) await next.hit("here");
+    const lead = (...want) => until("who leads: " + want, () => {
+      const got = [one, two, three].map((s) => +s.screens.leading).join();
+      return got === want.join() || got;
+    });
+    await lead(1, 0, 0);
+    // While it is cut off it goes by what it knew. When it says that it is back, it knows who leads.
+    const told = [];
+    one.screens.on("connection", ({ connected }) => told.push([connected, one.screens.leading].join(" ")));
+    one.cut();
+    await lead(0, 1, 0);
+    assert(told.join() === "false true,true false", told.join());
+    one.gone();
+    const late = await open(link);
+    await late.hit("here");
+    await until("it has the first number", () => late.screens.n === 1);
+    assert(two.screens.leading && !late.screens.leading && !three.screens.leading, "the lead went to whoever came");
+    two.screens.be("steer");
+    await until("a device that steers leads no longer", () => three.screens.leading && !two.screens.leading && !late.screens.leading);
+    // Nor does one that is away, or one that has yet to be told what it is.
+    const idle = await open(link);
+    three.frame.remove();
+    await until("the next leads at once", () => late.screens.leading);
+    late.frame.remove();
+    await until("nobody is left to", () => !idle.screens.others.some((o) => o.connected && o.n !== two.screens.n));
+    assert(!idle.screens.leading && !two.screens.leading, "one that is no screen leads");
+    await idle.hit("here");
+    await until("it is one now", () => idle.screens.leading);
   },
   async "a phone takes up the place nobody uses at a screen, and else a place of its own"() {
     const one = await open("/apps/pages/places.html"), link = await one.link();
@@ -250,6 +307,14 @@ const cases = {
     await phone.link();
     await phone.hit("after-page-1");
     await has("red");
+    // And nothing that isn't there to pick.
+    localStorage.setItem("webapps.screens.choice:/apps/pages/places.html", "blue");
+    let heard = false;
+    one.screens.on("message", () => { heard = true; });
+    phone.names.send(one.at() + ".choice", "none");
+    phone.screens.send({});
+    await until("it was heard", () => heard);
+    await has("red");
     globalThis.optionsNext = undefined;
   },
   async "an app says what a screen is for: no looking on, no sharing, no scene too small to see"() {
@@ -283,13 +348,39 @@ const cases = {
     globalThis.optionsNext = undefined;
   },
   async "at a public home, its phones are told how to steer"() {
-    const heard = new Promise((done) => addEventListener("message", ({ data }) => data.type === "webapps.controller" && done(data.url), { once: true }));
+    meet({ token: "nobody's here" });
+    const told = [], hear = ({ data }) => { if (data.type === "webapps.controller") told.push(data.url); };
+    addEventListener("message", hear);
     const one = await open("/apps/pages/places.html?public");
-    const url = await Promise.race([heard, new Promise((r) => setTimeout(r, 3000, "nothing was told"))]);
-    assert(/\/apps\/pages\/places\.html#webapps\.screens=[!-~]+~steer$/.test(url), url);
+    await until("it is told", () => told.length === 1);
+    const [url] = told;
+    assert(/^http:[/\w.:]+\/apps\/pages\/places\.html#webapps\.screens=1~~steer&webapps\.join=~[\w-]{16}\.webapps\.screens\.\w{10}:[\w-]{22}:[\w-]{43}$/.test(url), url);
     const phone = await open(url, 390, 700);
     await one.is("1:here device:2");
     assert(phone.screens.now().steers === "page-1" && !phone.root().querySelector("dialog").open, "it steers without being asked");
+    // Strangers see nobody but those who sent them a link, and nothing of it can be read on the way. The tab that came by
+    // one is by itself at the app's own address.
+    const other = await open("/apps/pages/places.html?public");
+    await other.is("1:here");
+    other.root().querySelector(".open").click();
+    await until("it is by itself", () => other.screens.n === 1 && !other.screens.others.length);
+    await other.screens.look();
+    assert(!asked("who").some((a) => a.at.endsWith("webapps.screens")), "it looked for others");
+    // One that came by a link says nothing of it to the home it is in, until it goes on by itself.
+    await until("the other's home is told", () => told.length === 2 || told);
+    const guest = await open("/apps/pages/places.html?public" + new URL(url).hash.replace("steer", ""));
+    await guest.hit("here");
+    await guest.link();
+    assert(told.length === 2, "the way to somebody else's screen was told");
+    one.gone();
+    hub.invitations.clear();
+    guest.cut();
+    const tries = asked("enter").length;
+    await until("the invitation is tried", () => asked("enter").length > tries);
+    guest.frame.contentWindow.skip(6000);
+    await until("its own is told", () => told.length === 3 && !told.slice(0, 2).includes(told[2]));
+    removeEventListener("message", hear);
+    assert(!hub.sockets.flatMap((s) => s.raw).some((sent) => /page-1|steers/.test(typeof sent === "string" ? sent : new TextDecoder().decode(sent))), "it can be read on the way");
   },
   async "two that take the same place at once end up with one each"() {
     const one = await open("/apps/pages/places.html"), link = await one.link();
@@ -323,44 +414,61 @@ const cases = {
     await two.link();
     await two.hit("show-all");
     await two.is("1: 2:here");
-    // Its tab's storage is what it goes back by. These frames are in one tab and share it, so the other page is gone first.
-    one.gone();
-    await until("it keeps its place", () => JSON.parse(sessionStorage.getItem("webapps.screens"))?.resume === "place2");
+    // Its tab's storage is what it goes back by. These frames are in one tab and share it: this one changed last.
+    one.frame.remove();
     two.frame.contentWindow.sample = undefined;
     two.frame.contentWindow.location.reload();
     await until("it is back", () => two.frame.contentWindow.sample?.screens.n === 2);
     two.page = two.frame.contentWindow.document;
     const shown = () => [...two.frame.contentWindow.document.querySelectorAll("section")].map((s) => s.dataset.scene.slice(-1) + ":" + s.dataset.by).sort().join(" ");
-    await until("it shows what it did", () => shown() === "2:here" || shown());
+    await until("it shows what it did", () => shown() === "1: 2:here" || shown());
   },
-  async "a screen that is cut off keeps its place, and one whose room ended goes on by itself"() {
+  async "a screen that is cut off keeps its place, and one whose invitation is over goes on by itself"() {
     const one = await open("/apps/pages/places.html"), two = await open(await one.link());
     await two.hit("here");
     await one.hit("show-all");
     await one.is("1:here 2:");
-    const { me, room } = two.screens.n && [...rooms.values()].map((r) => ({ room: r, me: r.members.get(2) }))[0];
-    const { socket } = me;
-    me.socket = null;
-    socket.close();
-    socket.onclose({ code: 1006, reason: "" });
-    for (const m of room.members.values()) m.socket?.tell("members", one.screens && socket.list.call({ room }));
+    const told = [];
+    two.screens.on("connection", ({ connected }) => told.push(connected));
+    two.cut();
     assert(!two.screens.send({}) && two.screens.cut, "it says that it isn't sent");
     await two.is("2:here");
     await one.is("1:here 2:");
     await until("it is back by itself", () => !two.screens.cut && two.screens.n === 2);
     await one.is("1:here 2:");
-    me.socket.close();
-    me.socket.onclose({ code: 4002, reason: "ended" });
+    one.gone();
+    await until("the other is gone", () => !two.screens.others.length);
+    hub.invitations.clear();
+    two.cut();
+    await until("the invitation is tried", () => asked("enter").length > 2);
+    two.frame.contentWindow.skip(6000);
     await two.is("1:here");
     assert(two.screens.n === 0 && two.screens.leading, "it is by itself");
+    assert(told.join() === "false,true,false,false", told.join());
     await until("it says so", () => two.root().querySelector("[role=status]")?.textContent.includes("gone"));
-    assert(!sessionStorage.getItem("webapps.screens")?.includes("place2"), "it doesn't go back there");
+    assert(!sessionStorage.getItem("webapps.screens"), "it doesn't go back there");
+    // It may still ask others to it, though its address has the old invitation.
+    const next = await open(await two.link());
+    await next.hit("here");
+    await next.is("2:here");
   },
   async "the sheet keeps the keys, closes with Escape and says when a link leads nowhere"() {
-    const lost = await open("/apps/pages/#keep=1&webapps.screens=none~invite~~1~");
-    await until("it says so", () => lost.root().querySelector("[role=status]")?.textContent.includes("join") || lost.root().querySelector("[role=status]")?.textContent);
+    const old = "&webapps.join=webapps.screens.0123456789:" + "a".repeat(22);
+    const noted = (screen) => until("it says so", () => screen.root().querySelector("[role=status]")?.textContent.includes("join") || screen.root().querySelector("[role=status]")?.textContent);
+    const opening = open("/apps/pages/#keep=1&webapps.screens=1~" + old);
+    await until("the invitation is tried", () => asked("enter").length > 0);
+    document.querySelector("iframe").contentWindow.skip(6000);
+    const lost = await opening;
+    await noted(lost);
     await lost.is("1:here");
-    assert(lost.frame.contentWindow.location.hash === "#keep=1", "the app's own part of the address went");
+    assert(lost.frame.contentWindow.location.hash === "#keep=1" + old, "the app's own part of the address went");
+    // A device of the person's own needs no invitation, and finds nobody there.
+    meet({ token: "" });
+    const late = await open("/apps/pages/#webapps.screens=1~" + old);
+    await noted(late);
+    await late.is("1:here");
+    assert(late.screens.n === 0, "it stayed where nobody is");
+    meet();
     const one = await open("/apps/pages/places.html");
     await one.link();
     const dialog = one.root().querySelector("dialog");
@@ -398,9 +506,9 @@ try {
     doing = name;
     sessionStorage.clear();
     localStorage.clear();
+    meet();
     await run();
     clear();
-    rooms.clear();
   }
   result.textContent = "passed";
 } catch (err) {

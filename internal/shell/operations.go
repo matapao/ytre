@@ -24,7 +24,9 @@ import (
 
 // livePath is a connection a page keeps open: the shell never holds an
 // app's lease while it lasts.
-func livePath(p string) bool { return p == web.Rooms || p == web.Wires || p == web.Operations }
+func livePath(p string) bool {
+	return p == web.Names || p == web.Wires || p == web.Operations
+}
 
 // pageTokenKey is the token a page on a device has, which serveApp found:
 // the page's first message carries it in place of the app's own.
@@ -125,7 +127,7 @@ func (s *shell) operationsSocket(w http.ResponseWriter, r *http.Request) {
 		}
 		return operations.Identity{App: app, Grant: grant, From: who, Key: string(sum[:]), Current: current}, true
 	}
-	if key, ok := r.Context().Value(roomDeviceKey{}).([32]byte); ok {
+	if key, ok := r.Context().Value(channelDeviceKey{}).([32]byte); ok {
 		// Through the device's channel: a stream, bound to the device.
 		if s.streamDevice(r, app) == nil {
 			http.NotFound(w, r)

@@ -120,23 +120,18 @@ function sockets(t) {
 test("names share a bound socket, imported and wildcard subjects can only read", async t => {
   const all = sockets(t);
   const table = resources("test-token", {
-    game: { kind: "room" },
     events: { kind: "subject", name: "game.*" },
     score: { kind: "subject", name: "game.score", export: true },
     other: { kind: "subject", name: "theirs", from: "other", resource: "score", approved: true },
   });
-  const pending = Promise.all(["game", "events", "score", "other"].map(n => table.open(n)));
-  assert.equal(all.length, 2);
-  const [room, wire] = all;
-  const url = new URL(room.url);
+  const pending = Promise.all(["events", "score", "other"].map(n => table.open(n)));
+  assert.equal(all.length, 1);
+  const [wire] = all, url = new URL(wire.url);
   assert.equal(url.protocol, "ws:");
   assert.equal(url.host, location.host);
-  assert.equal(url.pathname, "/.webapps/rooms");
-  room.onopen();
+  assert.equal(url.pathname, "/.webapps/wires");
   wire.bind();
-  const [game, events, score, other] = await pending;
-  assert.equal(await table.open("game"), game);
-  assert.deepEqual(room.sent, []);
+  const [events, score, other] = await pending;
   assert.deepEqual(JSON.parse(wire.sent.shift()), { token: "test-token", bindings: [
     { name: "game.*" }, { name: "game.score", export: true }, { name: "theirs", from: "other", resource: "score" },
   ] });
@@ -162,30 +157,6 @@ test("failed opens may retry and closing also releases a late connection", async
   all[1].bind();
   await assert.rejects(retry, { name: "AbortError" });
   assert.ok(all.every(s => s.readyState === 3));
-});
-
-test("a room opens anew once its connection has ended for good", async t => {
-  const all = sockets(t);
-  const table = resources("test-token", { game: { kind: "room" } });
-  const open = async () => {
-    const opened = table.open("game");
-    all.at(-1).onopen();
-    return opened;
-  };
-  let game = await open();
-  for (const code of [4001, 4002, 1008]) {
-    all.at(-1).onclose({ code, reason: "" });
-    assert.ok(game.ended);
-    const next = await open();
-    assert.notEqual(next, game);
-    game = next;
-  }
-  assert.equal(all.length, 4);
-  all.at(-1).onclose({ code: 1013, reason: "" }); // a limit that passes: it connects again by itself
-  assert.ok(!game.ended);
-  assert.equal(await table.open("game"), game);
-  table.close();
-  assert.ok(game.ended);
 });
 
 test("a subject opens anew once its connection has ended", async t => {

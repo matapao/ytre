@@ -1,8 +1,8 @@
 package shell
 
-// Public names: the home and the apps this shell serves to anyone through the
-// gateway, as a web server does. Each public name gets its own files and
-// rooms. The person's API, an app's API, device pairing and every app package
+// Public addresses: the home and the apps this shell serves to anyone through
+// the gateway, as a web server does. Each gets its own files, and an app's
+// pages the names they meet by. The person's API, an app's API, device pairing and every app package
 // the operator doesn't offer (offered.go) stay private.
 
 import (
@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/matapao/ytre/internal/identity"
+	"github.com/matapao/ytre/internal/names"
 	"github.com/matapao/ytre/internal/web"
 )
 
@@ -178,7 +179,7 @@ func homeFile(p string) bool {
 	switch p {
 	case "/", "/shell/shell.css", "/shell/icon.svg", "/shell/manifest.json", "/shell/apple-touch-icon.png",
 		"/shell/icon-192.png", "/shell/icon-512.png", "/shell/icon-maskable-512.png", "/shell/kept.html", "/shell/license.html", "/shell/notices.txt",
-		"/llms.txt", "/llms-rooms.txt", "/llms-work.txt":
+		"/llms.txt", "/llms-data.txt", "/llms-work.txt":
 		return true
 	}
 	return strings.HasPrefix(p, "/shell/js/") && strings.HasSuffix(p, ".js")
@@ -194,7 +195,7 @@ func pagePath(r *http.Request) string {
 }
 
 func appPageFile(app, p string) bool {
-	return p == "/apps/"+app || strings.HasPrefix(p, "/apps/"+app+"/") || web.RoomsClient(p)
+	return p == "/apps/"+app || strings.HasPrefix(p, "/apps/"+app+"/") || web.PublicModule(p)
 }
 
 // public serves the public home or an app on its own public name.
@@ -224,10 +225,9 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 		}
 	}
 	switch {
-	case !home && p == web.Rooms, home && r.Method == http.MethodGet && p == "/shell/steer":
+	case !home && p == web.Names, home && r.Method == http.MethodGet && p == "/shell/steer":
 		page = "https://" + name
-		// Only app rooms accept a client without an Origin, for invite-only joins.
-		if !web.OriginIsOrAbsent(r, page) || home && !web.OriginIs(r, page) {
+		if !web.OriginIs(r, page) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
@@ -235,16 +235,16 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 		// Register before dispatch, and refuse upgrades during shutdown.
 		if c, ok := r.Context().Value(connKey{}).(net.Conn); ok {
 			rm.mu.Lock()
-			if rm.off || rm.publicRooms == nil {
+			if rm.off || rm.publicPages == nil {
 				rm.mu.Unlock()
 				http.Error(w, "relay is off", http.StatusServiceUnavailable)
 				return
 			}
-			rm.publicRooms[c] = true
+			rm.publicPages[c] = true
 			rm.mu.Unlock()
 			defer func() {
 				rm.mu.Lock()
-				delete(rm.publicRooms, c)
+				delete(rm.publicPages, c)
 				rm.mu.Unlock()
 			}()
 		} else if home {
@@ -252,12 +252,12 @@ func (rm *remote) public(w http.ResponseWriter, r *http.Request, next http.Handl
 			return
 		}
 		if home {
-			// A colon can never occur in an app ID. Each public home has a
-			// separate set of rooms even if the configured name changes.
-			rm.s.rooms.ServeCurrent(w, r, "home:"+name, page, func() bool {
+			// A colon can never occur in an app ID. Each public home has
+			// names of its own even if the configured name changes.
+			rm.s.names.Serve(w, r, names.Access{App: "home:" + name, Current: func() bool {
 				conf, joined := rm.confNow()
 				return joined && conf.Home == name && r.Context().Err() == nil
-			})
+			}})
 			return
 		}
 	case home && p == "/shell/public":

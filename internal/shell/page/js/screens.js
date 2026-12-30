@@ -3,10 +3,10 @@
 // scenes it has, each a way to look at its content that any screen may show.
 // Every screen chooses for itself which of them it shows, and lays them out as
 // the shell lays out panes (layout.ts). It tells the others what it chose, and
-// is never told. The screens meet in a room (rooms.ts), which is opened when
-// the person first asks for it: until then nothing is sent, and an app that is
-// never shared needs no connection. It knows no app: what a scene holds and
-// what an input does to it are the app's.
+// is never told. The screens meet in a namespace of their own (app.ts) from
+// when the person first asks for it: until then a page says nothing of itself.
+// It knows no app: what a scene holds and what an input does to it are the
+// app's.
 var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (receiver, state, value, kind, f) {
     if (kind === "m") throw new TypeError("Private method is not writable");
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a setter");
@@ -18,17 +18,17 @@ var __classPrivateFieldGet = (this && this.__classPrivateFieldGet) || function (
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
     return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
 };
-var _Screens_instances, _Screens_o, _Screens_sheet, _Screens_scenes, _Screens_rooms, _Screens_opening, _Screens_way, _Screens_guest, _Screens_asks, _Screens_cut, _Screens_turn, _Screens_near, _Screens_screen, _Screens_state, _Screens_sent, _Screens_drawn, _Screens_handlers, _Screens_announce, _Screens_check, _Screens_post, _Screens_emit, _Screens_fits, _Screens_taken, _Screens_openHere, _Screens_open, _Screens_join, _Screens_enter, _Screens_resume, _Screens_heard, _Screens_lost, _Screens_alone, _Screens_settle, _Screens_tell, _Screens_changed, _Screens_shape, _Sheet_instances, _Sheet_s, _Sheet_w, _Sheet_root, _Sheet_button, _Sheet_dialog, _Sheet_status, _Sheet_pop, _Sheet_failed, _Sheet_link, _Sheet_typed, _Sheet_offered, _Sheet_stop, _Sheet_note, _Sheet_pads, _Sheet_polling, _Sheet_apart, _Sheet_told, _Sheet_gather, _Sheet_back, _Sheet_outside, _Sheet_focus, _Sheet_move, _Sheet_poll, _Sheet_scene, _Sheet_mark, _Sheet_offer, _Sheet_share, _Sheet_head, _Sheet_asking, _Sheet_popped, _Sheet_whole, _Sheet_picks, _Sheet_mini, _Sheet_joining, _Sheet_field, _Sheet_code;
+var _Screens_instances, _Screens_o, _Screens_sheet, _Screens_scenes, _Screens_at, _Screens_pages, _Screens_stops, _Screens_said, _Screens_offered, _Screens_entering, _Screens_entered, _Screens_guest, _Screens_asks, _Screens_cut, _Screens_leading, _Screens_near, _Screens_looks, _Screens_screen, _Screens_state, _Screens_sent, _Screens_drawn, _Screens_handlers, _Screens_announce, _Screens_check, _Screens_post, _Screens_emit, _Screens_fits, _Screens_taken, _Screens_openHere, _Screens_come, _Screens_enter, _Screens_told, _Screens_steered, _Screens_lost, _Screens_leave, _Screens_alone, _Screens_settle, _Screens_lead, _Screens_tell, _Screens_changed, _Screens_shape, _Sheet_instances, _Sheet_s, _Sheet_w, _Sheet_root, _Sheet_button, _Sheet_dialog, _Sheet_status, _Sheet_pop, _Sheet_failed, _Sheet_link, _Sheet_picture, _Sheet_typed, _Sheet_offered, _Sheet_note, _Sheet_pads, _Sheet_polling, _Sheet_apart, _Sheet_told, _Sheet_gather, _Sheet_back, _Sheet_outside, _Sheet_focus, _Sheet_move, _Sheet_poll, _Sheet_scene, _Sheet_mark, _Sheet_offer, _Sheet_share, _Sheet_head, _Sheet_asking, _Sheet_popped, _Sheet_whole, _Sheet_picks, _Sheet_mini, _Sheet_joining, _Sheet_field, _Sheet_code;
+import { here, invite, invited, listen, send, who } from "./app.js";
 import { arrange, MAX_PANES } from "./layout.js";
-import { qrImage } from "./qr.js";
-import { canSeal, connect, offer, RoomsError } from "./rooms.js";
+import { NamesError, over } from "./names.js";
 const WORDS = {
     en: {
         title: "Screens", close: "Close", done: "Done", here: "Open here", hereAbout: "In a view of your own on this device",
         steer: "Use as a remote", steerAbout: "Look at the other screen, and steer it from here", watch: "Watch", watchAbout: "Every place is taken. Look on until one is free.",
         join: "Join", alone: "On my own", add: "Add someone here", all: "All", shows: "This screen shows", device: "This device",
         scan: "Scan to join", share: "Share link", copied: "Link copied", bigger: "Show the code larger", smaller: "Show the code smaller",
-        noReach: "Other devices can’t reach this app yet. Turn them on under Settings, Other devices.", noRoom: "Other devices can’t join now.",
+        noReach: "Other devices can’t reach this app yet. Turn them on under Settings, Other devices.", noJoin: "Other devices can’t join now.",
         again: "Try again", full: "Every place is taken", addPad: "Gamepad: press any button", addDevice: "Phone: scan the code", addHere: "Share this device",
         withDevice: "Steer it from a phone", remove: "Leave this place", before: "Previous", after: "Next", leave: "Leave", screen: "Screen",
         cut: "Connecting again …", ended: "The others are gone. You go on by yourself.", other: "on another screen", loading: "Making a code …",
@@ -38,7 +38,7 @@ const WORDS = {
         steer: "Bruk som fjernkontroll", steerAbout: "Se på den andre skjermen, og styr den herfra", watch: "Se på", watchAbout: "Alle plassene er tatt. Se på til en blir ledig.",
         join: "Bli med", alone: "For meg selv", add: "Legg til noen her", all: "Alle", shows: "Denne skjermen viser", device: "Denne enheten",
         scan: "Skann for å bli med", share: "Del lenke", copied: "Lenken er kopiert", bigger: "Vis koden større", smaller: "Vis koden mindre",
-        noReach: "Andre enheter når ikke denne appen ennå. Slå dem på under Innstillinger, Andre enheter.", noRoom: "Andre enheter kan ikke bli med nå.",
+        noReach: "Andre enheter når ikke denne appen ennå. Slå dem på under Innstillinger, Andre enheter.", noJoin: "Andre enheter kan ikke bli med nå.",
         again: "Prøv igjen", full: "Alle plassene er tatt", addPad: "Spillkontroll: trykk på en knapp", addDevice: "Telefon: skann koden", addHere: "Del denne enheten",
         withDevice: "Styr den fra en telefon", remove: "Forlat plassen", before: "Forrige", after: "Neste", leave: "Forlat", screen: "Skjerm",
         cut: "Kobler til igjen …", ended: "De andre er borte. Du fortsetter alene.", other: "på en annen skjerm", loading: "Lager en kode …",
@@ -166,16 +166,15 @@ export function split(count, shape) {
     return count ? arrange(count > 2 ? "grid" : shape < 1 ? "rows" : "cols", count, []).rects : [];
 }
 const FIELD = "webapps.screens";
-const PART = /^[\w-]{0,64}$/;
-/** Reads a link's way in, or null. */
+/** Reads which screen a link leads to, or null. */
 export function wayIn(hash) {
     var _a;
-    const [room = "", invite = "", key = "", of = "", scene = "", as = "", ...more] = ((_a = new URLSearchParams(hash.replace(/^#/, "")).get(FIELD)) !== null && _a !== void 0 ? _a : "").split("~");
-    if (!room || as && as !== "steer" || more.length || ![room, invite, key].every((p) => PART.test(p)) || !/^\d{1,3}$/.test(of) || scene && !ID.test(scene))
+    const [of = "", scene = "", as = "", ...more] = ((_a = new URLSearchParams(hash.replace(/^#/, "")).get(FIELD)) !== null && _a !== void 0 ? _a : "").split("~");
+    if (!/^\d{1,3}$/.test(of) || scene && !ID.test(scene) || as && as !== "steer" || more.length)
         return null;
-    return { room, invite, key, of: Number(of), scene, as: as === "steer" ? as : "" };
+    return { of: Number(of), scene, as: as === "steer" ? as : "" };
 }
-export const wayText = ({ room, invite, key, of, scene, as }) => FIELD + "=" + [room, invite, key, of, scene, ...(as ? [as] : [])].join("~");
+export const wayText = ({ of, scene, as }) => FIELD + "=" + [of, scene, ...(as ? [as] : [])].join("~");
 /** Takes the way in out of this page's address, and leaves the rest of it. */
 function takeWay() {
     const way = wayIn(location.hash);
@@ -184,12 +183,16 @@ function takeWay() {
         history.replaceState(history.state, "", location.pathname + location.search + (rest.length ? "#" + rest.join("&") : ""));
     return way;
 }
+/** Where some screens are together: a namespace of theirs alone, under the one where all of the person's own say so. */
+const ALL = "webapps.screens";
+const GROUP = /^webapps\.screens\.[a-z0-9]{10}$/;
+const newGroup = () => ALL + "." + Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => (b % 36).toString(36)).join("");
 const KEY = "webapps.screens";
 function kept() {
     var _a;
     try {
-        const k = record(JSON.parse((_a = sessionStorage.getItem(KEY)) !== null && _a !== void 0 ? _a : "null"));
-        return [k["room"], k["invite"], k["key"], k["resume"]].every((v) => typeof v === "string") ? k : null;
+        const { at, guest, screen } = record(JSON.parse((_a = sessionStorage.getItem(KEY)) !== null && _a !== void 0 ? _a : "null"));
+        return typeof at === "string" && GROUP.test(at) ? { at, guest: guest === true, screen } : null;
     }
     catch (_b) {
         return null; // no storage, or something else's
@@ -219,10 +222,14 @@ function last(choice) {
         return ""; // without storage the next that is free is given
     }
 }
-/** Screens in one room, with the devices that steer them. */
+/** Screens together, with the devices that steer them. */
 const MOST = 16;
 /** Seconds the place of one that is away is kept: who sends a link from a phone leaves the page for a while. */
 const GRACE = 120;
+/** Milliseconds a page tries to reach the others, more than an invitation takes to be over (app.ts). */
+const WAIT = 8000;
+/** What the app says of its page: with what this module says there is room for 8 KiB. */
+const STATE = 6 << 10;
 /** The home round this page where anyone can open the app, or "" on the person's own devices. */
 let home = null;
 const publicHome = () => home !== null && home !== void 0 ? home : (home = fetch(location.href, { method: "HEAD", cache: "no-store" })
@@ -233,27 +240,34 @@ export class Screens {
         _Screens_o.set(this, void 0);
         _Screens_sheet.set(this, void 0);
         _Screens_scenes.set(this, []);
-        _Screens_rooms.set(this, null);
-        _Screens_opening.set(this, null);
-        _Screens_way.set(this, null);
+        /** The namespace this page is in with the others, or "" by itself. */
+        _Screens_at.set(this, "");
+        /** Everyone there as last told, this page among them: nobody before it is in. */
+        _Screens_pages.set(this, []);
+        /** What this page asked for there, to be stopped: what it says of itself, and the link it has shown, are changed. */
+        _Screens_stops.set(this, []);
+        _Screens_said.set(this, null);
+        _Screens_offered.set(this, null);
+        /** While it is on its way in: whether it got there, and what says so. */
+        _Screens_entering.set(this, null);
+        _Screens_entered.set(this, null);
         _Screens_guest.set(this, false);
         /** It came by a link and has yet to say what this device is to be. */
         _Screens_asks.set(this, null);
         _Screens_cut.set(this, false);
-        /** Goes up as this page leaves. */
-        _Screens_turn.set(this, 0);
-        /** A room of another of the person's devices, found without a code. */
+        _Screens_leading.set(this, true);
+        /** Where others of the person's devices are together, found without a code. */
         _Screens_near.set(this, "");
+        _Screens_looks.set(this, null);
         _Screens_screen.set(this, void 0);
         _Screens_state.set(this, null);
         _Screens_sent.set(this, "");
         _Screens_drawn.set(this, "");
         _Screens_handlers.set(this, new Map());
-        _Screens_resume.set(this, "");
         __classPrivateFieldSet(this, _Screens_o, o, "f");
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_check).call(this, o.scenes);
         if (o.choices && (o.choices.length > MOST_SCENES || !o.choices.every((c) => ID.test(c.id))))
-            throw new RoomsError("invalid", "An app has up to 32 choices, each with an id of up to 24 of a-z, 0-9 and dashes.");
+            throw new NamesError("invalid", "An app has up to 32 choices, each with an id of up to 24 of a-z, 0-9 and dashes.");
         __classPrivateFieldSet(this, _Screens_screen, { shows: [], holds: [], steers: null, shape: __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_shape).call(this), used: false }, "f");
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_openHere).call(this);
         __classPrivateFieldSet(this, _Screens_sheet, new Sheet(this, Object.assign(Object.assign({}, WORDS[language()]), o.words), o.button !== false), "f");
@@ -272,28 +286,21 @@ export class Screens {
         for (const type of ["keydown", "pointerdown", "gamepadconnected"])
             addEventListener(type, used, { capture: true, passive: true });
     }
-    /** As the page loads: along with whoever sent its link, or back to the room it was in. */
+    /** As the page loads: along with whoever sent its link, or back to where it was. */
     async start() {
         const way = takeWay();
         const before = way ? null : kept();
-        if (way) {
-            __classPrivateFieldGet(this, _Screens_screen, "f").holds = [];
-            __classPrivateFieldGet(this, _Screens_screen, "f").shows = [];
-            __classPrivateFieldSet(this, _Screens_asks, way, "f");
-            __classPrivateFieldSet(this, _Screens_guest, true, "f");
-            __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
-            if (!await __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_join).call(this, way))
-                __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_alone).call(this);
-        }
+        if (way)
+            await __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_come).call(this, invited, way);
         else if (before) {
             const screen = screenOf(before.screen);
             if (screen)
                 __classPrivateFieldSet(this, _Screens_screen, Object.assign(Object.assign({}, screen), { shape: __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_shape).call(this) }), "f");
             // It was loaded again before it was said what it is to be.
             else
-                __classPrivateFieldSet(this, _Screens_asks, Object.assign(Object.assign({}, before), { of: 0, scene: "", as: "" }), "f");
+                __classPrivateFieldSet(this, _Screens_asks, { of: 0, scene: "", as: "" }, "f");
             __classPrivateFieldSet(this, _Screens_guest, before.guest, "f");
-            if (!await __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_join).call(this, before, before.resume) && !await __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_join).call(this, before))
+            if (!await __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_enter).call(this, before.at))
                 __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_alone).call(this);
         }
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
@@ -301,27 +308,30 @@ export class Screens {
         if (!this.n)
             void this.look();
     }
-    /** Whether another of the person's devices has the app open for more. Among strangers only a link leads to anybody. */
-    async look() {
+    /** Has it told whether others of the person's devices are together in this page of the app, from now on: resolves once it
+     * is known. Among strangers only a link leads to anybody. */
+    look() {
         var _a;
-        var _b;
-        if (this.n || await publicHome())
-            return;
-        let rooms = null;
-        let near = "";
-        try {
-            rooms = await connect();
-            near = (_b = (_a = (await rooms.list()).find((r) => r.open && r.players > 0 && r.players < r.participants
-                && record(r.meta)["screens"] === location.pathname)) === null || _a === void 0 ? void 0 : _a.room) !== null && _b !== void 0 ? _b : "";
-        }
-        catch (_c) {
-            // Then there is nobody to be found.
-        }
-        rooms === null || rooms === void 0 ? void 0 : rooms.end();
-        if (this.n || near === __classPrivateFieldGet(this, _Screens_near, "f"))
-            return;
-        __classPrivateFieldSet(this, _Screens_near, near, "f");
-        __classPrivateFieldGet(this, _Screens_sheet, "f").draw();
+        return __classPrivateFieldSet(this, _Screens_looks, (_a = __classPrivateFieldGet(this, _Screens_looks, "f")) !== null && _a !== void 0 ? _a : publicHome().then((home) => home ? undefined : new Promise((known) => {
+            setTimeout(known, WAIT);
+            who(ALL, (pages, status) => {
+                var _a;
+                var _b, _c;
+                const groups = new Map();
+                for (const { you, connected, about } of pages) {
+                    const { page, at } = record(about);
+                    if (!you && connected && page === location.pathname && typeof at === "string" && GROUP.test(at))
+                        groups.set(at, ((_b = groups.get(at)) !== null && _b !== void 0 ? _b : 0) + 1);
+                }
+                const near = (_c = (_a = [...groups].find(([, count]) => count < MOST)) === null || _a === void 0 ? void 0 : _a[0]) !== null && _c !== void 0 ? _c : "";
+                if (near !== __classPrivateFieldGet(this, _Screens_near, "f")) {
+                    __classPrivateFieldSet(this, _Screens_near, near, "f");
+                    __classPrivateFieldGet(this, _Screens_sheet, "f").draw();
+                }
+                if (status === "open")
+                    known();
+            });
+        })), "f");
     }
     // ---- What the app uses ----
     /** The scenes there are now. */
@@ -331,22 +341,16 @@ export class Screens {
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
     }
     /** This page's number among the screens, or 0 by itself. */
-    get n() { var _a, _b; var _c; return (_c = (_b = (_a = __classPrivateFieldGet(this, _Screens_rooms, "f")) === null || _a === void 0 ? void 0 : _a.you) === null || _b === void 0 ? void 0 : _b.n) !== null && _c !== void 0 ? _c : 0; }
+    get n() { var _a; var _b; return (_b = (_a = __classPrivateFieldGet(this, _Screens_pages, "f").find((p) => p.you)) === null || _a === void 0 ? void 0 : _a.n) !== null && _b !== void 0 ? _b : 0; }
     /** Everyone there but this page. */
     get others() {
-        var _a;
-        var _b;
-        return ((_b = (_a = __classPrivateFieldGet(this, _Screens_rooms, "f")) === null || _a === void 0 ? void 0 : _a.members) !== null && _b !== void 0 ? _b : []).filter((m) => m.n !== this.n)
-            .map(({ n, connected, state }) => { var _a; return ({ n, connected, state: (_a = record(state)["app"]) !== null && _a !== void 0 ? _a : null }); });
+        return __classPrivateFieldGet(this, _Screens_pages, "f").filter((p) => !p.you).map(({ id, n, connected, about }) => { var _a; return ({ id, n, connected, state: (_a = record(about)["app"]) !== null && _a !== void 0 ? _a : null }); });
     }
-    /** The one page that decides where one has to, never a device that steers. Every page finds the same one. By itself it is this one. */
-    get leading() {
-        var _a;
-        if (!((_a = __classPrivateFieldGet(this, _Screens_rooms, "f")) === null || _a === void 0 ? void 0 : _a.you))
-            return true;
-        const screens = this.all.filter((m) => m.connected && m.screen && !m.screen.steers).map((m) => m.n);
-        return (screens.includes(__classPrivateFieldGet(this, _Screens_rooms, "f").leader) ? __classPrivateFieldGet(this, _Screens_rooms, "f").leader : screens[0]) === this.n;
-    }
+    /** Names of the app's own among these screens begin with this, for send and listen of app.js: "" by itself. */
+    get namespace() { return this.n ? __classPrivateFieldGet(this, _Screens_at, "f") + ".app" : ""; }
+    /** The one page that decides where one has to: the screen that has been there the longest, never a device that steers.
+     * Every page finds the same one. By itself it is this one. */
+    get leading() { return __classPrivateFieldGet(this, _Screens_leading, "f"); }
     on(type, fn) {
         var _a;
         const set = (_a = __classPrivateFieldGet(this, _Screens_handlers, "f").get(type)) !== null && _a !== void 0 ? _a : new Set();
@@ -354,14 +358,17 @@ export class Screens {
         return () => set.delete(fn);
     }
     /** To every other page there, or to one. It says whether it was sent. */
-    send(data, to = "all") { return __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_post).call(this, { app: data }, to); }
+    send(data, to = "all") { return __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_post).call(this, "message", data, to); }
     /** From a device that steers, to the page of the screen it steers. */
     steer(data) {
         const to = screenAt(this.all, this.n);
-        return !!__classPrivateFieldGet(this, _Screens_screen, "f").steers && !!to && __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_post).call(this, { steer: data }, to);
+        return !!__classPrivateFieldGet(this, _Screens_screen, "f").steers && !!to && __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_post).call(this, "steer", data, to);
     }
     /** What the others hear of this page now and whoever joins later finds: at most 6 KiB of JSON. */
     state(data) {
+        var _a;
+        if (over((_a = JSON.stringify(data)) !== null && _a !== void 0 ? _a : "", STATE))
+            throw new NamesError("limit", "What a page says of itself has at most 6 KiB.");
         __classPrivateFieldSet(this, _Screens_state, data, "f");
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_tell).call(this);
     }
@@ -391,7 +398,7 @@ export class Screens {
         if (own)
             own.choice = choice;
         // The scene is the other screen's: it is asked.
-        else if ((steers === null || steers === void 0 ? void 0 : steers.scene) !== scene || !__classPrivateFieldGet(this, _Screens_instances, "m", _Screens_post).call(this, { choice }, screenAt(this.all, this.n)))
+        else if ((steers === null || steers === void 0 ? void 0 : steers.scene) !== scene || !__classPrivateFieldGet(this, _Screens_instances, "m", _Screens_post).call(this, "choice", choice, screenAt(this.all, this.n)))
             return false;
         last(choice);
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
@@ -402,12 +409,8 @@ export class Screens {
     // ---- What the sheet shows and does ----
     /** Every screen, this one as it is now. */
     get all() {
-        var _a;
-        var _b;
-        const { n } = this;
-        const others = ((_b = (_a = __classPrivateFieldGet(this, _Screens_rooms, "f")) === null || _a === void 0 ? void 0 : _a.members) !== null && _b !== void 0 ? _b : []).filter((m) => m.n !== n)
-            .map((m) => ({ n: m.n, connected: m.connected, screen: screenOf(record(m.state)["screen"]) }));
-        return [...others, { n, connected: true, screen: __classPrivateFieldGet(this, _Screens_asks, "f") ? null : __classPrivateFieldGet(this, _Screens_screen, "f") }].sort((a, b) => a.n - b.n);
+        const others = __classPrivateFieldGet(this, _Screens_pages, "f").filter((p) => !p.you).map(({ n, connected, about }) => ({ n, connected, screen: screenOf(record(about)["screen"]) }));
+        return [...others, { n: this.n, connected: true, screen: __classPrivateFieldGet(this, _Screens_asks, "f") ? null : __classPrivateFieldGet(this, _Screens_screen, "f") }].sort((a, b) => a.n - b.n);
     }
     get screen() { return __classPrivateFieldGet(this, _Screens_screen, "f"); }
     get asks() { return __classPrivateFieldGet(this, _Screens_asks, "f") !== null; }
@@ -420,30 +423,18 @@ export class Screens {
         return !!__classPrivateFieldGet(this, _Screens_o, "f").steer && this.all.some((m) => m.n !== this.n && m.screen && !m.screen.steers);
     }
     /** Another of the person's devices has the app open, and this page could join it. */
-    get near() { return !!__classPrivateFieldGet(this, _Screens_near, "f") && !this.n; }
+    get near() { return !!__classPrivateFieldGet(this, _Screens_near, "f") && !__classPrivateFieldGet(this, _Screens_at, "f"); }
     get watches() { return __classPrivateFieldGet(this, _Screens_o, "f").watch !== false || __classPrivateFieldGet(this, _Screens_scenes, "f").some((s) => !s.single); }
     get shares() { return __classPrivateFieldGet(this, _Screens_o, "f").share !== false; }
     /** There is room to look at one more scene here. */
     get fits() { return __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_fits).call(this, shownOn(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"), this.n).length + 1); }
-    /** Joins the one that is near, as a code would. */
-    async come() {
-        const way = { room: __classPrivateFieldGet(this, _Screens_near, "f"), invite: "", key: "", of: 0, scene: "", as: "" };
-        __classPrivateFieldSet(this, _Screens_near, "", "f");
-        if (!way.room || this.n)
-            return;
-        __classPrivateFieldGet(this, _Screens_screen, "f").holds = [];
-        __classPrivateFieldGet(this, _Screens_screen, "f").shows = [];
-        __classPrivateFieldSet(this, _Screens_asks, way, "f");
-        __classPrivateFieldSet(this, _Screens_guest, true, "f");
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
-        if (!await __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_join).call(this, way))
-            __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_alone).call(this);
-    }
+    /** Joins those that are near, as a code would. */
+    come() { return this.near ? __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_come).call(this, __classPrivateFieldGet(this, _Screens_near, "f"), { of: 0, scene: "", as: "" }) : Promise.resolve(); }
     /** Its app draws controls for a device that steers. */
     get steerable() { return !!__classPrivateFieldGet(this, _Screens_o, "f").steer; }
     get free() { return freeScenes(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f")); }
     /** There is a place for one more: a single scene that is free, or any that all may use. */
-    get room() { return this.free.length > 0 || __classPrivateFieldGet(this, _Screens_scenes, "f").some((s) => !s.single); }
+    get vacant() { return this.free.length > 0 || __classPrivateFieldGet(this, _Screens_scenes, "f").some((s) => !s.single); }
     get choices() { var _a; return (_a = __classPrivateFieldGet(this, _Screens_o, "f").choices) !== null && _a !== void 0 ? _a : []; }
     /** The scenes this device acts in, each with something to pick. */
     get picks() {
@@ -532,27 +523,24 @@ export class Screens {
             __classPrivateFieldGet(this, _Screens_screen, "f").shows = "all";
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
     }
-    /** Where another device is to come, or null while there is no room for it: this page, without a query, which is this device's own. */
+    /** The page another device is to open, or null while this one is by itself. It has no query, which is this device's own. */
     link(scene = "", as = "") {
-        const way = __classPrivateFieldGet(this, _Screens_way, "f");
         const of = screenAt(this.all, this.n);
-        return way && this.n && of ? location.pathname + "#" + wayText(Object.assign(Object.assign({}, way), { of, scene, as })) : null;
+        return this.n && of ? location.pathname + "#" + wayText({ of, scene, as }) : null;
     }
-    /** Opens a room, if there is none yet. */
-    together() {
-        var _a;
-        if (this.n)
-            return Promise.resolve(true);
-        return __classPrivateFieldSet(this, _Screens_opening, (_a = __classPrivateFieldGet(this, _Screens_opening, "f")) !== null && _a !== void 0 ? _a : __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_open).call(this).finally(() => { __classPrivateFieldSet(this, _Screens_opening, null, "f"); }), "f");
+    /** Has the link that leads others to that page shown, and a picture of it, now and as they change. It leads here for as
+     * long as this page is there, as one that was sent to somebody may be opened later. */
+    offer(page, show) {
+        const before = __classPrivateFieldGet(this, _Screens_offered, "f");
+        __classPrivateFieldSet(this, _Screens_offered, invite(__classPrivateFieldGet(this, _Screens_at, "f"), page, show), "f");
+        before === null || before === void 0 ? void 0 : before();
     }
-    /** Out of the room, and by itself again. */
+    /** Lets others come, from the first time it is asked for: whether they can. */
+    together() { var _a; return this.n ? Promise.resolve(true) : (_a = __classPrivateFieldGet(this, _Screens_entering, "f")) !== null && _a !== void 0 ? _a : __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_enter).call(this, newGroup()); }
+    /** Away from the others, and by itself again. */
     leave() {
-        var _a;
-        const rooms = __classPrivateFieldGet(this, _Screens_rooms, "f");
-        __classPrivateFieldSet(this, _Screens_rooms, __classPrivateFieldSet(this, _Screens_asks, null, "f"), "f");
-        __classPrivateFieldSet(this, _Screens_turn, (_a = __classPrivateFieldGet(this, _Screens_turn, "f"), _a++, _a), "f");
+        __classPrivateFieldSet(this, _Screens_asks, null, "f");
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_alone).call(this, true);
-        void (rooms === null || rooms === void 0 ? void 0 : rooms.leave().catch(() => undefined).finally(() => rooms.end()));
     }
     /** What this page is to draw. */
     now() {
@@ -584,7 +572,7 @@ export class Screens {
         };
     }
 }
-_Screens_o = new WeakMap(), _Screens_sheet = new WeakMap(), _Screens_scenes = new WeakMap(), _Screens_rooms = new WeakMap(), _Screens_opening = new WeakMap(), _Screens_way = new WeakMap(), _Screens_guest = new WeakMap(), _Screens_asks = new WeakMap(), _Screens_cut = new WeakMap(), _Screens_turn = new WeakMap(), _Screens_near = new WeakMap(), _Screens_screen = new WeakMap(), _Screens_state = new WeakMap(), _Screens_sent = new WeakMap(), _Screens_drawn = new WeakMap(), _Screens_handlers = new WeakMap(), _Screens_resume = new WeakMap(), _Screens_instances = new WeakSet(), _Screens_announce = 
+_Screens_o = new WeakMap(), _Screens_sheet = new WeakMap(), _Screens_scenes = new WeakMap(), _Screens_at = new WeakMap(), _Screens_pages = new WeakMap(), _Screens_stops = new WeakMap(), _Screens_said = new WeakMap(), _Screens_offered = new WeakMap(), _Screens_entering = new WeakMap(), _Screens_entered = new WeakMap(), _Screens_guest = new WeakMap(), _Screens_asks = new WeakMap(), _Screens_cut = new WeakMap(), _Screens_leading = new WeakMap(), _Screens_near = new WeakMap(), _Screens_looks = new WeakMap(), _Screens_screen = new WeakMap(), _Screens_state = new WeakMap(), _Screens_sent = new WeakMap(), _Screens_drawn = new WeakMap(), _Screens_handlers = new WeakMap(), _Screens_instances = new WeakSet(), _Screens_announce = 
 /** The home round a public page shows its own phones the controls of the app that is open: the way to these. */
 async function _Screens_announce() {
     if (!__classPrivateFieldGet(this, _Screens_o, "f").steer || __classPrivateFieldGet(this, _Screens_guest, "f") || parent === window)
@@ -594,22 +582,17 @@ async function _Screens_announce() {
         return;
     const link = this.link("", "steer");
     if (link)
-        parent.postMessage({ type: "webapps.controller", url: new URL(link, location.href).href }, to);
+        __classPrivateFieldGet(this, _Screens_stops, "f").push(invite(__classPrivateFieldGet(this, _Screens_at, "f"), link, (url) => { if (url)
+            parent.postMessage({ type: "webapps.controller", url }, to); }));
 }, _Screens_check = function _Screens_check(scenes) {
     if (!scenes.length || scenes.length > MOST_SCENES || new Set(scenes.map((s) => s.id)).size !== scenes.length || !scenes.every((s) => ID.test(s.id)))
-        throw new RoomsError("invalid", "An app has 1 to 32 scenes, each with an id of its own: up to 24 of a-z, 0-9 and dashes.");
+        throw new NamesError("invalid", "An app has 1 to 32 scenes, each with an id of its own: up to 24 of a-z, 0-9 and dashes.");
     __classPrivateFieldSet(this, _Screens_scenes, scenes.map((s, i) => { var _a; return (Object.assign(Object.assign({}, s), { color: s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : (_a = COLORS[i % COLORS.length]) !== null && _a !== void 0 ? _a : "#ffffff" })); }), "f");
-}, _Screens_post = function _Screens_post(data, to) {
-    var _a;
-    if (!((_a = __classPrivateFieldGet(this, _Screens_rooms, "f")) === null || _a === void 0 ? void 0 : _a.you) || __classPrivateFieldGet(this, _Screens_cut, "f"))
+}, _Screens_post = function _Screens_post(what, data, to) {
+    const page = __classPrivateFieldGet(this, _Screens_pages, "f").find((p) => p.n === to);
+    if (!this.n || to !== "all" && !page)
         return false;
-    try {
-        __classPrivateFieldGet(this, _Screens_rooms, "f").send(data, { to });
-        return true;
-    }
-    catch (_b) {
-        return false; // between two connections
-    }
+    return send(`${__classPrivateFieldGet(this, _Screens_at, "f")}.${what}`, data, page ? { to: page.id } : {});
 }, _Screens_emit = function _Screens_emit(type, e) {
     var _a;
     for (const fn of (_a = __classPrivateFieldGet(this, _Screens_handlers, "f").get(type)) !== null && _a !== void 0 ? _a : []) {
@@ -633,111 +616,100 @@ async function _Screens_announce() {
     const [first] = __classPrivateFieldGet(this, _Screens_scenes, "f");
     if (!__classPrivateFieldGet(this, _Screens_screen, "f").holds.length && !__classPrivateFieldGet(this, _Screens_screen, "f").shows.length && first)
         __classPrivateFieldGet(this, _Screens_screen, "f").shows = first.single ? "all" : [first.id];
-}, _Screens_open = 
-// ---- The room ----
-async function _Screens_open() {
-    let rooms = null;
-    try {
-        rooms = await connect();
-        // The person's own devices find it and need no invite, which makes for a code that is easy to scan. Among strangers
-        // the link alone leads there, and only who has it reads what is said.
-        const open = !await publicHome();
-        const { room, owner, invite, key = "" } = await rooms.open(Object.assign({ participants: MOST, observers: 1, grace: GRACE }, (open ? { open, listed: true, meta: { screens: location.pathname } } : { sealed: canSeal() })));
-        return await __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_enter).call(this, rooms, { room, owner }, { room, invite: open ? "" : invite, key });
-    }
-    catch (_a) {
-        rooms === null || rooms === void 0 ? void 0 : rooms.end();
-        return false;
-    }
-}, _Screens_join = async function _Screens_join({ room, invite, key }, resume = "") {
-    let rooms = null;
-    try {
-        rooms = await connect();
-        return await __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_enter).call(this, rooms, Object.assign(Object.assign({ room }, (resume ? { resume } : invite ? { invite } : {})), (key ? { key } : {})), { room, invite, key });
-    }
-    catch (_a) {
-        rooms === null || rooms === void 0 ? void 0 : rooms.end();
-        return false;
-    }
-}, _Screens_enter = async function _Screens_enter(rooms, how, way) {
-    const turn = __classPrivateFieldGet(this, _Screens_turn, "f");
-    const { resume, you } = await rooms.join(how);
-    // The person has chosen to go on by themselves meanwhile.
-    if (turn !== __classPrivateFieldGet(this, _Screens_turn, "f")) {
-        void rooms.leave().catch(() => undefined).finally(() => rooms.end());
-        return true;
-    }
-    // With every place taken the room lets a page in only to look on.
-    if (you.observer) {
-        rooms.end();
-        return false;
-    }
-    __classPrivateFieldSet(this, _Screens_rooms, rooms, "f");
-    __classPrivateFieldSet(this, _Screens_way, way, "f");
-    __classPrivateFieldSet(this, _Screens_cut, false, "f");
-    __classPrivateFieldSet(this, _Screens_sent, "", "f");
-    const ours = () => rooms === __classPrivateFieldGet(this, _Screens_rooms, "f");
-    rooms.on("members", () => { if (ours())
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this); });
-    rooms.on("state", () => { if (ours())
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this); });
-    rooms.on("leader", () => { if (ours())
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this); });
-    rooms.on("message", ({ from, data }) => { if (ours())
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_heard).call(this, from, record(data)); });
-    rooms.on("connection", ({ connected, code }) => {
-        if (!ours())
-            return;
-        __classPrivateFieldSet(this, _Screens_cut, !connected, "f");
-        // This tab's place was taken by a copy of it, or the room refused what it sent.
-        if (rooms.ended && (code === 4001 || code === 1008))
-            return __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_lost).call(this);
-        if (connected)
-            __classPrivateFieldSet(this, _Screens_sent, "", "f");
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "connection", { connected });
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
-    });
-    rooms.on("closed", () => { if (ours())
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_lost).call(this); });
-    __classPrivateFieldSet(this, _Screens_resume, resume, "f");
-    __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "connection", { connected: true });
+}, _Screens_come = 
+// ---- Among the others ----
+/** Along with others, once the person has said what this device is to be. */
+async function _Screens_come(at, way) {
+    __classPrivateFieldGet(this, _Screens_screen, "f").holds = [];
+    __classPrivateFieldGet(this, _Screens_screen, "f").shows = [];
+    __classPrivateFieldSet(this, _Screens_asks, way, "f");
+    __classPrivateFieldSet(this, _Screens_guest, true, "f");
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
-    return true;
-}, _Screens_heard = function _Screens_heard(from, data) {
-    if ("app" in data)
-        return __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "message", { from, data: data["app"] });
-    // Which scene a device steers is what the room has of it, never what the message says.
-    const scene = __classPrivateFieldGet(this, _Screens_scenes, "f").find((s) => inputs(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"), this.n, s.id).includes("device:" + from));
-    const own = "choice" in data && this.choices.some((c) => c.id === data["choice"]) && __classPrivateFieldGet(this, _Screens_screen, "f").holds.find((h) => h.scene === (scene === null || scene === void 0 ? void 0 : scene.id));
-    if (own) {
-        own.choice = data["choice"];
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
+    if (!GROUP.test(at) || !await __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_enter).call(this, at))
+        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_alone).call(this);
+}, _Screens_enter = function _Screens_enter(at) {
+    __classPrivateFieldSet(this, _Screens_at, at, "f");
+    return __classPrivateFieldSet(this, _Screens_entering, new Promise((done) => {
+        const late = setTimeout(() => { var _a; return (_a = __classPrivateFieldGet(this, _Screens_entered, "f")) === null || _a === void 0 ? void 0 : _a.call(this, false); }, WAIT);
+        __classPrivateFieldSet(this, _Screens_entered, (is) => {
+            clearTimeout(late);
+            __classPrivateFieldSet(this, _Screens_entering, __classPrivateFieldSet(this, _Screens_entered, null, "f"), "f");
+            if (!is)
+                __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_leave).call(this);
+            done(is);
+        }, "f");
+        const from = (id) => { var _a; var _b; return (_b = (_a = __classPrivateFieldGet(this, _Screens_pages, "f").find((p) => p.id === id)) === null || _a === void 0 ? void 0 : _a.n) !== null && _b !== void 0 ? _b : 0; };
+        __classPrivateFieldSet(this, _Screens_stops, [
+            listen(at + ".message", (data, m) => { if (from(m.from))
+                __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "message", { from: from(m.from), data }); }),
+            listen(at + ".steer", (data, m) => __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_steered).call(this, from(m.from), { data })),
+            listen(at + ".choice", (choice, m) => __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_steered).call(this, from(m.from), { choice })),
+            who(at, (pages, status) => __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_told).call(this, pages, status)),
+            // The person's own devices find it here, and need no code. A page at a public address says it to nobody.
+            here(ALL, { page: location.pathname, at }),
+        ], "f");
+        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_tell).call(this);
+    }), "f");
+}, _Screens_told = function _Screens_told(pages, status) {
+    const is = status === "open" && pages.some((p) => p.you), entered = __classPrivateFieldGet(this, _Screens_entered, "f");
+    if (entered) {
+        // A link that leads to nobody is an old one, and so is the way back of a tab that came by one.
+        if (is && (!__classPrivateFieldGet(this, _Screens_guest, "f") && !__classPrivateFieldGet(this, _Screens_asks, "f") || pages.length > 1))
+            entered(true);
+        else
+            return is || status === "closed" || status === "full" ? entered(false) : undefined;
     }
-    else if (scene && "steer" in data)
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "steer", { from, scene: scene.id, data: data["steer"] });
+    else if (status === "closed")
+        return __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_lost).call(this);
+    const changes = !!entered || __classPrivateFieldGet(this, _Screens_cut, "f") === is;
+    __classPrivateFieldSet(this, _Screens_pages, pages, "f");
+    __classPrivateFieldSet(this, _Screens_cut, !is, "f");
+    __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_lead).call(this);
+    if (changes)
+        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "connection", { connected: is });
+    __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
+}, _Screens_steered = function _Screens_steered(from, { data, choice }) {
+    const scene = __classPrivateFieldGet(this, _Screens_scenes, "f").find((s) => inputs(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"), this.n, s.id).includes("device:" + from));
+    if (!scene)
+        return;
+    if (choice === undefined)
+        return __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "steer", { from, scene: scene.id, data });
+    const own = this.choices.some((c) => c.id === choice) && __classPrivateFieldGet(this, _Screens_screen, "f").holds.find((h) => h.scene === scene.id);
+    if (!own)
+        return;
+    own.choice = choice;
+    __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
 }, _Screens_lost = function _Screens_lost() {
-    __classPrivateFieldSet(this, _Screens_rooms, null, "f");
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_alone).call(this);
     __classPrivateFieldGet(this, _Screens_sheet, "f").say("ended");
     void __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_announce).call(this);
-}, _Screens_alone = function _Screens_alone(left = false) {
+}, _Screens_leave = function _Screens_leave() {
     var _a;
+    for (const stop of [...__classPrivateFieldGet(this, _Screens_stops, "f").splice(0), __classPrivateFieldGet(this, _Screens_said, "f"), __classPrivateFieldGet(this, _Screens_offered, "f")])
+        stop === null || stop === void 0 ? void 0 : stop();
+    __classPrivateFieldSet(this, _Screens_said, __classPrivateFieldSet(this, _Screens_offered, null, "f"), "f");
+    __classPrivateFieldSet(this, _Screens_at, __classPrivateFieldSet(this, _Screens_sent, "", "f"), "f");
+    __classPrivateFieldSet(this, _Screens_pages, [], "f");
+    __classPrivateFieldSet(this, _Screens_cut, false, "f");
+    __classPrivateFieldSet(this, _Screens_leading, true, "f");
+    keep(null);
+    (_a = __classPrivateFieldGet(this, _Screens_entered, "f")) === null || _a === void 0 ? void 0 : _a.call(this, true);
+}, _Screens_alone = function _Screens_alone(left = false) {
     const asked = __classPrivateFieldGet(this, _Screens_asks, "f") !== null;
-    const was = this.n || __classPrivateFieldGet(this, _Screens_way, "f") !== null;
-    (_a = __classPrivateFieldGet(this, _Screens_rooms, "f")) === null || _a === void 0 ? void 0 : _a.end();
-    __classPrivateFieldSet(this, _Screens_rooms, __classPrivateFieldSet(this, _Screens_way, __classPrivateFieldSet(this, _Screens_asks, null, "f"), "f"), "f");
-    __classPrivateFieldSet(this, _Screens_guest, __classPrivateFieldSet(this, _Screens_cut, false, "f"), "f");
+    const was = this.n > 0;
+    __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_leave).call(this);
+    __classPrivateFieldSet(this, _Screens_asks, null, "f");
+    __classPrivateFieldSet(this, _Screens_guest, false, "f");
     __classPrivateFieldGet(this, _Screens_screen, "f").holds = [];
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_openHere).call(this);
-    keep(null);
     if (was)
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "connection", { connected: false, left });
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
     if (asked)
-        __classPrivateFieldGet(this, _Screens_sheet, "f").say("noRoom");
+        __classPrivateFieldGet(this, _Screens_sheet, "f").say("noJoin");
 }, _Screens_settle = function _Screens_settle() {
     var _a, _b;
-    var _c, _d, _e;
+    var _c, _d;
     const s = __classPrivateFieldGet(this, _Screens_screen, "f");
     if (__classPrivateFieldGet(this, _Screens_asks, "f")) {
         if (__classPrivateFieldGet(this, _Screens_asks, "f").as === "steer" && this.steers)
@@ -772,7 +744,7 @@ async function _Screens_open() {
     }
     // Every place is taken, and its app has nothing for who only looks on: the person says what this device is to be.
     if (!s.steers && !s.holds.length && this.n && !this.watches) {
-        __classPrivateFieldSet(this, _Screens_asks, Object.assign(Object.assign({}, ((_c = __classPrivateFieldGet(this, _Screens_way, "f")) !== null && _c !== void 0 ? _c : { room: "", invite: "", key: "" })), { of: 0, scene: "", as: "" }), "f");
+        __classPrivateFieldSet(this, _Screens_asks, { of: 0, scene: "", as: "" }, "f");
         return;
     }
     if (!s.steers && !shownOn(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f"), this.n).length)
@@ -783,28 +755,28 @@ async function _Screens_open() {
         if (!choices.length || choices.some((c) => c.id === own.choice))
             continue;
         const taken = __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_taken).call(this, own.scene);
-        own.choice = (_e = (_d = [last(), ...choices.map((c) => c.id)].find((id) => choices.some((c) => c.id === id) && !taken.has(id))) !== null && _d !== void 0 ? _d : (_b = choices[__classPrivateFieldGet(this, _Screens_scenes, "f").findIndex((one) => one.id === own.scene) % choices.length]) === null || _b === void 0 ? void 0 : _b.id) !== null && _e !== void 0 ? _e : "";
+        own.choice = (_d = (_c = [last(), ...choices.map((c) => c.id)].find((id) => choices.some((c) => c.id === id) && !taken.has(id))) !== null && _c !== void 0 ? _c : (_b = choices[__classPrivateFieldGet(this, _Screens_scenes, "f").findIndex((one) => one.id === own.scene) % choices.length]) === null || _b === void 0 ? void 0 : _b.id) !== null && _d !== void 0 ? _d : "";
     }
-}, _Screens_tell = function _Screens_tell() {
-    const rooms = __classPrivateFieldGet(this, _Screens_rooms, "f");
-    if (!(rooms === null || rooms === void 0 ? void 0 : rooms.you))
+}, _Screens_lead = function _Screens_lead() {
+    if (__classPrivateFieldGet(this, _Screens_cut, "f"))
         return;
-    if (__classPrivateFieldGet(this, _Screens_way, "f"))
-        keep(Object.assign(Object.assign({}, __classPrivateFieldGet(this, _Screens_way, "f")), { resume: __classPrivateFieldGet(this, _Screens_resume, "f"), guest: __classPrivateFieldGet(this, _Screens_guest, "f"), screen: __classPrivateFieldGet(this, _Screens_asks, "f") ? null : __classPrivateFieldGet(this, _Screens_screen, "f") }));
+    const { all } = this;
+    const first = __classPrivateFieldGet(this, _Screens_pages, "f").find((p) => p.connected && all.some((m) => m.n === p.n && m.screen && !m.screen.steers));
+    __classPrivateFieldSet(this, _Screens_leading, !this.n || !!(first === null || first === void 0 ? void 0 : first.you), "f");
+}, _Screens_tell = function _Screens_tell() {
+    if (!__classPrivateFieldGet(this, _Screens_at, "f"))
+        return;
     const now = { screen: __classPrivateFieldGet(this, _Screens_asks, "f") ? null : __classPrivateFieldGet(this, _Screens_screen, "f"), app: __classPrivateFieldGet(this, _Screens_state, "f") };
     const text = JSON.stringify(now);
-    if (__classPrivateFieldGet(this, _Screens_cut, "f") || text === __classPrivateFieldGet(this, _Screens_sent, "f"))
+    if (text === __classPrivateFieldGet(this, _Screens_sent, "f"))
         return;
-    try {
-        rooms.state(now);
-        __classPrivateFieldSet(this, _Screens_sent, text, "f");
-    }
-    catch (_a) {
-        // Between two connections: it is told again once there is one.
-    }
+    __classPrivateFieldSet(this, _Screens_sent, text, "f");
+    keep({ at: __classPrivateFieldGet(this, _Screens_at, "f"), guest: __classPrivateFieldGet(this, _Screens_guest, "f"), screen: now.screen });
+    __classPrivateFieldSet(this, _Screens_said, here(__classPrivateFieldGet(this, _Screens_at, "f"), now, { keep: GRACE, max: MOST }), "f");
 }, _Screens_changed = function _Screens_changed() {
     var _a;
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_settle).call(this);
+    __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_lead).call(this);
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_tell).call(this);
     __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_emit).call(this, "members", { members: this.others });
     const now = this.now();
@@ -948,9 +920,10 @@ class Sheet {
         _Sheet_pop.set(this, null);
         _Sheet_failed.set(this, false);
         _Sheet_link.set(this, null);
+        _Sheet_picture.set(this, "");
         _Sheet_typed.set(this, false);
+        /** The page the link opens. */
         _Sheet_offered.set(this, "");
-        _Sheet_stop.set(this, null);
         _Sheet_note.set(this, "");
         _Sheet_pads.set(this, new Map());
         _Sheet_polling.set(this, 0);
@@ -1048,7 +1021,7 @@ class Sheet {
             __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_focus).call(this, __classPrivateFieldGet(this, _Sheet_pop, "f") || __classPrivateFieldGet(this, _Sheet_s, "f").asks ? ".way,.opt,.big" : ".go");
     }
 }
-_Sheet_s = new WeakMap(), _Sheet_w = new WeakMap(), _Sheet_root = new WeakMap(), _Sheet_button = new WeakMap(), _Sheet_dialog = new WeakMap(), _Sheet_status = new WeakMap(), _Sheet_pop = new WeakMap(), _Sheet_failed = new WeakMap(), _Sheet_link = new WeakMap(), _Sheet_typed = new WeakMap(), _Sheet_offered = new WeakMap(), _Sheet_stop = new WeakMap(), _Sheet_note = new WeakMap(), _Sheet_pads = new WeakMap(), _Sheet_polling = new WeakMap(), _Sheet_apart = new WeakMap(), _Sheet_told = new WeakMap(), _Sheet_instances = new WeakSet(), _Sheet_gather = async function _Sheet_gather() {
+_Sheet_s = new WeakMap(), _Sheet_w = new WeakMap(), _Sheet_root = new WeakMap(), _Sheet_button = new WeakMap(), _Sheet_dialog = new WeakMap(), _Sheet_status = new WeakMap(), _Sheet_pop = new WeakMap(), _Sheet_failed = new WeakMap(), _Sheet_link = new WeakMap(), _Sheet_picture = new WeakMap(), _Sheet_typed = new WeakMap(), _Sheet_offered = new WeakMap(), _Sheet_note = new WeakMap(), _Sheet_pads = new WeakMap(), _Sheet_polling = new WeakMap(), _Sheet_apart = new WeakMap(), _Sheet_told = new WeakMap(), _Sheet_instances = new WeakSet(), _Sheet_gather = async function _Sheet_gather() {
     __classPrivateFieldSet(this, _Sheet_failed, false, "f");
     if (!__classPrivateFieldGet(this, _Sheet_s, "f").n && !__classPrivateFieldGet(this, _Sheet_apart, "f")) {
         await __classPrivateFieldGet(this, _Sheet_s, "f").look();
@@ -1124,24 +1097,19 @@ _Sheet_s = new WeakMap(), _Sheet_w = new WeakMap(), _Sheet_root = new WeakMap(),
     }
     __classPrivateFieldSet(this, _Sheet_polling, requestAnimationFrame(() => __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_poll).call(this)), "f");
 }, _Sheet_scene = function _Sheet_scene(id) { var _a; return (_a = __classPrivateFieldGet(this, _Sheet_s, "f").scenes.find((s) => s.id === id)) !== null && _a !== void 0 ? _a : { id, mark: "?", name: id }; }, _Sheet_mark = function _Sheet_mark(scene) { return el("span", { class: "n", style: paint(scene) }, scene.mark.slice(0, 2)); }, _Sheet_offer = function _Sheet_offer() {
-    var _a;
-    var _b;
     const scene = typeof __classPrivateFieldGet(this, _Sheet_pop, "f") === "object" && __classPrivateFieldGet(this, _Sheet_pop, "f") ? __classPrivateFieldGet(this, _Sheet_pop, "f").scene : "";
-    const href = __classPrivateFieldGet(this, _Sheet_dialog, "f").open && !__classPrivateFieldGet(this, _Sheet_s, "f").asks ? (_b = __classPrivateFieldGet(this, _Sheet_s, "f").link(scene)) !== null && _b !== void 0 ? _b : "" : "";
-    if (href === __classPrivateFieldGet(this, _Sheet_offered, "f"))
+    const page = __classPrivateFieldGet(this, _Sheet_s, "f").asks ? null : __classPrivateFieldGet(this, _Sheet_s, "f").link(scene);
+    if (page && (page === __classPrivateFieldGet(this, _Sheet_offered, "f") || !__classPrivateFieldGet(this, _Sheet_dialog, "f").open))
         return;
-    (_a = __classPrivateFieldGet(this, _Sheet_stop, "f")) === null || _a === void 0 ? void 0 : _a.call(this);
-    __classPrivateFieldSet(this, _Sheet_stop, null, "f");
-    __classPrivateFieldSet(this, _Sheet_offered, href, "f");
+    __classPrivateFieldSet(this, _Sheet_offered, page !== null && page !== void 0 ? page : "", "f");
     __classPrivateFieldSet(this, _Sheet_link, null, "f");
     __classPrivateFieldSet(this, _Sheet_typed, false, "f");
-    if (href)
-        __classPrivateFieldSet(this, _Sheet_stop, offer(href, (link) => {
-            if (href !== __classPrivateFieldGet(this, _Sheet_offered, "f"))
-                return;
+    if (page)
+        __classPrivateFieldGet(this, _Sheet_s, "f").offer(page, (link, picture) => {
             __classPrivateFieldSet(this, _Sheet_link, link, "f");
+            __classPrivateFieldSet(this, _Sheet_picture, picture, "f");
             this.draw();
-        }), "f");
+        });
 }, _Sheet_share = function _Sheet_share() {
     const url = __classPrivateFieldGet(this, _Sheet_link, "f");
     if (!url)
@@ -1171,14 +1139,14 @@ _Sheet_s = new WeakMap(), _Sheet_w = new WeakMap(), _Sheet_root = new WeakMap(),
             if (!__classPrivateFieldGet(this, _Sheet_s, "f").asks)
                 this.close();
         } }, picture(art), el("span", {}, el("b", {}, name), el("span", { class: "dim" }, about)));
-    const { room } = __classPrivateFieldGet(this, _Sheet_s, "f");
-    const steer = __classPrivateFieldGet(this, _Sheet_s, "f").steers && room && way("steer", "device", w.steer, w.steerAbout);
-    const here = room ? way("here", "here", w.here, w.hereAbout) : __classPrivateFieldGet(this, _Sheet_s, "f").watches && way("here", "look", w.watch, w.watchAbout);
-    // A small one beside another screen is most often its remote. Small is the room this page has, not the device:
-    // it may be one pane of several, which no page is told.
+    const { vacant } = __classPrivateFieldGet(this, _Sheet_s, "f");
+    const steer = __classPrivateFieldGet(this, _Sheet_s, "f").steers && vacant && way("steer", "device", w.steer, w.steerAbout);
+    const here = vacant ? way("here", "here", w.here, w.hereAbout) : __classPrivateFieldGet(this, _Sheet_s, "f").watches && way("here", "look", w.watch, w.watchAbout);
+    // A small one beside another screen is most often its remote. Small is this page, not the device: it may be one
+    // pane of several, which no page is told.
     const small = Math.min(innerWidth, innerHeight) < 600;
     const waits = !__classPrivateFieldGet(this, _Sheet_s, "f").n;
-    return [__classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_head).call(this, document.title || w.join, room && __classPrivateFieldGet(this, _Sheet_s, "f").free[0] ? __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_scene).call(this, __classPrivateFieldGet(this, _Sheet_s, "f").free[0]).name : ""), __classPrivateFieldGet(this, _Sheet_status, "f"),
+    return [__classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_head).call(this, document.title || w.join, vacant && __classPrivateFieldGet(this, _Sheet_s, "f").free[0] ? __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_scene).call(this, __classPrivateFieldGet(this, _Sheet_s, "f").free[0]).name : ""), __classPrivateFieldGet(this, _Sheet_status, "f"),
         waits ? el("p", { class: "dim" }, "…") : el("div", { class: "ask" }, ...(small ? [steer, here] : [here, steer]).filter((one) => !!one), !here && el("p", { class: "none", style: "min-height:84px" }, w.full), el("button", { class: "wide", type: "button", "data-k": "alone", click: () => {
                 __classPrivateFieldSet(this, _Sheet_apart, true, "f");
                 __classPrivateFieldGet(this, _Sheet_s, "f").leave();
@@ -1266,10 +1234,10 @@ _Sheet_s = new WeakMap(), _Sheet_w = new WeakMap(), _Sheet_root = new WeakMap(),
 }, _Sheet_joining = function _Sheet_joining() {
     const w = __classPrivateFieldGet(this, _Sheet_w, "f");
     if (__classPrivateFieldGet(this, _Sheet_failed, "f") && !__classPrivateFieldGet(this, _Sheet_s, "f").n)
-        return el("div", { class: "join" }, el("div", { class: "none" }, w.noRoom), el("div", {}, el("button", { class: "wide", style: "width:100%", type: "button", "data-k": "again", click: () => void __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_gather).call(this) }, w.again)));
+        return el("div", { class: "join" }, el("div", { class: "none" }, w.noJoin), el("div", {}, el("button", { class: "wide", style: "width:100%", type: "button", "data-k": "again", click: () => void __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_gather).call(this) }, w.again)));
     if (__classPrivateFieldGet(this, _Sheet_link, "f") === "")
         return el("div", { class: "join" }, el("div", { class: "none" }, w.noReach));
-    return el("div", { class: "join" }, __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_code).call(this, false), el("div", {}, el("p", {}, __classPrivateFieldGet(this, _Sheet_s, "f").room ? w.scan : w.full), __classPrivateFieldGet(this, _Sheet_link, "f") && el("button", { class: "wide", style: "width:100%", type: "button", "data-k": "share", click: () => __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_share).call(this) }, w.share), __classPrivateFieldGet(this, _Sheet_typed, "f") && __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_field).call(this)));
+    return el("div", { class: "join" }, __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_code).call(this, false), el("div", {}, el("p", {}, __classPrivateFieldGet(this, _Sheet_s, "f").vacant ? w.scan : w.full), __classPrivateFieldGet(this, _Sheet_link, "f") && el("button", { class: "wide", style: "width:100%", type: "button", "data-k": "share", click: () => __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_share).call(this) }, w.share), __classPrivateFieldGet(this, _Sheet_typed, "f") && __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_field).call(this)));
 }, _Sheet_field = function _Sheet_field() {
     var _a;
     const field = el("input", { readonly: true, value: (_a = __classPrivateFieldGet(this, _Sheet_link, "f")) !== null && _a !== void 0 ? _a : "", "aria-label": __classPrivateFieldGet(this, _Sheet_w, "f").share, "data-k": "field" });
@@ -1278,9 +1246,9 @@ _Sheet_s = new WeakMap(), _Sheet_w = new WeakMap(), _Sheet_root = new WeakMap(),
 }, _Sheet_code = function _Sheet_code(big) {
     const w = __classPrivateFieldGet(this, _Sheet_w, "f");
     if (!__classPrivateFieldGet(this, _Sheet_link, "f"))
-        return el("div", { class: "none" }, __classPrivateFieldGet(this, _Sheet_link, "f") === "" ? w.noReach : __classPrivateFieldGet(this, _Sheet_failed, "f") ? w.noRoom : w.loading);
+        return el("div", { class: "none" }, __classPrivateFieldGet(this, _Sheet_link, "f") === "" ? w.noReach : __classPrivateFieldGet(this, _Sheet_failed, "f") ? w.noJoin : w.loading);
     return el("button", { class: big ? "big" : "code", type: "button", "data-k": "code", "aria-label": big ? w.smaller : w.bigger, click: () => {
             __classPrivateFieldSet(this, _Sheet_pop, big ? null : "code", "f");
             this.draw();
-        } }, el("img", { src: qrImage(__classPrivateFieldGet(this, _Sheet_link, "f"), "#fff"), alt: "" }));
+        } }, el("img", { src: __classPrivateFieldGet(this, _Sheet_picture, "f"), alt: "" }));
 };

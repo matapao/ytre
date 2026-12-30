@@ -345,15 +345,12 @@ func TestDirectDevice(t *testing.T) {
 
 	device := *d.device
 	device.Timeout = 0
-	ws, status := roomsAt(t, &device, "ws"+strings.TrimPrefix(base, "http")+web.Rooms, base)
-	if status != 101 {
-		t.Fatalf("direct room: %d", status)
-	}
+	open := pageAt(t, &device, "ws"+strings.TrimPrefix(base, "http")+web.Names, base, "pad", "")
 	// Off: nothing listens; on again, the same ports.
 	if res, _ := d.do("PUT", "/shell/remote/direct", `{"on":false}`, nil); res.StatusCode != 204 {
 		t.Fatalf("direct off: %d", res.StatusCode)
 	}
-	requireRoomClosed(t, ws)
+	open.closed()
 	if n := d.listeners(); n != 0 {
 		t.Fatalf("%d still listening, direct off", n)
 	}

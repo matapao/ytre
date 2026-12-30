@@ -1,7 +1,6 @@
 // Exercise the committed modules without a browser, network or agent.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Rooms } from "../../internal/shell/page/js/rooms.js";
 import { api, apiText, errorStatus, onUnauthorised, soon, stream, takeToken, useToken } from "../../internal/shell/page/js/api.js";
 import { LAYOUTS, arrange, hashOf, sizesFor, viewOf } from "../../internal/shell/page/js/layout.js";
 import { Conversation } from "../../internal/shell/page/js/chat.js";
@@ -109,121 +108,6 @@ test("a read whose time ran out is told as no contact, before its answer began o
   await read;
 });
 
-class Socket {
-  static all = [];
-  constructor() {
-    Socket.all.push(this);
-    this.readyState = WebSocket.OPEN;
-  }
-  close() {}
-  send(data) { this.sent = typeof data === "string" ? JSON.parse(data) : data; }
-  receive(data) { this.onmessage({ data: JSON.stringify(data) }); }
-}
-
-async function connect() {
-  const rooms = new Rooms("ws://127.0.0.1", Socket);
-  const start = rooms.start();
-  const ws = Socket.all.at(-1);
-  ws.onopen();
-  await start;
-  return { rooms, ws };
-}
-
-function welcome(ws) {
-  const member = { n: 1, connected: true };
-  ws.receive({ type: "webapps.room.welcome", inreplyto: ws.sent.id, source: "/apps/demo/rooms",
-    data: { you: member, leader: 1, members: [member], room: "r", resume: "place" } });
-}
-
-async function joined() {
-  const { rooms, ws } = await connect();
-  const join = rooms.join({ room: "r" });
-  welcome(ws);
-  await join;
-  return { rooms, ws };
-}
-
-test("a page in no room sends no bytes", async () => {
-  const { rooms, ws } = await connect();
-  assert.equal(rooms.sendBytes(Uint8Array.of(42)), false);
-  assert.equal(ws.sent, undefined);
-  rooms.end();
-});
-
-test("invalid recipients and channels never send, including bytes that would wrap to a broadcast", async () => {
-  const { rooms, ws } = await joined();
-  const bytes = Uint8Array.of(42);
-  const last = ws.sent;
-  for (const to of [0, -1, 1.5, 254, 255, 256, NaN, Infinity, null, "", "1", "unknown"]) {
-    assert.throws(() => rooms.sendBytes(bytes, { to }), /member/);
-    assert.throws(() => rooms.send("private", { to }), /member/);
-  }
-  for (const channel of [-1, 256, 1.5, NaN, Infinity, null]) {
-    assert.throws(() => rooms.sendBytes(bytes, { channel }), /channel/);
-    assert.throws(() => rooms.send("private", { channel }), /channel/);
-  }
-  assert.equal(ws.sent, last);
-  for (const [to, dest] of [["all", 0], [undefined, 0], ["leader", 255], [1, 1], [253, 253]]) {
-    assert.ok(rooms.sendBytes(bytes, { channel: 255, to, droppable: true }));
-    assert.deepEqual([...ws.sent], [255, dest, 1, 42]);
-    rooms.send("message", { channel: 0, to });
-    assert.equal(ws.sent.to, dest ? String(to) : undefined);
-  }
-  rooms.end();
-});
-
-test("the rooms refuse a message or a state with an event, and what is too large is refused before it is sent", async () => {
-  const { rooms, ws } = await joined();
-  const refused = [];
-  rooms.on("refused", ({ code, message }) => refused.push([code, message]));
-  const last = ws.sent;
-  rooms.state("x".repeat(8191)); // with its quotes one byte over 8 KiB
-  rooms.state("\u00e6".repeat(4096));
-  rooms.send("x".repeat(128 << 10));
-  assert.equal(rooms.sendBytes(new Uint8Array((5 << 20) - 2)), false);
-  assert.equal(ws.sent, last);
-  assert.deepEqual(refused.map(([code]) => code), ["limit", "limit", "limit", "limit"]);
-  await assert.rejects(rooms.meta("x".repeat(128 << 10)), { code: "limit" });
-  assert.equal(ws.sent, last);
-
-  rooms.state("x".repeat(8190));
-  assert.equal(ws.sent.data.length, 8190);
-  rooms.send("x".repeat((128 << 10) - 200));
-  assert.equal(ws.sent.data.length, (128 << 10) - 200);
-  assert.equal(rooms.sendBytes(new Uint8Array((5 << 20) - 3)), true);
-  assert.equal(refused.length, 4);
-
-  rooms.send(1);
-  ws.receive({ type: "webapps.room.error", inreplyto: ws.sent.id, source: "/apps/demo/rooms", data: { code: "limit", message: "room traffic limit" } });
-  assert.deepEqual(refused.slice(4), [["limit", "room traffic limit"]]);
-  rooms.end();
-});
-
-test("room callbacks and page navigation do not interrupt the socket or pending replies", async (t) => {
-  const rooms = new Rooms("ws://127.0.0.1", Socket);
-  const seen = [];
-  rooms.on("connection", () => { throw new Error("page listener"); });
-  rooms.on("connection", (e) => seen.push(e.connected));
-  const start = rooms.start();
-  const ws = Socket.all.at(-1);
-  const timer = t.mock.method(globalThis, "setTimeout", () => 1);
-  ws.onopen();
-  await start;
-  const reply = rooms.open();
-  const path = location.pathname;
-  try {
-    location.pathname = "/settings";
-    ws.receive({ type: "webapps.room.opened", source: "/apps/demo/rooms", inreplyto: ws.sent.id, data: "opened" });
-    assert.equal(await reply, "opened");
-    ws.onclose({ code: 1006 });
-    assert.deepEqual(seen, [true, false]);
-    assert.ok(timer.mock.calls.some(({ arguments: [, ms] }) => ms === 250));
-  } finally {
-    location.pathname = path;
-    rooms.end();
-  }
-});
-
 test("a failed event handler cancels the underlying response", async (t) => {
   let cancelled = false;
   const events = new ReadableStream({
@@ -295,95 +179,6 @@ test("resized and bookmarked layouts cover the whole stage for one to four panes
       assert.ok(Math.abs(rects.reduce((sum, r) => sum + r.w * r.h, 0) - 10000) < 1e-6, hashOf(view));
     }
   }
-});
-
-test("a peer message cannot answer a room request, and terminal events fire once", async () => {
-  const { rooms, ws } = await connect();
-  let messages = 0, closed = 0;
-  rooms.on("message", () => messages++);
-  rooms.on("closed", () => closed++);
-  const pending = rooms.open();
-  const inreplyto = ws.sent.id;
-  ws.receive({ inreplyto, type: "webapps.room.message", data: "peer" });
-  ws.receive({ inreplyto, type: "webapps.room.opened", source: "/apps/other/rooms", data: "other" });
-  ws.receive({ inreplyto, type: "webapps.qrcode", source: "/apps/demo/rooms", data: "wrong type" });
-  ws.receive({ inreplyto, type: "webapps.room.opened", source: "/apps/demo/rooms", data: "server" });
-  assert.equal(await pending, "server");
-  assert.equal(messages, 1);
-  ws.receive({ type: "webapps.room.closed" });
-  ws.onclose({ code: 4002 });
-  assert.equal(closed, 1);
-});
-
-test("end cancels a queued room reconnect", async (t) => {
-  const { rooms, ws } = await connect();
-  const timeout = t.mock.method(globalThis, "setTimeout", () => 1);
-  const clear = t.mock.method(globalThis, "clearTimeout", () => {});
-  const previous = Socket.all.length;
-  ws.onclose({ code: 1006 });
-  rooms.end();
-  assert.equal(clear.mock.callCount(), 1);
-  timeout.mock.calls[0].arguments[0]();
-  assert.equal(Socket.all.length, previous);
-});
-
-test("a page connects again after a limit that passes, and not after a close that is final", async (t) => {
-  const timer = t.mock.method(globalThis, "setTimeout", () => 1);
-  for (const code of [1001, 1006, 1009, 1013]) {
-    const { rooms, ws } = await joined();
-    timer.mock.resetCalls();
-    ws.onclose({ code });
-    assert.equal(rooms.room, "r", String(code));
-    timer.mock.calls[0].arguments[0]();
-    const again = Socket.all.at(-1);
-    again.onopen();
-    await Promise.resolve();
-    await Promise.resolve();
-    assert.deepEqual(again.sent.data, { room: "r", resume: "place" }, String(code));
-    rooms.end();
-  }
-  for (const code of [1008, 4001, 4002]) {
-    const { rooms, ws } = await joined();
-    timer.mock.resetCalls();
-    ws.onclose({ code });
-    assert.equal(rooms.room, "", String(code));
-    assert.equal(timer.mock.callCount(), 0, String(code));
-    rooms.end();
-  }
-});
-
-test("a page hears that it is connected again once it has its place in the room back", async (t) => {
-  const { rooms, ws } = await joined();
-  const heard = [];
-  rooms.on("connection", ({ connected }) => heard.push([connected, rooms.sendBytes(Uint8Array.of(7))]));
-  const timer = t.mock.method(globalThis, "setTimeout", () => 1);
-  ws.onclose({ code: 1006 });
-  timer.mock.calls[0].arguments[0]();
-  const again = Socket.all.at(-1);
-  again.onopen();
-  await new Promise(setImmediate);
-  assert.deepEqual(heard, [[false, false]]);
-  assert.equal(again.sent.type, "webapps.room.join");
-  welcome(again);
-  await new Promise(setImmediate);
-  assert.deepEqual(heard, [[false, false], [true, true]]);
-  rooms.end();
-});
-
-test("a queued reconnect cannot displace a manually reopened room socket", async (t) => {
-  const { rooms, ws } = await connect();
-  const timeout = t.mock.method(globalThis, "setTimeout", () => 1);
-  ws.onclose({ code: 1006 });
-  const restart = rooms.start();
-  const current = Socket.all.at(-1);
-  current.onopen();
-  await restart;
-  timeout.mock.calls[0].arguments[0]();
-  await Promise.resolve();
-  await Promise.resolve();
-  rooms.send("new connection");
-  assert.equal(current.sent.data, "new connection");
-  rooms.end();
 });
 
 function conversation() {
@@ -680,36 +475,6 @@ test("a malformed event is retried, and each new event resets the reconnect allo
   });
   assert.deepEqual(after, [1, 2, 3, 4, 5, 6]);
   assert.equal(chat.state.running, null);
-});
-
-test("room events update the public roster first and leave clears it only after acknowledgement", async () => {
-  const { rooms, ws } = await connect();
-  const reply = (type, data) => ws.receive({ type: "webapps.room." + type, inreplyto: ws.sent.id, source: "/apps/demo/rooms", data });
-  const join = rooms.join({ room: "r" });
-  const member = { n: 1, connected: true, state: { x: 2 } };
-  reply("welcome", { you: member, leader: 1, members: [member], room: "r", resume: "fixture" });
-  await join;
-  let seen;
-  rooms.on("state", ({ data }) => {
-    seen = data;
-    assert.deepEqual(rooms.members[0].state, data);
-    assert.deepEqual(rooms.you.state, data);
-  });
-  ws.receive({ type: "webapps.room.state", from: 1, data: { x: 3 } });
-  assert.deepEqual(seen, { x: 3 });
-  const refused = rooms.leave();
-  reply("error", { message: "refused" });
-  await assert.rejects(refused, /refused/);
-  assert.equal(rooms.leading, true);
-  assert.equal(rooms.room, "r");
-  assert.deepEqual(rooms.members[0].state, seen);
-  const leave = rooms.leave();
-  reply("ok", {});
-  await leave;
-  assert.deepEqual([rooms.you, rooms.room, rooms.members, rooms.leader], [null, "", [], 0]);
-  ws.receive({ type: "webapps.room.members", data: { members: [member], leader: 1 } });
-  rooms.end();
-  assert.deepEqual([rooms.members, rooms.leader], [[], 0]);
 });
 
 test("a registered page action takes only the displayed fields and never an owner operation", async () => {

@@ -1,12 +1,12 @@
 // What most apps use of WebApps, in one import:
-// `import { load, save, room } from "/.webapps/app.js"`. The app's document and
-// folders, the outside addresses its app.json names, and a room that joins this
-// page with the pages it invites. It is made of what the shell and the other
+// `import { load, save, send, listen } from "/.webapps/app.js"`. The app's
+// document and folders, the outside addresses its app.json names, and the names
+// its pages meet by, on any device. It is made of what the shell and the other
 // modules have, and it knows no app.
 var _a;
-var _b;
+var _b, _c;
+import { decode, encode, Names, newKey, offer, over, readKey, secret } from "./names.js";
 import { qrImage } from "./qr.js";
-import { connect, offer } from "./rooms.js";
 // The codes an app can tell errors by: unavailable (this page has no token, or
 // the computer doesn't answer), refused (WebApps said no, and its words why),
 // limit (too large) and invalid.
@@ -30,30 +30,38 @@ function keep(store, key, value) {
         // Off, or full.
     }
 }
-/** Calls each fn with what it is given. One that fails is reported, and stops no other. */
-function tellAll(fns, given) {
+/** Reports what went wrong as the browser reports a page's errors. */
+const report = (err) => { setTimeout(() => { throw err; }, 0); };
+/** Calls each fn. One that fails is reported, and stops no other. */
+function tellAll(fns, call) {
     for (const fn of [...fns]) {
         try {
-            fn(given());
+            call(fn);
         }
         catch (err) {
-            setTimeout(() => { throw err; }, 0);
+            report(err);
         }
     }
 }
 // ------------------------------------------------------------ requests ---
-// An invitation, in the fragment of the page it opens: room, invite and key. It is read as the page loads, before a
-// router can write its own there.
+// An invitation, in the fragment of the page it opens: a namespace and a secret. Where the names are the inviting page's
+// own, "~" and its number come first, and the key that seals them last. It is read as the page loads, before a router
+// can write its own there.
 const JOIN = "webapps.join";
-function invited() {
+function invitation() {
+    var _a;
     const field = new URLSearchParams(location.hash.slice(1)).get(JOIN);
     if (field === null)
         return null;
-    const [room = "", invite = "", key = ""] = field.split(".");
-    return { room, invite, key };
+    const [, by = "", at = "", secret = "", seal = ""] = (_a = /^(?:(~[\w-]{16})\.)?([^:]*):([^:]*)(?::(.*))?$/.exec(field)) !== null && _a !== void 0 ? _a : [];
+    return { field, by, at, secret, seal };
 }
-let asked = invited();
-addEventListener("hashchange", () => { var _a; asked = (_a = invited()) !== null && _a !== void 0 ? _a : asked; });
+const asked = invitation();
+addEventListener("hashchange", () => {
+    const next = invitation();
+    if (next && next.field !== (asked === null || asked === void 0 ? void 0 : asked.field))
+        location.reload();
+});
 const APP = (_b = (_a = /^\/apps\/([a-z0-9-]+)\//.exec(location.pathname)) === null || _a === void 0 ? void 0 : _a[1]) !== null && _b !== void 0 ? _b : "";
 // Only index.html is opened with the app's token. The tab keeps it for the
 // app's other pages. A page at a public name, or opened by an invitation, has none.
@@ -270,7 +278,7 @@ async function change(next, text) {
     const out = JSON.stringify(made);
     if (out === undefined)
         throw fail("invalid", "The document is JSON.");
-    if (out.length * 3 > MAX_DOCUMENT && encode(out).length > MAX_DOCUMENT)
+    if (over(out, MAX_DOCUMENT))
         throw fail("limit", "The document has at most 64 MiB.");
     return out;
 }
@@ -284,12 +292,12 @@ export function follow(fn) {
     followers.add(fn);
     if (!following) {
         following = true;
-        void listen();
+        void hearOfSaves();
         void look();
     }
     else if (known) {
         void Promise.resolve().then(() => { if (known && followers.has(fn))
-            tellAll([fn], () => documentOf(known)); });
+            tellAll([fn], f => f(documentOf(known))); });
     }
     return () => { followers.delete(fn); };
 }
@@ -298,7 +306,7 @@ function announce(v) {
         return;
     known = v;
     told++;
-    tellAll(followers, () => documentOf(v));
+    tellAll(followers, fn => fn(documentOf(v)));
 }
 // Reads the document until nothing was told meanwhile: an older one is never told after a newer.
 async function look() {
@@ -323,7 +331,7 @@ async function look() {
     }
     looking = false;
 }
-async function listen() {
+async function hearOfSaves() {
     if (!token) {
         // Another window of this browser saved.
         addEventListener("storage", e => { if (e.key === DOCUMENT || e.key === null)
@@ -354,22 +362,40 @@ async function listen() {
         operations.follow(hear);
     }
 }
-// ---------------------------------------------------------------- room ---
-const PLACE = "webapps.place";
-const MOST = 100; // of an app's 128 connections, so that a host that is loaded again and those who wait get one
-const PLACES = 252; // the rooms take 253, the host among them, and keep those who are away too
-const GRACE = 20 * 60; // seconds a page's place is kept: as long as its room is with nobody there
-const AWAY = 30000; // a guest away this long gives its number to one who waits
+// --------------------------------------------------------------- names ---
+const MAX_NAME = 200; // of the 255 a name has, before the number of the page whose it is
+const MAX_ABOUT = 8 << 10;
+const MAX_MESSAGE = 5000000;
+const KEEP = 30; // seconds a page that went away stays among those who are here
+const AGAIN = 20 * 60; // seconds a page that opens is the one that was there before, at most
 const ANSWER = 4000; // how long a connection may take to answer once the page is shown again
-const MAX_STATE = 4 << 10;
-const MAX_MESSAGE = 4 << 20;
-const MAX_COPIES = 24 << 20; // of one message to everyone, of the 32 MiB that may wait in all of an app's rooms
-const MAX_TEXT = 64 << 10; // JSON past this goes as bytes
-const BYTES = 0, JSON_BYTES = 1; // the channels of what goes as bytes
-const encode = (text) => new TextEncoder().encode(text);
-const codeOf = (err) => { var _a; return String((_a = err === null || err === void 0 ? void 0 : err.code) !== null && _a !== void 0 ? _a : ""); };
-/** The answers that say a place or an invitation is over, and not that the room can't be reached now. */
-const over = (err) => ["gone", "expired", "forbidden", "invalid"].includes(codeOf(err));
+const OVER = 5000; // how long an invitation is tried before it is over: the page that gave it may be on its way back
+/** The namespace that the invitation this page was opened by is to. "" for any other page. */
+export const invited = (_c = asked === null || asked === void 0 ? void 0 : asked.at) !== null && _c !== void 0 ? _c : "";
+const under = (name, namespace) => name === namespace || name.startsWith(namespace + ".");
+const wild = (name) => /[*>]/.test(name);
+/** The name, if it is one: words of letters, digits, "-" and "_" with dots between. In a pattern "*" stands for a word, and a last ">" for all that follow. */
+function checked(name, pattern = false) {
+    if (typeof name !== "string" || name.length > MAX_NAME || !(pattern ? /^([\w-]+|\*)(\.([\w-]+|\*))*(\.>)?$|^>$/ : /^[\w-]+(\.[\w-]+)*$/).test(name))
+        throw fail("invalid", `"${String(name)}" isn't a name: words of letters, digits, "-" and "_" with dots between, ${MAX_NAME} characters at most.`);
+    return name;
+}
+function takes(pattern, name) {
+    const words = name.split(".");
+    return pattern.split(".").every((w, i, all) => w === ">" ? words.length > i :
+        (w === "*" ? i < words.length : w === words[i]) && (i < all.length - 1 || words.length === all.length));
+}
+function jsonOf(value, what) {
+    const text = JSON.stringify(value);
+    if (text === undefined)
+        throw fail("invalid", `${what} is JSON.`);
+    return text;
+}
+const PLACE = "webapps.page " + (asked ? `${asked.by}.${asked.at}` : location.pathname.replace(/index\.html$/, "")); // whoever's invitation it is
+let self = null;
+let free = null; // lets another page of this browser be it
+const taken = new Set(); // those that other pages are, though this one was shown
+let turn = Promise.resolve(); // one lock at a time is asked for
 /** Holds name for this page: what lets it go, or null while another page that is shown holds it. */
 function hold(name) {
     const locks = navigator.locks;
@@ -396,511 +422,416 @@ function shown() {
         see();
     });
 }
-let current;
-let left = false; // it was left, so the next is a new one
-/** The room this page is in: a room of its own, as its host, or that of the
- * page whose invitation opened it, as a guest. It is there at once, connects by
- * itself, and connects again whenever it has to. A page is in one at a time. */
-export function room(o = {}) {
-    var _a;
-    if (!current || current.status === "ended" && left)
-        current = meet(Math.min(MOST, Math.max(1, Math.floor((_a = o.guests) !== null && _a !== void 0 ? _a : MOST))), left);
-    left = false;
-    return current;
+const there = (p) => p !== null && Date.now() - p.at < AGAIN * 1000;
+const others = (key = "") => { var _a; return ((_a = kept(browser, PLACE)) !== null && _a !== void 0 ? _a : []).filter(p => there(p) && p.key !== key); };
+function remember(me) {
+    me.at = Date.now();
+    keep(tab, PLACE, me);
+    keep(browser, PLACE, [me, ...others(me.key)].slice(0, 8));
 }
-/** fresh: no place of a room before is taken back. */
-function meet(limit, fresh) {
-    let invitation = asked;
-    const changes = new Set(), messages = new Set();
-    const offers = new Set();
-    const host = { n: 0, connected: false, state: null };
-    let guests = [];
-    let you = invitation ? null : host;
-    let status = "connecting";
-    let client = null; // while this page is in the room
-    let place = null;
-    let online = false, full = false, ended = false;
-    let entering = false;
-    let free = null; // lets another page have this one's place
-    let holding = false; // it is being asked for
-    const taken = new Set(); // places that are over, or that pages shown beside this one took
-    let mine = null, text = "null"; // this page's state
-    let seats = [], waiting = []; // by the rooms' numbers, as the host gave them
-    let people = new Map(); // the guests, by the rooms' numbers
-    const away = new Map(); // since when, for the host
-    let telling, seating;
-    // ---- who is here
-    /** The host's in the rooms: the one participant. Every guest is an observer. */
-    const lead = () => client === null || client === void 0 ? void 0 : client.members.find(m => !m.observer);
-    function see() {
-        var _a;
-        var _b, _c;
-        if (client && online) {
-            const members = client.members, first = lead(), says = first === null || first === void 0 ? void 0 : first.state;
-            if (!invitation)
-                seat(members.filter(m => m.observer));
-            else if (says === null || says === void 0 ? void 0 : says.seats)
-                ({ seats, waiting = [] } = says);
-            host.connected = !!(first === null || first === void 0 ? void 0 : first.connected);
-            host.state = invitation ? (_b = says === null || says === void 0 ? void 0 : says.data) !== null && _b !== void 0 ? _b : null : mine;
-            const were = people, me = (_a = client.you) === null || _a === void 0 ? void 0 : _a.n;
-            people = new Map();
-            guests = [];
-            seats.forEach((number, i) => {
-                var _a;
-                var _b;
-                const m = members.find(x => x.n === number && x.observer);
-                if (!m)
+/** Is a page this browser had here, this tab's own first, unless one that is shown is that now. Else it is a new one. */
+async function become() {
+    if (self && free)
+        return self;
+    const was = self !== null && self !== void 0 ? self : kept(tab, PLACE), mine = self || there(was) ? was : null;
+    for (const me of [...mine ? [mine] : [], ...others(mine === null || mine === void 0 ? void 0 : mine.key), { key: secret(), seal: newKey(), invites: {}, at: 0 }]) {
+        const got = taken.has(me.key) ? null : await hold("webapps.page " + me.key);
+        if (!got)
+            continue;
+        if (document.hidden)
+            got();
+        else
+            free = got;
+        self = me;
+        break;
+    }
+    remember(self);
+    return self;
+}
+function letGo() {
+    free === null || free === void 0 ? void 0 : free();
+    free = null;
+}
+// ---- in and out
+let client = null; // while this page is connected
+let own = false; // it may use the app's own names
+let inside = false; // and those it was invited to
+let closed = false; // the invitation no longer works
+let entering = false, since = 0, wait = 250;
+/** Whether a name is in the namespace this page was invited to. */
+const theirs = (name) => asked !== null && under(name, asked.at);
+/** A name as the computer has it. A page of the person's own has the app's names. Any other has those of the namespace it
+ * was invited to, and the rest are its own, by its number. */
+function full(name) {
+    if (theirs(name) && asked.by)
+        return `${asked.by}.${name}`;
+    return own || theirs(name) ? name : `~${client.me}.${name}`;
+}
+const short = (name) => name[0] === "~" ? name.slice(18) : name;
+async function enter() {
+    if (entering)
+        return;
+    entering = true;
+    while (!client) {
+        await shown();
+        const c = new Names(location.origin.replace(/^http/, "ws") + "/.webapps/names", {
+            got: m => { if (c === client)
+                hear(m); },
+            who: at => { if (c === client)
+                see(short(at)); },
+            refused: (name, why) => { if (c === client)
+                report(fail(why.code, `Nobody got what was sent on ${short(name)}: ${why.message}.`)); },
+            lost: code => {
+                if (c !== client)
                     return;
-                const was = were.get(number);
-                const p = (was === null || was === void 0 ? void 0 : was.n) === i + 1 ? was : { n: i + 1, connected: false, state: null };
-                p.connected = m.connected;
-                p.state = number === me ? mine : (_b = (_a = m.state) === null || _a === void 0 ? void 0 : _a.data) !== null && _b !== void 0 ? _b : null;
-                people.set(number, p);
-                guests.push(p);
-            });
-            if (invitation)
-                you = (_c = people.get(me !== null && me !== void 0 ? me : 0)) !== null && _c !== void 0 ? _c : null;
-            full = !!invitation && waiting.includes(me !== null && me !== void 0 ? me : 0);
-        }
-        else {
-            // Nobody reaches a page that is out of the room.
-            for (const p of [host, ...guests])
-                p.connected = false;
-        }
-        status = ended ? "ended" : full ? "full" : online && you ? "open" : "connecting";
-        tellAll(changes, () => { });
-    }
-    // Gives each guest who has none a number: one that is free, or that of the
-    // guest who has been away the longest. The room keeps them with the host's
-    // state, so a host that is loaded again goes on with the same.
-    function seat(there) {
-        const now = Date.now(), before = JSON.stringify([seats, waiting]);
-        for (const n of [...away.keys()])
-            if (!there.some(m => m.n === n && !m.connected))
-                away.delete(n);
-        for (const m of there)
-            if (!m.connected && !away.has(m.n))
-                away.set(m.n, now);
-        seats = seats.slice(0, limit).map(n => there.some(m => m.n === n) ? n : 0);
-        waiting = [];
-        for (const m of there) {
-            if (!m.connected || seats.includes(m.n))
-                continue;
-            let at = seats.indexOf(0);
-            if (at < 0 && seats.length < limit)
-                at = seats.length;
-            if (at < 0) {
-                const gone = seats.filter(n => { var _a; return now - ((_a = away.get(n)) !== null && _a !== void 0 ? _a : now) >= AWAY; }).sort((a, b) => away.get(a) - away.get(b))[0];
-                if (gone !== undefined)
-                    at = seats.indexOf(gone);
-            }
-            if (at < 0)
-                waiting.push(m.n);
-            else
-                seats[at] = m.n;
-        }
-        if (JSON.stringify([seats, waiting]) !== before)
-            tell();
-        clearTimeout(seating);
-        if (waiting.length)
-            seating = setTimeout(see, 1000);
-    }
-    // This member's state goes whole, so one that didn't go is made good by the next. Each goes to every page there, and all
-    // of an app's together may be 8,192 a second: with more pages, each gives its latest less often.
-    let toldAt = 0;
-    function tell() {
-        clearTimeout(telling);
-        if (!client || !online)
-            return;
-        const here = client.members.filter(m => m.connected).length, between = here > 4 ? here ** 2 / 6 : 0, since = Date.now() - toldAt;
-        if (since >= 0 && since < between) {
-            telling = setTimeout(tell, between - since);
-            return;
-        }
-        toldAt = Date.now();
-        const state = invitation ? { data: mine } : { data: mine, seats, waiting };
+                // Another page is this one, though this one is shown: it goes on as a new one.
+                if (code === 4001 && self && !document.hidden) {
+                    taken.add(self.key);
+                    letGo();
+                    self = null;
+                }
+                back();
+            },
+        });
         try {
-            client.state(state);
+            const me = await (turn = turn.then(become, become));
+            await c.start();
+            own = await c.be(me.key, token, !since);
+            // A page of the person's own never goes on as a stranger: its token no longer holds.
+            if (token && !own)
+                throw fail("unavailable", "This page has to be loaded again.");
+            if (!own)
+                c.seals.set("~" + c.me, await readKey(me.seal));
+            if (!c.connected)
+                throw fail("unavailable", "The connection went.");
+            client = c;
+            since = Date.now();
         }
         catch (_a) {
-            telling = setTimeout(tell, 100);
-        }
-    }
-    function hear(number, data) {
-        var _a, _b;
-        const from = number === ((_a = lead()) === null || _a === void 0 ? void 0 : _a.n) ? 0 : (_b = people.get(number)) === null || _b === void 0 ? void 0 : _b.n;
-        if (from !== undefined)
-            tellAll(messages, () => ({ from, data }));
-    }
-    // ---- in and out
-    const where = () => invitation ? `${PLACE}.${invitation.room}` : `${PLACE} ${location.pathname.replace(/index\.html$/, "")}`;
-    /** The places this browser had here, this tab's own first. */
-    function places() {
-        var _a;
-        const here = place && (invitation ? place.room === invitation.room : place.owner) ? place : null;
-        if (fresh)
-            return here ? [here] : [];
-        const own = here !== null && here !== void 0 ? here : kept(tab, where()), all = (_a = kept(browser, where())) !== null && _a !== void 0 ? _a : [];
-        return own ? [own, ...all.filter(p => p.resume !== own.resume)] : all;
-    }
-    function remember(p) {
-        var _a;
-        keep(tab, where(), p);
-        keep(browser, where(), [p, ...((_a = kept(browser, where())) !== null && _a !== void 0 ? _a : []).filter(x => x.resume !== p.resume)].slice(0, 8));
-    }
-    function forget(p) {
-        var _a;
-        var _b;
-        taken.add(p.resume);
-        if (((_a = kept(tab, where())) === null || _a === void 0 ? void 0 : _a.resume) === p.resume)
-            keep(tab, where(), null);
-        keep(browser, where(), ((_b = kept(browser, where())) !== null && _b !== void 0 ? _b : []).filter(x => x.resume !== p.resume));
-    }
-    async function enter() {
-        if (entering)
-            return;
-        entering = true;
-        for (let wait = 250; !ended && !client; wait = Math.min(10000, wait * 2)) {
-            await shown();
-            try {
-                await join();
-                break;
-            }
-            catch (err) {
-                if (invitation && over(err))
-                    ended = true;
-                full = codeOf(err) === "full";
-                see();
-            }
-            await pause(wait);
-        }
-        entering = false;
-    }
-    // Takes back a place this browser had, unless a page that is shown has it, or else a new one.
-    async function join() {
-        var _a, _b;
-        var _c;
-        const c = await connect();
-        if (ended)
-            return c.end(); // left before it was in
-        let got, letGo = null;
-        try {
-            const from = invitation;
-            for (const p of places()) {
-                if (taken.has(p.resume))
-                    continue;
-                letGo = await hold(PLACE + " " + p.resume);
-                if (!letGo)
-                    continue;
-                try {
-                    await c.join({ room: p.room, resume: p.resume, key: p.key });
-                    got = p;
-                    break;
-                }
-                catch (err) {
-                    letGo();
-                    letGo = null;
-                    if (!over(err))
-                        throw err;
-                    forget(p);
-                }
-                // The room may still be there for its owner.
-                if (p.owner) {
-                    const w = await c.join({ room: p.room, owner: p.owner, key: p.key }).catch((err) => {
-                        if (!over(err))
-                            throw err;
-                    });
-                    if (w)
-                        got = Object.assign(Object.assign({}, p), { resume: w.resume });
-                    if (got)
-                        break;
-                }
-            }
-            if (!got && from) {
-                const w = await c.join(Object.assign(Object.assign({}, from), { observer: true }));
-                got = Object.assign(Object.assign({}, from), { resume: w.resume });
-            }
-            else if (!got) {
-                const o = await c.open({ participants: 1, observers: PLACES, grace: GRACE, sealed: true });
-                const w = await c.join({ room: o.room, owner: o.owner, key: o.key });
-                got = { room: o.room, invite: o.invite, key: o.key, owner: o.owner, resume: w.resume };
-            }
-            if (ended) {
-                letGo === null || letGo === void 0 ? void 0 : letGo();
-                void part(got, c);
-                return;
-            }
-            if (from !== invitation)
-                throw fail("closed", "This page went elsewhere.");
-        }
-        catch (err) {
-            letGo === null || letGo === void 0 ? void 0 : letGo();
             c.end();
-            throw err;
-        }
-        if (got.room !== (place === null || place === void 0 ? void 0 : place.room)) {
-            // The numbers are the room's own. A host that is back has them in its state there.
-            seats = (_c = (_b = (_a = c.you) === null || _a === void 0 ? void 0 : _a.state) === null || _b === void 0 ? void 0 : _b.seats) !== null && _c !== void 0 ? _c : [];
-            people = new Map();
-            away.clear();
-        }
-        place = got;
-        client = c;
-        online = true;
-        // What is sent to this page from now on is heard: nothing is waited for since it joined.
-        listenTo(c);
-        if (letGo) {
-            remember(got);
-            if (document.hidden)
-                letGo();
-            else
-                free = letGo;
-        }
-        else {
-            const mine = got;
-            holding = true;
-            void hold(PLACE + " " + mine.resume).then(release => {
-                holding = false;
-                if (!ended && place === mine)
-                    remember(mine);
-                if (c === client && place === mine && !document.hidden)
-                    free = release;
-                else
-                    release === null || release === void 0 ? void 0 : release();
-            });
-        }
-        // The page is new, or was out of the room: what the room has of it may be old.
-        tell();
-        see();
-        for (const o of offers)
-            o.start();
-    }
-    function listenTo(c) {
-        const here = (fn) => (e) => { if (c === client)
-            fn(e); };
-        c.on("members", here(see));
-        c.on("state", here(e => { var _a; if (e.from !== ((_a = c.you) === null || _a === void 0 ? void 0 : _a.n))
-            see(); }));
-        c.on("message", here(e => hear(e.from, e.data)));
-        c.on("bytes", here(e => {
-            try {
-                hear(e.from, e.channel === JSON_BYTES ? JSON.parse(new TextDecoder().decode(e.bytes)) : e.bytes.slice());
-            }
-            catch (_a) {
-                // Not of this module.
-            }
-        }));
-        c.on("refused", here(() => {
-            clearTimeout(telling);
-            telling = setTimeout(tell, 1000);
-        }));
-        c.on("closed", here(() => back()));
-        c.on("connection", here(e => {
-            online = e.connected;
-            if (e.connected)
-                tell();
-            see();
-            if (e.connected || e.code === 4002)
-                return; // closed comes next
-            if (!c.ended) {
-                // It connects again by itself. A hidden page waits until it is shown: another may have its place by then.
-                if (document.hidden)
-                    back();
-                return;
-            }
-            // Another page took this one's place, or the connection broke. One that is shown goes on in a place of its own.
-            if (document.hidden)
-                return;
-            if (e.code === 4001 && place)
-                taken.add(place.resume);
-            back(1000);
-        }));
-    }
-    /** Gives p up for good, and ends the room if it is its owner's, as soon as the rooms can be reached. */
-    async function part(p, at) {
-        let c = at;
-        for (let wait = 250;; wait = Math.min(10000, wait * 2)) {
-            try {
-                c !== null && c !== void 0 ? c : (c = await connect());
-                if (p.owner)
-                    await c.close(p.room, p.owner);
-                else {
-                    if (!c.you)
-                        await c.join({ room: p.room, resume: p.resume, key: p.key });
-                    await c.leave();
-                }
-                break;
-            }
-            catch (err) {
-                if (over(err))
-                    break;
-            }
-            c === null || c === void 0 ? void 0 : c.end();
-            c = null;
             await pause(wait);
+            wait = Math.min(10000, wait * 2);
         }
-        c === null || c === void 0 ? void 0 : c.end();
-        forget(p);
     }
-    /** Out of the room, and in again. */
-    function back(wait = 0) {
-        client === null || client === void 0 ? void 0 : client.end();
-        client = null;
-        online = false;
-        free === null || free === void 0 ? void 0 : free();
-        free = null;
-        if (ended)
-            return;
-        see();
-        if (wait)
-            setTimeout(() => void enter(), wait);
-        else
-            void enter();
-    }
-    // A place is the page's that is shown. One that is hidden goes on, but lets
-    // another page of this browser have it, as when the same phone scans again.
-    async function turned() {
-        if (ended)
-            return;
-        if (document.hidden) {
-            free === null || free === void 0 ? void 0 : free();
-            free = null;
-            if (client && !online && !client.ended)
-                back();
-            return;
+    entering = false;
+    for (const all of Object.values(heard))
+        all.clear();
+    for (const p of places.values())
+        Object.assign(p, { said: "", asked: 0 });
+    inside = !(asked === null || asked === void 0 ? void 0 : asked.at) || own && !asked.by;
+    settle();
+    if (!inside)
+        void admit(client, asked);
+}
+/** Has this page let in by its invitation. The page that gave it may be on its way back, so it is tried again. After a
+ * while it is over until then, and the names of this page's own are there all the time. */
+async function admit(c, { by, at, secret, seal }) {
+    const began = Date.now();
+    for (let wait = 250; c === client; wait = Math.min(10000, wait * 2)) {
+        try {
+            if (by)
+                c.seals.set(by, await readKey(seal));
+            await c.ask("enter", { at: by ? `${by}.${at}` : at, invite: secret });
+            if (c !== client)
+                return;
+            inside = true;
+            closed = false;
+            return settle();
         }
-        const c = client;
-        if (!c || !place || free || holding)
+        catch (_a) {
+            // It doesn't hold now, or the connection went.
+        }
+        const left = began + OVER - Date.now();
+        if (c === client && !closed && left <= 0) {
+            closed = true;
+            seeAll();
+        }
+        await pause(closed ? wait : Math.min(wait, left));
+    }
+}
+/** Out, and in again. */
+function back() {
+    client === null || client === void 0 ? void 0 : client.end();
+    client = null;
+    seeAll();
+    // One that breaks as soon as it is made is made less and less often.
+    if (Date.now() - since > 10000)
+        wait = 250;
+    if (entering)
+        return;
+    setTimeout(() => void enter(), wait);
+    wait = Math.min(10000, wait * 2);
+}
+// This page is the one that is shown. One that is hidden goes on, but lets another page of this browser be it, as when
+// the same phone scans again.
+function turned() {
+    if (document.hidden) {
+        if (self && free)
+            remember(self);
+        return letGo();
+    }
+    const c = client;
+    if (!c)
+        return;
+    turn = turn.then(async () => {
+        if (c !== client || document.hidden || free)
             return;
-        const letGo = await hold(PLACE + " " + place.resume);
+        const got = await hold("webapps.page " + self.key);
         if (c !== client || document.hidden)
-            return letGo === null || letGo === void 0 ? void 0 : letGo();
-        if (!letGo || c.ended) {
-            letGo === null || letGo === void 0 ? void 0 : letGo();
+            return got === null || got === void 0 ? void 0 : got();
+        if (!got)
             return back();
-        }
-        free = letGo;
+        free = got;
         // A phone that slept may have a connection that is gone and doesn't know.
         const late = setTimeout(() => { if (c === client)
             back(); }, ANSWER);
-        c.time().then(() => clearTimeout(late), () => clearTimeout(late));
+        c.ask("time").catch(() => { }).then(() => clearTimeout(late));
+    });
+}
+// ---- what the app asked for, and what the computer was told of it on this connection
+const listening = new Map(), seeing = new Map();
+const places = new Map();
+const offers = new Set();
+const heard = { names: new Set(), lists: new Set(), invites: new Set() };
+let started = false, settling = false;
+/** Has the computer told what changed, once whoever calls has gone on or sends something. */
+function settle() {
+    if (!started) {
+        started = true;
+        document.addEventListener("visibilitychange", turned);
+        setInterval(() => { if (self && free)
+            remember(self); }, 60000);
+        void enter();
     }
-    // The page's address was given another invitation, which loads nothing.
-    function moved() {
-        const next = invited();
-        if (!next || next.room === (invitation === null || invitation === void 0 ? void 0 : invitation.room) && next.invite === invitation.invite)
+    if (settling)
+        return;
+    settling = true;
+    void Promise.resolve().then(tell);
+}
+/** Tells the computer what changed: names first, so that nothing is missed of those who hear that this page is here. */
+function tell() {
+    if (!settling)
+        return;
+    settling = false;
+    const c = client;
+    if (!c)
+        return;
+    const has = (names) => [...names].filter(n => inside || !theirs(n));
+    const ask = (what, fields) => c.ask(what, fields).catch((err) => { if (c === client)
+        report(err); });
+    changed(heard.names, has(listening.keys()), (names, off) => { void ask("listen", { names: names.map(full), off }); });
+    changed(heard.lists, has(seeing.keys()), (all, off) => {
+        for (const at of all) {
+            if (off)
+                were.delete(at);
+            void ask("who", { at: full(at), off });
+        }
+    });
+    changed(heard.invites, has([...offers].map(o => o.namespace)), (all, off) => { for (const at of all)
+        void give(c, at, off); });
+    for (const at of has(places.keys()))
+        say(at, places.get(at));
+}
+/** Tells of what is wanted now and was not, or the other way. */
+function changed(had, want, tell) {
+    const now = new Set(want), more = [...now].filter(n => !had.has(n)), less = [...had].filter(n => !now.has(n));
+    if (less.length)
+        tell(less, true);
+    if (more.length)
+        tell(more, false);
+    for (const n of less)
+        had.delete(n);
+    for (const n of more)
+        had.add(n);
+}
+/** Says what this page says of itself, whole, so what didn't go is made good by the next. Each goes to every page there, and
+ * all of an app's together may be 8,192 a second: with more pages, each says it less often. */
+function say(at, p) {
+    const c = client;
+    if (!c || places.get(at) !== p || p.said === p.text || p.waits || p.asked > 7)
+        return;
+    p.said = p.text;
+    p.asked++;
+    const wait = (ms) => {
+        p.waits = true;
+        setTimeout(() => { p.waits = false; say(at, p); }, ms);
+    };
+    c.ask("here", { at: full(at), about: p.about, keep: p.keep, max: p.max }).then(({ of = 1 }) => {
+        if (c !== client)
             return;
-        invitation = asked = next;
-        ended = false; // the one before may no longer have worked
-        you = null;
-        guests = [];
-        back();
+        Object.assign(p, { asked: p.asked - 1, every: of > 4 ? of ** 2 / 6 : 0, full: false });
+        say(at, p);
+    }, (err) => {
+        if (c !== client)
+            return;
+        p.asked--;
+        if (!["full", "limit"].includes(String(err.code)))
+            return report(err);
+        const was = p.full;
+        Object.assign(p, { said: "", full: true });
+        if (!was)
+            see(at);
+        if (!p.waits)
+            wait(1000);
+    });
+    if (p.every)
+        wait(p.every);
+}
+/** Lets in who has the secret of an invitation to a namespace, and has the link shown. With off, no longer. */
+async function give(c, at, off) {
+    var _a;
+    let field = (asked === null || asked === void 0 ? void 0 : asked.at) === at ? asked.field : "";
+    if (!field) {
+        const me = self, invite = (_a = me.invites[at]) !== null && _a !== void 0 ? _a : secret();
+        if (!me.invites[at]) {
+            me.invites = Object.fromEntries([...Object.entries(me.invites).slice(-7), [at, invite]]);
+            remember(me);
+        }
+        try {
+            await c.ask("invite", { at: full(at), invite, off });
+        }
+        catch (err) {
+            if (c === client)
+                report(err);
+            return;
+        }
+        field = own ? `${at}:${invite}` : `~${c.me}.${at}:${invite}:${me.seal}`;
     }
-    document.addEventListener("visibilitychange", turned);
-    addEventListener("hashchange", moved);
-    void enter();
-    // ---- what the app does
-    return {
-        get status() { return status; },
-        get host() { return host; },
-        get guests() { return guests; },
-        get you() { return you; },
-        state(data) {
-            const next = JSON.stringify(data);
-            if (next === undefined)
-                throw fail("invalid", "A state is JSON.");
-            if (encode(next).length > MAX_STATE)
-                throw fail("limit", "A state has at most 4 KiB.");
-            if (next === text)
+    if (!off)
+        for (const o of offers)
+            if (o.namespace === at)
+                o.start(field);
+}
+// ---- what the app hears
+function hear(m) {
+    const name = short(m.name);
+    let data;
+    try {
+        data = m.json ? JSON.parse(decode(m.data)) : m.data.slice();
+    }
+    catch (_a) {
+        return; // not of this module
+    }
+    for (const [pattern, fns] of listening)
+        if (pattern === name || wild(pattern) && takes(pattern, name))
+            tellAll(fns, fn => fn(data, { name, from: m.from }));
+}
+const were = new Map(); // who was here, for while this page has no connection
+function see(at, only) {
+    var _a;
+    var _b;
+    const fns = only !== null && only !== void 0 ? only : seeing.get(at);
+    if (!fns)
+        return;
+    const c = client, now = c === null || c === void 0 ? void 0 : c.pages(full(at)), waits = places.get(at), over = closed && theirs(at);
+    if (now)
+        were.set(at, [...now.values()].map(({ id, n, connected, about = null }) => ({ id, n, connected, about, you: id === c.me })));
+    else if (over)
+        were.set(at, []);
+    else
+        were.set(at, ((_b = were.get(at)) !== null && _b !== void 0 ? _b : []).map(p => (Object.assign(Object.assign({}, p), { connected: false }))));
+    const pages = were.get(at);
+    const status = now ? (waits === null || waits === void 0 ? void 0 : waits.full) ? "full" : waits && !((_a = now.get(c.me)) === null || _a === void 0 ? void 0 : _a.connected) ? "connecting" : "open" : over ? "closed" : "connecting";
+    tellAll(fns, fn => fn(pages, status));
+}
+function seeAll() {
+    for (const at of seeing.keys())
+        see(at);
+}
+// ---- what the app does
+function add(to, key, fn) {
+    var _a;
+    const fns = (_a = to.get(key)) !== null && _a !== void 0 ? _a : new Set();
+    to.set(key, fns.add(fn));
+    settle();
+    return () => {
+        if (fns.delete(fn) && !fns.size && to.get(key) === fns)
+            to.delete(key);
+        settle();
+    };
+}
+/** Sends JSON or bytes on a name, to every other page that listens to it or to one of them, by its id: whether it went. It
+ * doesn't while this page has no connection. A droppable one is left out for those who are behind. */
+export function send(name, data, { to, droppable = false } = {}) {
+    checked(name);
+    if (to !== undefined && !(typeof to === "string" && /^[\w-]{16}$/.test(to)))
+        throw fail("invalid", "A message goes to one page by its id.");
+    const raw = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) :
+        data instanceof ArrayBuffer ? new Uint8Array(data) : null;
+    const bytes = raw !== null && raw !== void 0 ? raw : encode(jsonOf(data, "What isn't bytes"));
+    if (bytes.length > MAX_MESSAGE)
+        throw fail("limit", "A message has at most 5 MB.");
+    if (!started)
+        settle();
+    tell(); // what this page said before it is told before it
+    return client !== null && (inside || !theirs(name)) && client.send(full(name), bytes, { to, json: !raw, droppable });
+}
+/** Calls fn with each message on a name from now on: a Uint8Array for bytes, and else what was sent. In the name "*" stands
+ * for one word, and a last ">" for all that follow. What it returns stops that. */
+export function listen(name, fn) {
+    return add(listening, checked(name, true), fn);
+}
+/** Says that this page is here in a namespace, and what it says of itself: JSON that everyone who follows who is there gets,
+ * also those who come later. Again changes what it says. A page that goes away stays for keep seconds, 20 minutes at most.
+ * With max, this page waits while as many are there. What it returns takes it away. */
+export function here(namespace, about = null, { keep = KEEP, max = 0 } = {}) {
+    var _a;
+    checked(namespace);
+    const said = jsonOf(about, "What a page says of itself");
+    if (over(said, MAX_ABOUT))
+        throw fail("limit", "What a page says of itself has at most 8 KiB.");
+    keep = Math.min(AGAIN, keep);
+    const p = (_a = places.get(namespace)) !== null && _a !== void 0 ? _a : { about: null, text: "", keep, max, said: "", asked: 0, every: 0, waits: false, full: false };
+    Object.assign(p, { about: JSON.parse(said), text: JSON.stringify([said, keep, max]), keep, max });
+    places.set(namespace, p);
+    settle();
+    return () => {
+        if (places.get(namespace) !== p)
+            return;
+        places.delete(namespace);
+        if (client)
+            void client.ask("here", { at: full(namespace), off: true }).catch(() => { });
+        see(namespace);
+    };
+}
+/** Calls fn with who is here in a namespace, and how this page stands there: now, and with each change. Whoever has been
+ * connected the longest comes first, for every page. What it returns stops that. */
+export function who(namespace, fn) {
+    const stop = add(seeing, checked(namespace), fn);
+    void Promise.resolve().then(() => { var _a; if ((_a = seeing.get(namespace)) === null || _a === void 0 ? void 0 : _a.has(fn))
+        see(namespace, new Set([fn])); });
+    return stop;
+}
+/** Lets others use a namespace. show is called with the link that opens a page of the app for them, and a picture of it to
+ * scan: now, and whenever they change. Both are "" while no other device reaches the app. The link works until what this
+ * returns is called, and then for as long as anyone who came by it is there, and two minutes more. */
+export function invite(namespace, page, show) {
+    checked(namespace);
+    if (theirs(namespace) && namespace !== invited)
+        throw fail("invalid", "A page that was invited passes on that invitation alone.");
+    const url = new URL(page, location.href);
+    if (url.origin !== location.origin)
+        throw fail("invalid", "An invitation opens a page of this app.");
+    // Not this page's token, nor an invitation it came by.
+    const rest = url.hash.slice(1).split("&").filter(f => f && !f.startsWith("token=") && !f.startsWith(JOIN + "=")).join("&");
+    let had = "", stop = () => { };
+    const mine = {
+        namespace,
+        start(field) {
+            if (field === had)
                 return;
-            text = next;
-            mine = JSON.parse(next);
-            if (you)
-                you.state = mine;
-            tell();
+            had = field;
+            stop();
+            url.hash = `${rest && rest + "&"}${JOIN}=${field}`;
+            stop = offer(url.href, link => tellAll([show], fn => fn(link, link && qrImage(link, "#fff"))));
         },
-        send(data, { to, droppable = false } = {}) {
-            const raw = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) :
-                data instanceof ArrayBuffer ? new Uint8Array(data) : null;
-            const json = raw ? "" : JSON.stringify(data);
-            if (json === undefined)
-                throw fail("invalid", "A message is JSON or bytes.");
-            const bytes = raw !== null && raw !== void 0 ? raw : encode(json);
-            if (bytes.length > MAX_MESSAGE)
-                throw fail("limit", "A message has at most 4 MiB.");
-            const others = to === undefined ? [host, ...guests].filter(m => m !== you && m.connected).length : 1;
-            if (bytes.length * others > MAX_COPIES)
-                throw fail("limit", "A message has at most 24 MiB in all its copies.");
-            if (status !== "open" || !client)
-                return false;
-            let one;
-            if (to !== undefined) {
-                const m = to === 0 ? lead() : client.members.find(x => x.n === seats[to - 1]);
-                if (!(m === null || m === void 0 ? void 0 : m.connected))
-                    return false;
-                one = m.n;
-            }
-            try {
-                const address = one === undefined ? {} : { to: one };
-                if (raw || droppable || bytes.length > MAX_TEXT)
-                    return client.sendBytes(bytes, Object.assign(Object.assign({}, address), { channel: raw ? BYTES : JSON_BYTES, droppable }));
-                client.send(data, address);
-                return true;
-            }
-            catch (_a) {
-                return false; // the connection is going, or too much waits
-            }
-        },
-        on(type, fn) {
-            const set = type === "change" ? changes : messages;
-            set.add(fn);
-            return () => { set.delete(fn); };
-        },
-        invite(page, show) {
-            const url = new URL(page, location.href);
-            if (url.origin !== location.origin)
-                throw fail("invalid", "An invitation opens a page of this app.");
-            // Not this page's token, nor an invitation it came by.
-            const own = url.hash.slice(1).split("&").filter(f => f && !f.startsWith("token=") && !f.startsWith(JOIN + "=")).join("&");
-            let offered = "", stop = () => { };
-            const entry = {
-                start() {
-                    if (!place || place.room === offered)
-                        return;
-                    offered = place.room;
-                    stop();
-                    url.hash = (own ? own + "&" : "") + `${JOIN}=${place.room}.${place.invite}.${place.key}`;
-                    stop = offer(url.href, link => show(link, link && qrImage(link, "#fff")));
-                },
-                end() {
-                    offers.delete(entry);
-                    stop();
-                },
-            };
-            offers.add(entry);
-            entry.start();
-            return entry.end;
-        },
-        leave() {
-            if (left && ended)
-                return;
-            const p = ended ? null : place, c = client;
-            ended = left = true;
-            full = false;
-            client = null;
-            online = false;
-            clearTimeout(telling);
-            clearTimeout(seating);
-            free === null || free === void 0 ? void 0 : free();
-            free = null;
-            for (const o of offers)
-                o.end();
-            if (p)
-                void part(p, c);
-            document.removeEventListener("visibilitychange", turned);
-            removeEventListener("hashchange", moved);
-            see();
-        },
+    };
+    offers.add(mine);
+    heard.invites.delete(namespace); // a second one is shown the link as well
+    settle();
+    return () => {
+        offers.delete(mine);
+        stop();
+        settle();
     };
 }

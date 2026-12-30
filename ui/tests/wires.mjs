@@ -143,7 +143,7 @@ test("empty frames cost credit, terminal always fits and excess closes the sessi
 test("only a negotiated socket with fixed bindings accepts valid, canonical binary frames", () => {
   assert.equal(protocol, "indre.wires.v1");
   const s = new Socket();
-  s.protocol = "webapps.rooms.v1";
+  s.protocol = "webapps.names.v1";
   assert.throws(() => new Wires(s, [1]));
   for (const ids of [[0], [-1], [1.5], [1, 1], [2 ** 32]]) assert.throws(() => session(...ids));
   const [a] = session(1);
@@ -219,7 +219,7 @@ test("only local apps bind after negotiation, names assign ids in order", async 
   globalThis.location = new URL("http://a.123.localhost:4711/apps/a/?x=1#token=test");
   const wrong = connect("test", ["a"]);
   let ws = current();
-  ws.protocol = "webapps.rooms.v1";
+  ws.protocol = "webapps.names.v1";
   ws.onopen();
   await assert.rejects(wrong, /binding failed/);
   assert.deepEqual(ws.sent, []);
