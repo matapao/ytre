@@ -428,6 +428,30 @@ export class Screens {
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
         return true;
     }
+    /** One more acts here, by an input as Place.by says it, in the first scene that is free. Nothing comes of it where none is,
+     * where 4 act already, or that input does. */
+    add(by) {
+        const [scene] = this.free;
+        if (!scene || __classPrivateFieldGet(this, _Screens_screen, "f").holds.length >= MAX_PANES || by !== "here" && __classPrivateFieldGet(this, _Screens_screen, "f").holds.some((h) => h.by === by))
+            return;
+        let at = by;
+        for (let i = 2; by === "here" && __classPrivateFieldGet(this, _Screens_screen, "f").holds.some((h) => h.by === at); i++)
+            at = "here:" + i;
+        __classPrivateFieldGet(this, _Screens_screen, "f").holds.push({ scene, by: at });
+        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
+    }
+    /** What acts in a scene of this screen leaves it. */
+    give(scene) {
+        __classPrivateFieldGet(this, _Screens_screen, "f").holds = __classPrivateFieldGet(this, _Screens_screen, "f").holds.filter((h) => h.scene !== scene);
+        if (!__classPrivateFieldGet(this, _Screens_screen, "f").holds.length && !__classPrivateFieldGet(this, _Screens_screen, "f").shows.length)
+            __classPrivateFieldGet(this, _Screens_screen, "f").shows = "all";
+        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
+    }
+    /** Away from the others, and by itself again. */
+    leave() {
+        __classPrivateFieldSet(this, _Screens_asks, null, "f");
+        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_alone).call(this, true);
+    }
     /** Picks one of the choices for a scene this device acts in, as the sheet does. The app calls it where it has a way of its own to pick. */
     choose(scene, choice) {
         var _a;
@@ -555,24 +579,6 @@ export class Screens {
             s.shows = now;
         __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
     }
-    /** One more acts here, with an input of its own. */
-    add(by) {
-        const [scene] = this.free;
-        if (!scene || __classPrivateFieldGet(this, _Screens_screen, "f").holds.length >= MAX_PANES || by !== "here" && __classPrivateFieldGet(this, _Screens_screen, "f").holds.some((h) => h.by === by))
-            return;
-        let at = by;
-        for (let i = 2; by === "here" && __classPrivateFieldGet(this, _Screens_screen, "f").holds.some((h) => h.by === at); i++)
-            at = "here:" + i;
-        __classPrivateFieldGet(this, _Screens_screen, "f").holds.push({ scene, by: at });
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
-    }
-    /** What acts in a scene of this screen leaves it. */
-    give(scene) {
-        __classPrivateFieldGet(this, _Screens_screen, "f").holds = __classPrivateFieldGet(this, _Screens_screen, "f").holds.filter((h) => h.scene !== scene);
-        if (!__classPrivateFieldGet(this, _Screens_screen, "f").holds.length && !__classPrivateFieldGet(this, _Screens_screen, "f").shows.length)
-            __classPrivateFieldGet(this, _Screens_screen, "f").shows = "all";
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_changed).call(this);
-    }
     /** The page another device is to open, or null while this one is by itself. It has no query, which is this device's own. */
     link(scene = "", as = "") {
         const of = screenAt(this.all, this.n);
@@ -589,11 +595,6 @@ export class Screens {
     }
     /** Lets others come, from the first time it is asked for: whether they can. */
     together() { var _a; return this.n || !__classPrivateFieldGet(this, _Screens_shell, "f") ? Promise.resolve(this.n > 0) : (_a = __classPrivateFieldGet(this, _Screens_entering, "f")) !== null && _a !== void 0 ? _a : __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_enter).call(this, newGroup()); }
-    /** Away from the others, and by itself again. */
-    leave() {
-        __classPrivateFieldSet(this, _Screens_asks, null, "f");
-        __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_alone).call(this, true);
-    }
     /** What this page is to draw. */
     now() {
         var _a;

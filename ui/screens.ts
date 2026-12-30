@@ -573,6 +573,27 @@ export class Screens {
     return true;
   }
 
+  /** One more acts here, by an input as Place.by says it, in the first scene that is free. Nothing comes of it where none is,
+   * where 4 act already, or that input does. */
+  add(by: string): void {
+    const [scene] = this.free;
+    if (!scene || this.#screen.holds.length >= MAX_PANES || by !== "here" && this.#screen.holds.some((h) => h.by === by)) return;
+    let at = by;
+    for (let i = 2; by === "here" && this.#screen.holds.some((h) => h.by === at); i++) at = "here:" + i;
+    this.#screen.holds.push({ scene, by: at });
+    this.#changed();
+  }
+  /** What acts in a scene of this screen leaves it. */
+  give(scene: string): void {
+    this.#screen.holds = this.#screen.holds.filter((h) => h.scene !== scene);
+    if (!this.#screen.holds.length && !this.#screen.shows.length) this.#screen.shows = "all";
+    this.#changed();
+  }
+  /** Away from the others, and by itself again. */
+  leave(): void {
+    this.#asks = null;
+    this.#alone(true);
+  }
   /** Picks one of the choices for a scene this device acts in, as the sheet does. The app calls it where it has a way of its own to pick. */
   choose(scene: string, choice: string): boolean {
     const { holds, steers } = this.#screen;
@@ -718,21 +739,6 @@ export class Screens {
     if (!shownOn(this.all, this.#scenes, this.n).length) s.shows = now;
     this.#changed();
   }
-  /** One more acts here, with an input of its own. */
-  add(by: string): void {
-    const [scene] = this.free;
-    if (!scene || this.#screen.holds.length >= MAX_PANES || by !== "here" && this.#screen.holds.some((h) => h.by === by)) return;
-    let at = by;
-    for (let i = 2; by === "here" && this.#screen.holds.some((h) => h.by === at); i++) at = "here:" + i;
-    this.#screen.holds.push({ scene, by: at });
-    this.#changed();
-  }
-  /** What acts in a scene of this screen leaves it. */
-  give(scene: string): void {
-    this.#screen.holds = this.#screen.holds.filter((h) => h.scene !== scene);
-    if (!this.#screen.holds.length && !this.#screen.shows.length) this.#screen.shows = "all";
-    this.#changed();
-  }
   /** The page another device is to open, or null while this one is by itself. It has no query, which is this device's own. */
   link(scene = "", as: Way["as"] = ""): string | null {
     const of = screenAt(this.all, this.n);
@@ -747,11 +753,6 @@ export class Screens {
   }
   /** Lets others come, from the first time it is asked for: whether they can. */
   together(): Promise<boolean> { return this.n || !this.#shell ? Promise.resolve(this.n > 0) : this.#entering ?? this.#enter(newGroup()); }
-  /** Away from the others, and by itself again. */
-  leave(): void {
-    this.#asks = null;
-    this.#alone(true);
-  }
 
   // ---- Among the others ----
 

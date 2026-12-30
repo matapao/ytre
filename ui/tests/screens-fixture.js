@@ -545,6 +545,20 @@ const cases = {
     assert(sheets === 0, "the sheet stayed open");
     globalThis.optionsNext = undefined;
   },
+  async "an app adds who acts here by itself, lets them go, and leaves the others"() {
+    const one = await open("/apps/pages/places.html"), two = await open(await one.link());
+    await two.hit("here");
+    await until("the first hears of it", () => one.screens.free.join() === "page-3,page-4");
+    for (const by of ["pad:1", "pad:1"]) one.screens.add(by);
+    await one.is("1:here 3:pad:1");
+    await until("the others hear of it", () => two.screens.free.join() === "page-4");
+    one.screens.give("page-3");
+    await one.is("1:here");
+    two.screens.leave();
+    await until("it is by itself", () => two.screens.n === 0 && two.screens.leading);
+    await two.is("1:here");
+    await until("its place is free", () => one.screens.free.length === 3);
+  },
   async "at a public home, its phones are told how to steer"() {
     meet({ token: "nobody's here" });
     const told = [], hear = ({ data }) => { if (data.type === "webapps.controller") told.push(data.url); };
