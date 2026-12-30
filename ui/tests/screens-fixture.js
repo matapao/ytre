@@ -370,9 +370,76 @@ const cases = {
     assert(one.screens.corner.join() === "0,0", "there is no button");
     globalThis.optionsNext = undefined;
   },
-  async "with a copy of its own an app is one screen, split the same way"() {
+  async "pages of the app's own show its scenes, in frames that go where the scenes do"() {
+    const made = [];
+    globalThis.optionsNext = {
+      turn: true, least: 100, draw() {},
+      view(scene, as) {
+        const frame = document.createElement("iframe");
+        frame.src = "view.html";
+        frame.style.border = 0;
+        made.push([scene.slice(-1) + " " + as, frame]);
+        return frame;
+      },
+    };
+    const at = (i) => {
+      const { x, y, width, height } = made[i][1].getBoundingClientRect();
+      return made[i][1].isConnected && [x, y, width, height].map(Math.round).join();
+    };
+    const one = await open("/apps/pages/places.html");
+    const has = (want) => until("the views are " + want, () => made.map(([is]) => is).join() === want || made.map(([is]) => is).join());
+    await has("1 act");
+    assert(at(0) === "0,0,900,600", "it has the whole of the page: " + at(0));
+    const inside = () => made[0][1].contentDocument.querySelector("button");
+    await until("the keys are for the page in it", () => !!inside() && one.page.activeElement === made[0][1]);
+    inside().dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    assert(one.screens.screen.used, "what is pressed in a frame isn't heard");
+    inside().stays = true;
+    const link = await one.link();
+    await one.hit("add");
+    await one.hit("here");
+    await has("1 act,2 act");
+    assert(at(0) + " " + at(1) === "0,0,450,600 450,0,450,600" && inside().stays, "each has its part, and the first is as it was: " + at(0) + " " + at(1));
+    await one.hit("turn");
+    assert(made[0][1].style.transform === "rotate(180deg)" && !made[1][1].style.transform, "the first is upside down");
+    await one.hit("go");
+    await until("the keys are the first one's again", () => one.page.activeElement === made[0][1]);
+    // Another way to have a scene is another view of it.
+    const two = await open(link);
+    assert(made.length === 2, "it showed something before the person chose");
+    await two.hit("here");
+    await has("1 act,2 act,3 act");
+    two.screens.open();
+    await two.hit("show-page-1");
+    await has("1 act,2 act,3 act,1 look");
+    await two.hit("be-steer");
+    await has("1 act,2 act,3 act,1 look," + two.screens.now().steers.slice(-1) + " steer");
+    assert(at(4) === "0,0,900,600" && !at(2) && !at(3), "the controls alone are there: " + [at(2), at(3), at(4)]);
+    globalThis.optionsNext = undefined;
+  },
+  async "an app that draws its scenes itself gives an element for its controls alone"() {
+    const asked = [];
+    globalThis.optionsNext = {
+      draw() {},
+      view(scene, as) {
+        asked.push(scene.slice(-1) + " " + as);
+        return as === "steer" ? document.createElement("hr") : null;
+      },
+    };
+    const one = await open("/apps/pages/places.html"), link = await one.link();
+    await one.hit("add");
+    await one.hit("here");
+    await until("it has two", () => one.screens.now().places.length === 2);
+    const two = await open(link);
+    await two.hit("steer");
+    await until("it has the controls", () => !!two.page.querySelector("hr"));
+    await until("they steer the first scene", () => two.screens.now().steers === "page-1");
+    assert(asked.join() === "1 act,2 act,1 steer" && !one.page.querySelector("hr"), "each is asked for once: " + asked);
+    globalThis.optionsNext = undefined;
+  },
+  async "with a copy of its own an app is one screen, split the same way, and with others where there is a shell"() {
     globalThis.optionsNext = { scenes: [1, 2, 3].map((n) => ({ id: "page-" + n, mark: String(n), name: "Page " + n, single: true })) };
-    const one = await open("/apps/copy/");
+    const one = await open("/copy/");
     await one.is("1:here");
     assert(one.screens.n === 0 && one.screens.leading && one.screens.link() === null, "it is with others");
     one.root().querySelector(".open").click();
@@ -385,10 +452,12 @@ const cases = {
     assert(!one.key("code") && !one.key("share") && !one.key("device-page-1"), "there is a code that leads nowhere");
     assert(!one.root().querySelector(".join"), "it has a place for one");
     assert(!hub.sockets.length, "it asked for the names of a shell");
+    const two = await open("/apps/copy/");
+    assert((await two.link()).includes("webapps.screens="), "it isn't the shell's own there");
     globalThis.optionsNext = undefined;
   },
-  async "everyone has something of their own to play as, and picks another in the sheet"() {
-    globalThis.optionsNext = { choices: [["red", "Red car"], ["blue", "Blue car"], ["green", "Green car"]].map(([id, name]) => ({ id, name, picture: "data:," + id })) };
+  async "everyone has a choice of their own, and picks another in the sheet"() {
+    globalThis.optionsNext = { choices: [["red", "Red"], ["blue", "Blue"], ["green", "Green"]].map(([id, name]) => ({ id, name, picture: "data:," + id })) };
     const one = await open("/apps/pages/places.html"), link = await one.link();
     const has = (screen, want) => until("the choices are " + want, () => {
       const got = screen.screens.now().places.map((p) => p.scene.slice(-1) + ":" + p.choice).join(" ");
@@ -398,7 +467,7 @@ const cases = {
     await has(one, "1:red");
     await one.hit("after-page-1");
     await has(one, "1:blue");
-    await until("the sheet says which", () => name(one, 1) === "Blue car" || name(one, 1));
+    await until("the sheet says which", () => name(one, 1) === "Blue" || name(one, 1));
     // The next to come has what is free, and the arrows pass over what is taken.
     const two = await open(link);
     await two.hit("here");

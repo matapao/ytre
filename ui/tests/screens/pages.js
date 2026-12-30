@@ -2,7 +2,7 @@
 // nothing of screens, codes, places or devices.
 import { openScreens } from "/.webapps/screens.js";
 
-// On places.html the same pages belong to whoever takes one, as the places in a game do. The tests use it.
+// On places.html each page belongs to whoever takes it. The tests use it.
 const single = location.pathname.endsWith("/places.html");
 const scenes = [1, 2, 3, 4].map((n) => ({ id: "page-" + n, mark: String(n), name: "Page " + n, single }));
 
@@ -11,8 +11,7 @@ const pages = Object.fromEntries(scenes.map(({ id }) => [id, { text: "", stars: 
 const later = (a, b) => a.turn > b.turn || (a.turn === b.turn && a.by > b.by);
 
 const parts = new Map();
-const steer = document.getElementById("steer");
-let steers = null;
+const nameOf = (id) => scenes.find((s) => s.id === id).name;
 function show(id) {
   const part = parts.get(id);
   if (!part) return;
@@ -24,37 +23,39 @@ function change(id, change) {
   show(id);
   screens.send({ [id]: pages[id] });
 }
-function draw(now) {
-  steers = now.steers;
-  steer.hidden = !steers;
-  if (steers) steer.querySelector("h1").textContent = scenes.find((s) => s.id === steers).name;
-  for (const [id, part] of parts) if (!now.places.some((p) => p.scene === id)) part.section.remove(), parts.delete(id);
-  for (const place of now.places) {
-    let part = parts.get(place.scene);
-    if (!part) {
-      const section = document.createElement("section");
-      const title = document.createElement("h1");
-      const stars = document.createElement("span");
-      const text = document.createElement("textarea");
-      title.append(scenes.find((s) => s.id === place.scene).name + " ", stars);
-      stars.className = "stars";
-      text.setAttribute("aria-label", title.textContent);
-      text.placeholder = "Write here";
-      text.oninput = () => change(place.scene, { text: text.value });
-      section.append(title, text);
-      document.body.append(section);
-      parts.set(place.scene, part = { section, text, stars });
-    }
-    for (const [side, px] of [["left", place.x], ["top", place.y], ["width", place.width], ["height", place.height]]) part.section.style[side] = px + "px";
-    part.text.readOnly = !place.acts;
-    part.section.dataset.by = place.by.join(" ");
-    part.section.dataset.scene = place.scene;
-    show(place.scene);
+/** A page, to write on or to read, and on a device that steers one a button. */
+function view(id, as) {
+  const title = document.createElement("h1");
+  if (as === "steer") {
+    const steer = document.createElement("div");
+    const star = document.createElement("button");
+    title.textContent = nameOf(id);
+    star.textContent = "Add a star";
+    star.onclick = () => screens.steer({});
+    steer.id = "steer";
+    steer.append(title, star);
+    return steer;
   }
+  const section = document.createElement("section");
+  const stars = document.createElement("span");
+  const text = document.createElement("textarea");
+  title.append(nameOf(id) + " ", stars);
+  stars.className = "stars";
+  text.setAttribute("aria-label", nameOf(id));
+  text.placeholder = "Write here";
+  text.readOnly = as === "look";
+  text.oninput = () => change(id, { text: text.value });
+  section.append(title, text);
+  parts.set(id, { section, text, stars });
+  show(id);
+  return section;
+}
+function draw({ places }) {
+  for (const { scene, by } of places) Object.assign(parts.get(scene).section.dataset, { scene, by: by.join(" ") });
 }
 
 let screens = { n: 0, send: () => false };
-screens = await openScreens({ scenes, draw, steer: true, ...globalThis.sampleOptions });
+screens = await openScreens({ scenes, view, draw, steer: true, ...globalThis.sampleOptions });
 screens.on("message", ({ data }) => {
   for (const [id, page] of Object.entries(data)) if (pages[id] && later(page, pages[id])) Object.assign(pages[id], page), show(id);
 });
@@ -67,5 +68,4 @@ screens.on("members", ({ members }) => {
   known = now;
 });
 if (screens.n) screens.send(pages);
-steer.querySelector("button").onclick = () => screens.steer({});
 globalThis.sample = { screens, pages };

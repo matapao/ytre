@@ -7,15 +7,17 @@
 // when the person first asks for it: until then a page says nothing of itself.
 // It knows no app: what a scene holds and what an input does to it are the
 // app's. An app that also runs without a shell can carry a copy of this and of
-// split.ts: there it is one device alone, split the same way.
+// split.ts. In a shell the copy leaves it to the shell's own, and elsewhere it
+// is one device alone, split the same way.
 
 import type { Page, Status } from "./app.js";
-import { type Act, ADD, arrange, type Child, CLOSE, drawing, el, head, isLayout, language, type Laid, type Lies, MAX_PANES, named, openSplit, paint, type Pane, Sheet,
+import { type Act, ADD, arrange, type Child, CLOSE, drawing, el, head, isLayout, language, type Laid, lay, type Lies, MAX_PANES, named, openSplit, paint, type Pane, Sheet,
   sizesFor, type Split, STYLE, suited } from "./split.js";
 
 /** What the shell serves beside this. A copy that an app carries has none, and no other device to reach. */
 type Shell = typeof import("./app.js");
-const served = (): Promise<Shell> | null => new URL(import.meta.url).pathname.startsWith("/.webapps/") ? import("./app.js") : null;
+const SERVED = "/.webapps/", COPY = !new URL(import.meta.url).pathname.startsWith(SERVED);
+const served = <T>(name: string): Promise<T> => import(/* @vite-ignore */ SERVED + name) as Promise<T>;
 const fail = (code: "invalid" | "limit", text: string): Error => Object.assign(new Error(text), { code });
 
 /** Something the app can show, on any screen. */
@@ -27,11 +29,11 @@ export interface Scene {
   name: string;
   /** #rrggbb: the shell's own by default. */
   color?: string;
-  /** One screen at a time acts in it, as a player's place in a game. Otherwise every screen that shows it does. */
+  /** One screen at a time acts in it. Otherwise every screen that shows it does. */
   single?: boolean;
 }
 
-/** One of the things whoever takes a single scene picks among, such as a car or a figure. */
+/** One of the things whoever takes a single scene picks among, such as a figure. */
 export interface Choice {
   /** Up to 24 of a-z, 0-9 and dashes. */
   id: string;
@@ -57,6 +59,9 @@ export interface Place {
   choice: string | null;
 }
 
+/** How a device has a scene: it acts in it, only looks on, or steers it on another screen. */
+export type As = "act" | "look" | "steer";
+
 export interface Now {
   places: Place[];
   /** The scene this device steers on another screen, whose controls the app draws. It has no places then. */
@@ -72,8 +77,16 @@ export interface Options {
    * that device, or else the next nobody has. The sheet changes it.
    */
   choices?: Choice[];
+  /**
+   * Makes the element that shows a scene on this device, such as a frame with
+   * a page of the app's: one for each way to have it. It is put where the
+   * scene's place is, or over the whole area on a device that steers, and is
+   * taken away when that ends. Null, or without it, the app draws at the
+   * place itself.
+   */
+  view?: (scene: string, as: As) => HTMLElement | null;
   /** Called at once, and whenever a place, a scene or an input changes. */
-  draw: (now: Now) => void;
+  draw?: (now: Now, screens: Screens) => void;
   /** The app has controls to draw for a device that steers another screen. */
   steer?: boolean;
   /** The app can draw a scene upside down (Place.turned). */
@@ -349,6 +362,8 @@ function last(choice?: string): string {
   }
 }
 
+const framed = (e?: HTMLElement | null): HTMLIFrameElement | null => e?.localName === "iframe" ? e as HTMLIFrameElement : null;
+
 /** Screens together, with the devices that steer them. */
 const MOST = 16;
 /** Seconds the place of one that is away is kept: who sends a link from a phone leaves the page for a while. */
@@ -392,6 +407,8 @@ export class Screens {
   #near = "";
   #looks: Promise<void> | null = null;
   #screen: Screen;
+  /** The app's elements for the scenes here, by the scene and how this device has it (Options.view). */
+  readonly #views = new Map<string, HTMLElement | null>();
   /** Where the split has the scenes, in an area of that size. */
   #laid: readonly Laid[] = [];
   #size = "";
@@ -421,12 +438,16 @@ export class Screens {
     });
     this.#sheet = new Panel(this, { ...WORDS[language()], ...o.words }, o.button !== false);
     this.#split.handle = this.#sheet.button;
+    this.#uses(window, "keydown", "pointerdown", "gamepadconnected");
+  }
+  /** Hears when somebody uses the app here. */
+  #uses(page: Window, ...types: string[]): void {
     const used = (e: Event): void => {
       if (this.#screen.used || this.#sheet.has(e)) return;
       this.#screen.used = true;
       this.#changed();
     };
-    for (const type of ["keydown", "pointerdown", "gamepadconnected"]) addEventListener(type, used, { capture: true, passive: true });
+    for (const type of types) page.addEventListener(type, used, { capture: true, passive: true });
   }
 
   /** As the page loads: along with whoever sent its link, or back to where it was. */
@@ -558,7 +579,10 @@ export class Screens {
   }
 
   /** The sheet lies over the app, or no longer does. */
-  over(open: boolean): void { this.#emit("sheet", { open }); }
+  over(open: boolean): void {
+    this.#emit("sheet", { open });
+    if (!open) this.#keys();
+  }
 
   #post(what: string, data: unknown, to: number | "all"): boolean {
     const page = this.#pages.find((p) => p.n === to);
@@ -890,11 +914,55 @@ export class Screens {
       if (last < 0) break;
       shown.splice(last, 1);
     }
+    // While the person is asked what this device is to be, what it had waits under the sheet.
+    const { steers } = this.#screen, views = this.#asks ? [] : this.#see(steers ? [[steers.scene, "steer"]]
+      : shown.map((id) => [id, inputs(all, this.#scenes, n, id).length ? "act" : "look"]));
     this.#laying = true;
-    this.#split.show(shown.map((id) => this.#sheet.pane(id)));
+    this.#split.show(shown.map((id, i) => ({ ...this.#sheet.pane(id), element: views[i] ?? undefined })));
     this.#laying = false;
     if (shown.length > 1) this.#screen.split = this.#split.now;
     else delete this.#screen.split;
+  }
+  /** The elements for what this device has now: those it had stay, and what it no longer has goes first. */
+  #see(now: readonly (readonly [string, As])[]): (HTMLElement | null)[] {
+    const { view, area = document.body } = this.#o;
+    if (!view) return [];
+    const keys = now.map((one) => one.join(" "));
+    for (const [key, element] of this.#views)
+      if (!keys.includes(key)) {
+        this.#views.delete(key);
+        element?.remove();
+      }
+    return now.map(([scene, as], i) => {
+      const key = keys[i]!, had = this.#views.get(key);
+      if (had !== undefined) return had;
+      const element = view(scene, as);
+      this.#views.set(key, element);
+      if (!element) return null;
+      if (as === "steer") {
+        element.style.position = "absolute";
+        lay(element, { x: 0, y: 0, w: 100, h: 100 });
+      }
+      const frame = framed(element);
+      frame?.addEventListener("load", () => this.#within(frame, scene));
+      area.append(element);
+      return element;
+    });
+  }
+  /** What is pressed in a frame never reaches this page: it hears it from a frame with one of the app's own. */
+  #within(frame: HTMLIFrameElement, scene: string): void {
+    try {
+      const page = frame.contentWindow!;
+      this.#uses(page, "keydown", "pointerdown");
+      page.addEventListener("pointerup", () => { if (!this.inputs(scene).some((by) => by.startsWith("here"))) this.#keys(); });
+    } catch { /* another site's page */ }
+    this.#keys(true);
+  }
+  /** Where frames show the scenes, the keys are for the one that this device's own act in. `idle`: unless something has them. */
+  #keys(idle = false): void {
+    const { holds, steers } = this.#screen, at = document.activeElement, own = steers?.scene ?? holds.find((h) => h.by === "here")?.scene;
+    if (this.#sheet.shown || (idle || !own) && at && at !== document.body) return;
+    framed(this.#views.get((own ?? this.#laid[0]?.id) + (steers ? " steer" : " act")))?.focus();
   }
   #changed(): void {
     this.#settle();
@@ -909,7 +977,7 @@ export class Screens {
     const now = this.now(), text = JSON.stringify(now);
     if (text === this.#drawn) return;
     this.#drawn = text;
-    this.#o.draw(now);
+    this.#o.draw?.(now, this);
   }
 
   /** What this page is to draw. */
@@ -928,7 +996,9 @@ export class Screens {
 
 /** Shows the app's scenes on this screen, and on the others the person brings. */
 export async function openScreens(o: Options): Promise<Screens> {
-  const screens = new Screens(o, await served());
+  const own = COPY && location.pathname.startsWith("/apps/") && await served<{ openScreens: typeof openScreens }>("screens.js").catch(() => null);
+  if (own) return own.openScreens(o);
+  const screens = new Screens(o, COPY ? null : await served<Shell>("app.js"));
   await screens.start();
   return screens;
 }
@@ -1050,6 +1120,7 @@ class Panel {
     const { left, right, bottom } = this.#button.getBoundingClientRect(), room = 6;
     return right ? [Math.ceil(innerWidth - left) + room, Math.ceil(bottom) + room] : [0, 0];
   }
+  get shown(): boolean { return this.#sheet.open; }
   /** Whether something happened in the sheet or on its button, and not in the app. */
   has(e: Event): boolean { return e.composedPath().includes(this.#root.host); }
 
@@ -1225,7 +1296,7 @@ class Panel {
     ];
   }
 
-  /** What each player at this device has picked, with the way to another. */
+  /** What each who acts at this device has picked, with the way to another. */
   #picks(): HTMLElement[] {
     const w = this.#w;
     const { picks, choices } = this.#s;
@@ -1238,7 +1309,7 @@ class Panel {
     });
   }
 
-  /** A device that steers: whose view that is, and what they play as. */
+  /** A device that steers: whose view that is, and what they picked. */
   #remote(id: string): Child[] {
     const scene = this.#scene(id);
     return [el("p", { class: "steering" }, this.#mark(scene), named(this.#w.steering, scene.name)), ...this.#picks()];

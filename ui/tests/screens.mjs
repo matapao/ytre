@@ -71,13 +71,13 @@ test("each place has the choice of whoever has it, and the next is one that nobo
   const phone = { steers: { scene: "b", of: 1, beside: false, choice: "red" } };
   const all = [at(1, pick("a", "blue")), at(2, phone), at(3, pick("a", "green")), at(4, { steers: { scene: "a", of: 1, beside: true, choice: "green" } })];
   assert.deepEqual([...chosen(all, seats)].sort(), [["a", "blue"], ["b", "red"]]);
-  const cars = ["red", "blue", "green"].map((id) => ({ id, name: id }));
-  assert.equal(nextChoice(cars, "blue", 1, new Set(["red"])), "green");
-  assert.equal(nextChoice(cars, "blue", -1, new Set(["red"])), "green");
-  assert.equal(nextChoice(cars, "green", 1, new Set()), "red");
-  assert.equal(nextChoice(cars, "green", 1, new Set(["red", "blue"])), "red", "all are taken: just the next");
-  assert.equal(nextChoice(cars, "", 1, new Set()), "red");
-  assert.equal(nextChoice(cars.slice(0, 1), "red", 1, new Set()), "red");
+  const figures = ["red", "blue", "green"].map((id) => ({ id, name: id }));
+  assert.equal(nextChoice(figures, "blue", 1, new Set(["red"])), "green");
+  assert.equal(nextChoice(figures, "blue", -1, new Set(["red"])), "green");
+  assert.equal(nextChoice(figures, "green", 1, new Set()), "red");
+  assert.equal(nextChoice(figures, "green", 1, new Set(["red", "blue"])), "red", "all are taken: just the next");
+  assert.equal(nextChoice(figures, "", 1, new Set()), "red");
+  assert.equal(nextChoice(figures.slice(0, 1), "red", 1, new Set()), "red");
 });
 
 test("what another page tells of itself is taken only where it fits", () => {
@@ -145,13 +145,16 @@ test("the sample app on several screens", { skip: !browser && !process.env.CI ? 
     ["/apps/pages/", ["text/html", (await read("screens/index.html")).replace("<body>", "<body>" + between)]],
     ["/apps/pages/places.html", ["text/html", (await read("screens/places.html")).replace("<body>", "<body>" + between)]],
     ["/apps/pages/pages.js", ["text/javascript", await read("screens/pages.js")]],
+    ["/apps/pages/view.html", ["text/html", "<!doctype html><title>view</title><body><button>Press</button>"]],
     ["/apps/pages/pages.css", ["text/css", await read("screens/pages.css")]],
   ]);
-  // The same app with the modules in a folder of its own, as it is where there is no shell.
-  files.set("/apps/copy/", ["text/html", (await read("screens/index.html")).replace("<body>", "<body>" + between)]);
-  files.set("/apps/copy/pages.js", ["text/javascript", (await read("screens/pages.js")).replace("/.webapps/screens.js", "./screens.js")]);
-  files.set("/apps/copy/pages.css", files.get("/apps/pages/pages.css"));
-  for (const name of ["screens", "split"]) files.set(`/apps/copy/${name}.js`, ["text/javascript", await read(`../../internal/shell/page/js/${name}.js`)]);
+  // The same app with copies of the modules among its own files: on any other web server, and in a shell.
+  for (const at of ["/copy/", "/apps/copy/"]) {
+    files.set(at, files.get("/apps/pages/"));
+    files.set(at + "pages.js", ["text/javascript", (await read("screens/pages.js")).replace("/.webapps/screens.js", "./screens.js")]);
+    files.set(at + "pages.css", files.get("/apps/pages/pages.css"));
+    for (const name of ["screens", "split"]) files.set(`${at}${name}.js`, ["text/javascript", await read(`../../internal/shell/page/js/${name}.js`)]);
+  }
   for (const name of ["screens", "split", "qr", "app", "names"]) files.set(`/.webapps/${name}.js`, ["text/javascript", await read(`../../internal/shell/page/js/${name}.js`)]);
   const server = createServer((req, res) => {
     if (req.url === "/pending") return; // the page counts as loading until the fixture is done

@@ -393,7 +393,7 @@ _Sheet_dialog = new WeakMap(), _Sheet_root = new WeakMap(), _Sheet_o = new WeakM
 };
 /** The top of a sheet's page: what it is, and the way out of it. */
 export const head = (title, close, out, extra) => el("div", { class: "head" }, el("h2", {}, title), extra && el("span", { class: "dim" }, extra), el("button", { class: "x", type: "button", "data-k": "close", "aria-label": close, click: out }, drawing(CLOSE)));
-const lay = (e, r) => void Object.assign(e.style, { left: r.x + "%", top: r.y + "%", width: r.w + "%", height: r.h + "%" });
+export const lay = (e, r) => void Object.assign(e.style, { left: r.x + "%", top: r.y + "%", width: r.w + "%", height: r.h + "%" });
 const button = (a, kind = "wide") => el("button", Object.assign({ class: kind, type: "button", "data-k": a.id, click: a.act }, (a.pressed === undefined ? {} : { "aria-pressed": String(a.pressed) })), drawing(a.d), a.name);
 /** A pane's picture, or its mark. */
 export function face({ name, picture, mark, color }) {

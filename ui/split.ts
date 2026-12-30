@@ -443,7 +443,7 @@ export interface Act {
   pressed?: boolean;
 }
 
-const lay = (e: HTMLElement, r: Rect): void => void Object.assign(e.style, { left: r.x + "%", top: r.y + "%", width: r.w + "%", height: r.h + "%" });
+export const lay = (e: HTMLElement, r: Rect): void => void Object.assign(e.style, { left: r.x + "%", top: r.y + "%", width: r.w + "%", height: r.h + "%" });
 const button = (a: Act, kind = "wide"): HTMLElement => el("button", { class: kind, type: "button", "data-k": a.id, click: a.act,
   ...(a.pressed === undefined ? {} : { "aria-pressed": String(a.pressed) }) }, drawing(a.d), a.name);
 

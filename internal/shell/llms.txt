@@ -2,16 +2,14 @@
 
 > {product} runs web apps on a person's own computer (macOS, Windows, Linux) and opens them on the person's other devices. A web app is one `.webapp` file: a ZIP of static files with an `app.json`. It runs in the browser, on an origin of its own and with its own saved data.
 
-This text has what that file has to be, what an app's pages can and can't do, and the interfaces they have. It comes with {product} and describes that version: {site}/llms.txt has the current one, and the tool `app_api` of the MCP server of a person's {product} the one for theirs.
-
-*Package* and *Pages* are about every app. The interfaces are optional.
+This text has what that file has to be, what an app's pages can and can't do, and the interfaces they have. It describes the {product} it comes with. {site}/llms.txt is for the current one, and the tool `app_api` of a person's {product} for theirs.
 
 ## Package
 
 The app's folder as a ZIP, its files stored or deflated, with a name that ends in `.webapp`.
 
 - `app.json` is at the root of the ZIP, or in the only folder there. `index.html`, beside it, is the page the app opens with.
-- Everything the pages load is in that folder, in any structure: scripts, libraries, styles, fonts, images, sounds, models, WebAssembly, more pages. The browser blocks every address outside the app's origin, so a library from a CDN works only as a file in the package.
+- Everything the pages load is in that folder, in any structure: scripts, libraries, styles, fonts, images, sounds, models, WebAssembly, more pages. A library from a CDN works only as a file in the package.
 - Pages refer to the app's files by relative addresses. The folder isn't at the root of its origin, so an address that starts with `/` is none of its files.
 - The package has at most 128 MiB, and unpacked 512 MiB, 10,000 files and folders, and 32 names in a path.
 - Links and names that start with a dot are left out. A name with `\` or `:` makes {product} refuse the package.
@@ -38,9 +36,9 @@ One JSON object. Only `id` is required.
 
 **What the browser lets a page do.** On any device, the page runs in a frame of {product's} own page or alone in a tab. The frame allows `fullscreen`, `gamepad`, `accelerometer`, `gyroscope`, `autoplay`, `screen-wake-lock`, `clipboard-write` and `web-share`. It allows no camera, microphone or position. The page isn't cross-origin isolated, so it has no `SharedArrayBuffer`.
 
-**Size.** The page's area is the whole window or one pane of a split beside other apps, and can change while the page runs. The page isn't told which it is. `innerWidth`, `innerHeight`, `vw`, `vh`, media queries for width and height, and `resize` go by that area. `window.screen` describes the whole display.
+**Size.** The page's area is the whole window or one pane of a split beside other apps, and can change while the page runs. `innerWidth`, `innerHeight`, `vw`, `vh`, media queries for width and height, and `resize` go by that area. `window.screen` describes the whole display.
 
-**Storage.** `localStorage` and IndexedDB belong to one browser at one origin, so the computer and each other device have their own. What `app.js` saves is the same on all of them.
+**Storage.** `localStorage` and IndexedDB belong to one browser at one origin, so the computer and each other device have their own.
 
 **Service workers.** On a device that comes through a hub, the service worker at the app's origin is {product's} own, and registering another fails.
 
@@ -50,7 +48,7 @@ One JSON object. Only `id` is required.
 
 ## Interfaces
 
-Each is a module or an address at the app's own origin. One that a {product} doesn't have is a 404.
+Each is a module or an address at the app's own origin, and optional. One that a {product} doesn't have is a 404.
 
 - `/.webapps/app.js`, in this text: saved data, requests to other sites, and messages between the app's pages on any devices, such as a phone and the screen it steers.
 - `/.webapps/screens.js`, in this text: one app on several screens, each with what its person chose, and devices that steer them.
@@ -62,7 +60,7 @@ An app runs in four places:
 - **On the computer.** It has all of the interfaces.
 - **On the person's other devices**, those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network and once it trusts the computer's certificate. Both are HTTPS. When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
 - **At a public address**, where a {product} serves some of its apps as a website, for anyone. Its pages meet by invitation. The document is each browser's own, and there are no folders or other sites.
-- **On any other web server, or opened as a file.** It has its files and none of the interfaces. `split.js`, and `screens.js` beside it, also run as copies among an app's files. With a copy the app is one screen.
+- **On any other web server, or opened as a file.** It has its files and none of the interfaces. `split.js`, and `screens.js` beside it, also run as copies among an app's files. The app is one screen by itself then. In {product}, a copy of `screens.js` uses {product}'s own.
 
 ## `/.webapps/app.js`
 
@@ -71,7 +69,7 @@ import { load, save, follow, folder, outside, request, send, listen, here, who, 
 
 async load(): JSON  // the app's saved document, {} before the first save
 async save(next: JSON | ((document) => JSON)): JSON  // saves it whole, and gives what was saved
-follow(fn: (document) => void): () => void  // the document now, then each time it changes. Returns what stops it
+follow(fn: (document) => void): () => void  // the document now, then at each change from any page on any device, this one too. Returns what stops it
 
 folder(name: string): Folder
 interface Folder {  // saved files
@@ -99,13 +97,12 @@ This is TypeScript, with `async` before a function that returns a promise of the
 
 - It is saved on the person's computer, and is the same from each of their devices. The document is one JSON value of at most 64 MiB. A file has at most 512 MiB, or 64 MiB from a device that comes through a hub.
 - `save` with a function saves what the function returns, or, when it returns nothing, the document it was given and changed. One that changes the document and returns something else, as `d => d.best = 7` does, is `invalid`. It is called again with the newer document when another page saved meanwhile. `save` with a value replaces the document.
-- `follow` tells of changes from any page on any device, this one too.
 - A page that an invitation opened has no access to the saved data. There, and at a public address, the document is the browser's own, and a folder is `unavailable`.
 - A folder's name has at most 128 characters, no `/` or `\`, and doesn't start with a dot. A path has at most 32 names, and none starts with a dot. `write` makes the folders in its path. No call deletes or renames one file.
 
-### Names: messages between pages, a phone as a controller, players on several devices
+### Names: messages between pages, a phone as a controller, several devices together
 
-- A message is sent on a name, such as `game.4821.steer`: words of letters, digits, `-` and `_` with dots between, at most 200 characters. The app makes its names up, and registers none. Names that begin with the same words are a namespace: `game.4821.steer` is in `game.4821`.
+- A message is sent on a name, such as `screen.4821.steer`: words of letters, digits, `-` and `_` with dots between, at most 200 characters. The app makes its names up, and registers none. Names that begin with the same words are a namespace: `screen.4821.steer` is in `screen.4821`.
 - `send` reaches every other page that listens to the name at that moment, on any device, or only the page with the `id` in `to`. What a page sends comes in the order it was sent. Nothing is kept for a page that comes later. `send` gives `false` while this page isn't connected. A message has at most 5 MB. With `droppable`, a page that is behind doesn't get it.
 - In the name given to `listen`, `*` stands for one word, and a last `>` for all that follow. Bytes come as a `Uint8Array`, and anything else as the JSON that was sent. `from` is the `id` of the page that sent it.
 - `here` puts this page on a namespace's list, with `about`: what it says of itself, at most 8 KiB, for everyone who follows the list with `who`, also from later on. `here` again changes it. With `max`, the page waits while that many are on the list.
@@ -117,7 +114,7 @@ This is TypeScript, with `async` before a function that returns a promise of the
 - The invitation is `webapps.join` in the fragment of the page that opens, read as `app.js` loads, also when the page is loaded again. It works while a page that gives it or came by it is connected, and 2 minutes more. A page that is loaded again gives the same one, and a page that was invited passes on its own.
 - The link works for the paired devices that the person gave the app. Any other device gets a page of {product's} about pairing, unless the person has turned the app on under **Settings → Other devices → Let devices in when they scan**. Then whoever opens the link within 5 minutes is let in to this app for a day, at most 32 devices at a time. The app can't turn this on or see it. From a page that is itself on another device, the link is for paired devices only. At a public address, it is for anyone.
 - Messages and `about` are encrypted between each device and the computer, where {product} can read them. On names of a page's own they are encrypted between the pages, with a key that only the invitation has, and the server of a public address can read the names alone.
-- An app has at most 128 pages connected and 64 invitations at a time. A page listens to at most 256 names, 32 of them with `*` or `>`, and is on at most 64 lists and follows as many. All of an app's pages together send and get at most 8,192 messages a second and 64 MiB, and one page a quarter of that. A page that sends more loses its connection, and connects again. With five pages or more on a list, what they say of themselves in quick succession is sent less often, and the latest always comes.
+- An app has at most 128 pages connected and 64 invitations at a time. A page listens to at most 256 names, 32 of them with `*` or `>`, and is on at most 64 lists and follows as many. All of an app's pages together send and get at most 8,192 messages a second and 64 MiB, and one page a quarter of that. A page that sends more loses its connection, and connects again. With five pages or more on a list, quick changes to `about` are sent less often, the latest always.
 
 ### Other sites
 
@@ -129,7 +126,7 @@ This is TypeScript, with `async` before a function that returns a promise of the
 
 ## `/.webapps/screens.js`
 
-One app on several screens at once, such as those of a game's players. A button in the page's corner opens a sheet where each person chooses what their screen shows and where, adds a gamepad, and lets other devices join by a QR code: with a view of their own, or as a controller of one. It is made with `app.js`, and its link lets in the same devices as that of `invite`.
+One app on several screens at once. A button in the page's corner opens a sheet where each person chooses what their screen shows and where, adds a gamepad, and lets other devices join by a QR code: with a view of their own, or as a controller of one. Its link lets in the same devices as that of `invite`.
 
 ```ts
 import { openScreens } from "/.webapps/screens.js"
@@ -137,8 +134,9 @@ import { openScreens } from "/.webapps/screens.js"
 async openScreens(o: Options): Screens
 interface Options {
   scenes: Scene[]  // what the app can show, 1 to 32
-  draw: (now: { places: Place[], steers: string | null }) => void  // at once, and at each change
-  choices?: { id: string, name: string, picture?: string }[]  // what each single scene has one of, such as cars, at most 32
+  view?: (scene: string, as: "act" | "look" | "steer") => HTMLElement | null
+  draw?: (now: { places: Place[], steers: string | null }, screens: Screens) => void  // at once, and at each change
+  choices?: { id: string, name: string, picture?: string }[]  // what each single scene has one of, such as a figure, at most 32
   area?: HTMLElement  // where the scenes go, a positioned element. The whole page by default
   steer?: boolean  // true: the app draws controls on a device that steers another screen
   turn?: boolean  // true: the app can draw a scene upside down
@@ -169,7 +167,8 @@ interface Screens {
 }
 ```
 
-- In a scene with `single: true`, one screen at a time acts, as in a player's place. In any other, every screen that shows it does. An `id` has up to 24 lowercase letters, digits and dashes, `mark` one or two characters, and `color` is `#rrggbb`.
+- In a scene with `single: true`, one screen at a time acts. In any other, every screen that shows it does. An `id` has up to 24 lowercase letters, digits and dashes, `mark` one or two characters, and `color` is `#rrggbb`.
+- `view` gives an element, such as a frame with a page of the app, for each way this device has a scene: it acts in it, only looks on, or steers it on another screen. The module puts it in the scene's place, turns it, and takes it away. With `null` the app draws there itself.
 - `places` has where each scene goes, in pixels of `area`, at most 4 at a time. The person moves the lines between them, and the device remembers how they lay. `turned` is whether it is to be upside down, `acts` whether this screen acts in it or only looks on, and `by` what acts there: `"here"`, `"here:2"` for the next person at this device, `"pad:0"` for the browser's gamepad 0, and `"device:3"` for the device with the number 3. `choice` is what was picked for it.
 - On a device that steers, `steers` is the scene, and there are no places. The phones connected to a public home can steer too.
 - `on` tells of `"message"` `{ from, data }`, `"steer"` `{ from, scene, data }`, `"members"` `{ members }`, `"connection"` `{ connected, left? }` and `"sheet"` `{ open }`.
