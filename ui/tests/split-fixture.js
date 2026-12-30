@@ -135,17 +135,19 @@ const cases = {
   async "the page is told when the menu lies over it, and has the keys again unless they opened it"() {
     const over = [], { split, handle, line, root, hit } = open({ over: (is) => over.push(is) });
     split.show(panes("a", "b"));
-    // The browser knows what was pressed last by its own events alone, and here there are none.
-    const matches = Element.prototype.matches;
-    for (const [typed, on] of [[false, handle], [true, line()]]) {
-      Element.prototype.matches = function (what) { return what === ":focus-visible" ? typed : matches.call(this, what); };
+    for (const on of [handle, line()]) {
+      press(on, "Enter");
+      on.click(); // as Enter does
+      hit("done");
+      await soon();
+      assert(root.activeElement === on, "the keyboard is lost");
+      drag(on, area, [50, 50]);
       on.click();
       hit("done");
       await soon();
-      assert(root.activeElement === (typed ? on : null), typed ? "the keyboard is lost" : "Space would open it again");
+      assert(!root.activeElement, "Space would open it again");
     }
-    Element.prototype.matches = matches;
-    same(over, [true, false, true, false], "it is told each time");
+    same(over, Array(4).fill([true, false]).flat(), "it is told each time");
   },
   "where the handle is, for what a page has round it"() {
     const { split, area, handle } = open();

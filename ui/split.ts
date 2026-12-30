@@ -339,13 +339,14 @@ export class Sheet {
   /** Something in it is pressed or dragged. What changed meanwhile is drawn once that is let go of. */
   #held = false;
   #late = false;
-  /** The keyboard was on what opened it, and is to be there again. After a press the keys are the page's. */
-  #typed = false;
+  /** What opened it was pressed: the keys are the page's again once it closes. After a key they are where they were. */
+  #pressed = false;
 
   constructor(root: ShadowRoot, o: SheetOptions) {
     this.#root = root;
     this.#o = o;
     const dialog = this.#dialog = el("dialog", { "aria-label": o.label }) as HTMLDialogElement;
+    for (const type of ["pointerdown", "keydown"]) root.addEventListener(type, () => { if (!this.open) this.#pressed = type === "pointerdown"; }, true);
     dialog.addEventListener("cancel", (e) => {
       e.preventDefault();
       this.back();
@@ -354,7 +355,7 @@ export class Sheet {
     dialog.addEventListener("close", () => {
       cancelAnimationFrame(this.#polling);
       this.#pads.clear();
-      if (!this.#typed) (root.activeElement as HTMLElement | null)?.blur();
+      if (this.#pressed) (root.activeElement as HTMLElement | null)?.blur();
       o.closed?.();
     });
     dialog.addEventListener("click", (e) => {
@@ -389,7 +390,6 @@ export class Sheet {
   show(): void {
     if (this.open) return this.draw();
     this.#page = null;
-    this.#typed = !!this.#root.activeElement?.matches(":focus-visible");
     this.#dialog.showModal();
     this.draw();
     this.#poll();

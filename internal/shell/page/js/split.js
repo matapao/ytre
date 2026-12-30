@@ -13,7 +13,7 @@ var __classPrivateFieldGet = (this && this.__classPrivateFieldGet) || function (
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
     return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
 };
-var _Sheet_instances, _Sheet_dialog, _Sheet_root, _Sheet_o, _Sheet_pads, _Sheet_polling, _Sheet_page, _Sheet_held, _Sheet_late, _Sheet_typed, _Sheet_move, _Sheet_poll, _Picture_o, _Picture_chosen, _Picture_moves, _Split_instances, _Split_o, _Split_w, _Split_host, _Split_root, _Split_shield, _Split_handle, _Split_sheet, _Split_resized, _Split_sizes, _Split_size, _Split_turned, _Split_panes, _Split_given, _Split_across, _Split_kept, _Split_lines, _Split_bars, _Split_on, _Split_dragged, _Split_drop, _Split_picture, _Split_adding, _Split_tiles, _Split_ranges, _Split_area, _Split_key, _Split_how, _Split_set, _Split_redraw, _Split_recall, _Split_save, _Split_store, _Split_place, _Split_told, _Split_bar, _Split_drag, _Split_pressed, _Split_openAt, _Split_ask, _Split_range, _Split_menu;
+var _Sheet_instances, _Sheet_dialog, _Sheet_root, _Sheet_o, _Sheet_pads, _Sheet_polling, _Sheet_page, _Sheet_held, _Sheet_late, _Sheet_pressed, _Sheet_move, _Sheet_poll, _Picture_o, _Picture_chosen, _Picture_moves, _Split_instances, _Split_o, _Split_w, _Split_host, _Split_root, _Split_shield, _Split_handle, _Split_sheet, _Split_resized, _Split_sizes, _Split_size, _Split_turned, _Split_panes, _Split_given, _Split_across, _Split_kept, _Split_lines, _Split_bars, _Split_on, _Split_dragged, _Split_drop, _Split_picture, _Split_adding, _Split_tiles, _Split_ranges, _Split_area, _Split_key, _Split_how, _Split_set, _Split_redraw, _Split_recall, _Split_save, _Split_store, _Split_place, _Split_told, _Split_bar, _Split_drag, _Split_pressed, _Split_openAt, _Split_ask, _Split_range, _Split_menu;
 // ---- Where the panes are: nothing here touches the DOM ----
 /** Side by side, stacked, a grid, or one large pane with the rest beside it. The first pane is the large one. */
 export const LAYOUTS = ["cols", "rows", "grid", "main", "main-right", "main-top", "main-bottom"];
@@ -296,11 +296,14 @@ export class Sheet {
         /** Something in it is pressed or dragged. What changed meanwhile is drawn once that is let go of. */
         _Sheet_held.set(this, false);
         _Sheet_late.set(this, false);
-        /** The keyboard was on what opened it, and is to be there again. After a press the keys are the page's. */
-        _Sheet_typed.set(this, false);
+        /** What opened it was pressed: the keys are the page's again once it closes. After a key they are where they were. */
+        _Sheet_pressed.set(this, false);
         __classPrivateFieldSet(this, _Sheet_root, root, "f");
         __classPrivateFieldSet(this, _Sheet_o, o, "f");
         const dialog = __classPrivateFieldSet(this, _Sheet_dialog, el("dialog", { "aria-label": o.label }), "f");
+        for (const type of ["pointerdown", "keydown"])
+            root.addEventListener(type, () => { if (!this.open)
+                __classPrivateFieldSet(this, _Sheet_pressed, type === "pointerdown", "f"); }, true);
         dialog.addEventListener("cancel", (e) => {
             e.preventDefault();
             this.back();
@@ -310,7 +313,7 @@ export class Sheet {
             var _a, _b;
             cancelAnimationFrame(__classPrivateFieldGet(this, _Sheet_polling, "f"));
             __classPrivateFieldGet(this, _Sheet_pads, "f").clear();
-            if (!__classPrivateFieldGet(this, _Sheet_typed, "f"))
+            if (__classPrivateFieldGet(this, _Sheet_pressed, "f"))
                 (_a = root.activeElement) === null || _a === void 0 ? void 0 : _a.blur();
             (_b = o.closed) === null || _b === void 0 ? void 0 : _b.call(o);
         });
@@ -348,11 +351,9 @@ export class Sheet {
     }
     get open() { return __classPrivateFieldGet(this, _Sheet_dialog, "f").open; }
     show() {
-        var _a;
         if (this.open)
             return this.draw();
         __classPrivateFieldSet(this, _Sheet_page, null, "f");
-        __classPrivateFieldSet(this, _Sheet_typed, !!((_a = __classPrivateFieldGet(this, _Sheet_root, "f").activeElement) === null || _a === void 0 ? void 0 : _a.matches(":focus-visible")), "f");
         __classPrivateFieldGet(this, _Sheet_dialog, "f").showModal();
         this.draw();
         __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_poll).call(this);
@@ -378,7 +379,7 @@ export class Sheet {
             (_a = __classPrivateFieldGet(this, _Sheet_dialog, "f").querySelector(first)) === null || _a === void 0 ? void 0 : _a.focus({ preventScroll: true });
     }
 }
-_Sheet_dialog = new WeakMap(), _Sheet_root = new WeakMap(), _Sheet_o = new WeakMap(), _Sheet_pads = new WeakMap(), _Sheet_polling = new WeakMap(), _Sheet_page = new WeakMap(), _Sheet_held = new WeakMap(), _Sheet_late = new WeakMap(), _Sheet_typed = new WeakMap(), _Sheet_instances = new WeakSet(), _Sheet_move = function _Sheet_move(dx, dy) {
+_Sheet_dialog = new WeakMap(), _Sheet_root = new WeakMap(), _Sheet_o = new WeakMap(), _Sheet_pads = new WeakMap(), _Sheet_polling = new WeakMap(), _Sheet_page = new WeakMap(), _Sheet_held = new WeakMap(), _Sheet_late = new WeakMap(), _Sheet_pressed = new WeakMap(), _Sheet_instances = new WeakSet(), _Sheet_move = function _Sheet_move(dx, dy) {
     var _a;
     const all = [...__classPrivateFieldGet(this, _Sheet_dialog, "f").querySelectorAll("button,input")];
     const from = __classPrivateFieldGet(this, _Sheet_root, "f").activeElement;
