@@ -80,6 +80,8 @@ export function checkedSizes(layout: Layout, n: number, given: readonly number[]
 export const sizesFor = (layout: Layout, n: number, given: readonly number[]): number[] =>
   checkedSizes(layout, n, given) ?? defaultSizes(layout, n);
 
+/** An area less high than this, in pixels, is low: a phone held sideways, or a strip of a window. */
+const LOW = 480;
 /** The layout for n panes in an area of that shape, its width over its height, until somebody chooses another. */
 export const suited = (n: number, shape: number): Layout => n > 2 ? "grid" : shape < 1 ? "rows" : "cols";
 
@@ -214,19 +216,20 @@ const DOTS = "M6 12h.01M12 12h.01M18 12h.01", SWAP = "M7 4L3 8l4 4M3 8h14M17 12l
 /** A colour (#rrggbb), and the ink that is read on it. */
 export function paint(color = "#ffffff"): string {
   const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
-  return `--c:${color};--t:${r * 0.3 + g * 0.59 + b * 0.11 > 120 ? "#0c0e12" : "#ffffff"}`;
+  return `--_c:${color};--_t:${r * 0.3 + g * 0.59 + b * 0.11 > 120 ? "#0c0e12" : "#ffffff"}`;
 }
 
-/** The style of what is drawn over a page. A page sets its colours with the --webapps- properties. */
-export const STYLE = `:host{all:initial;--paper:var(--webapps-paper,#16181e);--ink:var(--webapps-ink,#fff);--dim:var(--webapps-dim,#a9afba);--raised:var(--webapps-raised,#262931);--hover:var(--webapps-hover,#343843);--well:var(--webapps-well,#0c0e12);--on:var(--webapps-accent,#fff);--on-ink:var(--webapps-accent-ink,#0c0e12);--line:var(--webapps-line,rgba(255,255,255,.3))}
+/** The style of what is drawn over a page. A page sets its colours with the --webapps- properties, from any of its own:
+ *  those used here have names that no page has. */
+export const STYLE = `:host{all:initial;--_paper:var(--webapps-paper,#16181e);--_ink:var(--webapps-ink,#fff);--_dim:var(--webapps-dim,#a9afba);--_raised:var(--webapps-raised,#262931);--_hover:var(--webapps-hover,#343843);--_well:var(--webapps-well,#0c0e12);--_on:var(--webapps-accent,#fff);--_on-ink:var(--webapps-accent-ink,#0c0e12);--_line:var(--webapps-line,rgba(255,255,255,.3))}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-.over,dialog{font:500 15px/1.35 var(--webapps-font,system-ui,-apple-system,"Segoe UI",sans-serif);color:var(--ink);-webkit-text-size-adjust:100%}
+.over,dialog{font:500 15px/1.35 var(--webapps-font,system-ui,-apple-system,"Segoe UI",sans-serif);color:var(--_ink);-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
 h2,p{margin:0;font:inherit}
-:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+:focus-visible{outline:2px solid var(--_on);outline-offset:2px}
 svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-dialog{pointer-events:auto;position:fixed;top:0;right:0;bottom:0;left:0;margin:auto;border:0;width:min(var(--wide,400px),calc(100vw - 32px));height:fit-content;max-height:calc(100vh - 24px);border-radius:22px;background:var(--paper);box-shadow:0 18px 60px rgba(0,0,0,.4);overflow:hidden;flex-direction:column;gap:16px;padding:18px 22px 20px}
+dialog{pointer-events:auto;position:fixed;top:0;right:0;bottom:0;left:0;margin:auto;border:0;width:min(var(--_wide,400px),calc(100vw - 32px));height:fit-content;max-height:calc(100vh - 24px);border-radius:22px;background:var(--_paper);box-shadow:0 18px 60px rgba(0,0,0,.4);overflow:hidden;flex-direction:column;gap:16px;padding:18px 22px 20px}
 dialog[open]{display:flex}
 @supports (height:100dvh){dialog{max-height:calc(100dvh - 24px)}}
 dialog::backdrop{background:rgba(12,14,18,.42)}
@@ -234,29 +237,29 @@ dialog>*{flex:none}
 .body{flex:0 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:14px;margin:-5px;padding:5px}
 .head{display:flex;align-items:center;gap:10px;min-height:26px}
 h2{font-size:18px;font-weight:650;overflow-wrap:anywhere}
-.dim{color:var(--dim);font-size:14px}
+.dim{color:var(--_dim);font-size:14px}
 .x{margin:-10px -12px -10px auto;width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%}
-.x:hover,.opt:hover{background:var(--raised)}
-.n{display:inline-grid;place-items:center;flex:none;min-width:24px;height:24px;padding:0 4px;border-radius:99px;background:var(--c,var(--on));color:var(--t,var(--on-ink));font-weight:700;font-size:13px}
-.wide{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 12px;border-radius:12px;background:var(--raised);overflow-wrap:anywhere}
-.wide:hover{background:var(--hover)}
-.seg{display:flex;flex-wrap:wrap;gap:3px;padding:3px;border-radius:12px;background:var(--raised)}
+.x:hover,.opt:hover{background:var(--_raised)}
+.n{display:inline-grid;place-items:center;flex:none;min-width:24px;height:24px;padding:0 4px;border-radius:99px;background:var(--_c,var(--_on));color:var(--_t,var(--_on-ink));font-weight:700;font-size:13px}
+.wide{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 12px;border-radius:12px;background:var(--_raised);overflow-wrap:anywhere}
+.wide:hover{background:var(--_hover)}
+.seg{display:flex;flex-wrap:wrap;gap:3px;padding:3px;border-radius:12px;background:var(--_raised)}
 .seg button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-width:42px;min-height:40px;padding:0 9px;border-radius:9px;font-size:14px}
-.seg button:hover{background:var(--hover)}
-.seg button[aria-pressed=true]{background:var(--on);color:var(--on-ink)}
-.go{min-height:48px;padding:0 18px;border-radius:14px;background:var(--on);color:var(--on-ink);font-weight:650;font-size:16px}
+.seg button:hover{background:var(--_hover)}
+.seg button[aria-pressed=true]{background:var(--_on);color:var(--_on-ink)}
+.go{min-height:48px;padding:0 18px;border-radius:14px;background:var(--_on);color:var(--_on-ink);font-weight:650;font-size:16px}
 .go:hover{opacity:.9}
 .foot{display:flex;gap:10px}.foot .go{flex:1}
 .opt{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:0 12px;border-radius:11px;text-align:left}
 .list{display:flex;flex-direction:column;gap:4px}
 .face{width:32px;height:32px;flex:none;border-radius:8px;object-fit:cover}
-.board{position:relative;flex:none;margin:0 auto;border-radius:12px;overflow:hidden;background:var(--well);touch-action:none;-webkit-user-select:none;user-select:none}
+.board{position:relative;flex:none;margin:0 auto;border-radius:12px;overflow:hidden;background:var(--_well);touch-action:none;-webkit-user-select:none;user-select:none}
 .board.one .tile{border-color:transparent}
-.tile{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px;border:1px solid var(--well);background:var(--raised);overflow:hidden;isolation:isolate}
-.tile::before{content:"";position:absolute;z-index:-1;top:0;right:0;bottom:0;left:0;background:var(--c,transparent);opacity:.26}
+.tile{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px;border:1px solid var(--_well);background:var(--_raised);overflow:hidden;isolation:isolate}
+.tile::before{content:"";position:absolute;z-index:-1;top:0;right:0;bottom:0;left:0;background:var(--_c,transparent);opacity:.26}
 button.tile{cursor:grab;touch-action:none}
-button.tile:hover,.tile.over{background:var(--hover)}
-.tile[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--on)}
+button.tile:hover,.tile.over{background:var(--_hover)}
+.tile[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--_on)}
 .tile:focus-visible{outline-offset:-5px}
 .tile.held{z-index:1;opacity:.9;cursor:grabbing;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 .tile .name{display:flex;align-items:center;gap:5px;max-width:100%;font-size:13px}
@@ -265,13 +268,13 @@ button.tile:hover,.tile.over{background:var(--hover)}
 .places svg{width:24px;height:24px;stroke-width:1.5}
 .acts{display:flex;flex-direction:column;gap:6px}
 .acts>div{display:flex;gap:6px}
-.act{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:60px;padding:9px 4px 6px;border-radius:12px;background:var(--raised);font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
-.act:hover{background:var(--hover)}
-.act[aria-pressed=true]{background:var(--on);color:var(--on-ink)}
-.tile.free{border:1.5px dashed var(--line);background:none;color:var(--dim)}
-.tile.aim{outline:2px dashed var(--on);outline-offset:-6px}
+.act{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:60px;padding:9px 4px 6px;border-radius:12px;background:var(--_raised);font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.act:hover{background:var(--_hover)}
+.act[aria-pressed=true]{background:var(--_on);color:var(--_on-ink)}
+.tile.free{border:1.5px dashed var(--_line);background:none;color:var(--_dim)}
+.tile.aim{outline:2px dashed var(--_on);outline-offset:-6px}
 .size{display:grid;gap:4px;font-size:14px}
-.size input{width:100%;min-height:32px;margin:0;accent-color:var(--on)}
+.size input{width:100%;min-height:32px;margin:0;accent-color:var(--_on)}
 @media (max-width:560px){dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:22px 22px 0 0;padding:16px 18px max(18px,env(safe-area-inset-bottom))}}
 @media (forced-colors:active){dialog,button{border:1px solid}.n{forced-color-adjust:none}.seg button[aria-pressed=true],.act[aria-pressed=true],.tile[aria-pressed=true]{background:Highlight;color:HighlightText;forced-color-adjust:none}}`;
 
@@ -528,7 +531,7 @@ class Picture {
       lay(tile, r);
       tile.onpointerdown = (e) => {
         moved = false;
-        if (!many || !e.isPrimary || e.button !== 0) return;
+        if (!many || e.button !== 0) return;
         const box = board.getBoundingClientRect();
         const to = (ev: PointerEvent): number => over((ev.clientX - box.left) * 100 / box.width, (ev.clientY - box.top) * 100 / box.height);
         tile.setPointerCapture(e.pointerId);
@@ -597,10 +600,12 @@ export interface SplitOptions {
   /** The person moved a line or a pane, or chose a layout: how it lies now. It is not called while a line is on its way. */
   changed?: (now: Lies) => void;
   /** Remember on this device what the person chose, under this name of the app's own: for each number of panes, held
-   *  upright and not. Without it that lasts as long as the page. */
+   *  upright, low and neither. Without it that lasts as long as the page. */
   keep?: string;
   /** In an area this many pixels across, or less, panes that were put side by side elsewhere are stacked. */
   narrow?: number;
+  /** How n panes lie in an area of that shape, its width over its height, until the person chooses: `suited` by default. */
+  suits?: (n: number, shape: number) => Layout;
   /** What more it can show, and showing it. */
   add?: { name: string; choices: () => Pane[]; pick: (id: string) => void };
   /** The page can draw all the panes in one picture too, and does until the person gives each a part of the area (Split.one). */
@@ -674,7 +679,8 @@ export class Split {
           if (!this.#turned.delete(pane.id)) this.#turned.add(pane.id);
           this.#set({});
         } }] : []),
-        ...o.acts?.(pane) ?? [],
+        // What it did may be to be seen in the menu.
+        ...(o.acts?.(pane) ?? []).map((a) => ({ ...a, act: () => { a.act(); this.#redraw(); } })),
       ],
     });
     if (!o.area) this.#host.setAttribute("whole", "");
@@ -765,14 +771,14 @@ export class Split {
   // ---- how they lie ----
 
   #area(): [number, number] { return [this.#host.clientWidth, this.#host.clientHeight]; }
-  /** What it is remembered by: how many there are, and whether the area is upright. */
+  /** What it is remembered by: how many there are, and whether the area is upright, or low. */
   #key(): string {
     const [width, height] = this.#area();
-    return this.#panes.length + (width < height ? "u" : "w");
+    return this.#panes.length + (width < height ? "u" : height < LOW ? "l" : "w");
   }
   #how(): How {
     const [width, height] = this.#area(), n = this.#panes.length;
-    if (!this.#given) return this.#kept.how[this.#key()] ?? { layout: suited(n, width / height), sizes: [] };
+    if (!this.#given) return this.#kept.how[this.#key()] ?? { layout: (this.#o.suits ?? suited)(n, width / height), sizes: [] };
     return this.#given.layout === "cols" && !this.#across && width <= (this.#o.narrow ?? 0) ? { ...this.#given, layout: "rows" } : this.#given;
   }
   /** The person's own change, whole or on its way. */
@@ -860,7 +866,7 @@ export class Split {
   // ---- moving a line ----
 
   #drag(grip: HTMLElement, e: PointerEvent, on: readonly number[]): void {
-    if (!e.isPrimary || e.button !== 0) return;
+    if (e.button !== 0) return; // another finger may be on a pane meanwhile
     e.preventDefault();
     this.#drop?.(true);
     this.#dragged = false;
@@ -979,15 +985,15 @@ const OWN = `
 .line{position:absolute;pointer-events:auto;touch-action:none}
 .line.v{width:9px;margin-left:-4px;cursor:col-resize}
 .line.h{height:9px;margin-top:-4px;cursor:row-resize}
-.line::after{content:"";position:absolute;background:var(--line);transition:background .15s}
+.line::after{content:"";position:absolute;background:var(--_line);transition:background .15s}
 .line.v::after{top:0;right:4px;bottom:0;left:4px}
 .line.h::after{top:4px;right:0;bottom:4px;left:0}
-.line:hover::after,.line:focus-visible::after,.shield:not([hidden])~.line::after{background:var(--on)}
+.line:hover::after,.line:focus-visible::after,.shield:not([hidden])~.line::after{background:var(--_on)}
 .line:focus-visible{outline:none}
-.line:focus-visible::after{box-shadow:0 0 0 2px var(--on)}
+.line:focus-visible::after{box-shadow:0 0 0 2px var(--_on)}
 .handle{position:absolute;display:grid;place-items:center;width:44px;height:44px;transform:translate(-50%,-50%);pointer-events:auto;touch-action:none}
-.handle svg{width:32px;height:32px;padding:5px;stroke-width:3.2;border-radius:50%;background:var(--paper);border:1px solid var(--line);box-shadow:0 2px 10px rgba(0,0,0,.3)}
-.handle:hover svg{background:var(--raised)}
+.handle svg{width:32px;height:32px;padding:5px;stroke-width:3.2;border-radius:50%;background:var(--_paper);border:1px solid var(--_line);box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.handle:hover svg{background:var(--_raised)}
 .handle.off{display:none}`;
 
 /** Splits an area of the page between panes, or all of it. */

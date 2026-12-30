@@ -49,6 +49,7 @@ interface Options {
   changed?: (now: Now) => void  // the person moved a line or a pane, or chose a layout
   keep?: string  // the name under which this device remembers what the person chose
   narrow?: number  // in an area at most this wide, in pixels, panes that are given side by side are stacked
+  suits?: (n: number, shape: number) => string  // the layout of n panes until the person chooses. shape is the area's width over its height
   add?: { name: string, choices: () => Pane[], pick: (id: string) => void }  // what more can be shown, and showing it
   turn?: boolean  // true: a pane can be turned upside down
   one?: boolean  // true: the page can draw all the panes in one picture, and does until the person divides the area
@@ -78,7 +79,7 @@ interface Split {
 - A pane's `element` gets its place in the area. A pane without one is drawn by the app, where `draw` says.
 - `layout` is `cols` (side by side), `rows` (stacked), `grid`, or one with a large pane, the first: `main` (on the left), `main-right`, `main-top` or `main-bottom`.
 - `sizes` are in percent, and a pane has at least 10. For `cols` and `rows` they are each pane's share. For `grid` they are where the line between the columns is, and the one between the rows. For the others they are the large pane's share, then each other's of the rest. `[]` divides evenly.
-- `show` without `how` lays the panes out as the person last had so many of them there, or else as suits the area.
+- `show` without `how` lays the panes out as the person last had so many of them there, upright, low or neither, or else as `suits` says. Without `suits`, two are side by side, or stacked in an upright area, and more are a grid.
 - The colours are `--webapps-paper`, `--webapps-ink`, `--webapps-dim`, `--webapps-raised`, `--webapps-hover`, `--webapps-well`, `--webapps-accent`, `--webapps-accent-ink` and `--webapps-line`, and the font `--webapps-font`, set in CSS on `webapps-split`, and on `webapps-screens` for the sheet of `screens.js`.
 
 ## QR codes

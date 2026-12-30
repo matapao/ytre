@@ -41,7 +41,8 @@ Element.prototype.hasPointerCapture = () => false;
 function drag(on, over, ...places) {
   const held = typeof places.at(-1) === "function" ? places.pop() : () => {};
   const box = over.getBoundingClientRect(), from = on.getBoundingClientRect();
-  const at = (type, x, y) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0, clientX: x, clientY: y }));
+  // Another finger may be on the page already: this one isn't the first.
+  const at = (type, x, y) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, cancelable: true, isPrimary: false, pointerId: 2, button: 0, clientX: x, clientY: y }));
   at("pointerdown", from.x + from.width / 2, from.y + from.height / 2);
   for (const [x, y] of places) at("pointermove", box.x + box.width * x / 100, box.y + box.height * y / 100);
   held();
@@ -161,7 +162,7 @@ const cases = {
     await soon();
     assert(key("pane-c") && dialog.open, "what changed meanwhile isn't there");
   },
-  async "each device keeps how a person has so many panes, upright and not, under the app's own name for it"() {
+  async "each device keeps how a person has so many panes, upright, low and neither, under the app's own name for it"() {
     const first = open({ keep: "board" });
     first.split.show(panes("a", "b"));
     first.split.open();
@@ -179,19 +180,39 @@ const cases = {
     again.area.style.width = "300px";
     await soon();
     same([again.split.now.layout, again.split.now.sizes], ["rows", [50, 50]], "upright is another matter");
-    for (const text of ["no", "null", '{"order":1,"how":{"2w":{"layout":"spiral","sizes":[]}}}', '{"how":{"2w":{"layout":"rows","sizes":["50","50"]}}}']) {
+    Object.assign(again.area.style, { width: "800px", height: "600px" });
+    await soon();
+    same(again.split.now.layout, "cols", "and so is an area that isn't low");
+    for (const text of ["no", "null", '{"order":1,"how":{"2l":{"layout":"spiral","sizes":[]}}}', '{"how":{"2l":{"layout":"rows","sizes":["50","50"]}}}']) {
       localStorage.setItem("webapps.split:/:board", text);
       const late = open({ keep: "board" });
       late.split.show(["a", "b"].map((id) => ({ id, name: id })));
       same(late.split.now, { layout: "cols", sizes: [50, 50], panes: ["a", "b"] }, "something else's");
     }
   },
+  "a page says how so many panes lie at first, and has its own names for its own colours"() {
+    const { split, hit, handle } = open({ keep: "suits", suits: (n, shape) => n === 3 && shape > 1.5 ? "cols" : "rows" });
+    split.show(panes("a", "b"));
+    same(split.now.layout, "rows", "two");
+    split.show(panes("a", "b", "c"));
+    same(split.now.layout, "cols", "three");
+    split.open();
+    hit("place-main");
+    split.show(panes("a", "b"));
+    split.show(panes("a", "b", "c"));
+    same(split.now.layout, "main", "what the person chose goes before it");
+    const style = document.createElement("style");
+    style.textContent = ":root{--paper:rgb(1,2,3)}webapps-split{--webapps-paper:var(--paper)}";
+    document.head.append(style);
+    same(getComputedStyle(handle.querySelector("svg")).backgroundColor, "rgb(1, 2, 3)", "the page's own colour");
+    style.remove();
+  },
   "a page's own button for a layout does what the menu's does"() {
     const { split, told } = open({ keep: "own" });
     split.show(panes("a", "b"));
     split.lay("rows");
     same(told.changed, [{ layout: "rows", sizes: [50, 50], panes: ["a", "b"] }], "it is told");
-    same(JSON.parse(localStorage.getItem("webapps.split:/:own")).how, { "2w": { layout: "rows", sizes: [50, 50] } }, "and kept");
+    same(JSON.parse(localStorage.getItem("webapps.split:/:own")).how, { "2l": { layout: "rows", sizes: [50, 50] } }, "and kept");
   },
   "a page that can draws them all in one picture, until a person gives each a part of the area"() {
     const { split, hit, key, lies, line, handle, root, told } = open({ one: true, keep: "one", turn: true });
@@ -247,6 +268,14 @@ const cases = {
     split.open();
     hit("place-cols");
     same(lies(), ["a 0 0 200 800", "b 200 0 200 800"], "it was chosen here");
+  },
+  "what a page's own act did to a pane is seen in the menu at once"() {
+    let on = false;
+    const { split, hit, key } = open({ acts: () => [{ id: "flag", name: "Flag", d: "", pressed: on, act: () => { on = !on; } }] });
+    split.show(panes("a", "b"));
+    split.open();
+    hit("flag");
+    assert(on && key("flag").getAttribute("aria-pressed") === "true", "it is as it was");
   },
   "one more is added from the menu, as many as there is room for, and a pane can be turned or have acts of its own"() {
     const shown = ["a"], put = [];
