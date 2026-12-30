@@ -1,6 +1,6 @@
 # Web apps for {product}
 
-> {product} runs web apps on a person's own computer (macOS, Windows, Linux) and opens them on the person's other devices. A web app is one `.webapp` file: a ZIP of static files with an `app.json`. It runs in the browser, on an origin of its own and with its own saved data.
+> {product} runs web apps on a person's own computer (macOS, Windows, Linux) and opens them on the person's other devices. A web app is one `.webapp` file: a ZIP of static files with an `app.json`. It runs in the browser, with its own saved data.
 
 This text has what that file has to be, what an app's pages can and can't do, and the interfaces they have. It describes the {product} it comes with. {site}/llms.txt is for the current one, and the tool `app_api` of a person's {product} for theirs.
 
@@ -59,7 +59,7 @@ An app runs in four places:
 
 - **On the computer.** It has all of the interfaces.
 - **On the person's other devices**, those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network and once it trusts the computer's certificate. Both are HTTPS. When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
-- **At a public address**, where a {product} serves some of its apps as a website, for anyone. Its pages meet by invitation. The document is each browser's own, and there are no folders or other sites.
+- **At a public address**, where a {product} serves some of its apps as a website, for anyone. Its pages meet by invitation, and reach no other site.
 - **On any other web server, or opened as a file.** It has its files and none of the interfaces. `split.js`, and `screens.js` beside it, also run as copies among an app's files. The app is one screen by itself then. In {product}, a copy of `screens.js` uses {product}'s own.
 
 ## `/.webapps/app.js`
@@ -69,7 +69,7 @@ import { load, save, follow, folder, outside, request, send, listen, here, who, 
 
 async load(): JSON  // the app's saved document, {} before the first save
 async save(next: JSON | ((document) => JSON)): JSON  // saves it whole, and gives what was saved
-follow(fn: (document) => void): () => void  // the document now, then at each change from any page on any device, this one too. Returns what stops it
+follow(fn: (document) => void): () => void  // the document now, then at each change from any page on any device, this one too
 
 folder(name: string): Folder
 interface Folder {  // saved files
@@ -91,7 +91,7 @@ invited: string  // the namespace that this page was invited to, "" for any othe
 interface Page { id: string, n: number, connected: boolean, about: JSON, you: boolean }
 ```
 
-This is TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value. What `listen`, `here`, `who` and `invite` return ends what they began. An error has a `code`: `unavailable` (the computer doesn't answer, or the page has no access to the saved data), `refused` ({product} said no or couldn't reach the site, and `message` has why), `limit` (too large) or `invalid`.
+This is TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value. What `follow`, `listen`, `here`, `who` and `invite` return ends what they began. An error has a `code`: `unavailable` (the computer doesn't answer, or the page has no access to the saved data), `refused` ({product} said no or couldn't reach the site, and `message` has why), `limit` (too large) or `invalid`.
 
 ### Saved data: a document and folders
 
@@ -118,7 +118,7 @@ This is TypeScript, with `async` before a function that returns a promise of the
 
 ### Other sites
 
-`https` in `app.json` is `[{ "name", "method": "GET" | "POST", "url" }]`: exact HTTPS addresses. The person sees them before the app is installed, and before a change to them takes effect. `outside(name, init)` reaches one, and gives the site's answer.
+`https` in `app.json` is `[{ "name", "method": "GET" | "POST", "url" }]`: exact HTTPS addresses, which the person sees first, also when they change. `outside(name, init)` reaches one, and gives the site's answer.
 
 - The site gets the body, its `Content-Type`, and the `Authorization` given in `init.headers`. A query isn't passed on.
 - The page gets the site's status, `Date`, `Content-Type` and body. A redirect isn't followed.
@@ -126,7 +126,7 @@ This is TypeScript, with `async` before a function that returns a promise of the
 
 ## `/.webapps/screens.js`
 
-One app on several screens at once. A button in the page's corner opens a sheet where each person chooses what their screen shows and where, adds a gamepad, and lets other devices join by a QR code: with a view of their own, or as a controller of one. Its link lets in the same devices as that of `invite`.
+One app on several screens. A button in the page's corner opens a sheet where each person chooses what their screen shows and where, adds a gamepad, and lets other devices join by a QR code: with a view of their own, or as a controller of one. Its link lets in the same devices as that of `invite`.
 
 ```ts
 import { openScreens } from "/.webapps/screens.js"
@@ -144,10 +144,10 @@ interface Options {
   button?: boolean  // false: no button until Screens.button is set
   watch?: boolean  // false: nobody is offered to look on when every single scene is taken
   share?: boolean  // false: no second person at the same keys or fingers
-  least?: number  // the least width and height, in pixels, of a scene that is only looked at
-  words?: object  // the app's own for some of the sheet's words, by their keys in the module
+  least?: number  // the least width and height a scene needs, in pixels
+  words?: object  // the app's own for the sheet's words, by their keys
 }
-interface Scene { id: string, mark: string, name: string, color?: string, single?: boolean }
+interface Scene { id: string, mark: string, name: string, color?: string, single?: boolean, empty?: boolean }
 interface Place { scene: string, x: number, y: number, width: number, height: number, turned: boolean, acts: boolean, by: string[], choice: string | null }
 interface Screens {
   n: number  // this page's number among the screens, 0 by itself
@@ -156,9 +156,11 @@ interface Screens {
   namespace: string  // for the app's own names among these screens, "" by itself
   scenes: Scene[]; button: boolean  // can be set
   one: boolean  // whether they are in one picture: each place then has the whole area. Can be set
+  reaches: boolean  // other devices can join
   corner: [number, number]  // what the button takes of the page's top right corner, in pixels
   send(data: JSON, to?: number | "all"): boolean
   steer(data: JSON): boolean  // from a device that steers, to the screen it steers
+  inputs(scene: string): string[]  // as Place.by
   state(data: JSON): void  // this page's own, for all the others, at most 6 KiB
   choose(scene: string, choice: string): boolean
   take(scene: string): boolean  // this screen's first scene becomes another that is free
@@ -167,12 +169,12 @@ interface Screens {
 }
 ```
 
-- In a scene with `single: true`, one screen at a time acts. In any other, every screen that shows it does. An `id` has up to 24 lowercase letters, digits and dashes, `mark` one or two characters, and `color` is `#rrggbb`.
+- In a scene with `single: true`, one screen at a time acts. In any other, every screen that shows it does. One with `empty: true` takes no part of a screen that shows another, and whoever acts in it keeps it. An `id` has up to 24 lowercase letters, digits and dashes, `mark` one or two characters, and `color` is `#rrggbb`.
 - `view` gives an element, such as a frame with a page of the app, for each way this device has a scene: it acts in it, only looks on, or steers it on another screen. The module puts it in the scene's place, turns it, and takes it away. With `null` the app draws there itself.
-- `places` has where each scene goes, in pixels of `area`, at most 4 at a time. The person moves the lines between them, and the device remembers how they lay. `turned` is whether it is to be upside down, `acts` whether this screen acts in it or only looks on, and `by` what acts there: `"here"`, `"here:2"` for the next person at this device, `"pad:0"` for the browser's gamepad 0, and `"device:3"` for the device with the number 3. `choice` is what was picked for it.
+- `places` has where each scene goes, in pixels of `area`, at most 4 at a time. The person moves the lines between them, and the device remembers how they lay. `turned` is whether it is to be upside down, `acts` whether this screen acts in it, and `by` what acts there: `"here"`, `"here:2"` for the next person at this device, `"pad:0"` for the browser's gamepad 0, and `"device:3"` for the device with the number 3. `choice` is what was picked for it.
 - On a device that steers, `steers` is the scene, and there are no places. The phones connected to a public home can steer too.
 - `on` tells of `"message"` `{ from, data }`, `"steer"` `{ from, scene, data }`, `"members"` `{ members }`, `"connection"` `{ connected, left? }` and `"sheet"` `{ open }`.
-- At most 16 pages are together. The place of one that is away is kept for 2 minutes. The person's other devices find the screens without a code, and at a public address only the link leads there.
+- At most 16 pages are together. The place of one that is away is kept for 2 minutes. The person's other devices need no code, and at a public address only the link leads there.
 
 ## Adding an app
 

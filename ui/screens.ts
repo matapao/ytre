@@ -11,7 +11,7 @@
 // is one device alone, split the same way.
 
 import type { Page, Status } from "./app.js";
-import { type Act, ADD, arrange, type Child, CLOSE, drawing, el, head, isLayout, language, type Laid, lay, type Lies, MAX_PANES, named, openSplit, paint, type Pane, Sheet,
+import { type Act, ADD, arrange, type Child, CLOSE, drawing, el, fits, FLAT, head, isLayout, language, type Laid, lay, type Lies, MAX_PANES, named, openSplit, paint, type Pane, Sheet,
   sizesFor, type Split, STYLE, suited } from "./split.js";
 
 /** What the shell serves beside this. A copy that an app carries has none, and no other device to reach. */
@@ -31,6 +31,8 @@ export interface Scene {
   color?: string;
   /** One screen at a time acts in it. Otherwise every screen that shows it does. */
   single?: boolean;
+  /** There is nothing to see in it now. It takes no part of a screen that has another, and whoever acts in it keeps it. */
+  empty?: boolean;
 }
 
 /** One of the things whoever takes a single scene picks among, such as a figure. */
@@ -99,7 +101,8 @@ export interface Options {
   watch?: boolean;
   /** False: a second person can't act at the same keys or fingers, only with a gamepad or a device of their own. */
   share?: boolean;
-  /** The least width and height, in pixels, a scene that this screen only looks at is worth showing in. */
+  /** The least width and height a scene needs, in pixels: the lines stop there where there is room for it, and one that this
+   *  screen only looks at isn't shown in less. */
   least?: number;
   /** The app's own words for some of the sheet's. */
   words?: Partial<Words>;
@@ -283,7 +286,8 @@ export function shownOn(all: readonly Told[], scenes: readonly Scene[], n: numbe
   // A single scene nobody has is an empty place: there is nothing to look at.
   const there = scenes.filter((s) => !s.single || held.has(s.id)).map((s) => s.id);
   const rest = there.filter((id) => !acts.includes(id) && (screen.shows === "all" || screen.shows.includes(id)));
-  const some = new Set([...acts, ...rest].slice(0, MAX_PANES));
+  const every = [...acts, ...rest], seen = every.filter((id) => !scenes.find((s) => s.id === id)?.empty);
+  const some = new Set((seen.length ? seen : every).slice(0, MAX_PANES));
   return scenes.filter((s) => some.has(s.id)).map((s) => s.id);
 }
 
@@ -427,7 +431,7 @@ export class Screens {
     this.#screen = { shows: [], holds: [], steers: null, shape: 1.6, used: false };
     this.#openHere();
     this.#split = openSplit({
-      ...(o.area && { area: o.area }), ...(o.turn && { turn: true }), ...(o.one && { one: true }), keep: "screens", acts: (pane) => this.#sheet.acts(pane), menu: { open: () => this.#sheet.open(true), draw: () => this.#sheet.draw() },
+      ...(o.area && { area: o.area }), ...(o.turn && { turn: true }), ...(o.one && { one: true }), ...(o.least && { least: o.least }), keep: "screens", acts: (pane) => this.#sheet.acts(pane), menu: { open: () => this.#sheet.open(true), draw: () => this.#sheet.draw() },
       draw: (laid) => {
         this.#laid = laid;
         if (this.#laying) return;
@@ -547,6 +551,10 @@ export class Screens {
   /** Opens the sheet, and closes it. */
   open(): void { this.#sheet.open(); }
   close(): void { if (!this.#asks) this.#sheet.close(); }
+  /** Whether other devices can come: an app that is by itself has nothing they could find it by. */
+  get reaches(): boolean { return this.#shell !== null; }
+  /** What acts in a scene on this screen, as Place.by says it, also in one that is empty. */
+  inputs(scene: string): string[] { return inputs(this.all, this.#scenes, this.n, scene); }
   /** Whether the sheet's button is drawn, and the handle between scenes, which opens it too. */
   get button(): boolean { return this.#sheet.button; }
   set button(shown: boolean) { this.#split.handle = this.#sheet.button = shown; }
@@ -621,16 +629,12 @@ export class Screens {
   get near(): boolean { return !!this.#near && !this.#at; }
   get watches(): boolean { return this.#o.watch !== false || this.#scenes.some((s) => !s.single); }
   get shares(): boolean { return this.#o.share !== false; }
-  /** Other devices can come: an app that is by itself has nothing they could find it by. */
-  get reaches(): boolean { return this.#shell !== null; }
   /** There is room to look at one more scene here. */
   get fits(): boolean { return this.#fits(shownOn(this.all, this.#scenes, this.n).length + 1); }
   #fits(count: number): boolean {
-    const { least = 0 } = this.#o, [width, height] = this.#split.size;
-    return this.#split.one || arrange(suited(count, width / Math.max(1, height)), count, []).rects.every((r) => r.w * width >= least * 100 && r.h * height >= least * 100);
+    const { size, one } = this.#split, [width, height] = size;
+    return one || fits(suited(count, width / Math.max(1, height)), count, size, this.#o.least ?? 0);
   }
-  /** What acts in a scene on this screen. */
-  inputs(scene: string): string[] { return inputs(this.all, this.#scenes, this.n, scene); }
   /** The split's controls, for the sheet. */
   controls(room: readonly [number, number]): ReturnType<Split["controls"]> { return this.#split.controls(room); }
   /** Joins those that are near, as a code would. */
@@ -1026,6 +1030,7 @@ const OWN = `
 .screen{display:flex;flex-direction:column;gap:8px;max-width:100%}
 .screen.me{flex:1 0 100%;gap:12px}
 .screen>.dim{text-align:center}
+@media ${FLAT}{:host{--_wide:820px}.screen.pair{display:grid;gap:12px 20px}}
 .steering{display:flex;align-items:center;justify-content:center;gap:9px;min-height:64px}
 .tile.far{opacity:.55}
 .tile.far::before{opacity:.09}
@@ -1285,7 +1290,7 @@ class Panel {
       this.#status,
       s.guest && s.steers && screen.holds.length < 2 && el("div", { class: "seg", role: "group", "aria-label": w.device }, be("here", w.own), be("steer", w.steer)),
       el("div", { class: "body cols" },
-        el("div", { class: "screens" }, el("div", { class: "screen me" }, ...(screen.steers ? this.#remote(screen.steers.scene) : this.#mine())), ...screens.map((m) => this.#mini(m))),
+        el("div", { class: "screens" }, el("div", { class: screen.steers ? "screen me" : "screen me pair" }, ...(screen.steers ? this.#remote(screen.steers.scene) : this.#mine())), ...screens.map((m) => this.#mini(m))),
         s.reaches && this.#joining()),
       el("div", { class: "foot" },
         s.guest && el("button", { class: "wide", type: "button", "data-k": "leave", click: () => {
@@ -1318,17 +1323,18 @@ class Panel {
   /** This screen: what it shows and where, what each on it has picked, and what more it can show. */
   #mine(): Child[] {
     const s = this.#s, w = this.#w, { screen, all, scenes, n, fits } = s;
-    const { board, rest, sizes } = s.controls([Math.min(340, innerWidth - 40), Math.min(190, innerHeight * 0.3)]);
+    const { board, rest, sizes } = s.controls(matchMedia(FLAT).matches ? [Math.min(280, innerWidth / 2 - 136), innerHeight * 0.5]
+      : [Math.min(340, innerWidth - 40), Math.min(190, innerHeight * 0.3)]);
     // What there is to choose from: the scenes somebody has, and those that all may use.
     const held = holders(all, scenes), shown = shownOn(all, scenes, n);
     const choice = scenes.filter((c) => !c.single || held.has(c.id)), own = choice.filter((c) => c.single && s.inputs(c.id).length);
-    const more = choice.filter((c) => !own.includes(c) && (fits || shown.includes(c.id))), look = screen.shows === "all";
-    return [el("p", { class: "dim" }, w.mine), board, ...this.#picks(), ...rest,
+    const more = choice.filter((c) => !own.includes(c) && !c.empty && (fits || shown.includes(c.id))), look = screen.shows === "all";
+    return [el("p", { class: "dim" }, w.mine), board, el("div", { class: "side" }, ...this.#picks(), ...rest,
       s.free.length > 0 && screen.holds.length < MAX_PANES && el("button", { class: "wide", type: "button", "data-k": "add", click: () => this.#show("add") }, drawing(ADD), w.add),
       more.length > 0 && choice.length > 1 && el("div", { class: "shows" }, el("p", { class: "dim" }, w.shows), el("div", { class: "seg", role: "group", "aria-label": w.shows },
         (look || fits) && el("button", { type: "button", "data-k": "show-all", "aria-pressed": String(look), click: () => s.show("all") }, w.all),
         ...more.map((c) => el("button", { type: "button", "data-k": "show-" + c.id, "aria-label": c.name,
-          "aria-pressed": String(shown.includes(c.id)), click: () => s.show(c.id) }, this.#mark(c), more.length < 4 && el("span", {}, c.name))))), ...(this.#sizes ? sizes : [])];
+          "aria-pressed": String(shown.includes(c.id)), click: () => s.show(c.id) }, this.#mark(c), more.length < 4 && el("span", {}, c.name)))))), ...(this.#sizes ? sizes : [])];
   }
 
   /** Another's screen, drawn small as it is there. */

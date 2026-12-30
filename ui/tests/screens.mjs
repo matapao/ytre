@@ -39,6 +39,10 @@ test("a screen shows what it acts in and what it chose, and no empty place", () 
   const five = [at(1, { ...hold("e"), shows: "all" }), at(2, hold("a", "b", "c", "d"))];
   assert.deepEqual(shownOn(five, seats, 1), ["a", "b", "c", "e"]);
   assert.deepEqual(shownOn([at(1, { shows: ["q", "p"] })], pages, 1), ["p", "q"]);
+  // One with nothing to see in it now leaves the room to the others, and keeps who acts in it.
+  const empty = seats.map((s) => ({ ...s, empty: s.id === "b" })), two = [at(1, hold("a", "b")), at(2, { shows: "all" })];
+  assert.deepEqual([shownOn(two, empty, 1), shownOn(two, empty, 2), inputs(two, empty, 1, "b")], [["a"], ["a"], ["pad:1"]]);
+  assert.deepEqual(shownOn([at(1, hold("b"))], empty, 1), ["b"], "a screen shows something");
 });
 
 test("a device steers on the screen it named, and on another once that is gone", () => {

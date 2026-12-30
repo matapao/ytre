@@ -13,7 +13,7 @@ var __classPrivateFieldGet = (this && this.__classPrivateFieldGet) || function (
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
     return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
 };
-var _Sheet_instances, _Sheet_dialog, _Sheet_root, _Sheet_o, _Sheet_pads, _Sheet_polling, _Sheet_page, _Sheet_held, _Sheet_late, _Sheet_move, _Sheet_poll, _Picture_o, _Picture_chosen, _Picture_moves, _Split_instances, _Split_o, _Split_w, _Split_host, _Split_root, _Split_shield, _Split_handle, _Split_sheet, _Split_sizes, _Split_turned, _Split_panes, _Split_given, _Split_across, _Split_kept, _Split_lines, _Split_bars, _Split_on, _Split_dragged, _Split_drop, _Split_picture, _Split_adding, _Split_tiles, _Split_ranges, _Split_area, _Split_key, _Split_how, _Split_set, _Split_redraw, _Split_recall, _Split_save, _Split_store, _Split_place, _Split_told, _Split_bar, _Split_drag, _Split_pressed, _Split_openAt, _Split_ask, _Split_range, _Split_menu;
+var _Sheet_instances, _Sheet_dialog, _Sheet_root, _Sheet_o, _Sheet_pads, _Sheet_polling, _Sheet_page, _Sheet_held, _Sheet_late, _Sheet_typed, _Sheet_move, _Sheet_poll, _Picture_o, _Picture_chosen, _Picture_moves, _Split_instances, _Split_o, _Split_w, _Split_host, _Split_root, _Split_shield, _Split_handle, _Split_sheet, _Split_resized, _Split_sizes, _Split_size, _Split_turned, _Split_panes, _Split_given, _Split_across, _Split_kept, _Split_lines, _Split_bars, _Split_on, _Split_dragged, _Split_drop, _Split_picture, _Split_adding, _Split_tiles, _Split_ranges, _Split_area, _Split_key, _Split_how, _Split_set, _Split_redraw, _Split_recall, _Split_save, _Split_store, _Split_place, _Split_told, _Split_bar, _Split_drag, _Split_pressed, _Split_openAt, _Split_ask, _Split_range, _Split_menu;
 // ---- Where the panes are: nothing here touches the DOM ----
 /** Side by side, stacked, a grid, or one large pane with the rest beside it. The first pane is the large one. */
 export const LAYOUTS = ["cols", "rows", "grid", "main", "main-right", "main-top", "main-bottom"];
@@ -68,16 +68,18 @@ export function refitted({ layout }, from, to) {
     return { layout: next, sizes: sizesFor(next, to, []) };
 }
 /** `after`: the pane comes after its line, and grows as the line goes back. */
-function line(dir, pane, size, [cross, len], apply, { start = 0, total = 100, after = false } = {}) {
-    const at = after ? start + total - size : start + size, max = total - MIN_SHARE;
-    const resize = (n) => apply(clamp(n, MIN_SHARE, max));
+function line(dir, pane, size, [cross, len], least, apply, { start = 0, total = 100, after = false } = {}) {
+    const at = after ? start + total - size : start + size, need = least[dir === "v" ? 0 : 1];
+    // Where the two haven't room for that, the line goes as far as any.
+    const min = need * 2 <= total ? need : MIN_SHARE, max = total - min;
+    const resize = (n) => apply(clamp(n, min, max));
     return {
-        dir, pane, size, max, len, resize, x: dir === "v" ? at : cross, y: dir === "h" ? at : cross,
+        dir, pane, size, min, max, len, resize, x: dir === "v" ? at : cross, y: dir === "h" ? at : cross,
         move: (to) => resize(after ? start + total - to : to - start),
     };
 }
 /** Panes one after another across a band of the area. A line changes the two beside it, and no other. */
-function run(dir, shares, first, band, apply) {
+function run(dir, shares, first, band, least, apply) {
     const rects = [], lines = [];
     const [cross, len] = band;
     let at = 0;
@@ -85,7 +87,7 @@ function run(dir, shares, first, band, apply) {
         rects.push(dir === "v" ? { x: at, y: cross, w: size, h: len } : { x: cross, y: at, w: len, h: size });
         const next = shares[i + 1];
         if (next !== undefined)
-            lines.push(line(dir, first + i, size, band, (n) => {
+            lines.push(line(dir, first + i, size, band, least, (n) => {
                 const changed = [...shares];
                 changed[i] = n;
                 changed[i + 1] = size + next - n;
@@ -95,31 +97,34 @@ function run(dir, shares, first, band, apply) {
     });
     return { rects, lines };
 }
-/** Each pane's place and the lines between them, for a layout of n panes with its sizes. */
-export function arrange(layout, n, sizes) {
+/** Each pane's place and the lines between them, for a layout of n panes with its sizes. The lines stop at the least a pane
+ *  keeps. */
+export function arrange(layout, n, sizes, least = [MIN_SHARE, MIN_SHARE]) {
     if (n <= 1)
         return { rects: [{ x: 0, y: 0, w: 100, h: 100 }], lines: [] };
     const [first = 50, ...rest] = sizesFor(layout, n, sizes);
     if (layout === "cols" || layout === "rows")
-        return run(layout === "cols" ? "v" : "h", [first, ...rest], 0, [0, 100], (s) => s);
+        return run(layout === "cols" ? "v" : "h", [first, ...rest], 0, [0, 100], least, (s) => s);
     if (layout === "grid") {
         const x = first, [y = 50] = rest;
         if (n === 2)
-            return run("v", [x, 100 - x], 0, [0, 100], ([w = 50]) => [w, y]);
+            return run("v", [x, 100 - x], 0, [0, 100], least, ([w = 50]) => [w, y]);
         const below = n === 3 ? [{ x: 0, y, w: 100, h: 100 - y }] : [{ x: 0, y, w: x, h: 100 - y }, { x, y, w: 100 - x, h: 100 - y }];
         return {
             rects: [{ x: 0, y: 0, w: x, h: y }, { x, y: 0, w: 100 - x, h: y }, ...below],
-            lines: [line("v", 0, x, [0, n === 3 ? y : 100], (to) => [to, y]), line("h", 0, y, [0, 100], (to) => [x, to])],
+            lines: [line("v", 0, x, [0, n === 3 ? y : 100], least, (to) => [to, y]), line("h", 0, y, [0, 100], least, (to) => [x, to])],
         };
     }
     const v = layout === "main" || layout === "main-right", after = layout === "main-right" || layout === "main-bottom";
     const at = after ? 100 - first : 0;
-    const others = run(v ? "h" : "v", rest, 1, [after ? 0 : first, 100 - first], (s) => [first, ...s]);
+    const others = run(v ? "h" : "v", rest, 1, [after ? 0 : first, 100 - first], least, (s) => [first, ...s]);
     return {
         rects: [v ? { x: at, y: 0, w: first, h: 100 } : { x: 0, y: at, w: 100, h: first }, ...others.rects],
-        lines: [line(v ? "v" : "h", 0, first, [0, 100], (to) => [to, ...rest], { after }), ...others.lines],
+        lines: [line(v ? "v" : "h", 0, first, [0, 100], least, (to) => [to, ...rest], { after }), ...others.lines],
     };
 }
+/** Whether n panes that lie that way each have at least so many pixels, across and down, of an area of that size. */
+export const fits = (layout, n, [width, height], least) => arrange(layout, n, []).rects.every((r) => r.w * width >= least * 100 && r.h * height >= least * 100);
 /** Where the handle is: where two lines meet, or else on a line, as near the middle as there is. It moves what meets there. */
 export function handleAt(lines) {
     const spots = [];
@@ -188,6 +193,8 @@ export function paint(color = "#ffffff") {
     const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
     return `--_c:${color};--_t:${r * 0.3 + g * 0.59 + b * 0.11 > 120 ? "#0c0e12" : "#ffffff"}`;
 }
+/** A window too low for the picture of a split and what goes with it one over the other: they are side by side there. */
+export const FLAT = "(max-height:480px) and (min-width:561px)";
 /** The style of what is drawn over a page. A page sets its colours with the --webapps- properties, from any of its own:
  *  those used here have names that no page has. */
 export const STYLE = `:host{all:initial;--_paper:var(--webapps-paper,#16181e);--_ink:var(--webapps-ink,#fff);--_dim:var(--webapps-dim,#a9afba);--_raised:var(--webapps-raised,#262931);--_hover:var(--webapps-hover,#343843);--_well:var(--webapps-well,#0c0e12);--_on:var(--webapps-accent,#fff);--_on-ink:var(--webapps-accent-ink,#0c0e12);--_line:var(--webapps-line,rgba(255,255,255,.3))}
@@ -235,9 +242,10 @@ button.tile:hover,.tile.over{background:var(--_hover)}
 .name>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile svg{width:16px;height:16px;opacity:.8}
 .places svg{width:24px;height:24px;stroke-width:1.5}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
 .acts{display:flex;flex-direction:column;gap:6px}
-.acts>div{display:flex;gap:6px}
-.act{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:60px;padding:9px 4px 6px;border-radius:12px;background:var(--_raised);font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.acts>div{display:flex;flex-wrap:wrap;gap:6px}
+.act{flex:1 1 84px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:60px;padding:9px 4px 6px;border-radius:12px;background:var(--_raised);font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
 .act:hover{background:var(--_hover)}
 .act[aria-pressed=true]{background:var(--_on);color:var(--_on-ink)}
 .tile.free{border:1.5px dashed var(--_line);background:none;color:var(--_dim)}
@@ -245,6 +253,7 @@ button.tile:hover,.tile.over{background:var(--_hover)}
 .size{display:grid;gap:4px;font-size:14px}
 .size input{width:100%;min-height:32px;margin:0;accent-color:var(--_on)}
 @media (max-width:560px){dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:22px 22px 0 0;padding:16px 18px max(18px,env(safe-area-inset-bottom))}}
+@media ${FLAT}{.pair{display:grid;grid-template:auto auto auto 1fr/minmax(0,1fr) minmax(0,1fr);gap:12px 20px}.pair>*{grid-column:1}.pair>.side{grid-column:2;grid-row:1/span 4}}
 @media (forced-colors:active){dialog,button{border:1px solid}.n{forced-color-adjust:none}.seg button[aria-pressed=true],.act[aria-pressed=true],.tile[aria-pressed=true]{background:Highlight;color:HighlightText;forced-color-adjust:none}}`;
 /** Draws what root shows anew. The keyboard stays on what it was on, by its data-k. */
 function redraw(root, at, nodes) {
@@ -268,6 +277,8 @@ export class Sheet {
         /** Something in it is pressed or dragged. What changed meanwhile is drawn once that is let go of. */
         _Sheet_held.set(this, false);
         _Sheet_late.set(this, false);
+        /** The keyboard was on what opened it, and is to be there again. After a press the keys are the page's. */
+        _Sheet_typed.set(this, false);
         __classPrivateFieldSet(this, _Sheet_root, root, "f");
         __classPrivateFieldSet(this, _Sheet_o, o, "f");
         const dialog = __classPrivateFieldSet(this, _Sheet_dialog, el("dialog", { "aria-label": o.label }), "f");
@@ -277,10 +288,12 @@ export class Sheet {
         });
         // A browser may close it all the same when Escape is pressed twice.
         dialog.addEventListener("close", () => {
-            var _a;
+            var _a, _b;
             cancelAnimationFrame(__classPrivateFieldGet(this, _Sheet_polling, "f"));
             __classPrivateFieldGet(this, _Sheet_pads, "f").clear();
-            (_a = o.closed) === null || _a === void 0 ? void 0 : _a.call(o);
+            if (!__classPrivateFieldGet(this, _Sheet_typed, "f"))
+                (_a = root.activeElement) === null || _a === void 0 ? void 0 : _a.blur();
+            (_b = o.closed) === null || _b === void 0 ? void 0 : _b.call(o);
         });
         dialog.addEventListener("click", (e) => {
             const r = dialog.getBoundingClientRect();
@@ -307,8 +320,8 @@ export class Sheet {
             // The page under it hears none of what is typed here.
             e.stopPropagation();
             const way = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
-            if (!way || e.target.tagName === "INPUT")
-                return;
+            if (!way || way[0] && e.target.tagName === "INPUT")
+                return; // along a slider or a field is the browser's
             e.preventDefault();
             __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_move).call(this, ...way);
         });
@@ -316,9 +329,11 @@ export class Sheet {
     }
     get open() { return __classPrivateFieldGet(this, _Sheet_dialog, "f").open; }
     show() {
+        var _a;
         if (this.open)
             return this.draw();
         __classPrivateFieldSet(this, _Sheet_page, null, "f");
+        __classPrivateFieldSet(this, _Sheet_typed, !!((_a = __classPrivateFieldGet(this, _Sheet_root, "f").activeElement) === null || _a === void 0 ? void 0 : _a.matches(":focus-visible")), "f");
         __classPrivateFieldGet(this, _Sheet_dialog, "f").showModal();
         this.draw();
         __classPrivateFieldGet(this, _Sheet_instances, "m", _Sheet_poll).call(this);
@@ -344,23 +359,29 @@ export class Sheet {
             (_a = __classPrivateFieldGet(this, _Sheet_dialog, "f").querySelector(first)) === null || _a === void 0 ? void 0 : _a.focus({ preventScroll: true });
     }
 }
-_Sheet_dialog = new WeakMap(), _Sheet_root = new WeakMap(), _Sheet_o = new WeakMap(), _Sheet_pads = new WeakMap(), _Sheet_polling = new WeakMap(), _Sheet_page = new WeakMap(), _Sheet_held = new WeakMap(), _Sheet_late = new WeakMap(), _Sheet_instances = new WeakSet(), _Sheet_move = function _Sheet_move(dx, dy) {
+_Sheet_dialog = new WeakMap(), _Sheet_root = new WeakMap(), _Sheet_o = new WeakMap(), _Sheet_pads = new WeakMap(), _Sheet_polling = new WeakMap(), _Sheet_page = new WeakMap(), _Sheet_held = new WeakMap(), _Sheet_late = new WeakMap(), _Sheet_typed = new WeakMap(), _Sheet_instances = new WeakSet(), _Sheet_move = function _Sheet_move(dx, dy) {
     var _a;
     const all = [...__classPrivateFieldGet(this, _Sheet_dialog, "f").querySelectorAll("button,input")];
     const from = __classPrivateFieldGet(this, _Sheet_root, "f").activeElement;
-    const middle = (e) => {
-        const r = e.getBoundingClientRect();
-        return [r.x + r.width / 2, r.y + r.height / 2];
-    };
     if (!from || !all.includes(from))
         return (_a = all[0]) === null || _a === void 0 ? void 0 : _a.focus();
-    const [x, y] = middle(from);
+    // A gamepad's: with the keys the browser does it.
+    if (dx && from.type === "range") {
+        from.valueAsNumber += dx * 5;
+        for (const type of ["input", "change"])
+            from.dispatchEvent(new Event(type));
+        return;
+    }
+    const at = from.getBoundingClientRect();
     let best = null, least = Infinity;
     for (const one of all) {
-        const [a, b] = middle(one);
-        const ahead = (a - x) * dx + (b - y) * dy;
-        const cost = ahead + 2 * (Math.abs((a - x) * dy) + Math.abs((b - y) * dx));
-        if (one !== from && ahead > 4 && cost < least)
+        const r = one.getBoundingClientRect();
+        const ahead = dx > 0 ? r.left - at.right : dx ? at.left - r.right : dy > 0 ? r.top - at.bottom : at.top - r.bottom;
+        // How far it is to the side: less than nothing where the two overlap.
+        const aside = dx ? Math.max(r.top - at.bottom, at.top - r.bottom) : Math.max(r.left - at.right, at.left - r.right);
+        const off = dx ? r.top + r.bottom - at.top - at.bottom : r.left + r.right - at.left - at.right;
+        const cost = ahead + 3 * Math.max(0, aside) + Math.abs(off) / 100;
+        if (one !== from && ahead > -4 && (dy || aside < -4) && cost < least)
             [best, least] = [one, cost];
     }
     best === null || best === void 0 ? void 0 : best.focus();
@@ -494,7 +515,7 @@ class Picture {
             ...(_a = acts === null || acts === void 0 ? void 0 : acts(pane)) !== null && _a !== void 0 ? _a : [],
         ] : [];
         return { board, tiles, rest: [
-                ...(n > 1 && layouts.length > 1 ? [el("div", { class: "seg places", role: "group", "aria-label": w.place }, join && way("one", !!one, drawn("cols", 1), join), ...layouts.map((l) => way(l, !one && l === how.layout, drawn(l, n), () => choose(l))))] : []),
+                ...(n > 1 && layouts.length + (join ? 1 : 0) > 1 ? [el("div", { class: "seg places", role: "group", "aria-label": w.place }, join && way("one", !!one, drawn("cols", 1), join), ...layouts.map((l) => way(l, !one && l === how.layout, drawn(l, n), () => choose(l))))] : []),
                 ...(pane && can.length > (n > 1 ? 0 : 1) ? [el("div", { class: "acts", role: "group", "aria-label": pane.name }, n > 1 && el("p", { class: "dim", role: "status" }, moves ? named(w.swapWith, pane.name) : pane.name), el("div", {}, ...can.map((a) => button(a, "act"))))] : can.map((a) => button(a))),
             ] };
     }
@@ -512,7 +533,12 @@ export class Split {
         _Split_shield.set(this, el("div", { class: "shield", hidden: true }));
         _Split_handle.set(this, void 0);
         _Split_sheet.set(this, void 0);
-        _Split_sizes.set(this, new ResizeObserver(() => __classPrivateFieldGet(this, _Split_instances, "m", _Split_place).call(this)));
+        /** The page hears that it has another size before the area does: what is in frames then gets its own in the same picture. */
+        _Split_resized.set(this, () => { if (__classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this).join() !== __classPrivateFieldGet(this, _Split_size, "f"))
+            __classPrivateFieldGet(this, _Split_instances, "m", _Split_place).call(this); });
+        _Split_sizes.set(this, new ResizeObserver(__classPrivateFieldGet(this, _Split_resized, "f")));
+        /** The area's, as the panes were last laid out in it. */
+        _Split_size.set(this, "");
         _Split_turned.set(this, new Set());
         _Split_panes.set(this, []);
         /** How whoever shows them says they lie, or null when that is this device's own to remember. */
@@ -562,10 +588,15 @@ export class Split {
             label: title,
             draw: () => __classPrivateFieldGet(this, _Split_instances, "m", _Split_menu).call(this),
             back: () => !__classPrivateFieldGet(this, _Split_adding, "f") || (__classPrivateFieldSet(this, _Split_adding, false, "f")),
-            closed: () => { __classPrivateFieldSet(this, _Split_adding, false, "f"); },
+            closed: () => {
+                var _a;
+                __classPrivateFieldSet(this, _Split_adding, false, "f");
+                (_a = o.over) === null || _a === void 0 ? void 0 : _a.call(o, false);
+            },
         }), "f");
         ((_a = o.area) !== null && _a !== void 0 ? _a : document.documentElement).append(__classPrivateFieldGet(this, _Split_host, "f"));
         __classPrivateFieldGet(this, _Split_sizes, "f").observe(__classPrivateFieldGet(this, _Split_host, "f"));
+        addEventListener("resize", __classPrivateFieldGet(this, _Split_resized, "f"));
     }
     /** Shows these panes. With `how` they lie as it says; without, as the person last had that many of them here, or else as
      *  suits the area. */
@@ -618,7 +649,12 @@ export class Split {
     /** Whether its handle is shown. The lines move without it. */
     get handle() { return !__classPrivateFieldGet(this, _Split_handle, "f").classList.contains("off"); }
     set handle(shown) { __classPrivateFieldGet(this, _Split_handle, "f").classList.toggle("off", !shown); }
-    /** Opens the menu. Closed, it gives the keyboard back to `by`. */
+    /** Where the middle of its handle is, in pixels of the area, for what the page has round it: null without one. */
+    get grip() {
+        const at = this.handle ? handleAt(__classPrivateFieldGet(this, _Split_lines, "f")) : null, [width, height] = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this);
+        return at && [at.x * width / 100, at.y * height / 100];
+    }
+    /** Opens the menu. Closed, it gives the keyboard back to `by`, if that has it. */
     open(by) {
         var _a;
         var _b;
@@ -633,18 +669,21 @@ export class Split {
         this.close();
         (_a = __classPrivateFieldGet(this, _Split_drop, "f")) === null || _a === void 0 ? void 0 : _a.call(this, false);
         __classPrivateFieldGet(this, _Split_sizes, "f").disconnect();
+        removeEventListener("resize", __classPrivateFieldGet(this, _Split_resized, "f"));
         __classPrivateFieldGet(this, _Split_host, "f").remove();
     }
     /** Its picture, what goes with it, and its lines' places, for a sheet of the page's own (`menu`). */
     controls(room) {
-        const [width, height] = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this);
-        const { board, tiles, rest } = __classPrivateFieldGet(this, _Split_picture, "f").draw({ panes: __classPrivateFieldGet(this, _Split_panes, "f"), how: __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this), one: this.one, shape: clamp(width / height || 1.6, 0.4, 3), room });
+        const size = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this), [width, height] = size, how = __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this), n = __classPrivateFieldGet(this, _Split_panes, "f").length, { least = 0 } = __classPrivateFieldGet(this, _Split_o, "f");
+        const all = offered(n, how.layout), roomy = all.filter((l) => fits(l, n, size, least));
+        const layouts = roomy.length ? all.filter((l) => l === how.layout || roomy.includes(l)) : all;
+        const { board, tiles, rest } = __classPrivateFieldGet(this, _Split_picture, "f").draw({ panes: __classPrivateFieldGet(this, _Split_panes, "f"), how, layouts, one: this.one, shape: clamp(width / height || 1.6, 0.4, 3), room });
         __classPrivateFieldSet(this, _Split_tiles, tiles, "f");
         __classPrivateFieldGet(this, _Split_ranges, "f").clear();
         return { board, rest, sizes: __classPrivateFieldGet(this, _Split_on, "f").filter((i) => __classPrivateFieldGet(this, _Split_lines, "f")[i]).map((i) => __classPrivateFieldGet(this, _Split_instances, "m", _Split_range).call(this, i)) };
     }
 }
-_Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(), _Split_root = new WeakMap(), _Split_shield = new WeakMap(), _Split_handle = new WeakMap(), _Split_sheet = new WeakMap(), _Split_sizes = new WeakMap(), _Split_turned = new WeakMap(), _Split_panes = new WeakMap(), _Split_given = new WeakMap(), _Split_across = new WeakMap(), _Split_kept = new WeakMap(), _Split_lines = new WeakMap(), _Split_bars = new WeakMap(), _Split_on = new WeakMap(), _Split_dragged = new WeakMap(), _Split_drop = new WeakMap(), _Split_picture = new WeakMap(), _Split_adding = new WeakMap(), _Split_tiles = new WeakMap(), _Split_ranges = new WeakMap(), _Split_instances = new WeakSet(), _Split_area = function _Split_area() { return [__classPrivateFieldGet(this, _Split_host, "f").clientWidth, __classPrivateFieldGet(this, _Split_host, "f").clientHeight]; }, _Split_key = function _Split_key() {
+_Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(), _Split_root = new WeakMap(), _Split_shield = new WeakMap(), _Split_handle = new WeakMap(), _Split_sheet = new WeakMap(), _Split_resized = new WeakMap(), _Split_sizes = new WeakMap(), _Split_size = new WeakMap(), _Split_turned = new WeakMap(), _Split_panes = new WeakMap(), _Split_given = new WeakMap(), _Split_across = new WeakMap(), _Split_kept = new WeakMap(), _Split_lines = new WeakMap(), _Split_bars = new WeakMap(), _Split_on = new WeakMap(), _Split_dragged = new WeakMap(), _Split_drop = new WeakMap(), _Split_picture = new WeakMap(), _Split_adding = new WeakMap(), _Split_tiles = new WeakMap(), _Split_ranges = new WeakMap(), _Split_instances = new WeakSet(), _Split_area = function _Split_area() { return [__classPrivateFieldGet(this, _Split_host, "f").clientWidth, __classPrivateFieldGet(this, _Split_host, "f").clientHeight]; }, _Split_key = function _Split_key() {
     const [width, height] = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this);
     return __classPrivateFieldGet(this, _Split_panes, "f").length + (width < height ? "u" : height < LOW ? "l" : "w");
 }, _Split_how = function _Split_how() {
@@ -698,8 +737,10 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
     catch (_a) { /* It lasts as long as the page. */ }
 }, _Split_store = function _Split_store() { return "webapps.split:" + location.pathname + ":" + __classPrivateFieldGet(this, _Split_o, "f").keep; }, _Split_place = function _Split_place() {
     var _a, _b;
-    const [width, height] = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this), { layout, sizes } = __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this), n = __classPrivateFieldGet(this, _Split_panes, "f").length;
-    const got = arrange(layout, n, sizes), one = this.one && n > 1, [whole] = arrange("cols", 1, []).rects;
+    const size = __classPrivateFieldGet(this, _Split_instances, "m", _Split_area).call(this), [width, height] = size, { layout, sizes } = __classPrivateFieldGet(this, _Split_instances, "m", _Split_how).call(this), n = __classPrivateFieldGet(this, _Split_panes, "f").length;
+    const share = (of) => { var _a; return Math.max(MIN_SHARE, ((_a = __classPrivateFieldGet(this, _Split_o, "f").least) !== null && _a !== void 0 ? _a : 0) * 100 / of); };
+    const got = arrange(layout, n, sizes, [share(width), share(height)]), one = this.one && n > 1, [whole] = arrange("cols", 1, []).rects;
+    __classPrivateFieldSet(this, _Split_size, size.join(), "f");
     __classPrivateFieldSet(this, _Split_lines, n && !one ? got.lines : [], "f");
     const px = (percent, of) => Math.round(percent * of / 100);
     const laid = __classPrivateFieldGet(this, _Split_panes, "f").map(({ id, element }, i) => {
@@ -729,11 +770,11 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
     var _a;
     var _b;
     const short = (n) => String(Math.round(n * 10) / 10);
-    return { name: named(l.dir === "v" ? __classPrivateFieldGet(this, _Split_w, "f").width : __classPrivateFieldGet(this, _Split_w, "f").height, (_b = (_a = __classPrivateFieldGet(this, _Split_panes, "f")[l.pane]) === null || _a === void 0 ? void 0 : _a.name) !== null && _b !== void 0 ? _b : ""), value: short(l.size), max: short(l.max) };
+    return { name: named(l.dir === "v" ? __classPrivateFieldGet(this, _Split_w, "f").width : __classPrivateFieldGet(this, _Split_w, "f").height, (_b = (_a = __classPrivateFieldGet(this, _Split_panes, "f")[l.pane]) === null || _a === void 0 ? void 0 : _a.name) !== null && _b !== void 0 ? _b : ""), value: short(l.size), min: short(l.min), max: short(l.max) };
 }, _Split_bar = function _Split_bar(l, i) {
     let bar = __classPrivateFieldGet(this, _Split_bars, "f")[i];
     if (!bar) {
-        const made = bar = __classPrivateFieldGet(this, _Split_bars, "f")[i] = el("div", { role: "separator", tabindex: "0", title: __classPrivateFieldGet(this, _Split_w, "f").line, "aria-haspopup": "dialog", "aria-valuemin": String(MIN_SHARE),
+        const made = bar = __classPrivateFieldGet(this, _Split_bars, "f")[i] = el("div", { role: "separator", tabindex: "0", title: __classPrivateFieldGet(this, _Split_w, "f").line, "aria-haspopup": "dialog",
             click: () => { if (!__classPrivateFieldGet(this, _Split_dragged, "f"))
                 __classPrivateFieldGet(this, _Split_instances, "m", _Split_openAt).call(this, i, made); } });
         made.onpointerdown = (e) => __classPrivateFieldGet(this, _Split_instances, "m", _Split_drag).call(this, made, e, [i]);
@@ -742,8 +783,8 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
     }
     bar.className = "line " + l.dir;
     Object.assign(bar.style, { left: l.x + "%", top: l.y + "%", width: l.dir === "h" ? l.len + "%" : "", height: l.dir === "v" ? l.len + "%" : "" });
-    const { name, value, max } = __classPrivateFieldGet(this, _Split_instances, "m", _Split_told).call(this, l);
-    for (const [key, text] of Object.entries({ label: name, orientation: l.dir === "v" ? "vertical" : "horizontal", valuemax: max, valuenow: value, valuetext: value + "%" }))
+    const { name, value, min, max } = __classPrivateFieldGet(this, _Split_instances, "m", _Split_told).call(this, l);
+    for (const [key, text] of Object.entries({ label: name, orientation: l.dir === "v" ? "vertical" : "horizontal", valuemin: min, valuemax: max, valuenow: value, valuetext: value + "%" }))
         bar.setAttribute("aria-" + key, text);
 }, _Split_drag = function _Split_drag(grip, e, on) {
     var _a;
@@ -786,6 +827,7 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
             grip.releasePointerCapture(e.pointerId);
         if (keep && __classPrivateFieldGet(this, _Split_dragged, "f"))
             __classPrivateFieldGet(this, _Split_instances, "m", _Split_set).call(this, {});
+        setTimeout(() => { __classPrivateFieldSet(this, _Split_dragged, false, "f"); }); // after the click that comes of it
     }, "f");
     grip.addEventListener("pointermove", move);
     for (const type of ends)
@@ -801,7 +843,7 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
     else if (e.key === (l.dir === "v" ? "ArrowRight" : "ArrowDown"))
         sizes = l.move(at + step);
     else if (e.key === "Home")
-        sizes = l.resize(MIN_SHARE);
+        sizes = l.resize(l.min);
     else if (e.key === "End")
         sizes = l.resize(l.max);
     else if (e.key === "Enter" || e.key === " ") {
@@ -816,21 +858,23 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
     __classPrivateFieldSet(this, _Split_on, [i], "f");
     __classPrivateFieldGet(this, _Split_instances, "m", _Split_ask).call(this, by);
 }, _Split_ask = function _Split_ask(by) {
+    var _a, _b;
     if (__classPrivateFieldGet(this, _Split_sheet, "f").open)
         return;
     // A press that a drag may follow gives no focus, which a dialog gives back as it closes.
     by === null || by === void 0 ? void 0 : by.focus({ preventScroll: true });
     if (__classPrivateFieldGet(this, _Split_o, "f").menu)
-        __classPrivateFieldGet(this, _Split_o, "f").menu.open();
-    else
-        __classPrivateFieldGet(this, _Split_sheet, "f").show();
+        return __classPrivateFieldGet(this, _Split_o, "f").menu.open();
+    __classPrivateFieldGet(this, _Split_sheet, "f").show();
+    (_b = (_a = __classPrivateFieldGet(this, _Split_o, "f")).over) === null || _b === void 0 ? void 0 : _b.call(_a, true);
 }, _Split_range = function _Split_range(i) {
-    const range = el("input", { type: "range", min: String(MIN_SHARE), step: "any", "data-k": "size-" + i }), text = el("span");
+    const range = el("input", { type: "range", step: "any", "data-k": "size-" + i }), text = el("span");
     const show = () => {
         const l = __classPrivateFieldGet(this, _Split_lines, "f")[i];
         if (!l)
             return;
-        const { name, value, max } = __classPrivateFieldGet(this, _Split_instances, "m", _Split_told).call(this, l);
+        const { name, value, min, max } = __classPrivateFieldGet(this, _Split_instances, "m", _Split_told).call(this, l);
+        range.min = min;
         range.max = max;
         range.value = value;
         range.setAttribute("aria-label", name);
@@ -857,13 +901,14 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
     if (add && __classPrivateFieldGet(this, _Split_adding, "f") && choices.length)
         return { page: "add", first: ".opt", nodes: [head(add.name, w.close, () => __classPrivateFieldGet(this, _Split_sheet, "f").back()),
                 el("div", { class: "body list" }, ...choices.map((p) => el("button", { class: "opt", type: "button", "data-k": "add-" + p.id, click: pick(p.id) }, face(p), p.name)))] };
-    const [only] = choices, { board, rest, sizes } = this.controls([Math.min(356, innerWidth - 36), Math.min(240, innerHeight * 0.34)]);
+    const [only] = choices, { board, rest, sizes } = this.controls(matchMedia(FLAT).matches ? [Math.min(280, innerWidth / 2 - 48), innerHeight * 0.5]
+        : [Math.min(356, innerWidth - 36), Math.min(240, innerHeight * 0.34)]);
     return { page: "", nodes: [
             head(w.title, w.close, () => __classPrivateFieldGet(this, _Split_sheet, "f").close()),
-            el("div", { class: "body" }, board, ...rest, add && only && button({ id: "add", name: add.name, d: ADD, act: choices.length > 1 ? () => {
+            el("div", { class: "body pair" }, board, el("div", { class: "side" }, ...rest, add && only && button({ id: "add", name: add.name, d: ADD, act: choices.length > 1 ? () => {
                     __classPrivateFieldSet(this, _Split_adding, true, "f");
                     __classPrivateFieldGet(this, _Split_sheet, "f").draw();
-                } : pick(only.id) }), ...sizes),
+                } : pick(only.id) })), ...sizes),
             el("div", { class: "foot" }, ...more.map((a) => button(Object.assign(Object.assign({}, a), { act: () => {
                     __classPrivateFieldGet(this, _Split_sheet, "f").close();
                     a.act();
@@ -871,6 +916,7 @@ _Split_o = new WeakMap(), _Split_w = new WeakMap(), _Split_host = new WeakMap(),
         ] };
 };
 const OWN = `
+@media ${FLAT}{:host{--_wide:640px}}
 :host{position:absolute;z-index:3;top:0;right:0;bottom:0;left:0;pointer-events:none}
 :host([whole]){position:fixed;z-index:2147483646}
 .shield{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:auto}
@@ -893,7 +939,7 @@ export function openSplit(o = {}) { return new Split(o); }
 export function openPicture(o) {
     const element = document.createElement("webapps-split-picture"), root = element.attachShadow({ mode: "open" });
     const at = el("div", { class: "over alone" });
-    root.append(el("style", {}, STYLE + ":host{display:block}.alone{display:flex;align-items:center;gap:16px}.side{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}.board{margin:0}"), at);
+    root.append(el("style", {}, STYLE + ":host{display:block}.alone{display:flex;align-items:center;gap:16px}.side{flex:1;gap:8px}.board{margin:0}"), at);
     let last = null;
     const picture = new Picture(Object.assign(Object.assign({}, o), { words: Object.assign(Object.assign({}, WORDS[language()]), o.words), again: () => { if (last)
             show(last); } }));

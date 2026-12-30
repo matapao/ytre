@@ -14,6 +14,8 @@ export const isLayout = (v: unknown): v is Layout => LAYOUTS.some((l) => l === v
 export const MAX_PANES = 4;
 /** The least share of the area a pane keeps, in percent. */
 export const MIN_SHARE = 10;
+/** The least share of the area's width, and of its height, where a pane needs more. */
+type Least = readonly [number, number];
 
 /**
  * How panes lie: a layout, and its sizes in percent. cols and rows: each pane's share. grid: where the line between the
@@ -34,8 +36,8 @@ export interface Rect {
 
 /**
  * A line between panes: vertical ("v", at x, from y for len) or horizontal ("h", at y, from x for len), in percent. Its
- * pane has a share of `size`, and can grow to `max` without moving a second line. `resize` and `move` give the sizes with
- * the pane at another size, or the line at another place.
+ * pane has a share of `size`, and can have from `min` to `max` without moving a second line. `resize` and `move` give the
+ * sizes with the pane at another size, or the line at another place.
  */
 export interface Line {
   dir: "v" | "h";
@@ -44,6 +46,7 @@ export interface Line {
   len: number;
   pane: number;
   size: number;
+  min: number;
   max: number;
   resize: (size: number) => number[];
   move: (at: number) => number[];
@@ -96,18 +99,20 @@ export function refitted({ layout }: How, from: number, to: number): How {
 }
 
 /** `after`: the pane comes after its line, and grows as the line goes back. */
-function line(dir: Line["dir"], pane: number, size: number, [cross, len]: readonly [number, number],
+function line(dir: Line["dir"], pane: number, size: number, [cross, len]: readonly [number, number], least: Least,
   apply: (size: number) => number[], { start = 0, total = 100, after = false } = {}): Line {
-  const at = after ? start + total - size : start + size, max = total - MIN_SHARE;
-  const resize = (n: number): number[] => apply(clamp(n, MIN_SHARE, max));
+  const at = after ? start + total - size : start + size, need = least[dir === "v" ? 0 : 1];
+  // Where the two haven't room for that, the line goes as far as any.
+  const min = need * 2 <= total ? need : MIN_SHARE, max = total - min;
+  const resize = (n: number): number[] => apply(clamp(n, min, max));
   return {
-    dir, pane, size, max, len, resize, x: dir === "v" ? at : cross, y: dir === "h" ? at : cross,
+    dir, pane, size, min, max, len, resize, x: dir === "v" ? at : cross, y: dir === "h" ? at : cross,
     move: (to) => resize(after ? start + total - to : to - start),
   };
 }
 
 /** Panes one after another across a band of the area. A line changes the two beside it, and no other. */
-function run(dir: Line["dir"], shares: readonly number[], first: number, band: readonly [number, number],
+function run(dir: Line["dir"], shares: readonly number[], first: number, band: readonly [number, number], least: Least,
   apply: (shares: number[]) => number[]): { rects: Rect[]; lines: Line[] } {
   const rects: Rect[] = [], lines: Line[] = [];
   const [cross, len] = band;
@@ -115,7 +120,7 @@ function run(dir: Line["dir"], shares: readonly number[], first: number, band: r
   shares.forEach((size, i) => {
     rects.push(dir === "v" ? { x: at, y: cross, w: size, h: len } : { x: cross, y: at, w: len, h: size });
     const next = shares[i + 1];
-    if (next !== undefined) lines.push(line(dir, first + i, size, band, (n) => {
+    if (next !== undefined) lines.push(line(dir, first + i, size, band, least, (n) => {
       const changed = [...shares];
       changed[i] = n;
       changed[i + 1] = size + next - n;
@@ -126,28 +131,33 @@ function run(dir: Line["dir"], shares: readonly number[], first: number, band: r
   return { rects, lines };
 }
 
-/** Each pane's place and the lines between them, for a layout of n panes with its sizes. */
-export function arrange(layout: Layout, n: number, sizes: readonly number[]): { rects: Rect[]; lines: Line[] } {
+/** Each pane's place and the lines between them, for a layout of n panes with its sizes. The lines stop at the least a pane
+ *  keeps. */
+export function arrange(layout: Layout, n: number, sizes: readonly number[], least: Least = [MIN_SHARE, MIN_SHARE]): { rects: Rect[]; lines: Line[] } {
   if (n <= 1) return { rects: [{ x: 0, y: 0, w: 100, h: 100 }], lines: [] };
   const [first = 50, ...rest] = sizesFor(layout, n, sizes);
-  if (layout === "cols" || layout === "rows") return run(layout === "cols" ? "v" : "h", [first, ...rest], 0, [0, 100], (s) => s);
+  if (layout === "cols" || layout === "rows") return run(layout === "cols" ? "v" : "h", [first, ...rest], 0, [0, 100], least, (s) => s);
   if (layout === "grid") {
     const x = first, [y = 50] = rest;
-    if (n === 2) return run("v", [x, 100 - x], 0, [0, 100], ([w = 50]) => [w, y]);
+    if (n === 2) return run("v", [x, 100 - x], 0, [0, 100], least, ([w = 50]) => [w, y]);
     const below: Rect[] = n === 3 ? [{ x: 0, y, w: 100, h: 100 - y }] : [{ x: 0, y, w: x, h: 100 - y }, { x, y, w: 100 - x, h: 100 - y }];
     return {
       rects: [{ x: 0, y: 0, w: x, h: y }, { x, y: 0, w: 100 - x, h: y }, ...below],
-      lines: [line("v", 0, x, [0, n === 3 ? y : 100], (to) => [to, y]), line("h", 0, y, [0, 100], (to) => [x, to])],
+      lines: [line("v", 0, x, [0, n === 3 ? y : 100], least, (to) => [to, y]), line("h", 0, y, [0, 100], least, (to) => [x, to])],
     };
   }
   const v = layout === "main" || layout === "main-right", after = layout === "main-right" || layout === "main-bottom";
   const at = after ? 100 - first : 0;
-  const others = run(v ? "h" : "v", rest, 1, [after ? 0 : first, 100 - first], (s) => [first, ...s]);
+  const others = run(v ? "h" : "v", rest, 1, [after ? 0 : first, 100 - first], least, (s) => [first, ...s]);
   return {
     rects: [v ? { x: at, y: 0, w: first, h: 100 } : { x: 0, y: at, w: 100, h: first }, ...others.rects],
-    lines: [line(v ? "v" : "h", 0, first, [0, 100], (to) => [to, ...rest], { after }), ...others.lines],
+    lines: [line(v ? "v" : "h", 0, first, [0, 100], least, (to) => [to, ...rest], { after }), ...others.lines],
   };
 }
+
+/** Whether n panes that lie that way each have at least so many pixels, across and down, of an area of that size. */
+export const fits = (layout: Layout, n: number, [width, height]: readonly [number, number], least: number): boolean =>
+  arrange(layout, n, []).rects.every((r) => r.w * width >= least * 100 && r.h * height >= least * 100);
 
 /** Where the handle is: where two lines meet, or else on a line, as near the middle as there is. It moves what meets there. */
 export function handleAt(lines: readonly Line[]): { x: number; y: number; on: number[] } | null {
@@ -219,6 +229,8 @@ export function paint(color = "#ffffff"): string {
   return `--_c:${color};--_t:${r * 0.3 + g * 0.59 + b * 0.11 > 120 ? "#0c0e12" : "#ffffff"}`;
 }
 
+/** A window too low for the picture of a split and what goes with it one over the other: they are side by side there. */
+export const FLAT = "(max-height:480px) and (min-width:561px)";
 /** The style of what is drawn over a page. A page sets its colours with the --webapps- properties, from any of its own:
  *  those used here have names that no page has. */
 export const STYLE = `:host{all:initial;--_paper:var(--webapps-paper,#16181e);--_ink:var(--webapps-ink,#fff);--_dim:var(--webapps-dim,#a9afba);--_raised:var(--webapps-raised,#262931);--_hover:var(--webapps-hover,#343843);--_well:var(--webapps-well,#0c0e12);--_on:var(--webapps-accent,#fff);--_on-ink:var(--webapps-accent-ink,#0c0e12);--_line:var(--webapps-line,rgba(255,255,255,.3))}
@@ -266,9 +278,10 @@ button.tile:hover,.tile.over{background:var(--_hover)}
 .name>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile svg{width:16px;height:16px;opacity:.8}
 .places svg{width:24px;height:24px;stroke-width:1.5}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
 .acts{display:flex;flex-direction:column;gap:6px}
-.acts>div{display:flex;gap:6px}
-.act{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:60px;padding:9px 4px 6px;border-radius:12px;background:var(--_raised);font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.acts>div{display:flex;flex-wrap:wrap;gap:6px}
+.act{flex:1 1 84px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:60px;padding:9px 4px 6px;border-radius:12px;background:var(--_raised);font-size:13px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
 .act:hover{background:var(--_hover)}
 .act[aria-pressed=true]{background:var(--_on);color:var(--_on-ink)}
 .tile.free{border:1.5px dashed var(--_line);background:none;color:var(--_dim)}
@@ -276,6 +289,7 @@ button.tile:hover,.tile.over{background:var(--_hover)}
 .size{display:grid;gap:4px;font-size:14px}
 .size input{width:100%;min-height:32px;margin:0;accent-color:var(--_on)}
 @media (max-width:560px){dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:22px 22px 0 0;padding:16px 18px max(18px,env(safe-area-inset-bottom))}}
+@media ${FLAT}{.pair{display:grid;grid-template:auto auto auto 1fr/minmax(0,1fr) minmax(0,1fr);gap:12px 20px}.pair>*{grid-column:1}.pair>.side{grid-column:2;grid-row:1/span 4}}
 @media (forced-colors:active){dialog,button{border:1px solid}.n{forced-color-adjust:none}.seg button[aria-pressed=true],.act[aria-pressed=true],.tile[aria-pressed=true]{background:Highlight;color:HighlightText;forced-color-adjust:none}}`;
 
 /** Draws what root shows anew. The keyboard stays on what it was on, by its data-k. */
@@ -309,6 +323,8 @@ export class Sheet {
   /** Something in it is pressed or dragged. What changed meanwhile is drawn once that is let go of. */
   #held = false;
   #late = false;
+  /** The keyboard was on what opened it, and is to be there again. After a press the keys are the page's. */
+  #typed = false;
 
   constructor(root: ShadowRoot, o: SheetOptions) {
     this.#root = root;
@@ -322,6 +338,7 @@ export class Sheet {
     dialog.addEventListener("close", () => {
       cancelAnimationFrame(this.#polling);
       this.#pads.clear();
+      if (!this.#typed) (root.activeElement as HTMLElement | null)?.blur();
       o.closed?.();
     });
     dialog.addEventListener("click", (e) => {
@@ -345,7 +362,7 @@ export class Sheet {
       // The page under it hears none of what is typed here.
       e.stopPropagation();
       const way = ({ ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] } as Record<string, [number, number]>)[e.key];
-      if (!way || (e.target as Element).tagName === "INPUT") return;
+      if (!way || way[0] && (e.target as Element).tagName === "INPUT") return; // along a slider or a field is the browser's
       e.preventDefault();
       this.#move(...way);
     });
@@ -356,6 +373,7 @@ export class Sheet {
   show(): void {
     if (this.open) return this.draw();
     this.#page = null;
+    this.#typed = !!this.#root.activeElement?.matches(":focus-visible");
     this.#dialog.showModal();
     this.draw();
     this.#poll();
@@ -374,22 +392,27 @@ export class Sheet {
     if (!redraw(this.#root, this.#dialog, nodes) || turned) this.#dialog.querySelector<HTMLElement>(first)?.focus({ preventScroll: true });
   }
 
-  /** Moves the keyboard as a remote's or a gamepad's cross would. */
+  /** Moves the keyboard as a remote's or a gamepad's cross would: along the row, or to the nearest one above or below. */
   #move(dx: number, dy: number): void {
     const all = [...this.#dialog.querySelectorAll<HTMLElement>("button,input")];
-    const from = this.#root.activeElement;
-    const middle = (e: Element): [number, number] => {
-      const r = e.getBoundingClientRect();
-      return [r.x + r.width / 2, r.y + r.height / 2];
-    };
-    if (!from || !all.includes(from as HTMLElement)) return all[0]?.focus();
-    const [x, y] = middle(from);
+    const from = this.#root.activeElement as HTMLInputElement | null;
+    if (!from || !all.includes(from)) return all[0]?.focus();
+    // A gamepad's: with the keys the browser does it.
+    if (dx && from.type === "range") {
+      from.valueAsNumber += dx * 5;
+      for (const type of ["input", "change"]) from.dispatchEvent(new Event(type));
+      return;
+    }
+    const at = from.getBoundingClientRect();
     let best: HTMLElement | null = null, least = Infinity;
     for (const one of all) {
-      const [a, b] = middle(one);
-      const ahead = (a - x) * dx + (b - y) * dy;
-      const cost = ahead + 2 * (Math.abs((a - x) * dy) + Math.abs((b - y) * dx));
-      if (one !== from && ahead > 4 && cost < least) [best, least] = [one, cost];
+      const r = one.getBoundingClientRect();
+      const ahead = dx > 0 ? r.left - at.right : dx ? at.left - r.right : dy > 0 ? r.top - at.bottom : at.top - r.bottom;
+      // How far it is to the side: less than nothing where the two overlap.
+      const aside = dx ? Math.max(r.top - at.bottom, at.top - r.bottom) : Math.max(r.left - at.right, at.left - r.right);
+      const off = dx ? r.top + r.bottom - at.top - at.bottom : r.left + r.right - at.left - at.right;
+      const cost = ahead + 3 * Math.max(0, aside) + Math.abs(off) / 100;
+      if (one !== from && ahead > -4 && (dy || aside < -4) && cost < least) [best, least] = [one, cost];
     }
     best?.focus();
   }
@@ -572,7 +595,7 @@ class Picture {
       ...acts?.(pane) ?? [],
     ] : [];
     return { board, tiles, rest: [
-      ...(n > 1 && layouts.length > 1 ? [el("div", { class: "seg places", role: "group", "aria-label": w.place },
+      ...(n > 1 && layouts.length + (join ? 1 : 0) > 1 ? [el("div", { class: "seg places", role: "group", "aria-label": w.place },
         join && way("one", !!one, drawn("cols", 1), join), ...layouts.map((l) => way(l, !one && l === how.layout, drawn(l, n), () => choose(l))))] : []),
       ...(pane && can.length > (n > 1 ? 0 : 1) ? [el("div", { class: "acts", role: "group", "aria-label": pane.name },
         n > 1 && el("p", { class: "dim", role: "status" }, moves ? named(w.swapWith, pane.name) : pane.name), el("div", {}, ...can.map((a) => button(a, "act"))))] : can.map((a) => button(a))),
@@ -604,6 +627,9 @@ export interface SplitOptions {
   keep?: string;
   /** In an area this many pixels across, or less, panes that were put side by side elsewhere are stacked. */
   narrow?: number;
+  /** The least width and height a pane needs, in pixels. Where the area has room for that, the lines stop there and the menu
+   *  has no layout with less. */
+  least?: number;
   /** How n panes lie in an area of that shape, its width over its height, until the person chooses: `suited` by default. */
   suits?: (n: number, shape: number) => Layout;
   /** What more it can show, and showing it. */
@@ -615,6 +641,8 @@ export interface SplitOptions {
   /** What else can be done with a pane, such as closing it, and what else is in the menu. */
   acts?: (pane: Pane) => Act[];
   more?: Act[];
+  /** The menu lies over the page, or no longer does. */
+  over?: (open: boolean) => void;
   /** For a page with a sheet of its own that has the split's controls in it: opens it, and draws them again. */
   menu?: { open: () => void; draw: () => void };
   words?: Partial<Words>;
@@ -638,7 +666,11 @@ export class Split {
   readonly #shield = el("div", { class: "shield", hidden: true });
   readonly #handle: HTMLElement;
   readonly #sheet: Sheet;
-  readonly #sizes = new ResizeObserver(() => this.#place());
+  /** The page hears that it has another size before the area does: what is in frames then gets its own in the same picture. */
+  readonly #resized = (): void => { if (this.#area().join() !== this.#size) this.#place(); };
+  readonly #sizes = new ResizeObserver(this.#resized);
+  /** The area's, as the panes were last laid out in it. */
+  #size = "";
   readonly #turned = new Set<string>();
   #panes: Pane[] = [];
   /** How whoever shows them says they lie, or null when that is this device's own to remember. */
@@ -693,10 +725,14 @@ export class Split {
       label: title,
       draw: () => this.#menu(),
       back: () => !this.#adding || (this.#adding = false),
-      closed: () => { this.#adding = false; },
+      closed: () => {
+        this.#adding = false;
+        o.over?.(false);
+      },
     });
     (o.area ?? document.documentElement).append(this.#host);
     this.#sizes.observe(this.#host);
+    addEventListener("resize", this.#resized);
   }
 
   /** Shows these panes. With `how` they lie as it says; without, as the person last had that many of them here, or else as
@@ -743,8 +779,13 @@ export class Split {
   /** Whether its handle is shown. The lines move without it. */
   get handle(): boolean { return !this.#handle.classList.contains("off"); }
   set handle(shown: boolean) { this.#handle.classList.toggle("off", !shown); }
+  /** Where the middle of its handle is, in pixels of the area, for what the page has round it: null without one. */
+  get grip(): readonly [number, number] | null {
+    const at = this.handle ? handleAt(this.#lines) : null, [width, height] = this.#area();
+    return at && [at.x * width / 100, at.y * height / 100];
+  }
 
-  /** Opens the menu. Closed, it gives the keyboard back to `by`. */
+  /** Opens the menu. Closed, it gives the keyboard back to `by`, if that has it. */
   open(by?: HTMLElement): void {
     this.#on = handleAt(this.#lines)?.on ?? [];
     this.#ask(by);
@@ -756,13 +797,16 @@ export class Split {
     this.close();
     this.#drop?.(false);
     this.#sizes.disconnect();
+    removeEventListener("resize", this.#resized);
     this.#host.remove();
   }
 
   /** Its picture, what goes with it, and its lines' places, for a sheet of the page's own (`menu`). */
   controls(room: readonly [number, number]): { board: HTMLElement; rest: HTMLElement[]; sizes: HTMLElement[] } {
-    const [width, height] = this.#area();
-    const { board, tiles, rest } = this.#picture.draw({ panes: this.#panes, how: this.#how(), one: this.one, shape: clamp(width / height || 1.6, 0.4, 3), room });
+    const size = this.#area(), [width, height] = size, how = this.#how(), n = this.#panes.length, { least = 0 } = this.#o;
+    const all = offered(n, how.layout), roomy = all.filter((l) => fits(l, n, size, least));
+    const layouts = roomy.length ? all.filter((l) => l === how.layout || roomy.includes(l)) : all;
+    const { board, tiles, rest } = this.#picture.draw({ panes: this.#panes, how, layouts, one: this.one, shape: clamp(width / height || 1.6, 0.4, 3), room });
     this.#tiles = tiles;
     this.#ranges.clear();
     return { board, rest, sizes: this.#on.filter((i) => this.#lines[i]).map((i) => this.#range(i)) };
@@ -818,8 +862,10 @@ export class Split {
 
   /** Lays the panes out, and what lies between them. */
   #place(): void {
-    const [width, height] = this.#area(), { layout, sizes } = this.#how(), n = this.#panes.length;
-    const got = arrange(layout, n, sizes), one = this.one && n > 1, [whole] = arrange("cols", 1, []).rects;
+    const size = this.#area(), [width, height] = size, { layout, sizes } = this.#how(), n = this.#panes.length;
+    const share = (of: number): number => Math.max(MIN_SHARE, (this.#o.least ?? 0) * 100 / of);
+    const got = arrange(layout, n, sizes, [share(width), share(height)]), one = this.one && n > 1, [whole] = arrange("cols", 1, []).rects;
+    this.#size = size.join();
     this.#lines = n && !one ? got.lines : [];
     const px = (percent: number, of: number): number => Math.round(percent * of / 100);
     const laid = this.#panes.map(({ id, element }, i) => {
@@ -843,14 +889,14 @@ export class Split {
   }
 
   /** What a line is called, and its pane's share. */
-  #told(l: Line): { name: string; value: string; max: string } {
+  #told(l: Line): { name: string; value: string; min: string; max: string } {
     const short = (n: number): string => String(Math.round(n * 10) / 10);
-    return { name: named(l.dir === "v" ? this.#w.width : this.#w.height, this.#panes[l.pane]?.name ?? ""), value: short(l.size), max: short(l.max) };
+    return { name: named(l.dir === "v" ? this.#w.width : this.#w.height, this.#panes[l.pane]?.name ?? ""), value: short(l.size), min: short(l.min), max: short(l.max) };
   }
   #bar(l: Line, i: number): void {
     let bar = this.#bars[i];
     if (!bar) {
-      const made = bar = this.#bars[i] = el("div", { role: "separator", tabindex: "0", title: this.#w.line, "aria-haspopup": "dialog", "aria-valuemin": String(MIN_SHARE),
+      const made = bar = this.#bars[i] = el("div", { role: "separator", tabindex: "0", title: this.#w.line, "aria-haspopup": "dialog",
         click: () => { if (!this.#dragged) this.#openAt(i, made); } });
       made.onpointerdown = (e) => this.#drag(made, e, [i]);
       made.onkeydown = (e) => this.#pressed(e, i, made);
@@ -858,8 +904,8 @@ export class Split {
     }
     bar.className = "line " + l.dir;
     Object.assign(bar.style, { left: l.x + "%", top: l.y + "%", width: l.dir === "h" ? l.len + "%" : "", height: l.dir === "v" ? l.len + "%" : "" });
-    const { name, value, max } = this.#told(l);
-    for (const [key, text] of Object.entries({ label: name, orientation: l.dir === "v" ? "vertical" : "horizontal", valuemax: max, valuenow: value, valuetext: value + "%" }))
+    const { name, value, min, max } = this.#told(l);
+    for (const [key, text] of Object.entries({ label: name, orientation: l.dir === "v" ? "vertical" : "horizontal", valuemin: min, valuemax: max, valuenow: value, valuetext: value + "%" }))
       bar.setAttribute("aria-" + key, text);
   }
 
@@ -896,6 +942,7 @@ export class Split {
       for (const type of ends) grip.removeEventListener(type, up);
       if (grip.hasPointerCapture(e.pointerId)) grip.releasePointerCapture(e.pointerId);
       if (keep && this.#dragged) this.#set({});
+      setTimeout(() => { this.#dragged = false; }); // after the click that comes of it
     };
     grip.addEventListener("pointermove", move);
     for (const type of ends) grip.addEventListener(type, up);
@@ -907,7 +954,7 @@ export class Split {
     let sizes: number[];
     if (e.key === (l.dir === "v" ? "ArrowLeft" : "ArrowUp")) sizes = l.move(at - step);
     else if (e.key === (l.dir === "v" ? "ArrowRight" : "ArrowDown")) sizes = l.move(at + step);
-    else if (e.key === "Home") sizes = l.resize(MIN_SHARE);
+    else if (e.key === "Home") sizes = l.resize(l.min);
     else if (e.key === "End") sizes = l.resize(l.max);
     else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -927,16 +974,18 @@ export class Split {
     if (this.#sheet.open) return;
     // A press that a drag may follow gives no focus, which a dialog gives back as it closes.
     by?.focus({ preventScroll: true });
-    if (this.#o.menu) this.#o.menu.open();
-    else this.#sheet.show();
+    if (this.#o.menu) return this.#o.menu.open();
+    this.#sheet.show();
+    this.#o.over?.(true);
   }
   /** A line's place, for whoever can't drag it: what shows it as it is. */
   #range(i: number): HTMLElement {
-    const range = el("input", { type: "range", min: String(MIN_SHARE), step: "any", "data-k": "size-" + i }) as HTMLInputElement, text = el("span");
+    const range = el("input", { type: "range", step: "any", "data-k": "size-" + i }) as HTMLInputElement, text = el("span");
     const show = (): void => {
       const l = this.#lines[i];
       if (!l) return;
-      const { name, value, max } = this.#told(l);
+      const { name, value, min, max } = this.#told(l);
+      range.min = min;
       range.max = max;
       range.value = value;
       range.setAttribute("aria-label", name);
@@ -962,14 +1011,15 @@ export class Split {
     };
     if (add && this.#adding && choices.length) return { page: "add", first: ".opt", nodes: [head(add.name, w.close, () => this.#sheet.back()),
       el("div", { class: "body list" }, ...choices.map((p) => el("button", { class: "opt", type: "button", "data-k": "add-" + p.id, click: pick(p.id) }, face(p), p.name)))] };
-    const [only] = choices, { board, rest, sizes } = this.controls([Math.min(356, innerWidth - 36), Math.min(240, innerHeight * 0.34)]);
+    const [only] = choices, { board, rest, sizes } = this.controls(matchMedia(FLAT).matches ? [Math.min(280, innerWidth / 2 - 48), innerHeight * 0.5]
+      : [Math.min(356, innerWidth - 36), Math.min(240, innerHeight * 0.34)]);
     return { page: "", nodes: [
       head(w.title, w.close, () => this.#sheet.close()),
-      el("div", { class: "body" }, board, ...rest,
+      el("div", { class: "body pair" }, board, el("div", { class: "side" }, ...rest,
         add && only && button({ id: "add", name: add.name, d: ADD, act: choices.length > 1 ? () => {
           this.#adding = true;
           this.#sheet.draw();
-        } : pick(only.id) }), ...sizes),
+        } : pick(only.id) })), ...sizes),
       el("div", { class: "foot" }, ...more.map((a) => button({ ...a, act: () => {
         this.#sheet.close();
         a.act();
@@ -979,6 +1029,7 @@ export class Split {
 }
 
 const OWN = `
+@media ${FLAT}{:host{--_wide:640px}}
 :host{position:absolute;z-index:3;top:0;right:0;bottom:0;left:0;pointer-events:none}
 :host([whole]){position:fixed;z-index:2147483646}
 .shield{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:auto}
@@ -1003,7 +1054,7 @@ export function openSplit(o: SplitOptions = {}): Split { return new Split(o); }
 export function openPicture(o: Pick<PictureOptions, "swap" | "lay" | "acts"> & { words?: Partial<Words> }): { element: HTMLElement; show: (now: Pictured) => void } {
   const element = document.createElement("webapps-split-picture"), root = element.attachShadow({ mode: "open" });
   const at = el("div", { class: "over alone" });
-  root.append(el("style", {}, STYLE + ":host{display:block}.alone{display:flex;align-items:center;gap:16px}.side{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}.board{margin:0}"), at);
+  root.append(el("style", {}, STYLE + ":host{display:block}.alone{display:flex;align-items:center;gap:16px}.side{flex:1;gap:8px}.board{margin:0}"), at);
   let last: Pictured | null = null;
   const picture = new Picture({ ...o, words: { ...WORDS[language()], ...o.words }, again: () => { if (last) show(last); } });
   const show = (now: Pictured): void => {

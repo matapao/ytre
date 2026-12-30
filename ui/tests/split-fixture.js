@@ -91,6 +91,83 @@ const cases = {
     drag(line(), area, [40, 50], () => split.show(panes("a")));
     assert(shield.hidden && told.changed.length === 2, "it was told of a line that went");
   },
+  async "after a line was moved, its handle still answers the keyboard"() {
+    const { split, area, handle, dialog } = open();
+    split.show(panes("a", "b"));
+    drag(handle, area, [30, 50]);
+    handle.click();
+    assert(!dialog.open, "the drag opened the menu");
+    await soon();
+    handle.click(); // as Enter does
+    assert(dialog.open, "it does nothing any more");
+  },
+  "a line stops where a pane would have less than the app needs, and the menu has no such layout"() {
+    const { split, area, line, key, hit } = open({ width: 800, height: 900, least: 320, one: true });
+    split.one = false;
+    split.show(panes("a", "b"));
+    drag(line(), area, [3, 50]);
+    same([split.now.layout, split.now.sizes, line().getAttribute("aria-valuemin")], ["rows", [50, 50], "35.6"], "they are stacked in an upright area");
+    split.lay("cols");
+    drag(line(), area, [3, 50]);
+    same([split.now.sizes, line().getAttribute("aria-valuemin")], [[40, 60], "40"], "320 of 800");
+    press(line(), "Home");
+    same(split.now.sizes, [40, 60], "the keys go no further");
+    split.show(panes("a", "b", "c"));
+    split.open();
+    same(["one", "cols", "rows", "grid", "main-top"].map((l) => !!key("place-" + l)), [true, false, false, true, true], "three across have 267, and three down 300");
+    hit("done");
+    area.style.height = "500px";
+    split.show(panes("a", "b"));
+    split.lay("cols");
+    split.open();
+    same(["one", "cols", "rows"].map((l) => !!key("place-" + l)), [true, true, false], "one way, and all in one picture");
+    split.close();
+    area.style.width = "500px";
+    split.show(panes("a", "b"));
+    drag(line(), area, [3, 50]);
+    split.open();
+    same([split.now.sizes, key("place-cols") && key("place-rows") && true], [[10, 90], true], "an area with room for neither way has both");
+    split.close();
+  },
+  async "the page is told when the menu lies over it, and has the keys again unless they opened it"() {
+    const over = [], { split, handle, line, root, hit } = open({ over: (is) => over.push(is) });
+    split.show(panes("a", "b"));
+    // The browser knows what was pressed last by its own events alone, and here there are none.
+    const matches = Element.prototype.matches;
+    for (const [typed, on] of [[false, handle], [true, line()]]) {
+      Element.prototype.matches = function (what) { return what === ":focus-visible" ? typed : matches.call(this, what); };
+      on.click();
+      hit("done");
+      await soon();
+      assert(root.activeElement === (typed ? on : null), typed ? "the keyboard is lost" : "Space would open it again");
+    }
+    Element.prototype.matches = matches;
+    same(over, [true, false, true, false], "it is told each time");
+  },
+  "where the handle is, for what a page has round it"() {
+    const { split, area, handle } = open();
+    split.show(panes("a"));
+    same(split.grip, null, "one alone has none");
+    split.show(panes("a", "b", "c", "d"));
+    drag(handle, area, [25, 75]);
+    same(split.grip, [200, 300], "in pixels");
+    split.handle = false;
+    same(split.grip, null, "it isn't shown");
+  },
+  "the panes have their new size as the page hears of its own"() {
+    const { split, area, lies, told } = open();
+    split.show(panes("a", "b"));
+    const before = told.laid.length;
+    dispatchEvent(new Event("resize"));
+    same(told.laid.length, before, "nothing changed");
+    area.style.width = "600px";
+    dispatchEvent(new Event("resize"));
+    same(lies(), ["a 0 0 300 400", "b 300 0 300 400"], "a frame would be a picture late");
+    split.end();
+    area.style.width = "500px";
+    dispatchEvent(new Event("resize"));
+    same(told.laid.length, before + 1, "it is gone");
+  },
   "the handle moves the lines that meet in it"() {
     const { split, area, handle, lies } = open();
     split.show(panes("a", "b", "c", "d"));
@@ -331,8 +408,38 @@ const cases = {
     assert(root.activeElement === key("pane-d") && key("pane-d").getAttribute("aria-pressed") === "true", "drawn anew, it keeps the keyboard");
     removeEventListener("keydown", hear);
     assert(heard === 0, "the page heard it");
+    split.lay("rows");
+    const at = [];
+    key("pane-d").focus();
+    for (const way of ["ArrowDown", "ArrowDown", "ArrowRight", "ArrowDown", "ArrowDown", "ArrowUp"]) {
+      press(root.activeElement, way);
+      at.push(root.activeElement.dataset.k.replace(/-.*/, ""));
+    }
+    same(at, ["place", "swap", "swap", "size", "done", "size"], "a row at a time, and along none that has no more");
     dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
     assert(!dialog.open, "Escape closes it");
+  },
+  async "a gamepad goes about in the menu, moves a line there and goes back"() {
+    const { split, root, key, dialog } = open();
+    split.show(panes("a", "b"));
+    let held = -1;
+    const buttons = Array.from({ length: 16 }, (_, i) => ({ get pressed() { return i === held; } }));
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [{ index: 0, buttons }] });
+    const tap = async (i) => {
+      held = i;
+      await soon();
+      held = -1;
+      await soon();
+    };
+    split.open();
+    await soon();
+    await tap(12);
+    assert(root.activeElement === key("size-0"), "up is the line's place");
+    await tap(15);
+    same(split.now.sizes, [55, 45], "to the right it goes there");
+    await tap(1);
+    assert(!dialog.open, "back closes it");
+    delete navigator.getGamepads;
   },
   "a page with a sheet of its own has the split's controls in it"() {
     const opened = [], one = open({ menu: { open: () => opened.push("open"), draw: () => opened.push("draw") } });
