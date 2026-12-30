@@ -26,8 +26,8 @@ func TestPlainProject(t *testing.T) {
 		not         string // one it doesn't
 	}{
 		{"one page", "sim", map[string]string{"flight sim.html": page("Plane &amp; helicopter\n", "")}, "plane-helicopter", "Plane & helicopter", nil, "index.html", "flight sim.html"},
-		{"no title", "My game", map[string]string{"index.html": "<p>x", "a.js": ""}, "my-game", "My game", nil, "a.js", ""},
-		{"a folder in the ZIP", "x", map[string]string{"game/index.html": page("Game", `<script src="./a.js">`), "game/other.html": "", "game/a.js": "", "__MACOSX/game/._a.js": ""}, "game", "Game", nil, "a.js", "game"},
+		{"no title", "My wall", map[string]string{"index.html": "<p>x", "a.js": ""}, "my-wall", "My wall", nil, "a.js", ""},
+		{"a folder in the ZIP", "x", map[string]string{"wall/index.html": page("Wall", `<script src="./a.js">`), "wall/other.html": "", "wall/a.js": "", "__MACOSX/wall/._a.js": ""}, "wall", "Wall", nil, "a.js", "wall"},
 		{"a built project", "x", map[string]string{"p/package.json": "{}", "p/index.html": page("Source", `<script src="/src/main.tsx">`), "p/dist/index.html": page("Built", `<script type=module src="/assets/a.js">`), "p/dist/assets/a.js": ""}, "built", "Built", []string{"root"}, "assets/a.js", "package.json"},
 		{"a project to build", "x", map[string]string{"package.json": "{}", "index.html": page("Source", `<script type="module" src="/src/main.tsx">`), "src/main.tsx": ""}, "source", "Source", []string{"build"}, "src/main.tsx", ""},
 		{"files elsewhere", "x", map[string]string{"index.html": page("Far", `<link rel="icon" href="https://a.example/i.png"><link rel="stylesheet" href="//a.example/s.css"><script>import * as T from "https://a.example/t.js"</script><script src="/x.js"></script>`)}, "far", "Far", []string{"outside", "root"}, "index.html", ""},

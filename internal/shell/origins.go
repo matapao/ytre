@@ -240,7 +240,7 @@ func (s *shell) appPolicy(h http.Header, r *http.Request, app string) {
 	} else if r.Context().Value(deviceKey{}) == nil {
 		return // a public address has files and names alone
 	}
-	// Keep inline apps and their self-contained game frames.
+	// Keep inline apps and their self-contained frames.
 	web.App(h, page)
 }
 

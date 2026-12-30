@@ -1701,7 +1701,7 @@ func TestReplacingAnAppLeavesTheOthers(t *testing.T) {
 	stays, goes := open("demo"), open("other")
 	replaceFromFile(t, r.shellEnv, "other")
 	goes.closed()
-	stays.ask("here", fields{"at": "game"})
+	stays.ask("here", fields{"at": "wall"})
 	// The person chose among the apps as they were: a choice of the one before is none of this one.
 	rm := r.s.remote
 	rm.mu.Lock()

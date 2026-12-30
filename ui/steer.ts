@@ -115,7 +115,7 @@ export function screen(app: Apps, panes: () => string[], open: (id: string) => v
     },
   });
   window.addEventListener("message", (event: MessageEvent<unknown>) => {
-    // The home and opaque sandboxed game frames cannot be an app's public origin.
+    // The home and opaque sandboxed frames cannot be an app's public origin.
     if (event.origin === location.origin || event.origin === "null") return;
     for (const id of panes()) {
       const pane = shown(id);

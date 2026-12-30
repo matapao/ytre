@@ -187,7 +187,7 @@ On a phone, add the page to the home screen from the browser's menu once your ap
 the same access. If it says that the device isn't connected, choose **Add device** on the computer and
 **Scan the QR code** in the app. With **Direct**, type the letters under the QR code instead.
 
-Some apps show a code of their own, such as a game that phones steer. A device must be paired to use it, unless you choose
+Some apps show a code of their own, for phones that steer them. A device must be paired to use it, unless you choose
 the app under **Let devices in when they scan**. A device that scans such an app’s code then opens it without a name or
 approval: that app only, for a day. Anyone who sees the code within about ten minutes can do so, and can then do what the
 app can, but not run its tasks with AI or answer what waits for you. Choose apps you would hand to a visitor. Each device

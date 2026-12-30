@@ -27,12 +27,12 @@ async function open(href, name) {
   return import("../page/js/app.js?" + name);
 }
 const screen = await open(page, "screen");
-const link = await new Promise(resolve => screen.invite("game", "", resolve));
+const link = await new Promise(resolve => screen.invite("wall", "", resolve));
 key = link.split(":").at(-1);
-const heard = new Promise(resolve => screen.listen("game.steer", resolve));
+const heard = new Promise(resolve => screen.listen("wall.steer", resolve));
 const pad = await open(link, "pad");
 pad.here(pad.invited, { marker });
-await new Promise(resolve => screen.who("game", pages => { if (pages[0]?.about.marker === marker) resolve(); }));
+await new Promise(resolve => screen.who("wall", pages => { if (pages[0]?.about.marker === marker) resolve(); }));
 pad.send(pad.invited + ".steer", { marker });
 if ((await heard).marker !== marker) process.exit(4);
 // Return the throwaway key only to the parent, for its capture check.

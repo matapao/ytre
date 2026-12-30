@@ -28,9 +28,9 @@ type table struct {
 func seated(t *testing.T, n int) *table {
 	t.Helper()
 	tb := &table{m: &Manager{apps: map[string]*app{}, clients: map[*client]struct{}{}}}
-	tb.a = tb.m.appLocked("games")
+	tb.a = tb.m.appLocked("walls")
 	for i := range n {
-		c := tb.m.admit(httptest.NewRecorder(), Access{App: "games"})
+		c := tb.m.admit(httptest.NewRecorder(), Access{App: "walls"})
 		c.gone.Do(func() {}) // no socket to close
 		c.page = &page{id: pageID{byte(i + 1)}, c: c, places: map[*list]*place{}}
 		c.own, tb.a.pages[c.page.id] = true, c.page
@@ -272,10 +272,10 @@ func (s *still) CloseNow() error { return s.Close(websocket.StatusAbnormalClosur
 // after, and finds its place as it was.
 func TestFarBehindComesBack(t *testing.T) {
 	m, url := server(t)
-	one, at := visit(t, url, "one"), "game"
+	one, at := visit(t, url, "one"), "wall"
 	invite := one.invites(at)
 	one.ask("who", "at", at)
-	c := m.admit(httptest.NewRecorder(), Access{App: "games"})
+	c := m.admit(httptest.NewRecorder(), Access{App: "walls"})
 	defer c.unregister()
 	slow := silent(`{"id":1,"do":"page","key":"`+secretOf("two")+`"}`,
 		`{"id":2,"do":"enter","at":"`+at+`","invite":"`+invite+`"}`,
@@ -312,7 +312,7 @@ func TestStillPageIsClosed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := New()
 		defer m.Close()
-		c := m.admit(httptest.NewRecorder(), Access{App: "games"})
+		c := m.admit(httptest.NewRecorder(), Access{App: "walls"})
 		defer c.unregister()
 		slow := silent(`{"id":1,"do":"time"}`)
 		defer time.AfterFunc(time.Minute, func() { _ = slow.CloseNow() }).Stop()
@@ -329,15 +329,15 @@ func TestStillPageIsClosed(t *testing.T) {
 func TestReplacedWhileOpening(t *testing.T) {
 	m := New()
 	defer m.Close()
-	c := m.admit(httptest.NewRecorder(), Access{App: "games"})
-	m.Forget("games")
+	c := m.admit(httptest.NewRecorder(), Access{App: "walls"})
+	m.Forget("walls")
 	late := silent(`{"id":1,"do":"time"}`)
 	m.run(c, late, httptest.NewRequestWithContext(t.Context(), "GET", "/", nil))
 	if code := <-late.code; code != websocket.StatusAbnormalClosure {
 		t.Fatalf("closed with %d", code)
 	}
 	c.unregister()
-	fresh := m.admit(httptest.NewRecorder(), Access{App: "games"})
+	fresh := m.admit(httptest.NewRecorder(), Access{App: "walls"})
 	defer fresh.unregister()
 	if fresh.app == c.app || fresh.app.clients != 1 {
 		t.Fatalf("the app that took its place has %d connections", fresh.app.clients)

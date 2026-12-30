@@ -222,7 +222,7 @@ func TestWireApprovals(t *testing.T) {
 	open := func(app string, b mount.Binding) *websocket.Conn {
 		return bindRequest(t, e, app, map[string]any{"token": e.s.appToken(app), "bindings": []mount.Binding{b}})
 	}
-	target := mount.Binding{Name: "score", From: "demo", Resource: "game.score"}
+	target := mount.Binding{Name: "score", From: "demo", Resource: "wall.score"}
 	source := open("demo", mount.Binding{Name: target.Resource, Export: true})
 	if source == nil || open("other", target) != nil {
 		t.Fatal("export was not private by default")
@@ -239,7 +239,7 @@ func TestWireApprovals(t *testing.T) {
 		}
 	}
 	replace(grant)
-	if open("third", target) != nil || open("other", mount.Binding{Name: "score", From: "demo", Resource: "game.extra"}) != nil {
+	if open("third", target) != nil || open("other", mount.Binding{Name: "score", From: "demo", Resource: "wall.extra"}) != nil {
 		t.Fatal("a different app or resource inherited the grant")
 	}
 	dst := open("other", target)

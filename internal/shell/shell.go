@@ -136,7 +136,7 @@ type AppInfo struct {
 	// one exact address and method, by the app's name for it.
 	HTTPS []Grant `json:"https,omitempty"`
 	// Sandboxed: the app's folders whose pages are content it hosts and
-	// doesn't trust (a game, a document): each is served sandboxed, its own
+	// doesn't trust (such as a document): each is served sandboxed, its own
 	// opaque origin, which the app's own pages alone may frame and which may
 	// read its folder's files.
 	Sandboxed []string `json:"sandboxed,omitempty"`

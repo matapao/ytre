@@ -49,13 +49,13 @@ func secretOf(words string) string {
 	return base64.RawURLEncoding.EncodeToString(hash[:16])
 }
 
-// server serves the app "games", or the one the query says. A page's token is
+// server serves the app "walls", or the one the query says. A page's token is
 // "good", and one at a public address, with ?public, has none.
 func server(t *testing.T) (*Manager, string) {
 	t.Helper()
 	m := New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a := Access{App: "games", Own: func(token string) bool { return token == "good" }}
+		a := Access{App: "walls", Own: func(token string) bool { return token == "good" }}
 		if app := r.URL.Query().Get("app"); app != "" {
 			a.App = app
 		}
@@ -254,7 +254,7 @@ func (p *peer) closed() websocket.StatusCode {
 
 func TestNames(t *testing.T) {
 	for name, want := range map[string]struct{ name, pattern bool }{
-		"a": {true, true}, "game.4821.steer": {true, true}, "A-b_9.x": {true, true}, strings.Repeat("a", 255): {true, true},
+		"a": {true, true}, "wall.4821.steer": {true, true}, "A-b_9.x": {true, true}, strings.Repeat("a", 255): {true, true},
 		"": {}, ".": {}, "a.": {}, ".a": {}, "a..b": {}, "a b": {}, "é": {}, "a/b": {}, strings.Repeat("a", 256): {},
 		"*": {false, true}, ">": {false, true}, "a.*.c": {false, true}, "a.>": {false, true}, "*.>": {false, true},
 		"a.>.b": {}, "a*": {}, "a.b>": {},
@@ -288,38 +288,38 @@ func TestNames(t *testing.T) {
 func TestSend(t *testing.T) {
 	_, url := server(t)
 	a, b, c := visit(t, url, "a"), visit(t, url, "b"), visit(t, url, "c")
-	a.ask("listen", "names", []string{"game.steer", "game.*"})
-	b.ask("listen", "names", []string{"game.steer", "game.>", ">"})
+	a.ask("listen", "names", []string{"wall.steer", "wall.*"})
+	b.ask("listen", "names", []string{"wall.steer", "wall.>", ">"})
 	c.ask("listen", "names", []string{"other"})
-	a.send(msg{flags: asJSON, name: "game.steer", data: `{"x":1}`})
-	b.gets(msg{flags: asJSON, page: a.id, name: "game.steer", data: `{"x":1}`})
-	b.send(msg{name: "game.steer", data: "\x00\xff"})
-	b.send(msg{name: "game.steer.left"})
-	a.gets(msg{page: b.id, name: "game.steer", data: "\x00\xff"})
+	a.send(msg{flags: asJSON, name: "wall.steer", data: `{"x":1}`})
+	b.gets(msg{flags: asJSON, page: a.id, name: "wall.steer", data: `{"x":1}`})
+	b.send(msg{name: "wall.steer", data: "\x00\xff"})
+	b.send(msg{name: "wall.steer.left"})
+	a.gets(msg{page: b.id, name: "wall.steer", data: "\x00\xff"})
 	for _, p := range []*peer{a, b, c} {
 		p.quiet()
 	}
 
 	// To one page: it alone gets it, if it listens. A page can be that one itself.
-	c.ask("listen", "names", []string{"game.steer"})
-	a.send(msg{page: b.id, name: "game.steer", data: "one"})
-	b.gets(msg{flags: alone, page: a.id, name: "game.steer", data: "one"})
-	b.send(msg{page: b.id, name: "game.steer", data: "me"})
-	b.gets(msg{flags: alone, page: b.id, name: "game.steer", data: "me"})
+	c.ask("listen", "names", []string{"wall.steer"})
+	a.send(msg{page: b.id, name: "wall.steer", data: "one"})
+	b.gets(msg{flags: alone, page: a.id, name: "wall.steer", data: "one"})
+	b.send(msg{page: b.id, name: "wall.steer", data: "me"})
+	b.gets(msg{flags: alone, page: b.id, name: "wall.steer", data: "me"})
 	b.send(msg{page: c.id, name: "elsewhere", data: "not heard"})
-	b.send(msg{page: "AAAAAAAAAAAAAAAB", name: "game.steer", data: "nobody"})
+	b.send(msg{page: "AAAAAAAAAAAAAAAB", name: "wall.steer", data: "nobody"})
 	for _, p := range []*peer{a, b, c} {
 		p.quiet()
 	}
 
 	// What is no longer listened to doesn't come.
-	b.ask("listen", "names", []string{"game.steer", "game.>", "never"}, "off", true)
-	a.send(msg{name: "game.steer", data: "all"})
-	b.gets(msg{page: a.id, name: "game.steer", data: "all"}) // by ">"
+	b.ask("listen", "names", []string{"wall.steer", "wall.>", "never"}, "off", true)
+	a.send(msg{name: "wall.steer", data: "all"})
+	b.gets(msg{page: a.id, name: "wall.steer", data: "all"}) // by ">"
 	b.ask("listen", "names", []string{">"}, "off", true)
-	a.send(msg{name: "game.steer", data: "gone"})
-	c.gets(msg{page: a.id, name: "game.steer", data: "all"})
-	c.gets(msg{page: a.id, name: "game.steer", data: "gone"})
+	a.send(msg{name: "wall.steer", data: "gone"})
+	c.gets(msg{page: a.id, name: "wall.steer", data: "all"})
+	c.gets(msg{page: a.id, name: "wall.steer", data: "gone"})
 	b.quiet()
 }
 
@@ -359,24 +359,24 @@ func TestOwnNames(t *testing.T) {
 func TestPagesOwnNames(t *testing.T) {
 	_, url := server(t)
 	host, home, out := stranger(t, url, "host"), visit(t, url, "home"), stranger(t, url, "out")
-	game := "~" + host.id + ".game"
+	wall := "~" + host.id + ".wall"
 	host.ask("listen", "names", []string{"~" + host.id + ".>"})
-	home.ask("listen", "names", []string{">", "*.game", "*.game.steer"})
+	home.ask("listen", "names", []string{">", "*.wall", "*.wall.steer"})
 	for _, p := range []*peer{home, out} {
-		for _, name := range []string{game, game + ".steer", "~" + host.id, "~" + host.id + ".>", game + ".*"} {
+		for _, name := range []string{wall, wall + ".steer", "~" + host.id, "~" + host.id + ".>", wall + ".*"} {
 			p.refused("forbidden", "listen", "names", []string{name})
 		}
-		p.refused("forbidden", "here", "at", game)
-		p.refused("forbidden", "who", "at", game)
-		p.refused("forbidden", "invite", "at", game, "invite", secretOf("mine"))
-		p.refused("gone", "enter", "at", game, "invite", secretOf("guessed"))
-		p.send(msg{name: game + ".steer", data: "let me in"})
+		p.refused("forbidden", "here", "at", wall)
+		p.refused("forbidden", "who", "at", wall)
+		p.refused("forbidden", "invite", "at", wall, "invite", secretOf("mine"))
+		p.refused("gone", "enter", "at", wall, "invite", secretOf("guessed"))
+		p.send(msg{name: wall + ".steer", data: "let me in"})
 		if got := p.hear(); got.Error != "forbidden" {
 			t.Fatalf("heard %+v", got)
 		}
 	}
-	host.send(msg{name: game + ".steer", data: "all"})
-	host.send(msg{page: out.id, name: game + ".steer", data: "you"})
+	host.send(msg{name: wall + ".steer", data: "all"})
+	host.send(msg{page: out.id, name: wall + ".steer", data: "you"})
 	for _, p := range []*peer{host, home, out} {
 		p.quiet()
 	}
@@ -387,31 +387,31 @@ func TestPagesOwnNames(t *testing.T) {
 func TestInvite(t *testing.T) {
 	_, url := server(t)
 	for _, side := range []string{"home", "public"} {
-		host, game := visit(t, url, "host "+side), "game.4821"
+		host, wall := visit(t, url, "host "+side), "wall.4821"
 		if side == "public" {
 			host = stranger(t, url, "host "+side)
-			game = "~" + host.id + ".game"
+			wall = "~" + host.id + ".wall"
 		}
-		invite := host.invites(game)
-		host.ask("listen", "names", []string{game + ".>", game})
+		invite := host.invites(wall)
+		host.ask("listen", "names", []string{wall + ".>", wall})
 		in, out := stranger(t, url, "in "+side), stranger(t, url, "out "+side)
 		for _, with := range []string{"", "short", secretOf("wrong")} {
-			out.refused("gone", "enter", "at", game, "invite", with)
+			out.refused("gone", "enter", "at", wall, "invite", with)
 		}
-		out.refused("gone", "enter", "at", game+".steer", "invite", invite)
+		out.refused("gone", "enter", "at", wall+".steer", "invite", invite)
 		out.refused("gone", "enter", "invite", invite)
-		in.ask("enter", "at", game, "invite", invite)
-		in.ask("listen", "names", []string{game + ".steer"})
-		for _, name := range []string{"a", "game", game + "2", "game.>", "*.4821", game[:len(game)-1] + ".x"} {
+		in.ask("enter", "at", wall, "invite", invite)
+		in.ask("listen", "names", []string{wall + ".steer"})
+		for _, name := range []string{"a", "wall", wall + "2", "wall.>", "*.4821", wall[:len(wall)-1] + ".x"} {
 			in.refused("forbidden", "listen", "names", []string{name})
 		}
 		// Whose names they are invites to them. A page that came passes on what it came by.
-		in.refused("forbidden", "invite", "at", game, "invite", secretOf("another"))
-		in.send(msg{name: game + ".steer", data: "left"})
-		host.gets(msg{page: in.id, name: game + ".steer", data: "left"})
-		host.send(msg{name: game, data: "all"})
-		host.send(msg{name: game + ".steer", data: "ok"})
-		in.gets(msg{page: host.id, name: game + ".steer", data: "ok"})
+		in.refused("forbidden", "invite", "at", wall, "invite", secretOf("another"))
+		in.send(msg{name: wall + ".steer", data: "left"})
+		host.gets(msg{page: in.id, name: wall + ".steer", data: "left"})
+		host.send(msg{name: wall, data: "all"})
+		host.send(msg{name: wall + ".steer", data: "ok"})
+		in.gets(msg{page: host.id, name: wall + ".steer", data: "ok"})
 		out.quiet()
 	}
 }
@@ -421,71 +421,71 @@ func TestInvite(t *testing.T) {
 func TestInviteOff(t *testing.T) {
 	m, url := server(t)
 	host, second := visit(t, url, "host"), visit(t, url, "second")
-	one, other := host.invites("game.1"), secretOf("other")
-	second.ask("invite", "at", "game.1", "invite", other)
-	second.refused("invalid", "invite", "at", "game.2", "invite", other)
-	for _, bad := range [][]any{{}, {"at", "game.1"}, {"at", "game.*", "invite", one}, {"at", "", "invite", one}, {"at", "game.1", "invite", one + "x"}} {
+	one, other := host.invites("wall.1"), secretOf("other")
+	second.ask("invite", "at", "wall.1", "invite", other)
+	second.refused("invalid", "invite", "at", "wall.2", "invite", other)
+	for _, bad := range [][]any{{}, {"at", "wall.1"}, {"at", "wall.*", "invite", one}, {"at", "", "invite", one}, {"at", "wall.1", "invite", one + "x"}} {
 		host.refused("invalid", "invite", bad...)
 	}
 	in := stranger(t, url, "in")
-	in.ask("enter", "at", "game.1", "invite", one)
-	in.ask("listen", "names", []string{"game.1.>"})
-	in.refused("forbidden", "invite", "at", "game.1", "invite", one, "off", true)
-	host.ask("invite", "at", "game.1", "invite", secretOf("never given"), "off", true)
+	in.ask("enter", "at", "wall.1", "invite", one)
+	in.ask("listen", "names", []string{"wall.1.>"})
+	in.refused("forbidden", "invite", "at", "wall.1", "invite", one, "off", true)
+	host.ask("invite", "at", "wall.1", "invite", secretOf("never given"), "off", true)
 	for range 2 {
-		host.ask("invite", "at", "game.1", "invite", one, "off", true)
+		host.ask("invite", "at", "wall.1", "invite", one, "off", true)
 	}
 	later(m, unused+time.Second)
-	host.send(msg{name: "game.1.x", data: "still"})
-	in.gets(msg{page: host.id, name: "game.1.x", data: "still"})
-	stranger(t, url, "late").ask("enter", "at", "game.1", "invite", one)
-	second.ask("invite", "at", "game.1", "invite", other, "off", true)
+	host.send(msg{name: "wall.1.x", data: "still"})
+	in.gets(msg{page: host.id, name: "wall.1.x", data: "still"})
+	stranger(t, url, "late").ask("enter", "at", "wall.1", "invite", one)
+	second.ask("invite", "at", "wall.1", "invite", other, "off", true)
 	later(m, unused+time.Second)
-	stranger(t, url, "too late").refused("gone", "enter", "at", "game.1", "invite", other)
+	stranger(t, url, "too late").refused("gone", "enter", "at", "wall.1", "invite", other)
 	// The same secret may be given again.
-	second.ask("invite", "at", "game.1", "invite", other)
-	stranger(t, url, "back").ask("enter", "at", "game.1", "invite", other)
+	second.ask("invite", "at", "wall.1", "invite", other)
+	stranger(t, url, "back").ask("enter", "at", "wall.1", "invite", other)
 }
 
 // Who follows a namespace gets everyone here, then each change.
 func TestHere(t *testing.T) {
 	_, url := server(t)
 	a, b, c := visit(t, url, "a"), visit(t, url, "b"), visit(t, url, "c")
-	if got := a.ask("who", "at", "game"); len(got.Pages) != 0 {
+	if got := a.ask("who", "at", "wall"); len(got.Pages) != 0 {
 		t.Fatalf("here at first: %+v", got.Pages)
 	}
 	change := func(p *peer, want pageView) {
 		t.Helper()
 		got := p.hear()
 		var now pageView
-		if err := json.Unmarshal(got.Page, &now); err != nil || got.Who != "game" || !reflect.DeepEqual(now, want) {
+		if err := json.Unmarshal(got.Page, &now); err != nil || got.Who != "wall" || !reflect.DeepEqual(now, want) {
 			t.Fatalf("heard %+v, %s, not %+v", got, got.Page, want)
 		}
 	}
 	gone := func(p *peer, id string) {
 		t.Helper()
-		if got := p.hear(); got.Who != "game" || got.Gone != id {
+		if got := p.hear(); got.Who != "wall" || got.Gone != id {
 			t.Fatalf("heard %+v, not that %s is gone", got, id)
 		}
 	}
-	if got := b.ask("here", "at", "game", "about", map[string]string{"name": "B"}); got.N != 1 || got.Of != 1 {
+	if got := b.ask("here", "at", "wall", "about", map[string]string{"name": "B"}); got.N != 1 || got.Of != 1 {
 		t.Fatalf("the first here is %d of %d", got.N, got.Of)
 	}
 	change(a, pageView{ID: b.id, N: 1, Connected: true, About: []byte(`{"name":"B"}`)})
-	c.ask("here", "at", "game")
+	c.ask("here", "at", "wall")
 	change(a, pageView{ID: c.id, N: 2, Connected: true})
 	// It says something else of itself, with its number as before.
-	if got := c.ask("here", "at", "game", "about", 7); got.N != 2 || got.Of != 2 {
+	if got := c.ask("here", "at", "wall", "about", 7); got.N != 2 || got.Of != 2 {
 		t.Fatalf("its number became %d of %d", got.N, got.Of)
 	}
 	change(a, pageView{ID: c.id, N: 2, Connected: true, About: []byte(`7`)})
-	if got := a.ask("who", "at", "game").Pages; len(got) != 2 || got[0].ID != b.id || got[1].ID != c.id {
+	if got := a.ask("who", "at", "wall").Pages; len(got) != 2 || got[0].ID != b.id || got[1].ID != c.id {
 		t.Fatalf("here: %+v", got)
 	}
 	// The lowest number is free again, once its page is no longer here.
-	b.ask("here", "at", "game", "off", true)
+	b.ask("here", "at", "wall", "off", true)
 	gone(a, b.id)
-	a.begin("here", "at", "game")
+	a.begin("here", "at", "wall")
 	if got := a.hear(); got.N != 1 {
 		t.Fatalf("a's number is %d", got.N)
 	}
@@ -493,12 +493,12 @@ func TestHere(t *testing.T) {
 	// Nobody keeps a place for a page that didn't ask for it.
 	_ = c.ws.CloseNow()
 	gone(a, c.id)
-	a.ask("who", "at", "game", "off", true)
-	b.ask("here", "at", "game")
+	a.ask("who", "at", "wall", "off", true)
+	b.ask("here", "at", "wall")
 	a.quiet()
 
 	// A name with others under it is a namespace of its own.
-	if got := a.ask("who", "at", "game.players").Pages; len(got) != 0 {
+	if got := a.ask("who", "at", "wall.pages").Pages; len(got) != 0 {
 		t.Fatalf("under it: %+v", got)
 	}
 }
@@ -525,12 +525,12 @@ func TestMax(t *testing.T) {
 func TestComesBack(t *testing.T) {
 	m, url := server(t)
 	host := visit(t, url, "host")
-	invite := host.invites("game")
-	host.ask("who", "at", "game")
+	invite := host.invites("wall")
+	host.ask("who", "at", "wall")
 	comes := func(name string) *peer {
 		t.Helper()
 		p := stranger(t, url, name)
-		p.ask("enter", "at", "game", "invite", invite)
+		p.ask("enter", "at", "wall", "invite", invite)
 		return p
 	}
 	view := func(p *peer) pageView {
@@ -542,7 +542,7 @@ func TestComesBack(t *testing.T) {
 		return v
 	}
 	pad := comes("pad")
-	pad.ask("here", "at", "game", "about", "pad", "keep", 60)
+	pad.ask("here", "at", "wall", "about", "pad", "keep", 60)
 	view(host)
 	_ = pad.ws.CloseNow()
 	if v := view(host); v.Connected || v.ID != pad.id {
@@ -550,7 +550,7 @@ func TestComesBack(t *testing.T) {
 	}
 	// Another page takes a number of its own meanwhile.
 	other := comes("other")
-	if got := other.ask("here", "at", "game"); got.N != 2 {
+	if got := other.ask("here", "at", "wall"); got.N != 2 {
 		t.Fatalf("another came as number %d", got.N)
 	}
 	view(host)
@@ -558,7 +558,7 @@ func TestComesBack(t *testing.T) {
 	if back.id != pad.id {
 		t.Fatalf("%s came back as %s", pad.id, back.id)
 	}
-	if got := back.ask("here", "at", "game", "about", "pad", "keep", 60); got.N != 1 {
+	if got := back.ask("here", "at", "wall", "about", "pad", "keep", 60); got.N != 1 {
 		t.Fatalf("came back as number %d", got.N)
 	}
 	if v := view(host); !v.Connected || v.N != 1 || string(v.About) != `"pad"` {
@@ -570,10 +570,10 @@ func TestComesBack(t *testing.T) {
 	if code := back.closed(); code != CloseReplaced {
 		t.Fatalf("the earlier one was closed with %d", code)
 	}
-	again.ask("here", "at", "game", "about", "pad", "keep", 60)
+	again.ask("here", "at", "wall", "about", "pad", "keep", 60)
 	host.quiet()
 	// It says something new as it comes back: that is told.
-	comes("pad").ask("here", "at", "game", "about", "new", "keep", 60)
+	comes("pad").ask("here", "at", "wall", "about", "new", "keep", 60)
 	if v := view(host); !v.Connected || string(v.About) != `"new"` {
 		t.Fatalf("changed: %+v", v)
 	}
@@ -615,14 +615,14 @@ func TestLongestFirst(t *testing.T) {
 		t.Helper()
 		p := connect(t, url)
 		_ = json.Unmarshal(p.ask("page", append([]any{"key", secretOf(name), "token", "good"}, more...)...).Page, &p.id)
-		p.ask("here", "at", "game", "keep", 60)
+		p.ask("here", "at", "wall", "keep", 60)
 		return p
 	}
 	a, b, c := comes("a"), comes("b"), comes("c")
 	first := func(want ...*peer) {
 		t.Helper()
-		pages := host.ask("who", "at", "game").Pages
-		host.ask("who", "at", "game", "off", true)
+		pages := host.ask("who", "at", "wall").Pages
+		host.ask("who", "at", "wall", "off", true)
 		var got, ids []string
 		for _, p := range pages {
 			if p.Connected {
@@ -637,9 +637,9 @@ func TestLongestFirst(t *testing.T) {
 		}
 	}
 	first(a, b, c)
-	b.ask("here", "at", "game", "about", "new", "keep", 60)
+	b.ask("here", "at", "wall", "about", "new", "keep", 60)
 	first(a, b, c)
-	host.ask("who", "at", "game")
+	host.ask("who", "at", "wall")
 	_ = a.ws.CloseNow()
 	host.hear()
 	first(b, c)
@@ -651,9 +651,9 @@ func TestLongestFirst(t *testing.T) {
 	b = comes("b", "new", true)
 	first(c, a, b)
 	// A number that is free again says nothing of who was first.
-	a.ask("here", "at", "game", "off", true)
+	a.ask("here", "at", "wall", "off", true)
 	d := comes("d")
-	if got := d.ask("here", "at", "game", "keep", 60); got.N != 1 {
+	if got := d.ask("here", "at", "wall", "keep", 60); got.N != 1 {
 		t.Fatalf("the lowest number that was free is %d", got.N)
 	}
 	first(c, b, d)
@@ -678,7 +678,7 @@ func TestWho(t *testing.T) {
 
 	// A key with the number of a page whose key is another isn't that page's.
 	m.mu.Lock()
-	for _, page := range m.apps["games"].pages {
+	for _, page := range m.apps["walls"].pages {
 		page.key[len(page.key)-1]++
 	}
 	m.mu.Unlock()
@@ -698,21 +698,21 @@ func TestUnused(t *testing.T) {
 	holds := func(invite string) bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.apps["games"].invitations[sha256.Sum256([]byte(invite))] != nil
+		return m.apps["walls"].invitations[sha256.Sum256([]byte(invite))] != nil
 	}
 	other := visit(t, url, "other")
 	left := func(invite string) {
 		t.Helper()
 		for empty := false; !empty; other.quiet() {
 			m.mu.Lock()
-			empty = len(m.apps["games"].invitations[sha256.Sum256([]byte(invite))].in) == 0
+			empty = len(m.apps["walls"].invitations[sha256.Sum256([]byte(invite))].in) == 0
 			m.mu.Unlock()
 		}
 	}
 	host, pad := visit(t, url, "host"), stranger(t, url, "pad")
 	one, two := host.invites("one"), host.invites("two")
 	pad.ask("enter", "at", "two", "invite", two)
-	pad.ask("here", "at", "two.players", "keep", 60)
+	pad.ask("here", "at", "two.pages", "keep", 60)
 	later(m, time.Hour)
 	_ = host.ws.CloseNow()
 	left(one)
@@ -752,7 +752,7 @@ func TestNothingLeft(t *testing.T) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	a := m.apps["games"]
+	a := m.apps["walls"]
 	if len(a.names)+len(a.patterns)+a.found != 0 || len(a.lists) != 1 || len(a.pages) != 1 || m.places+m.abouts != 0 {
 		t.Fatalf("left: %d names, %d patterns, %d lists, %d pages, %d places", len(a.names), a.found, len(a.lists), len(a.pages), m.places)
 	}
@@ -787,12 +787,12 @@ func TestLimits(t *testing.T) {
 		if i%pageInvitations == 0 {
 			p = visit(t, url, fmt.Sprint("host", i))
 		}
-		p.ask("invite", "at", "game", "invite", secretOf(fmt.Sprint(i)))
+		p.ask("invite", "at", "wall", "invite", secretOf(fmt.Sprint(i)))
 	}
-	p.refused("limit", "invite", "at", "game", "invite", secretOf("more"))
-	p.refused("limit", "enter", "at", "game", "invite", secretOf("0"))
-	p.ask("invite", "at", "game", "invite", secretOf(fmt.Sprint(appInvitations-1))) // the same again is no more
-	visit(t, url, "last").refused("limit", "invite", "at", "game", "invite", secretOf("more"))
+	p.refused("limit", "invite", "at", "wall", "invite", secretOf("more"))
+	p.refused("limit", "enter", "at", "wall", "invite", secretOf("0"))
+	p.ask("invite", "at", "wall", "invite", secretOf(fmt.Sprint(appInvitations-1))) // the same again is no more
+	visit(t, url, "last").refused("limit", "invite", "at", "wall", "invite", secretOf("more"))
 	for i := range appClients - 2 - appInvitations/pageInvitations {
 		if ws, err := dial(t, url, Protocol); err != nil {
 			t.Fatalf("connection %d: %v", i, err)
@@ -814,7 +814,7 @@ func TestAboutsInAll(t *testing.T) {
 	a, b := visit(t, url, "a"), visit(t, url, "b")
 	a.ask("here", "at", "x", "about", "1234")
 	m.mu.Lock()
-	m.apps["games"].abouts += appAbouts - 10
+	m.apps["walls"].abouts += appAbouts - 10
 	m.abouts += appAbouts - 10
 	m.mu.Unlock()
 	b.refused("limit", "here", "at", "x", "about", "12345")
@@ -824,7 +824,7 @@ func TestAboutsInAll(t *testing.T) {
 	a.ask("here", "at", "x", "off", true)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if left := m.apps["games"].abouts; left != appAbouts-10 || m.abouts != left {
+	if left := m.apps["walls"].abouts; left != appAbouts-10 || m.abouts != left {
 		t.Fatalf("%d and %d bytes left", left, m.abouts)
 	}
 }
@@ -833,7 +833,7 @@ func TestAboutsInAll(t *testing.T) {
 func TestLimitsInAll(t *testing.T) {
 	m, url := server(t)
 	p := visit(t, url, "p")
-	app := m.apps["games"]
+	app := m.apps["walls"]
 	for _, c := range []struct {
 		count *int
 		full  int
@@ -956,10 +956,10 @@ func TestForget(t *testing.T) {
 	host, plain, guest := visit(t, url, "host"), visit(t, url, "plain"), stranger(t, url, "guest")
 	other := visit(t, url+"?app=other", "other")
 	other.ask("here", "at", "x", "about", "stays")
-	guest.ask("enter", "at", "game", "invite", host.invites("game"))
-	guest.ask("here", "at", "game", "keep", 60)
+	guest.ask("enter", "at", "wall", "invite", host.invites("wall"))
+	guest.ask("here", "at", "wall", "keep", 60)
 	plain.ask("here", "at", "x", "about", "goes", "keep", 60)
-	m.Forget("games")
+	m.Forget("walls")
 	for _, p := range []*peer{host, plain, guest} {
 		if got := p.closed(); got != websocket.StatusGoingAway {
 			t.Fatalf("closed with %d", got)

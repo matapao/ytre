@@ -585,7 +585,7 @@ async function reachLink(href) {
 /** How often a page on the computer asks whether other devices reach it another way. */
 const REACH = 3000;
 /** Offers one of the app's own pages to other devices, as a phone's controls
- * for a game: show is given the link to put in a code, drawn as the app likes,
+ * for a screen: show is given the link to put in a code, drawn as the app likes,
  * now and whenever it changes, and "" while no other device reaches the app.
  * How they reach it, directly, through the hub or at a public address, is the
  * shell's matter. The page needs a fragment. What it returns stops it. */
@@ -608,7 +608,7 @@ export function offer(href, show) {
     };
 }
 /** Route an app's own invitation through the receiving device's Home.
- * Local and public players keep their original URL and join protocol. */
+ * On the computer and at a public address a page keeps its original URL and join protocol. */
 export async function pageLink(href) {
     if (!wrapped)
         return href;

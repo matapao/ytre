@@ -10,7 +10,7 @@ function image(text) {
 }
 
 test("a 240-byte invite uses a version 11 QR at level M with four clear modules on each edge", () => {
-  const link = "https://example.test/?game=demo#join.key=".padEnd(240, "x");
+  const link = "https://example.test/?wall=demo#join.key=".padEnd(240, "x");
   const svg = image(link);
   // Version 11 has 61 modules. The clear border adds eight.
   assert.match(svg, /viewBox="0 0 69 69"/);

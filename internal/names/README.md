@@ -1,6 +1,6 @@
 # names
 
-Messages between an app's pages, by names the pages make up: a phone that steers a game, players on several devices. A page listens to names and sends on them. A namespace is the names that begin with the same words. A page can say that it is here in one, and follow who is.
+Messages between an app's pages, by names the pages make up: a phone that steers a screen, or several devices that take part. A page listens to names and sends on them. A namespace is the names that begin with the same words. A page can say that it is here in one, and follow who is.
 
 A page talks over a WebSocket with the subprotocol `webapps.names.v1`, or over a [stream](../stream/README.md) where a worker has to encrypt the traffic. Both run the same code. What a page asks for is JSON, answered in the order it was asked ([asks.go](asks.go)). A message is binary: flags, a page's number, the name, and the app's bytes as they are. [names.ts](../../ui/names.ts) is the client. An app loads what [app.ts](../../ui/app.ts) makes of it, from `/.webapps/app.js`.
 
@@ -24,7 +24,7 @@ The app's own pages have all its names. Any other page has those that begin with
 
 **Doesn't**
 
-- know an app, or what its names and messages mean. That a page is a screen or a player is that page's own word, as is everything it says of itself. Who may use a name, who sent a message, the numbers and the order are decided here.
+- know an app, or what its names and messages mean. That a page is a screen or a controller is that page's own word, as is everything it says of itself. Who may use a name, who sent a message, the numbers and the order are decided here.
 - deliver later. A page that isn't connected doesn't get it.
 - put anybody out. A page that no longer gives an invitation lets in nobody new, and who is in stays.
 - hide a name. The client seals the messages and what a page says of itself on names that are a page's own, bound to the name, the page and the flags, with a key that only the link has. This package can't read those or change them. A page doesn't notice one that is left out or comes twice.

@@ -784,7 +784,7 @@ function takeAddStart(): AddStart | null {
 
 // ----------------------------------------------------------------- make ---
 
-// Replace only the editor the person used. A game in another slot keeps
+// Replace only the editor the person used. An app in another slot keeps
 // its document, even when a new project is created or a copy opens.
 function changePane(from: string, to = ""): void {
   if (stopped || view.kind !== "panes" || !view.panes.includes(from)) return;

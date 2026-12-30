@@ -71,7 +71,7 @@ func TestHubPrivacy(t *testing.T) {
 		if channel, _, ok := strings.Cut(subject, "."); ok && strings.HasSuffix(subject, ".up") && len(b) > 0 {
 			seen[channel] = true
 		}
-		if bytes.Contains(b, []byte(".game.steer")) {
+		if bytes.Contains(b, []byte(".wall.steer")) {
 			seen["name"] = true
 		}
 		for label, secret := range secrets {

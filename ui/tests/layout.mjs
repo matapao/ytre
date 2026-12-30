@@ -22,7 +22,7 @@ test("removing the launch parameter keeps the Creator route", () => {
 });
 
 test("Creator retains the other pane and divider when resizing a split", () => {
-  for (const panes of [["game", CREATOR], [CREATOR, makeKey("demo")], [CREATOR, "game", makeKey("demo"), "create"]]) {
+  for (const panes of [["wall", CREATOR], [CREATOR, makeKey("demo")], [CREATOR, "wall", makeKey("demo"), "create"]]) {
     for (const layout of LAYOUTS) {
       const n = panes.length;
       const lines = arrange(layout, n, sizesFor(layout, n, [])).lines;
@@ -48,8 +48,8 @@ test("each page of the settings has an address, and an unknown one opens the fir
 test("Creator rejects app or editor aliases, conflicting routes and invalid splits", () => {
   for (const route of [
     "app=:create", "make=:create", "create=demo", "create&app=demo", "create&settings",
-    "split=cols&p=:create,:create", "split=cols&p=:make=:create,game", "split=cols&p=:create,shell",
-    "split=rows&p=:create,game&s=5,95", "split=cols&p=:create,a,b,c,d",
+    "split=cols&p=:create,:create", "split=cols&p=:make=:create,wall", "split=cols&p=:create,shell",
+    "split=rows&p=:create,wall&s=5,95", "split=cols&p=:create,a,b,c,d",
   ]) assert.deepEqual(viewOf("#" + route), { kind: "home" }, route);
 });
 
@@ -69,12 +69,12 @@ test("an app can be open more than once, each time as a pane of its own", () => 
 
 test("an app's invitation opens a page of the indicated installation, with its own fragment and nothing else", () => {
   const origin = "https://a" + "b".repeat(26) + ".p.example.test";
-  const hash = (page, fragment = "to=1&webapps.join=game.1:secret", extra = "") => "#webapps.open=" + encodeURIComponent(page) +
+  const hash = (page, fragment = "to=1&webapps.join=wall.1:secret", extra = "") => "#webapps.open=" + encodeURIComponent(page) +
     "&webapps.fragment=" + encodeURIComponent(fragment) + extra;
   const target = origin + "/apps/demo/board/?state=1";
   const got = invitedPage(hash(target));
   assert.equal(got.app, "demo");
-  assert.equal(got.page.href, target + "#to=1&webapps.join=game.1:secret");
+  assert.equal(got.page.href, target + "#to=1&webapps.join=wall.1:secret");
   for (const bad of ["", "https://other.test/apps/demo/", target.replace("https:", "http:"),
     target.replace("https://", "https://user@"), target + "#token=bad", origin + "/shell/seat",
     origin + "/apps/demo/../../shell/", origin + "/apps/shell/"]) assert.equal(invitedPage(hash(bad)), undefined);

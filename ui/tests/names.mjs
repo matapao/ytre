@@ -136,7 +136,7 @@ test("an app's invitation starts at Home with its whole private destination in t
     assert.equal(path, "/.webapps/home");
     return new Response(home);
   });
-  const href = page.href + "pad/?game=private#webapps.join=game.1:secret&to=1%2B2";
+  const href = page.href + "pad/?wall=private#webapps.join=wall.1:secret&to=1%2B2";
   const link = new URL(await inWorker.pageLink(href));
   assert.equal(link.origin, home);
   assert.equal(link.pathname, "/");
@@ -230,10 +230,10 @@ async function inviter(server = names()) {
     await c.start();
     assert.equal(await c.be(me), false);
     c.seals.set(by, await readKey(seal));
-    await c.ask("invite", { at: by + ".game", invite });
+    await c.ask("invite", { at: by + ".wall", invite });
   };
   await start();
-  return { server, c, h, start, by, at: by + ".game", seal, invite, get ws() { return server.sockets.findLast(s => s.id === c.me); } };
+  return { server, c, h, start, by, at: by + ".wall", seal, invite, get ws() { return server.sockets.findLast(s => s.id === c.me); } };
 }
 /** One that came by the invitation. */
 async function guest({ server, by, at, seal, invite }, sealed = seal) {

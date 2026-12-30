@@ -62,7 +62,7 @@ func TestMixedRelayMigration(t *testing.T) {
 	if left.id != right.id {
 		t.Fatal("one key makes two pages")
 	}
-	invitation := fields{"at": "~" + left.id + ".game", "invite": pageKey("ticket")}
+	invitation := fields{"at": "~" + left.id + ".wall", "invite": pageKey("ticket")}
 	left.ask("invite", invitation)
 	open(legacy, pubName, "guest").ask("enter", invitation)
 	open(private, otherPublic, "guest").refused("gone", "enter", invitation)

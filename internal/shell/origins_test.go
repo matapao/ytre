@@ -93,8 +93,8 @@ func TestAppPagePolicy(t *testing.T) {
 // from it; the app's other files as they were.
 func TestSandboxed(t *testing.T) {
 	e := newShell(t)
-	installAnother(t, e, `{"id":"host","name":"Host","sandboxed":["game"]}`)
-	dir := filepath.Join(e.data, "apps", "host", "game")
+	installAnother(t, e, `{"id":"host","name":"Host","sandboxed":["wall"]}`)
+	dir := filepath.Join(e.data, "apps", "host", "wall")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestSandboxed(t *testing.T) {
 		}
 	}
 	host := map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin("host"), "http://")}
-	res, _ := e.do("GET", "/apps/host/game/a.js", "", host)
+	res, _ := e.do("GET", "/apps/host/wall/a.js", "", host)
 	if res.StatusCode != 200 || res.Header.Get("Access-Control-Allow-Origin") != "*" {
 		t.Fatalf("sandboxed: %d %v", res.StatusCode, res.Header)
 	}

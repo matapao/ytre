@@ -124,7 +124,8 @@ test("every phone needs its own timely approval, and until then nothing but a nu
   assert.equal(h.link, undefined, "a ninth phone was asked for");
   phones.forEach((phone, i) => phone.tell(i));
   await settled();
-  assert.deepEqual(h.received, [0, 1, 2, 3, 4, 5, 6, 7]);
+  // What each sends comes in its order, and theirs in any.
+  assert.deepEqual(h.received.sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
   // What changes goes to each, whole and once.
   h.apps = { id: "", url: "" };
   h.sessions.publish();

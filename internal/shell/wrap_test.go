@@ -80,9 +80,9 @@ func TestWrappedDevice(t *testing.T) {
 	r.touch("demo", "Photo (1).svg", "<svg/>")
 	manifest, err := readAppFile(appDir(r.data, "demo"), "app.json")
 	checkHubOperation(t, err)
-	r.touch("demo", "app.json", strings.Replace(string(manifest), "{", `{"sandboxed":["game"],`, 1))
-	checkHubOperation(t, os.Mkdir(filepath.Join(appDir(r.data, "demo"), "game"), 0o700))
-	r.touch("demo", filepath.Join("game", "index.html"), "<script>play()</script>")
+	r.touch("demo", "app.json", strings.Replace(string(manifest), "{", `{"sandboxed":["wall"],`, 1))
+	checkHubOperation(t, os.Mkdir(filepath.Join(appDir(r.data, "demo"), "wall"), 0o700))
+	r.touch("demo", filepath.Join("wall", "index.html"), "<script>play()</script>")
 	rm := r.s.remote
 	direct, link := r.code()
 	u, err := url.Parse(link)

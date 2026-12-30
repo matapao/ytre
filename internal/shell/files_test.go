@@ -15,13 +15,13 @@ import (
 func TestSandboxedHoweverSpelled(t *testing.T) {
 	e := newShell(t)
 	const composed, decomposed = "caf\u00e9", "cafe\u0301"
-	installAnother(t, e, `{"id":"host","name":"Host","sandboxed":["game","Spill","`+composed+`"]}`)
-	for _, folder := range []string{"game", "spill", composed, "own"} {
+	installAnother(t, e, `{"id":"host","name":"Host","sandboxed":["wall","Spill","`+composed+`"]}`)
+	for _, folder := range []string{"wall", "spill", composed, "own"} {
 		backupWrite(t, filepath.Join(appDir(e.data, "host"), folder, "index.html"), "<p>x</p>")
 	}
 	for at, always := range map[string]bool{
-		"game/": true, composed + "/index.html": true,
-		"GAME/index.html": false, "Game/": false, "spill/index.html": false, "SPILL/": false, decomposed + "/index.html": false,
+		"wall/": true, composed + "/index.html": true,
+		"WALL/index.html": false, "Wall/": false, "spill/index.html": false, "SPILL/": false, decomposed + "/index.html": false,
 	} {
 		res, _ := e.do("GET", "/apps/host/"+at, "", e.as("host", nil))
 		if res.StatusCode != 200 && (always || res.StatusCode != 404) {

@@ -120,8 +120,8 @@ function sockets(t) {
 test("names share a bound socket, imported and wildcard subjects can only read", async t => {
   const all = sockets(t);
   const table = resources("test-token", {
-    events: { kind: "subject", name: "game.*" },
-    score: { kind: "subject", name: "game.score", export: true },
+    events: { kind: "subject", name: "wall.*" },
+    score: { kind: "subject", name: "wall.score", export: true },
     other: { kind: "subject", name: "theirs", from: "other", resource: "score", approved: true },
   });
   const pending = Promise.all(["events", "score", "other"].map(n => table.open(n)));
@@ -133,7 +133,7 @@ test("names share a bound socket, imported and wildcard subjects can only read",
   wire.bind();
   const [events, score, other] = await pending;
   assert.deepEqual(JSON.parse(wire.sent.shift()), { token: "test-token", bindings: [
-    { name: "game.*" }, { name: "game.score", export: true }, { name: "theirs", from: "other", resource: "score" },
+    { name: "wall.*" }, { name: "wall.score", export: true }, { name: "theirs", from: "other", resource: "score" },
   ] });
   for (const target of [events, other]) assert.throws(() => target.send(Uint8Array.of(7)), /read-only/);
   score.send(Uint8Array.of(42));

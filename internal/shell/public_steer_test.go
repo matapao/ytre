@@ -40,16 +40,16 @@ func TestPublicSteering(t *testing.T) {
 
 	screen := pageAt(t, &visitor, socket, home, "screen", r.token)
 	phone := pageAt(t, &visitor, socket, home, "phone", "")
-	game := pageAt(t, &visitor, "wss://"+pubName+web.Names, app, "game", "")
+	wall := pageAt(t, &visitor, "wss://"+pubName+web.Names, app, "wall", "")
 	if screen.own || phone.own {
 		t.Fatal("a public home's page has names of the home's own")
 	}
 	// Even with an invitation, a screen's names are of its home alone.
-	at, theirs := "~"+screen.id+".p1", "~"+game.id+".p1"
+	at, theirs := "~"+screen.id+".p1", "~"+wall.id+".p1"
 	invited := func(at string) fields { return fields{"at": at, "invite": pageKey("ticket")} }
 	screen.ask("invite", invited(at))
-	game.refused("gone", "enter", invited(at))
-	game.ask("invite", invited(theirs))
+	wall.refused("gone", "enter", invited(at))
+	wall.ask("invite", invited(theirs))
 	phone.refused("gone", "enter", invited(theirs))
 	phone.ask("enter", invited(at))
 	phone.ask("listen", fields{"names": []string{at + ".screen"}})
@@ -64,11 +64,11 @@ func TestPublicSteering(t *testing.T) {
 
 func TestPublicAppHomeOrigin(t *testing.T) {
 	r := newRemote(t)
-	if err := os.Mkdir(filepath.Join(appDir(r.data, "other"), "games"), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(appDir(r.data, "other"), "walls"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r.touch("other", "games/catalog.json", "{}")
-	const catalog = "/apps/other/games/catalog.json"
+	r.touch("other", "walls/catalog.json", "{}")
+	const catalog = "/apps/other/walls/catalog.json"
 	const origin = "https://" + homeName
 	for _, path := range []string{"/apps/other/", catalog} {
 		st, _, h := r.fetch("GET", pubName, path)

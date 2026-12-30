@@ -118,15 +118,15 @@ function watch(p, namespace) {
 /** The next message on a name, as [data, name, from]. */
 const next = (p, name) => new Promise(resolve => { const stop = p.app.listen(name, (data, m) => { stop(); resolve([data, m.name, m.from]); }); });
 /** The next link an invitation gives, which is still given. */
-const linkOf = (p, namespace = "game.1", to = "pad.html") =>
+const linkOf = (p, namespace = "wall.1", to = "pad.html") =>
   new Promise(resolve => { const stop = p.app.invite(namespace, to, (link, picture) => resolve({ link, picture, stop })); });
 const hashOf = (link) => new URL(link).hash;
 
-/** A screen that others may come to: in game.1, here itself. */
+/** A screen that others may come to: in wall.1, here itself. */
 async function screen(server, { from = HOME + OWN, ...o } = {}) {
   const p = await page(server, { at: from, ...o });
-  p.app.here("game.1", "screen");
-  const seen = watch(p, "game.1"), given = await linkOf(p);
+  p.app.here("wall.1", "screen");
+  const seen = watch(p, "wall.1"), given = await linkOf(p);
   await seen.until(w => w.you?.connected);
   return { ...given, p, seen, at: "pad.html" + hashOf(given.link) };
 }
@@ -147,7 +147,7 @@ for (const [where, from] of [["the person's computer", HOME + OWN], ["a public a
     assert.match(picture, /^data:image\/svg\+xml/);
     const base = new URL(at, from).href;
     const a = await phone(server, base, { about: { name: "Ada" } });
-    assert.equal(a.p.app.invited, "game.1");
+    assert.equal(a.p.app.invited, "wall.1");
     await a.seen.until(open);
     const b = await phone(server, base);
     await b.seen.until(open);
@@ -158,27 +158,27 @@ for (const [where, from] of [["the person's computer", HOME + OWN], ["a public a
 
     // To all who listen, to one of them, and to those a pattern takes.
     const id = seen.you.id, ada = seen.pages[1].id;
-    let heard = Promise.all([next(p, "game.1.steer"), next(p, "game.*.steer"), next(p, "game.>"), next(b.p, "game.1.steer")]);
+    let heard = Promise.all([next(p, "wall.1.steer"), next(p, "wall.*.steer"), next(p, "wall.>"), next(b.p, "wall.1.steer")]);
     await settled();
-    assert.equal(a.p.app.send("game.1.steer", { x: 1 }), true);
-    assert.deepEqual(await heard, Array(4).fill([{ x: 1 }, "game.1.steer", ada]));
-    heard = next(a.p, "game.1.map");
+    assert.equal(a.p.app.send("wall.1.steer", { x: 1 }), true);
+    assert.deepEqual(await heard, Array(4).fill([{ x: 1 }, "wall.1.steer", ada]));
+    heard = next(a.p, "wall.1.map");
     let other = false;
-    b.p.app.listen("game.1.map", () => { other = true; });
-    p.app.listen("game.1.map", () => { other = true; });
+    b.p.app.listen("wall.1.map", () => { other = true; });
+    p.app.listen("wall.1.map", () => { other = true; });
     await settled();
-    assert.equal(p.app.send("game.1.map", new Uint8Array([1, 2, 3]), { to: ada }), true);
+    assert.equal(p.app.send("wall.1.map", new Uint8Array([1, 2, 3]), { to: ada }), true);
     const [bytes, ...of] = await heard;
-    assert.deepEqual([bytes, ...of], [new Uint8Array([1, 2, 3]), "game.1.map", id]);
+    assert.deepEqual([bytes, ...of], [new Uint8Array([1, 2, 3]), "wall.1.map", id]);
     assert.equal(bytes.buffer.byteLength, 3, "and nothing else in what they are in");
-    heard = next(a.p, "game.1.map");
+    heard = next(a.p, "wall.1.map");
     await settled();
-    p.app.send("game.1.map", null, { to: ada, droppable: true });
-    assert.deepEqual(await heard, [null, "game.1.map", id]);
+    p.app.send("wall.1.map", null, { to: ada, droppable: true });
+    assert.deepEqual(await heard, [null, "wall.1.map", id]);
     assert.equal(other, false, "neither another page's nor its own");
 
     // What a page says of itself reaches those who come later.
-    a.p.app.here("game.1", { name: "Ada", ready: true });
+    a.p.app.here("wall.1", { name: "Ada", ready: true });
     await seen.until(w => w.pages[1].about.ready);
     const c = await phone(server, base);
     await c.seen.until(w => open(w) && w.pages.length === 4);
@@ -213,7 +213,7 @@ test("whoever has been connected the longest is first, for every page alike", as
     for (const w of all) await w.until(x => x.pages.filter(y => y.connected).map(y => y.about ?? "").join() === want.join());
   };
   await order("screen", "a", "b");
-  a.p.app.here("game.1", "A");
+  a.p.app.here("wall.1", "A");
   await order("screen", "A", "b");
   // Its connection goes, and it is back with the number it had.
   server.sockets.find(s => s.id === seen.you.id && s.readyState === 1).cut();
@@ -233,8 +233,8 @@ test("a list that is open has this page too, from the first time and once it is 
   const server = names(), { at } = await screen(server), a = await page(server, { at }), told = [];
   let more = () => {};
   const open = async (times) => { while (told.filter(([is], i) => is && !told[i - 1]?.[0]).length < times) await new Promise(r => { more = r; }); };
-  a.app.here("game.1");
-  a.app.who("game.1", (pages, status) => { told.push([status === "open", pages.some(x => x.you && x.connected)]); more(); });
+  a.app.here("wall.1");
+  a.app.who("wall.1", (pages, status) => { told.push([status === "open", pages.some(x => x.you && x.connected)]); more(); });
   await open(1);
   a.sockets[0].cut();
   await open(2);
@@ -244,11 +244,11 @@ test("a list that is open has this page too, from the first time and once it is 
 test("the person's own pages use a namespace with no invitation, and two at a public address don't", async () => {
   const server = names(), of = newBrowser();
   const one = await page(server, { at: OWN, of }), two = await page(server, { at: "board.html" + OWN });
-  const seen = watch(two, "game.1");
-  one.app.here("game.1");
+  const seen = watch(two, "wall.1");
+  one.app.here("wall.1");
   await seen.until(w => w.pages.length === 1);
-  const far = await page(server, { at: PUBLIC }), farther = await page(server, { at: PUBLIC }), there = watch(farther, "game.1");
-  far.app.here("game.1");
+  const far = await page(server, { at: PUBLIC }), farther = await page(server, { at: PUBLIC }), there = watch(farther, "wall.1");
+  far.app.here("wall.1");
   await there.until(w => w.status === "open");
   await settled();
   assert.deepEqual([seen.pages.length, there.pages.length], [1, 0]);
@@ -277,10 +277,10 @@ test("a page that is loaded again is the same, with the same invitation, and so 
   back.p.close();
   const third = await screen(server, { from: PUBLIC, of: p.of });
   assert.deepEqual([third.link, third.seen.you.id], [link, screenId]);
-  const heard = next(third.p, "game.1.steer");
+  const heard = next(third.p, "wall.1.steer");
   await settled();
-  again.p.app.send("game.1.steer", 1);
-  assert.deepEqual(await heard, [1, "game.1.steer", was]);
+  again.p.app.send("wall.1.steer", 1);
+  assert.deepEqual(await heard, [1, "wall.1.steer", was]);
 });
 
 test("a page opened again much later is a new one, and its invitations are new", async (t) => {
@@ -321,7 +321,7 @@ test("a phone that scans again goes on in the page that is shown, and two window
 
 test("a phone that scans another screen's code for the same namespace is the same page there, and another one elsewhere", async () => {
   const server = names(), one = await screen(server), two = await page(server, { at: OWN }), of = newBrowser();
-  const again = await linkOf(two), other = await linkOf(two, "game.2");
+  const again = await linkOf(two), other = await linkOf(two, "wall.2");
   assert.notEqual(hashOf(again.link), hashOf(one.link));
   const comes = async (link) => {
     const a = await phone(server, "pad.html" + hashOf(link), { of });
@@ -363,8 +363,8 @@ test("a page waits while as many are here as it said, and comes in when one goes
   const c = await phone(server, at, { max: 3 });
   await c.seen.until(w => w.status === "full");
   assert.deepEqual([c.seen.you, c.seen.pages.length], [undefined, 3]);
-  assert.equal(c.p.app.send("game.1.hello", 1), true, "it is invited, and has the names");
-  const stop = a.p.app.here("game.1");
+  assert.equal(c.p.app.send("wall.1.hello", 1), true, "it is invited, and has the names");
+  const stop = a.p.app.here("wall.1");
   stop();
   await seen.until(w => w.pages.length === 2);
   await settled();
@@ -390,18 +390,18 @@ test("a page that lost its connection reaches nobody, and is back with what it s
   await a.seen.until(open);
   await seen.until(w => w.pages.length === 2);
   const { id } = seen.you, heard = [];
-  p.app.listen("game.1.steer", d => heard.push(d));
+  p.app.listen("wall.1.steer", d => heard.push(d));
   await settled();
   for (const s of p.sockets) s.cut();
   assert.equal(seen.status, "connecting");
   assert.deepEqual(seen.pages.map(x => x.connected), [false, false]);
-  assert.equal(p.app.send("game.1.map", "lost"), false);
-  p.app.here("game.1", "again");
-  a.p.app.here("game.1", 2);
+  assert.equal(p.app.send("wall.1.map", "lost"), false);
+  p.app.here("wall.1", "again");
+  a.p.app.here("wall.1", 2);
   await seen.until(w => w.status === "open" && w.you.connected);
   assert.deepEqual([seen.you.id, seen.pages.map(x => x.about)], [id, [2, "again"]]);
   await a.seen.until(w => w.pages[1].connected && w.pages[1].about === "again");
-  a.p.app.send("game.1.steer", 7);
+  a.p.app.send("wall.1.steer", 7);
   await settled();
   assert.deepEqual(heard, [7]);
 });
@@ -445,7 +445,7 @@ test("an invitation is over once nobody has used it for a while, and works again
     await settled();
   }
   assert.deepEqual([late.seen.status, late.seen.pages], ["closed", []]);
-  assert.equal(late.p.app.send("game.1.x", 1), false);
+  assert.equal(late.p.app.send("wall.1.x", 1), false);
   // It still has names of its own, and may invite others to them.
   late.p.app.here("other", "me");
   const stood = [], given = linkOf(late.p, "other");
@@ -465,7 +465,7 @@ test("an invitation is over once nobody has used it for a while, and works again
     await settled();
   }
   assert.ok(open(late.seen), "by itself");
-  assert.equal(late.p.app.send("game.1.x", 1), true);
+  assert.equal(late.p.app.send("wall.1.x", 1), true);
   t.mock.timers.reset();
   assert.deepEqual(late.p.errors, []);
 });
@@ -475,7 +475,7 @@ test("a page whose address gets another invitation is loaded again", async () =>
   a.p.go("#/route");
   a.p.go(hashOf(one.link));
   assert.equal(a.p.reloads, 0);
-  a.p.go("#webapps.join=game.2:" + "a".repeat(22));
+  a.p.go("#webapps.join=wall.2:" + "a".repeat(22));
   assert.equal(a.p.reloads, 1);
 });
 
@@ -502,7 +502,7 @@ test("names, what a page says and what it sends have limits", async () => {
   // A page that was invited passes on its own link, and no part of it.
   const a = await phone(server, at);
   await a.seen.until(open);
-  assert.throws(() => a.p.app.invite("game.1.steer", "", () => {}), code("invalid"));
+  assert.throws(() => a.p.app.invite("wall.1.steer", "", () => {}), code("invalid"));
   assert.equal(hashOf((await linkOf(a.p)).link), hashOf("https://x/" + at));
   const its = await linkOf(a.p, "mine"), b = await phone(server, "pad.html" + hashOf(its.link));
   assert.equal(b.p.app.invited, "mine");
@@ -512,15 +512,15 @@ test("names, what a page says and what it sends have limits", async () => {
 
 test("a function of the app's that fails is reported, and keeps nothing from the others", async () => {
   const server = names(), { p, seen, at } = await screen(server), heard = [], fails = (what) => () => { throw new Error(what); };
-  p.app.listen("game.1.>", fails("a pattern"));
-  p.app.listen("game.1.x", fails("a name"));
-  p.app.listen("game.1.x", d => heard.push(d));
-  p.app.who("game.1", fails("who"));
+  p.app.listen("wall.1.>", fails("a pattern"));
+  p.app.listen("wall.1.x", fails("a name"));
+  p.app.listen("wall.1.x", d => heard.push(d));
+  p.app.who("wall.1", fails("who"));
   const a = await phone(server, at);
   await a.seen.until(open);
   await seen.until(w => w.pages.length === 2);
   await settled();
-  for (const n of [1, 2]) a.p.app.send("game.1.x", n);
+  for (const n of [1, 2]) a.p.app.send("wall.1.x", n);
   while (p.errors.filter(e => e.message === "a name").length < 2) await new Promise(setImmediate);
   assert.deepEqual(heard, [1, 2]);
   assert.deepEqual([...new Set(p.errors.map(e => e.message))].sort(), ["a name", "a pattern", "who"]);
@@ -529,32 +529,32 @@ test("a function of the app's that fails is reported, and keeps nothing from the
 test("a page with no connection says so, and gets one when it can", async () => {
   const server = names();
   server.away = true;
-  const p = await page(server, { at: OWN }), seen = watch(p, "game.1");
+  const p = await page(server, { at: OWN }), seen = watch(p, "wall.1");
   await seen.until(w => w.status === "connecting");
-  assert.equal(p.app.send("game.1", 1), false);
+  assert.equal(p.app.send("wall.1", 1), false);
   await settled();
   server.away = false;
   await seen.until(w => w.status === "open");
   // One whose token no longer holds isn't a stranger that nobody hears.
-  const lost = await page(server, { at: "#token=0ld" }), there = watch(lost, "game.1");
-  lost.app.here("game.1");
+  const lost = await page(server, { at: "#token=0ld" }), there = watch(lost, "wall.1");
+  lost.app.here("wall.1");
   await settled();
-  assert.deepEqual([there.status, lost.app.send("game.1", 1), seen.pages.length], ["connecting", false, 0]);
+  assert.deepEqual([there.status, lost.app.send("wall.1", 1), seen.pages.length], ["connecting", false, 0]);
 });
 
 test("what is sent as soon as a page is seen reaches it, and what no longer listens or is here is gone", async () => {
   const server = names(), { p, seen, at } = await screen(server);
-  p.app.who("game.1", pages => { for (const x of pages) if (!x.you && x.connected && !p.sent) p.sent = p.app.send("game.1.map", "map", { to: x.id }); });
+  p.app.who("wall.1", pages => { for (const x of pages) if (!x.you && x.connected && !p.sent) p.sent = p.app.send("wall.1.map", "map", { to: x.id }); });
   const a = await page(server, { at });
-  const stop = a.app.here("game.1"); // said first, and still nothing is missed
-  assert.deepEqual((await next(a, "game.1.map"))[0], "map");
-  const heard = [], off = a.app.listen("game.1.map", d => heard.push(d));
+  const stop = a.app.here("wall.1"); // said first, and still nothing is missed
+  assert.deepEqual((await next(a, "wall.1.map"))[0], "map");
+  const heard = [], off = a.app.listen("wall.1.map", d => heard.push(d));
   await settled();
-  p.app.send("game.1.map", 1);
+  p.app.send("wall.1.map", 1);
   await settled();
   off();
   await settled();
-  p.app.send("game.1.map", 2);
+  p.app.send("wall.1.map", 2);
   await settled();
   assert.deepEqual(heard, [1]);
   stop();
@@ -562,7 +562,7 @@ test("what is sent as soon as a page is seen reaches it, and what no longer list
   seen.stop();
   await settled();
   const { told } = seen;
-  a.app.here("game.1");
+  a.app.here("wall.1");
   await settled();
   assert.equal(seen.told, told);
   assert.deepEqual([...p.errors, ...a.errors], []);
@@ -573,12 +573,12 @@ test("what a page says of itself is told before what it sends after, however fas
   await a.seen.until(open);
   const heard = [];
   let last = 0;
-  p.app.who("game.1", pages => { const { about } = pages.find(x => x.n === 2); if (about !== last) heard.push("is " + (last = about)); });
-  p.app.listen("game.1.hello", d => heard.push("said " + d));
+  p.app.who("wall.1", pages => { const { about } = pages.find(x => x.n === 2); if (about !== last) heard.push("is " + (last = about)); });
+  p.app.listen("wall.1.hello", d => heard.push("said " + d));
   await settled();
   for (const n of [1, 2, 3]) {
-    a.p.app.here("game.1", n);
-    a.p.app.send("game.1.hello", n);
+    a.p.app.here("wall.1", n);
+    a.p.app.send("wall.1.hello", n);
   }
   await settled();
   assert.deepEqual(heard, ["is 1", "said 1", "is 2", "said 2", "is 3", "said 3"]);
@@ -598,18 +598,18 @@ test("a hidden page that lost its connection leaves its place to the page that i
 
 test("an invitation is read as the page loads, and passes on nothing of the page that gives it", async () => {
   const server = names(), p = await page(server, { at: OWN + "&view=map" });
-  const { link } = await linkOf(p, "game.1", p.location.href);
+  const { link } = await linkOf(p, "wall.1", p.location.href);
   assert.match(hashOf(link), /^#view=map&webapps\.join=/);
   const a = await page(server, { at: "pad.html" + hashOf(link) });
   const its = await linkOf(a, "its", a.location.href);
   assert.deepEqual(new URLSearchParams(hashOf(its.link).slice(1)).getAll("webapps.join").length, 1, "nor the one it came by");
   a.location.hash = "#/route";
   a.app.here(a.app.invited);
-  await watch(p, "game.1").until(w => w.pages.length === 1);
+  await watch(p, "wall.1").until(w => w.pages.length === 1);
 });
 
 test("a namespace has one invitation, to any of the app's pages, which ends with the last that gives it", async () => {
-  const server = names(), p = await page(server, { at: OWN }), pad = await linkOf(p), board = await linkOf(p, "game.1", "board.html");
+  const server = names(), p = await page(server, { at: OWN }), pad = await linkOf(p), board = await linkOf(p, "wall.1", "board.html");
   assert.equal(board.link, pad.link.replace("pad.html", "board.html"));
   const off = () => p.sockets[0].asked.filter(a => a.do === "invite" && a.off).length;
   pad.stop();
@@ -656,7 +656,7 @@ test("many pages that change what they say all the time stay within what an app 
   let n = 0;
   while (Date.now() - began < 300) {
     n++;
-    for (const [i, p] of pads.entries()) p.app.here("game.1", { i, n });
+    for (const [i, p] of pads.entries()) p.app.here("wall.1", { i, n });
     await new Promise(r => setTimeout(r, 2));
   }
   const changes = said() - before;
@@ -798,12 +798,12 @@ test("an app the device keeps has no document while the computer is away, and wh
   await assert.rejects(app.load(), (e) => e.code === "unavailable");
   await assert.rejects(app.save({ best: 4 }), (e) => e.code === "unavailable");
   assert.equal(of.storage.getItem("webapps.document"), null);
-  const phone = await page(null, { of, at: "phone.html#webapps.join=game.1:s", shell: never });
+  const phone = await page(null, { of, at: "phone.html#webapps.join=wall.1:s", shell: never });
   assert.deepEqual(await phone.app.save({ name: "Kari" }), { name: "Kari" });
   // Not even in a tab that has the app's token.
   const tab = new Storage();
   tab.setItem("webapps.token", '"t0k3n"');
-  const same = await page(null, { of, tab, at: "phone.html#webapps.join=game.1:s", shell: never });
+  const same = await page(null, { of, tab, at: "phone.html#webapps.join=wall.1:s", shell: never });
   assert.deepEqual(await same.app.load(), { name: "Kari" });
 });
 

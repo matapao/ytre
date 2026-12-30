@@ -231,13 +231,13 @@ func TestNames(t *testing.T) {
 	if !screen.own {
 		t.Fatal("the app's page here has none of its names")
 	}
-	screen.ask("listen", fields{"names": []string{"game.1.>"}})
+	screen.ask("listen", fields{"names": []string{"wall.1.>"}})
 	for _, token := range []string{"", "wrong", r.token, r.s.appToken("other")} {
 		p := pageAt(t, local, socket, demo, "x"+token, token)
 		if p.own {
 			t.Fatalf("a page has the app's names with the token %q", token)
 		}
-		p.refused("forbidden", "listen", fields{"names": []string{"game.1.steer"}})
+		p.refused("forbidden", "listen", fields{"names": []string{"wall.1.steer"}})
 		p.ask("listen", fields{"names": []string{"~" + p.id + ".steer"}})
 	}
 
@@ -270,11 +270,11 @@ func TestNames(t *testing.T) {
 			t.Fatal("a device's page has the app's names with a token of another place")
 		}
 	}
-	pad.send("game.1.steer", "", "left")
-	screen.hears("game.1.steer", pad.id, "left")
-	linked.ask("listen", fields{"names": []string{"game.1.state"}})
-	screen.send("game.1.state", linked.id, "one")
-	linked.hears("game.1.state", screen.id, "one")
+	pad.send("wall.1.steer", "", "left")
+	screen.hears("wall.1.steer", pad.id, "left")
+	linked.ask("listen", fields{"names": []string{"wall.1.state"}})
+	screen.send("wall.1.state", linked.id, "one")
+	linked.hears("wall.1.state", screen.id, "one")
 	if res, _ := r.do("PUT", "/shell/remote/devices/"+id, `{"revision":2,"apps":["other"]}`, nil); res.StatusCode != 204 {
 		t.Fatalf("scope: %d", res.StatusCode)
 	}
@@ -298,8 +298,8 @@ func TestNames(t *testing.T) {
 	if host.own || guest.own {
 		t.Fatal("a visitor's page has the app's names")
 	}
-	at, own := "~"+host.id+".game", r.ownPage(t, "other", "own")
-	host.refused("forbidden", "listen", fields{"names": []string{"game.1.steer"}})
+	at, own := "~"+host.id+".wall", r.ownPage(t, "other", "own")
+	host.refused("forbidden", "listen", fields{"names": []string{"wall.1.steer"}})
 	guest.refused("forbidden", "listen", fields{"names": []string{at + ".steer"}})
 	guest.refused("gone", "enter", fields{"at": at, "invite": pageKey("ticket")})
 	host.ask("invite", fields{"at": at, "invite": pageKey("ticket")})
@@ -349,7 +349,7 @@ func TestNamesOrigin(t *testing.T) {
 func TestNamesDuringReplacement(t *testing.T) {
 	e := newShell(t)
 	before := e.ownPage(t, "demo", "before")
-	before.ask("here", fields{"at": "game", "keep": 60})
+	before.ask("here", fields{"at": "wall", "keep": 60})
 	old := e.s.appOrigin("demo")
 
 	// Pause a replacement after publishing the host and before retiring names.
@@ -382,7 +382,7 @@ func TestNamesDuringReplacement(t *testing.T) {
 		t.Fatalf("names during replacement: %d", status)
 	}
 	before.closed()
-	if got := e.ownPage(t, "demo", "after").ask("who", fields{"at": "game"}); fmt.Sprint(got["pages"]) != "[]" {
+	if got := e.ownPage(t, "demo", "after").ask("who", fields{"at": "wall"}); fmt.Sprint(got["pages"]) != "[]" {
 		t.Fatalf("the replacement has pages of the app before: %v", got)
 	}
 }
@@ -414,14 +414,14 @@ func TestNamesForVisitor(t *testing.T) {
 		}
 	}
 	screen := d.ownPage(t, "demo", "screen")
-	screen.ask("invite", fields{"at": "game.1", "invite": pageKey("ticket")})
-	screen.ask("listen", fields{"names": []string{"game.1.steer", "score"}})
+	screen.ask("invite", fields{"at": "wall.1", "invite": pageKey("ticket")})
+	screen.ask("listen", fields{"names": []string{"wall.1.steer", "score"}})
 	pad := pageAt(t, client, "wss"+strings.TrimPrefix(at, "https")+web.Names, at, "pad", "")
-	pad.refused("gone", "enter", fields{"at": "game", "invite": pageKey("ticket")})
-	pad.ask("enter", fields{"at": "game.1", "invite": pageKey("ticket")})
+	pad.refused("gone", "enter", fields{"at": "wall", "invite": pageKey("ticket")})
+	pad.ask("enter", fields{"at": "wall.1", "invite": pageKey("ticket")})
 	pad.refused("forbidden", "listen", fields{"names": []string{"score"}})
-	pad.send("game.1.steer", "", "left")
-	screen.hears("game.1.steer", pad.id, "left")
+	pad.send("wall.1.steer", "", "left")
+	screen.hears("wall.1.steer", pad.id, "left")
 }
 
 func TestExpiredDeviceLeavesNamesAndViews(t *testing.T) {

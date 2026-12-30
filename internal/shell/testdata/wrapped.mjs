@@ -77,7 +77,7 @@ assert.match(token,/^[a-f0-9]{64}$/)
 assert.equal((await app(new URL("/apps/demo/Photo (1).svg",pass).pathname)).status,200)
 // The worker answers for the app's own pages alone. One in a sandbox of its own would ask the page host for its files.
 const policy = async path => (await app(path)).headers["Content-Security-Policy"]
-assert.match(await policy("/apps/demo/game/"),/^sandbox allow-scripts .*, default-src 'unsafe-inline' 'wasm-unsafe-eval' data: blob:$/)
+assert.match(await policy("/apps/demo/wall/"),/^sandbox allow-scripts .*, default-src 'unsafe-inline' 'wasm-unsafe-eval' data: blob:$/)
 assert.doesNotMatch(await policy("/apps/demo/"),/sandbox|,/)
 const auth = {authorization:"Bearer "+token}
 const path = "/shell/apps/demo/state"

@@ -2380,7 +2380,7 @@ async function creatorSplit() {
     "Creator alone enabled a split");
   query('#app-grid [data-app="b"]').click();
   query("#mode-bar button.primary").click();
-  const game = await loadedApp("app missing from Creator split"), page = game.contentDocument;
+  const wall = await loadedApp("app missing from Creator split"), page = wall.contentDocument;
   check(query("#stage .creator-start"), "Creator did not open alongside the app");
   const panes = () => new URLSearchParams(location.hash.slice(1)).get("p");
   check(panes() === ":create,b" && query("#stage .creator-start .creator-new:enabled") &&
@@ -2389,12 +2389,12 @@ async function creatorSplit() {
   query(".creator-new").click();
   check(query("#make-dialog").open, "Creator did not offer a new app");
   query("#make-cancel").click();
-  check(!query("#make-dialog").open && panes() === ":create,b" && game.contentDocument === page, "cancelling left the split");
+  check(!query("#make-dialog").open && panes() === ":create,b" && wall.contentDocument === page, "cancelling left the split");
   query('.creator-start .creator-edit[data-edit="b"]').click();
   await until(() => query("#stage .app-editor .editor-frame"), "Creator did not open the editor");
   check(panes() === ":make=b,b" && !query(".creator-start") && new URL(query(".editor-frame").src).searchParams.has("second") &&
-    query("#stage .app-frame") === game && game.contentDocument === page, "editing replaced or reloaded the running app");
-  check(game.allow.includes("fullscreen") && query(".editor-frame").allow === game.allow, "the preview may do less than the app");
+    query("#stage .app-frame") === wall && wall.contentDocument === page, "editing replaced or reloaded the running app");
+  check(wall.allow.includes("fullscreen") && query(".editor-frame").allow === wall.allow, "the preview may do less than the app");
   query('.editor-actions [aria-pressed]').click();
   await until(() => !query(".editor-head .error-line").hidden, "a refused lock went unseen");
   check(query(".editor-head .error-line").textContent === w("lockError") + w("makeBusy"), "wrong words while the app is worked on: " + query(".editor-head .error-line").textContent);
