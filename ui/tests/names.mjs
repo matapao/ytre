@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { names, pageOf } from "./names-fixture.js";
+import { settled } from "./settled.js";
 
 const NAMES = "../../internal/shell/page/js/names.js";
 const page = new URL("https://a" + "b".repeat(26) + ".example/apps/demo/"), plain = new URL("https://demo.example/apps/demo/");
@@ -16,7 +17,6 @@ globalThis.location = page;
 const inWorker = await import(NAMES);
 const { invitedPage } = await import("../../internal/shell/page/js/layout.js");
 
-const settled = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 /** What a connection tells, in the order it did: until resolves once it has told so many. */
 function hears() {
   const told = [];

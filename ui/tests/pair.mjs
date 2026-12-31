@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { invitation, meet, pairing, sixDigits } from "../../internal/shell/page/js/pair.js";
 import { names } from "./names-fixture.js";
+import { settled } from "./settled.js";
 
 globalThis.window = globalThis;
 globalThis.location = new URL("https://home.example/?steer");
 globalThis.history = { replaceState(_state, _title, path) { location.href = new URL(path, location).href; } };
 
-const settled = async () => { for (let i = 0; i < 40; i++) await new Promise(setImmediate); };
 
 /** What a phone that scanned link has of it. */
 function scanned(link) {

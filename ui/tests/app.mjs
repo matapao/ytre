@@ -7,6 +7,7 @@ import { join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { names } from "./names-fixture.js";
+import { settled } from "./settled.js";
 
 const built = fileURLToPath(new URL("../../internal/shell/page/js/", import.meta.url));
 const FILES = ["app.js", "names.js", "qr.js", "operations.js", "mlkem.js"].map(f => [f, readFileSync(join(built, f), "utf8")]);
@@ -105,7 +106,6 @@ async function page(server, { of = newBrowser(), at = "", tab = new Storage(), s
 }
 
 const reach = async (url) => url.pathname === "/.webapps/reach" ? Response.json({ app: "https://demo.example" }) : new Response("", { status: 404 });
-const settled = async () => { for (let i = 0; i < 40; i++) await new Promise(setImmediate); };
 
 /** Who is here in a namespace, as a page's app has it: with and status as last told, and until resolves once is holds. */
 function watch(p, namespace) {
