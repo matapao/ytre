@@ -456,7 +456,7 @@ func TestGuideSetsUpServices(t *testing.T) {
 	made, err := os.OpenRoot(out)
 	check(t, err)
 	defer func() { _ = made.Close() }()
-	guide, err := os.ReadFile("../guides/running-a-hub.md")
+	guide, err := os.ReadFile("../guides/running-a-hub/README.md")
 	check(t, err)
 	accounts := map[string]string{}
 	for _, m := range regexp.MustCompile(`(?m)^role (\S+) (\S+)`).FindAllStringSubmatch(string(guide), -1) {
@@ -492,7 +492,7 @@ func TestGuideSetsUpServices(t *testing.T) {
 
 // Whichever way a hub is made, the guide starts the services whose folders the tool made, and no other.
 func TestGuideStartsServices(t *testing.T) {
-	guide, err := os.ReadFile("../guides/running-a-hub.md")
+	guide, err := os.ReadFile("../guides/running-a-hub/README.md")
 	check(t, err)
 	for _, wrap := range []string{"", "p.product.example"} {
 		out := filepath.Join(t.TempDir(), "new")

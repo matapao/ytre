@@ -1,7 +1,7 @@
 # device
 
 A device without a person: a browser with no screen, which keeps open the page of each app the device may serve. No
-installer has these files: whoever sets one up takes them from here, as [using.md](../../guides/using.md) says. ytre
+installer has these files: whoever sets one up takes them from here, as [the guide](../../guides/using/README.md) says. ytre
 never starts or watches the browser.
 
 | | |

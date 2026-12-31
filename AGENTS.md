@@ -35,7 +35,7 @@ git diff --exit-code -- internal/shell/page/js internal/channel/mlkem.js interna
   each job minimum permissions and a time limit. Keep Mac builds out of CI.
 - For installers, run `python3 -B installers/tests.py`, `installers/build.sh windows linux`, plain and with
   `DISTRIBUTION=distributions/webapps.sh`, and `installers/smoke.sh` on the program each one installs. For
-  `installers/msix`, run the Windows package workflow. [Making a release](guides/making-a-release.md) has the rest.
+  `installers/msix`, run the Windows package workflow. [Making a release](guides/making-a-release/README.md) has the rest.
 
 ```sh
 work=$(mktemp -d)
@@ -60,7 +60,8 @@ go build -o "$work/ytre" .
 - Never send secrets through pages, prompts, logs or approval cards.
 - Never change a value in a distribution's `identity.json` once people have installed it. Published names stay too:
   `.webapp`, `sh.webapps.app`, `/.webapps/`, `webapps.*` messages and events, and the MCP server `webapps`.
-- Each folder has one description, its `README.md`, and `guides/` has the procedures (D12). The top `README.md` is at most
+- Each folder has one description, its `README.md`, and `guides/` has the procedures (D12). There is no other Markdown
+  file than those and this one. The top `README.md` is at most
   100 lines. Write objectively and to the point, with nothing that links outside the repository (D13) and no plans or
   history (D8). Keep local notes, handoffs and lab files outside Git.
 

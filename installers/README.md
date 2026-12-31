@@ -1,8 +1,8 @@
 # installers
 
-Builds what people download: a disk image for macOS, a setup program for Windows, a script for Linux and a memory card for a Raspberry Pi. `installers/build.sh` says what each target needs, and [making a release](../guides/making-a-release.md) in which order it is done.
+Builds what people download: a disk image for macOS, a setup program for Windows, a script for Linux and a memory card for a Raspberry Pi. `installers/build.sh` says what each target needs, and [making a release](../guides/making-a-release/README.md) in which order it is done.
 
-A build takes its names and icons from a [distribution](../distributions/webapps.sh/README.md), through [identity.py](identity.py), and has ytre's own without one. With `ENROLL_FILE`, what it installs can join a [hub](../guides/running-a-hub.md). With `APP`, the installer also brings that app, and macOS gets a package in place of the disk image.
+A build takes its names and icons from a [distribution](../distributions/webapps.sh/README.md), through [identity.py](identity.py), and has ytre's own without one. With `ENROLL_FILE`, what it installs can join a [hub](../guides/running-a-hub/README.md). With `APP`, the installer also brings that app, and macOS gets a package in place of the disk image.
 
 | | |
 |---|---|

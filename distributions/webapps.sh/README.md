@@ -12,7 +12,7 @@ that name on their computer. It is ytre as it is, with the names, icons and doma
 | Windows | Install WebApps from the Microsoft Store, where webapps.sh leads. |
 
 The Mac app is signed and notarized, and the Store signs the Windows package. The Linux installers, and the setup programs for Windows that a private invitation offers, are unsigned.
-[Using ytre](../../guides/using.md) says how to use it. On the command line the program is `webapps-shell`.
+[Using ytre](../../guides/using/README.md) says how to use it. On the command line the program is `webapps-shell`.
 
 ## The names it sets
 
@@ -51,7 +51,7 @@ DISTRIBUTION=distributions/webapps.sh GOOS=linux GOARCH=amd64 installers/build.s
 ```
 
 The first makes the installers and the second a server’s program. Installers built this way have no hub to join.
-[Making a release](../../guides/making-a-release.md) says how they get one, and what the other downloads need.
+[Making a release](../../guides/making-a-release/README.md) says how they get one, and what the other downloads need.
 
 ## Where it runs
 

@@ -2,8 +2,8 @@
 
 ## Install and open
 
-Install a distribution, such as [WebApps from webapps.sh](../distributions/webapps.sh/README.md), or
-[run ytre from source](../README.md#run-from-source). An installed one opens in its own window when possible.
+Install a distribution, such as [WebApps from webapps.sh](../../distributions/webapps.sh/README.md), or
+[run ytre from source](../../README.md#run-from-source). An installed one opens in its own window when possible.
 Otherwise, it opens in your default browser. The first time, it asks what you
 want to call it, and its icon on the computer takes that name. You can change it in **Settings**.
 
@@ -94,7 +94,7 @@ before what needs approval elsewhere. Codex asks nothing, and does what its own 
 An AI chat in a browser can be connected under **Other devices**, to make and change the apps you choose. Each change
 it asks for waits in **Activity** for up to an hour, with what it does to the files, and is made once you approve it.
 **Always allow…** holds for that chat, that app and that kind of change.
-[drivers](../internal/drivers/README.md) says what ytre asks of each runtime.
+[drivers](../../internal/drivers/README.md) says what ytre asks of each runtime.
 
 An agent runtime you start yourself can use ytre’s tools as well. On the command line, `ytre runtimes` prints the command
 that adds them to each one, and says where its key is.
@@ -212,7 +212,7 @@ The phone controls the display. **Disconnect phones** ends steering.
 ## Run a device without a person
 
 A computer with no screen can keep web apps open, to answer requests to them while no one is there. On Debian 13,
-install `chromium-headless-shell`, and the files in [installers/device](../installers/device/README.md):
+install `chromium-headless-shell`, and the files in [installers/device](../../installers/device/README.md):
 `ytre-device.service` in `/etc/systemd/system`, `ytre-device-open` in `/usr/libexec`, and `ytre-device.conf` in
 `/usr/lib/sysusers.d`. Then:
 

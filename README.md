@@ -39,11 +39,11 @@ places where a program is started.
 
 ## Guides
 
-- [Using ytre](guides/using.md): install it, decide what an app may reach, connect a phone, integrate AI
-- [Building an app](guides/building-an-app.md)
-- [Making a distribution](guides/making-a-distribution.md)
-- [Making a release](guides/making-a-release.md)
-- [Running a hub](guides/running-a-hub.md)
+- [Using ytre](guides/using/README.md): install it, decide what an app may reach, connect a phone, integrate AI
+- [Building an app](guides/building-an-app/README.md)
+- [Making a distribution](guides/making-a-distribution/README.md)
+- [Making a release](guides/making-a-release/README.md)
+- [Running a hub](guides/running-a-hub/README.md)
 
 ## Run from source
 

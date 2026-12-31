@@ -2,7 +2,7 @@ name: Installers
 # The Windows and Linux installers of webapps.sh's distribution, WebApps, and those of a demo app that carry it, built, then installed and run on
 # each system they are for: WebApps' own, then the app's over it, which updates that WebApps and adds the app to it. A v* tag makes a draft
 # release of them with build provenance. They have no hub to join: a hub's settings (ENROLL_FILE) are in no workflow.
-# guides/making-a-release.md says what completes the draft.
+# guides/making-a-release/README.md says what completes the draft.
 on:
   push:
     branches: [main]

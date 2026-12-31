@@ -1,6 +1,6 @@
 # deploy
 
-What a distribution's hub needs, for whoever runs one: a tool that makes its keys and settings, the services, and the DNS records. [Running a hub](../guides/running-a-hub.md) says how to set the servers up with them.
+What a distribution's hub needs, for whoever runs one: a tool that makes its keys and settings, the services, and the DNS records. [Running a hub](../guides/running-a-hub/README.md) says how to set the servers up with them.
 
 ```sh
 go run ./deploy -h
@@ -27,7 +27,7 @@ There are two CAs. The offline one signs for the hub and for its services, HAPro
 
 - The NATS server listens on its private address, and for its monitoring on the server itself. It takes nobody without a certificate by the offline CA, and says nothing before it has one. Then it asks for credentials.
 - HAProxy passes on to the NATS server only whoever has the key of a certificate by the computers' CA. The enrollment service gives each computer one, for the key it has at the hub. Whoever joins has the one in every installer. HAProxy takes TLS 1.3 alone from them, which hides the certificate from the network.
-- HAProxy limits how often each computer connects, how many connections it has and how much it sends, and how many come from one address. A computer whose name is in the file `blocked` stays out.
+- HAProxy limits how often each computer connects, how many connections it has and how much it sends, and how many come from one address. A computer whose name is in the file `blocked` doesn't get in with its own certificate.
 - HAProxy ends the TLS of computers, and sees of them what the NATS server sees. Of what goes to a gateway it reads the name that is asked for, and no more.
 - Each service gets only its own credentials, and runs as a user of its own. The account's seed is written apart from them, to be kept offline.
 - No service logs the address of who connects: a gateway logs only the address it listens on, HAProxy nothing, and what the NATS server says of one connection is left out of the journal, which needs systemd 253. HAProxy keeps an address in memory until ten minutes after its last connection.
@@ -38,6 +38,7 @@ There are two CAs. The offline one signs for the hub and for its services, HAPro
 
 **Doesn't**
 
+- take back a computer's credentials at the NATS server. A blocked computer that comes with another certificate, such as the one in every installer, still has its name there;
 - renew an identity. A new one means every device pairs again, so a certificate is renewed and an identity is kept;
 - choose who may join. A certificate says which computer it is, and anyone who has an installer can get one. What a computer may say and hear is for the NATS server.
 

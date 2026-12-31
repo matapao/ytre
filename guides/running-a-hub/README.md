@@ -2,7 +2,7 @@
 
 A hub lets people reach their own computer from anywhere. Each computer connects out to it, and devices and AI chats
 come in through its gateways. It takes two Linux servers on a private network, a domain, and a computer with this
-repository, Go and Python 3 to build what the servers run. [deploy](../deploy/README.md) has the tool that makes the
+repository, Go and Python 3 to build what the servers run. [deploy](../../deploy/README.md) has the tool that makes the
 keys and settings, the services, and the DNS records with example names. `infra.example` stands for your domain here.
 
 ## Choose how devices connect
@@ -13,7 +13,7 @@ A hub is made in one of two ways, and an installer follows the hub it is built f
 | --- | --- | --- |
 | Before it connects, a device | installs the computer’s own certificate | opens a page from the page host |
 | What the device sends | passes the data gateway unread | is encrypted in the browser, and passes the control gateway unread |
-| It needs | nothing more | another domain, for people’s pages, and a [page host](../cmd/pagehost/README.md) |
+| It needs | nothing more | another domain, for people’s pages, and a [page host](../../cmd/pagehost/README.md) |
 | It has no | | public home |
 
 Either way, the control gateway can read what AI chats send and get.
@@ -43,10 +43,10 @@ log.
 | `*.p.example`, with `-wrap` | the page host | whatever ends TLS before the page host |
 
 All of them but the page host’s have the gateway’s server’s address.
-[dns.zone](../deploy/dns.zone) and [caa.zone](../deploy/caa.zone) have the records, except the page host’s, which
+[dns.zone](../../deploy/dns.zone) and [caa.zone](../../deploy/caa.zone) have the records, except the page host’s, which
 depend on where it runs. Publish the CAA records before any computer joins, those for `d` first: a public certificate
 for a name under `d` would let its holder pose as someone’s computer.
-[certspotter.watchlist](../deploy/certspotter.watchlist) has the domains to look for in the public logs of certificates.
+[certspotter.watchlist](../../deploy/certspotter.watchlist) has the domains to look for in the public logs of certificates.
 
 ## Make the keys
 
@@ -66,7 +66,7 @@ at `infra.example` itself.
 | --- | --- |
 | `haproxy`, `control-gateway` and, without `-wrap`, `gateway` | the gateway’s server |
 | `nats` and `enroll-service` | the hub’s server |
-| `installer/enroll.json` | the [builds](making-a-release.md) that are to use this hub |
+| `installer/enroll.json` | the [builds](../making-a-release/README.md) that are to use this hub |
 | `offline` | no server |
 
 Keep two copies of the whole folder offline, and none in the repository. All of it but `enroll.json` is secret. A hub
@@ -85,7 +85,7 @@ the settings there, such as `EXTRA_ROUTES`, goes in again.
 
 ## Set up the servers
 
-Build the programs for the servers’ processor. The NATS server is the version in [go.mod](../go.mod).
+Build the programs for the servers’ processor. The NATS server is the version in [go.mod](../../go.mod).
 
 ```sh
 DISTRIBUTION=distributions/webapps.sh GOOS=linux GOARCH=amd64 installers/build.sh program
@@ -123,7 +123,7 @@ Then delete what you copied.
 
 ## Get the gateways’ certificates
 
-A gateway reads `edge-bundle.pem` in its folder. [renew-edge.sh](../deploy/renew-edge.sh) puts it there each time
+A gateway reads `edge-bundle.pem` in its folder. [renew-edge.sh](../../deploy/renew-edge.sh) puts it there each time
 certbot has a new certificate, and knows the gateway by the certificate’s name, `webapps-control` or `webapps-data`. On
 the gateway’s server, as root, with certbot and openssl:
 
@@ -189,9 +189,10 @@ echo "show table uploads" | socat stdio /run/haproxy/admin.sock
 ```
 
 Write the name on a line of its own in `/etc/haproxy/blocked`, and run `systemctl restart haproxy`. That closes every
-connection, and all other computers come back by themselves. Whoever has the computer can still join again, as another
-one without devices. The name `joining` in the list keeps every new computer out, until you take it away and restart
-HAProxy again. The limits are in `/etc/haproxy/haproxy.cfg`.
+connection, and all other computers come back by themselves. It refuses the computer’s certificate, not its credentials
+at the NATS server, so it stops an ordinary installation and not someone who changes what it connects with. Whoever has
+the computer can also join again, as another one without devices. The name `joining` in the list keeps every new
+computer out, until you take it away and restart HAProxy again. The limits are in `/etc/haproxy/haproxy.cfg`.
 
 ## Renew what runs out
 
@@ -262,7 +263,7 @@ As from any computer, HAProxy takes at most 10 MB a second from the home, for ev
 
 What the home offers is in `remote` in the program’s data folder:
 
-- `downloads` has the files, and `installers.json` lists them. [Making a release](making-a-release.md) says how. Keep
+- `downloads` has the files, and `installers.json` lists them. [Making a release](../making-a-release/README.md) says how. Keep
   private downloads out of both.
 - To offer web apps, put each package in `downloads` as `<id>.webapp`, then list it with its SHA-256 in `webapps.json`.
   Its `package` is `/<id>.webapp`.

@@ -1,15 +1,15 @@
 # Making a release
 
-A release gives people a new version of a [distribution](making-a-distribution.md). [build.sh](../installers/build.sh)
+A release gives people a new version of a [distribution](../making-a-distribution/README.md). [build.sh](../../installers/build.sh)
 makes its downloads and says what each target needs. An installed copy is updated by the names in the distribution’s
 `identity.json`, so none of them changes.
 
 ## Choose a version and tag it
 
 The version has three numbers, such as `1.2.0`, and is higher than every earlier one. The Microsoft Store takes none that
-starts with 0. Commit everything, run the checks in [AGENTS.md](../AGENTS.md), tag the commit `v1.2.0` and push the tag.
+starts with 0. Commit everything, run the checks in [AGENTS.md](../../AGENTS.md), tag the commit `v1.2.0` and push the tag.
 
-The [Installers workflow](../.github/workflows/README.md) then builds the installers for Windows and Linux at that
+The [Installers workflow](../../.github/workflows/README.md) then builds the installers for Windows and Linux at that
 version, tries them on each system, and leaves them in a draft release with their build provenance. The draft lacks:
 
 - the hub. No workflow has a hub’s settings, so **Hub** can’t be turned on in what these installers install.
@@ -24,7 +24,7 @@ export DISTRIBUTION=distributions/webapps.sh VERSION=1.2.0 ENROLL_FILE=/absolute
 installers/build.sh macos windows linux raspberrypi msix
 ```
 
-- `ENROLL_FILE` is `installer/enroll.json` from the distribution’s [hub](running-a-hub.md). It lets what is installed
+- `ENROLL_FILE` is `installer/enroll.json` from the distribution’s [hub](../running-a-hub/README.md). It lets what is installed
   ask the hub for a name and a certificate, and nothing else: the build refuses a file with more in it. Leave it out for
   a distribution without a hub. Keep the file outside the repository, where the build refuses it, and out of the
   workflows.
@@ -35,15 +35,15 @@ installers/build.sh macos windows linux raspberrypi msix
 
 Then try each one on a computer it is for. Install it over the version people have, look for the web apps and their data,
 and turn on **Hub**. `installers/smoke.sh` checks the installed program it is given. The
-[workflow for the Windows package](../.github/workflows/msix.yml) tries that one, and can be started by hand.
+[workflow for the Windows package](../../.github/workflows/msix.yml) tries that one, and can be started by hand.
 
 ## Give them to people
 
-1. With a hub made with `-wrap`, start the [page host](running-a-hub.md#start) built from the same commit first. Devices
+1. With a hub made with `-wrap`, start the [page host](../running-a-hub/README.md#start) built from the same commit first. Devices
    that pair with the new version need it.
 2. Send the two `.msix` packages to the Microsoft Store, which signs them.
 3. Copy the others to `remote/downloads` in the data folder of the distribution’s
-   [public home](running-a-hub.md#serve-a-public-home), by the names below. Copy each under another name, compare its
+   [public home](../running-a-hub/README.md#serve-a-public-home), by the names below. Copy each under another name, compare its
    SHA-256 with yours and rename it, so that nobody gets a part of one.
 4. Change `remote/installers.json` last. The home offers a file only while the list has it.
 
