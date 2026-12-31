@@ -3,7 +3,7 @@
 A hub lets people reach their own computer from anywhere. Each computer connects out to it, and devices and AI chats
 come in through its gateways. It takes two Linux servers on a private network, a domain, and a computer with this
 repository, Go and Python 3 to build what the servers run. [deploy](../../deploy/README.md) has the tool that makes the
-keys and settings, the services, and the DNS records with example names. `infra.example` stands for your domain here.
+keys and settings, the services, and the CAA records with example names. `infra.example` stands for your domain here.
 
 ## Choose how devices connect
 
@@ -42,11 +42,11 @@ log.
 | `*.d.infra.example`, without `-wrap` | the data gateway | each computer’s own |
 | `*.p.example`, with `-wrap` | the page host | whatever ends TLS before the page host |
 
-All of them but the page host’s have the gateway’s server’s address.
-[dns.zone](../../deploy/dns.zone) and [caa.zone](../../deploy/caa.zone) have the records, except the page host’s, which
-depend on where it runs. Publish the CAA records before any computer joins, those for `d` first: a public certificate
+Each name but the page host’s has an A record with the gateway’s server’s IPv4 address, and an AAAA record with its IPv6
+address if it has one. The hub’s own server has none. [caa.zone](../../deploy/caa.zone) has the CAA records, which say
+who may issue certificates for the names. The page host’s records depend on where it runs. Publish the CAA records before any computer joins, those for `d` first: a public certificate
 for a name under `d` would let its holder pose as someone’s computer.
-[certspotter.watchlist](../../deploy/certspotter.watchlist) has the domains to look for in the public logs of certificates.
+Look for `infra.example`, and the name of a public home, in the public logs of certificates, with every name under them.
 
 ## Make the keys
 

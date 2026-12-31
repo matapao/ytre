@@ -1,6 +1,6 @@
 # deploy
 
-What a distribution's hub needs, for whoever runs one: a tool that makes its keys and settings, the services, and the DNS records. [Running a hub](../guides/running-a-hub/README.md) says how to set the servers up with them.
+What a distribution's hub needs, for whoever runs one: a tool that makes its keys and settings, the services, and the CAA records. [Running a hub](../guides/running-a-hub/README.md) says how to set the servers up with them.
 
 ```sh
 go run ./deploy -h
@@ -16,7 +16,7 @@ The tool runs on a computer without a network and writes a new folder: the setti
 | `webapps-control-gateway.service` | AI chats' sign-in and MCP, whose TLS ends in it, and with `-wrap` what devices encrypted in the browser |
 | `webapps-enroll-service.service` | credentials and a certificate for a new shell |
 | `renew-edge.sh` | puts a gateway's renewed certificate from certbot in place after checking it against its key |
-| `dns.zone`, `caa.zone`, `certspotter.watchlist` | the records, with example names to replace |
+| `caa.zone` | the DNS records that say who may issue certificates, with example names to replace |
 | [pages](pages) | the [page host](../cmd/pagehost/README.md), built from reviewed sources alone, for the distribution's pages domain and the hub's connector zone |
 
 With `-wrap`, the control gateway is the hub's one gateway, and nothing is written for `webapps-gateway.service`, but for an earlier hub that has credentials for it in `gateway`, for a public home. The control gateway signs in to the hub with its credentials, as every gateway does, and shows each computer a certificate of its own. Every installer has the fingerprint of that certificate's key, so another key cuts off every computer that has joined.
