@@ -622,7 +622,7 @@ function renderApps(): void {
       "a",
       { class: "app-tile" + (chosen ? " picked" : ""), href, title: app.version ? `${app.name} ${app.version}` : app.name,
         "aria-pressed": mode === "split" ? String(chosen) : null, role: mode === "split" ? "button" : null },
-      tileFor(app, publicMode),
+      tileFor(app),
       h("span", { class: "app-name", text: app.name || app.id }),
       pickMark(app.id),
       change ? h("span", { class: "edit-mark" }, icon(icons.pencil), w("changeShort")) : null,

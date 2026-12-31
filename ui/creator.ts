@@ -47,7 +47,7 @@ export function creatorStart(close: () => void, create: () => void, edit: (id: s
     if (search.hidden) search.value = "";
     list.replaceChildren(...apps.map((app) =>
       h("button", { type: "button", class: "creator-edit", dataset: { edit: app.id }, onclick: () => edit(app.id) },
-        tileFor(app, false), h("span", { text: app.name || app.id }),
+        tileFor(app), h("span", { text: app.name || app.id }),
         app.locked && h("small", { class: "muted" }, icon(icons.lock), w("locked")),
         icon(icons.send))));
     filter();

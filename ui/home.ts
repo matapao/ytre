@@ -70,11 +70,10 @@ function hue(s: string): number {
   return n;
 }
 
-export function tileFor(app: App, publicMode: boolean): HTMLElement {
+export function tileFor(app: App): HTMLElement {
   const letter = h("span", { class: "app-letter", text: initial(app.name || app.id) });
   const art = h("span", { class: "app-art", "aria-hidden": "true" }, letter);
-  // A public home shows each app by its letter alone.
-  if (app.icon && !publicMode) {
+  if (app.icon) {
     const img = h("img", { src: app.icon, alt: "", width: 64, height: 64, loading: "lazy", draggable: "false" });
     img.addEventListener("load", () => art.classList.add("has-image"));
     img.addEventListener("error", () => img.remove());

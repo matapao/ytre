@@ -82,7 +82,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
   window.fetch = async (path, { method = "GET" } = {}) => {
     if (method === "GET" && path === "/shell/seat") return new Response(null, { status: 404 });
     if (method === "GET" && path === "/shell/public") return Response.json({
-      apps: [app, other], installers: [
+      apps: [{ ...app, icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/>" }, other], installers: [
         { system: "macos", arch: "universal", url: location.origin + "/ytre.dmg", version: "0.1.5", signing: "notarized" },
         { system: "linux", arch: "amd64", url: location.origin + "/ytre-linux-amd64.run", signing: "unsigned" },
         { system: "linux", arch: "arm64", url: location.origin + "/ytre-linux-arm64.run", signing: "unsigned" },
@@ -102,6 +102,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
   await until(() => query("#app-grid a"), "public home did not load");
   check(!query("#to-make, #to-add, #to-preview") && query("#to-settings").hidden, "private controls on public home");
   check(!query("#to-mcp, .mcp-guide"), "public home offered MCP setup");
+  await until(() => all(".app-tile .app-art").map((art) => art.classList.contains("has-image")).join() === "true,false", "an app's icon, or its letter without one");
   if (store) {
     const said = [...query("#dock-windows").children].map((e) => e.tagName + " " + [...e.childNodes].map((n) => n.textContent).join(" "));
     check(said[0] === "A Microsoft StoreRecommended 1.0.0" && /^P .*isn't signed.*More info.*Run anyway/.test(said[1]) &&

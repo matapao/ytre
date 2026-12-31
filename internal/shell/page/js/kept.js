@@ -47,7 +47,7 @@ async function start() {
     retry.textContent = w("retry");
     retry.onclick = () => location.reload();
     apps = (await kept())?.apps ?? [];
-    $("kept-apps").replaceChildren(...apps.map((app) => h("li", {}, h("a", { class: "app-tile", href: "#app=" + encodeURIComponent(app.id) }, tileFor({ ...app, url: app.page }, false), h("span", { class: "app-name", text: app.name })))));
+    $("kept-apps").replaceChildren(...apps.map((app) => h("li", {}, h("a", { class: "app-tile", href: "#app=" + encodeURIComponent(app.id) }, tileFor({ ...app, url: app.page }), h("span", { class: "app-name", text: app.name })))));
     addEventListener("hashchange", route);
     route();
     setInterval(() => void look(), 15_000);
