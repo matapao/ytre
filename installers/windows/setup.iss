@@ -8,21 +8,6 @@
 ; FirstArgs and FirstTitle: what the Finished page opens (open, or open -app <its id>), and its name.
 ; Steps: Welcome, Ready, Installing, Finished (with "Open <FirstTitle>").
 
-#ifndef Arch
-  #define Arch "x64"
-#endif
-#ifndef Version
-  #define Version "0.1.0"
-#endif
-#ifndef Stage
-  #define Stage "."
-#endif
-#ifndef FileVersion
-  #define FileVersion Version
-#endif
-#ifndef FirstArgs
-  #define FirstArgs "open"
-#endif
 #if Arch == "arm64"
   #define Allowed "arm64"
 #else

@@ -15,8 +15,6 @@ from identity import read
 
 # DISTRIBUTION is the folder of the one the program was built for, if any.
 IDENTITY = read(os.getenv("DISTRIBUTION", ""))
-# Where an installed one answers: never a test's port.
-RESERVED = {int(i["address"].rpartition(":")[2]) for i in (IDENTITY, read())}
 
 
 def ready(child):
@@ -118,9 +116,7 @@ printf '%s\n' "$1" > "$0.url"
                     conn.close()
 
 
-def smoke(program, work, addr="127.0.0.1:0"):
-    if not re.fullmatch(r"127\.0\.0\.1:[0-9]+", addr) or int(addr.split(":")[1]) in RESERVED:
-        raise SystemExit("Use a private test port on 127.0.0.1.")
+def smoke(program, work):
     os.environ.pop("WEBAPPS_SHELL_APPROVER_TOKEN", None)
     data = Path(os.getenv("DATA") or work / "data")
     app = os.getenv("SHIPPED") or "demo"
@@ -132,7 +128,7 @@ def smoke(program, work, addr="127.0.0.1:0"):
         (folder / "icon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
         subprocess.run([program, "install", "-data", data, folder], check=True, timeout=30)
 
-    child = subprocess.Popen([program, "serve", "-data", data, "-addr", addr],
+    child = subprocess.Popen([program, "serve", "-data", data, "-addr", "127.0.0.1:0"],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         check(program, work, data, app, child, ready(child))
@@ -149,4 +145,4 @@ def smoke(program, work, addr="127.0.0.1:0"):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        smoke(sys.argv[1], Path(tmp), *sys.argv[2:])
+        smoke(sys.argv[1], Path(tmp))

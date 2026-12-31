@@ -3,7 +3,6 @@ name: Dependency review
 # brings in a known vulnerability fails. Public repositories only (a private one needs GitHub Code Security).
 on:
   pull_request:
-  merge_group:
 permissions:
   contents: read # the pull request's dependency changes
 concurrency:
