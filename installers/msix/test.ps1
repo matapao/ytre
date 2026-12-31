@@ -44,9 +44,8 @@ function No-Terminal($label) {
     $others = @(Get-OtherTerminals)
     if ($others) { Note "$label, terminals of the computer's own" $null ($others -join '; ') }
     $windows = @(Get-Windows)
-    # Edge names an app's window after its address until the page has a title: 0.1.9's is closed before that at times.
-    $other = @($windows | Where-Object { $_.Title -notin $identity.name, '127.0.0.1_/' })
-    Note "$label, no window but its own" (-not $other) $(if ($other) { $other.About -join '; ' } else { "$($windows.Count) of its own" })
+    $other = @($windows | Where-Object { $_.Title -ne $identity.name })
+    Note "$label, no window but its own" (-not $other) $(if ($other) { $other.About -join '; ' } else { "$($windows.Count) of its own, their address for $($windows.Unnamed -join ', ') ms" })
 }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing

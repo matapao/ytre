@@ -43,7 +43,16 @@ public static class Terminals {
     while (line.Count < 20 && pid != 0 && all.TryGetValue(pid, out e)) { line.Add(e.name.ToLowerInvariant()); pid = e.parent; }
     return line.ToArray();
   }
-  public class Window { public DateTime At; public string Title, Kind, Size; public string[] Line; }
+  // Edge names an app's window after its address until the page has a title. Unnamed is for how long that was seen.
+  public class Window { public DateTime At; public string Title, Kind, Size; public string[] Line; public int Unnamed; public bool Named, Gone; }
+  static bool IsName(string title) { return !title.StartsWith("_/") && !title.StartsWith("127.0.0.1"); }
+  static void Name(Window w, string title) {
+    if (title.Length > 0) w.Title = title;
+    w.Named = IsName(w.Title);
+    if (w.Title.Length > 0 && !w.Named) w.Unnamed = (int)(DateTime.Now - w.At).TotalMilliseconds;
+  }
+  // Whether a window that is still there has only its address yet.
+  public static bool Waits { get { lock (seen) return windows.Exists(w => !w.Named && !w.Gone); } }
   static readonly Dictionary<IntPtr, Window> shown = new Dictionary<IntPtr, Window>();
   static readonly List<Window> windows = new List<Window>();
   static int looks;
@@ -52,9 +61,9 @@ public static class Terminals {
     still.Add(w);
     Window known;
     if (shown.TryGetValue(w, out known)) {
-      if (known == null || looks % 50 != 0) return;
+      if (known == null || (known.Named && looks % 50 != 0)) return;
       var now = new StringBuilder(300); GetWindowText(w, now, 300);
-      if (now.Length > 0) lock (seen) known.Title = now.ToString();
+      lock (seen) Name(known, now.ToString());
       return;
     }
     if (first) { shown[w] = null; return; }
@@ -65,6 +74,7 @@ public static class Terminals {
     var title = new StringBuilder(300); GetWindowText(w, title, 300);
     known = new Window { At = DateTime.Now, Title = title.ToString(), Kind = kind, Line = Line(pid),
       Size = (r.right - r.left) + "x" + (r.bottom - r.top) };
+    Name(known, "");
     shown[w] = known;
     lock (seen) windows.Add(known);
   }
@@ -109,7 +119,10 @@ public static class Terminals {
       return true;
     }, IntPtr.Zero);
     open = now; count = now.Count;
-    foreach (var gone in new List<IntPtr>(shown.Keys)) if (!still.Contains(gone)) shown.Remove(gone);
+    foreach (var gone in new List<IntPtr>(shown.Keys)) if (!still.Contains(gone)) {
+      if (shown[gone] != null) lock (seen) shown[gone].Gone = true;
+      shown.Remove(gone);
+    }
   }
   public static int Open { get { return count; } }
   public static void Watch() {
@@ -163,11 +176,15 @@ function Get-Terminals {
 # Windows' own questions, which it asks in a program of its own: what to open a file with, whether to trust a program.
 $asks = 'openwith.exe', 'smartscreen.exe', 'consent.exe', 'werfault.exe', 'pickerhost.exe'
 function Get-Windows {
+    $until = (Get-Date).AddSeconds(15)
+    while ([Terminals]::Waits -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
     foreach ($w in [Terminals]::TakeWindows()) {
+        if ($w.Gone -and -not $w.Named) { continue } # closed before its page was there
         $of = @($w.Line)[0]
         if ($of -in $asks -or ($w.Line | Where-Object { $_ -in $distributions -or $_ -in 'claude.exe', 'codex.exe', 'node.exe', 'msedge.exe', 'chrome.exe' -or $_ -like '*setup*' -or $_ -like '*unins*' -or $_ -like '_iu*' })) {
             [pscustomobject]@{ Program = $of; Kind = $w.Kind; Title = $w.Title
-                About = "$($w.At.ToString('HH:mm:ss.fff')) '$($w.Title)' $($w.Kind) $($w.Size) of $($w.Line -join ' < ')" }
+                Unnamed = $w.Unnamed
+                About = "$($w.At.ToString('HH:mm:ss.fff')) '$($w.Title)' $($w.Kind) $($w.Size) of $($w.Line -join ' < '), its address for $($w.Unnamed) ms" }
         }
     }
 }
