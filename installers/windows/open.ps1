@@ -1,5 +1,5 @@
 # Opens the Distribution installed in Dir as its Start menu entry, a link and a package file do, on a test port and with
-# temporary data, and fails if a terminal shows. It runs on a computer made for the test alone.
+# temporary data, and fails if a terminal, or any window but its own, shows. It runs on a computer made for the test alone.
 param([Parameter(Mandatory)][string]$Distribution, [Parameter(Mandatory)][string]$Dir)
 $ErrorActionPreference = 'Stop'
 $identity = Get-Content -Raw "$Distribution\identity.json" | ConvertFrom-Json
@@ -41,6 +41,10 @@ try {
     }
     $seen = @(Get-Terminals)
     if ($seen) { throw "a terminal: $($seen -join '; ')" }
+    $windows = @(Get-Windows)
+    $windows.About
+    $other = @($windows | Where-Object { $_.Title -ne $identity.name })
+    if ($other) { throw "another window: $($other.About -join '; ')" }
     "No terminal. The computer's own: $(@(Get-OtherTerminals) -join '; ')"
 } finally {
     Mine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

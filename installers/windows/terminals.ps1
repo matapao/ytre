@@ -2,7 +2,9 @@
 # identity of the distribution to watch: it opens terminals to test the watch, and fails if the watch misses one
 # that stays a second. One that ends at once can be gone before Windows has drawn it: it says how many of those it
 # saw. Get-Terminals then gives those seen since the last time, and Get-OtherTerminals those the computer itself
-# opened: started by Windows' own programs, with nothing of ours or the test between. Windows logs every program's
+# opened: started by Windows' own programs, with nothing of ours or the test between. Get-Windows gives every other
+# window of ours and of what we started that was seen since the last time, and Windows' own questions about a program or
+# a file, each with its last title. Press presses a button in a program's window, as a click does. Windows logs every program's
 # start for this, as what opened one may have ended: run it as an administrator, on a computer made for the test alone.
 Add-Type -IgnoreWarnings @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text; using System.Threading;
@@ -14,6 +16,12 @@ public static class Terminals {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
   [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out Rect r);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr w, int what, out int value, int size);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr w, Each each, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr w);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, uint message, IntPtr a, IntPtr b);
   static HashSet<IntPtr> open = new HashSet<IntPtr>();
   public class Terminal { public DateTime At; public uint Pid; public string Title, Program; }
   static readonly List<Terminal> seen = new List<Terminal>();
@@ -35,6 +43,52 @@ public static class Terminals {
     while (line.Count < 20 && pid != 0 && all.TryGetValue(pid, out e)) { line.Add(e.name.ToLowerInvariant()); pid = e.parent; }
     return line.ToArray();
   }
+  public class Window { public DateTime At; public string Title, Kind, Size; public string[] Line; }
+  static readonly Dictionary<IntPtr, Window> shown = new Dictionary<IntPtr, Window>();
+  static readonly List<Window> windows = new List<Window>();
+  static int looks;
+  // Any window that isn't a terminal, once it can be seen: Windows keeps some that are open and drawn nowhere.
+  static void Watch(IntPtr w, string kind, bool first, HashSet<IntPtr> still) {
+    still.Add(w);
+    Window known;
+    if (shown.TryGetValue(w, out known)) {
+      if (known == null || looks % 50 != 0) return;
+      var now = new StringBuilder(300); GetWindowText(w, now, 300);
+      if (now.Length > 0) lock (seen) known.Title = now.ToString();
+      return;
+    }
+    if (first) { shown[w] = null; return; }
+    Rect r; int hidden;
+    if (!GetWindowRect(w, out r) || r.right - r.left < 2 || r.bottom - r.top < 2) return;
+    if (DwmGetWindowAttribute(w, 14, out hidden, 4) == 0 && hidden != 0) return;
+    uint pid; GetWindowThreadProcessId(w, out pid);
+    var title = new StringBuilder(300); GetWindowText(w, title, 300);
+    known = new Window { At = DateTime.Now, Title = title.ToString(), Kind = kind, Line = Line(pid),
+      Size = (r.right - r.left) + "x" + (r.bottom - r.top) };
+    shown[w] = known;
+    lock (seen) windows.Add(known);
+  }
+  public static Window[] TakeWindows() { lock (seen) { var all = windows.ToArray(); windows.Clear(); return all; } }
+  // The first button that can be pressed and has one of the names, in a window of a program whose name begins so.
+  public static string Press(string program, string[] names) {
+    string pressed = null;
+    EnumWindows((w, p) => {
+      if (pressed != null || !IsWindowVisible(w)) return pressed == null;
+      uint pid; GetWindowThreadProcessId(w, out pid);
+      var line = Line(pid);
+      if (line.Length == 0 || !line[0].StartsWith(program, StringComparison.OrdinalIgnoreCase)) return true;
+      EnumChildWindows(w, (c, q) => {
+        var text = new StringBuilder(100); GetWindowText(c, text, 100);
+        string name = text.ToString().Replace("&", "");
+        if (Array.IndexOf(names, name) < 0 || !IsWindowVisible(c) || !IsWindowEnabled(c)) return true;
+        PostMessage(c, 0x00F5, IntPtr.Zero, IntPtr.Zero); // BM_CLICK
+        pressed = name;
+        return false;
+      }, IntPtr.Zero);
+      return pressed == null;
+    }, IntPtr.Zero);
+    return pressed;
+  }
   static int count;
   static void Saw(IntPtr w) {
     uint pid; GetWindowThreadProcessId(w, out pid);
@@ -43,17 +97,19 @@ public static class Terminals {
     lock (seen) seen.Add(new Terminal { At = at, Pid = pid, Title = title.ToString(), Program = line.Length > 0 ? line[0] : null });
   }
   static void Look(bool first) {
-    var now = new HashSet<IntPtr>();
+    var now = new HashSet<IntPtr>(); var still = new HashSet<IntPtr>(); looks++;
     EnumWindows((w, p) => {
       var kind = new StringBuilder(64); GetClassName(w, kind, 64);
       string k = kind.ToString();
-      if ((k == "ConsoleWindowClass" || k == "CASCADIA_HOSTING_WINDOW_CLASS") && IsWindowVisible(w)) {
+      if (!IsWindowVisible(w)) return true;
+      if (k == "ConsoleWindowClass" || k == "CASCADIA_HOSTING_WINDOW_CLASS") {
         now.Add(w);
         if (!first && !open.Contains(w)) Saw(w);
-      }
+      } else Watch(w, k, first, still);
       return true;
     }, IntPtr.Zero);
     open = now; count = now.Count;
+    foreach (var gone in new List<IntPtr>(shown.Keys)) if (!still.Contains(gone)) shown.Remove(gone);
   }
   public static int Open { get { return count; } }
   public static void Watch() {
@@ -104,6 +160,17 @@ function Get-Terminals {
         if ($computers) { $theirs.Add($about) } else { $about }
     }
 }
+# Windows' own questions, which it asks in a program of its own: what to open a file with, whether to trust a program.
+$asks = 'openwith.exe', 'smartscreen.exe', 'consent.exe', 'werfault.exe', 'pickerhost.exe'
+function Get-Windows {
+    foreach ($w in [Terminals]::TakeWindows()) {
+        $of = @($w.Line)[0]
+        if ($of -in $asks -or ($w.Line | Where-Object { $_ -in $distributions -or $_ -in 'claude.exe', 'codex.exe', 'node.exe', 'msedge.exe', 'chrome.exe' -or $_ -like '*setup*' -or $_ -like '*unins*' -or $_ -like '_iu*' })) {
+            [pscustomobject]@{ Program = $of; Kind = $w.Kind; Title = $w.Title
+                About = "$($w.At.ToString('HH:mm:ss.fff')) '$($w.Title)' $($w.Kind) $($w.Size) of $($w.Line -join ' < ')" }
+        }
+    }
+}
 function Get-OtherTerminals { $theirs.ToArray(); $theirs.Clear() }
 
 function Open-Test($style, $arguments) {
@@ -112,7 +179,8 @@ function Open-Test($style, $arguments) {
     Get-Terminals
 }
 function Start-Watch($identity) {
-    $script:ours += foreach ($program in $identity.window, $identity.program) { "$program.exe".ToLowerInvariant() }
+    $script:distributions = @(foreach ($program in $identity.window, $identity.program) { "$program.exe".ToLowerInvariant() })
+    $script:ours += $distributions
     $script:began = Get-Date
     & auditpol.exe /set /subcategory:'{0CCE922B-69AE-11D9-BED3-505054503030}' /success:enable | Out-Null # starts of programs
     if ($LASTEXITCODE) { throw "Windows does not log what starts: $LASTEXITCODE" }
@@ -128,4 +196,5 @@ function Start-Watch($identity) {
     }
     Start-Sleep 1
     Get-Terminals | Out-Null
+    [Terminals]::TakeWindows() | Out-Null
 }

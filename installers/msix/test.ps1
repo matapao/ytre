@@ -43,6 +43,9 @@ function No-Terminal($label) {
     Note "$label, no terminal" (-not $seen) ($seen -join '; ')
     $others = @(Get-OtherTerminals)
     if ($others) { Note "$label, terminals of the computer's own" $null ($others -join '; ') }
+    $windows = @(Get-Windows)
+    $other = @($windows | Where-Object { $_.Title -ne $identity.name })
+    Note "$label, no window but its own" (-not $other) $(if ($other) { $other.About -join '; ' } else { "$($windows.Count) of its own" })
 }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing

@@ -16,7 +16,7 @@ A distribution as a Windows app package, which the Microsoft Store distributes: 
 - Its data is in a folder in the home folder, outside AppData, where Windows would keep it from the browser and the agent runtimes. What the installer's copy kept moves there at the first opening, whole or not at all, and never while its window is open.
 - It ends once nobody uses it, as Windows updates no package that runs. An update that came meanwhile is there at the next opening.
 - Removing it leaves the data.
-- No terminal shows, not while an agent runtime works either.
+- No terminal shows, and no window but its own, not while an agent runtime works either.
 
 **Relies on** the [shell](../../internal/shell/README.md), which moves the data and ends itself when it runs from a package, and on the distribution's [identity](../../internal/identity/README.md) for the package's name and publisher, the ones the Store gave.
 

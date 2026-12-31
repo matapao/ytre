@@ -213,6 +213,20 @@ jobs:
           if (Test-Path (Join-Path $env:dir 'WebApps.exe')) { throw 'a second WebApps' }
           ./installers/windows/silent.ps1 (Join-Path $elsewhere 'unins000.exe')
           if (Test-Path (Join-Path $elsewhere 'WebApps.exe')) { throw 'still installed' }
+      - name: Installed, opened and removed by its buttons, it shows nothing but its own windows
+        shell: powershell
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $setup = Get-ChildItem dist -Filter "*-windows-$env:ARCH-setup.exe" | Select-Object -First 1
+          installers/windows/setup.ps1 -Distribution $env:DISTRIBUTION -Setup $setup.FullName -Dir $env:dir -Out shown
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shown-${{ matrix.arch }}
+          path: shown/
+          if-no-files-found: ignore
+          retention-days: 7
 
   linux:
     name: Linux ${{ matrix.arch }}, installed and run

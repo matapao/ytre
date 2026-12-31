@@ -9,7 +9,7 @@ A build takes its names and icons from a [distribution](../distributions/webapps
 | [build.sh](build.sh) | all targets, and `program` for a server |
 | [launcher](launcher/README.md) | the program a person opens, which starts the program that serves and opens its window |
 | [macos](macos) | the app around the launcher, which takes `.webapp` files and links, and the pages of the package |
-| [windows](windows) | the setup, for Inno Setup. `silent.ps1`, `open.ps1` and `terminals.ps1` are for its tests |
+| [windows](windows) | the setup, for Inno Setup. `silent.ps1`, `setup.ps1`, `open.ps1` and `terminals.ps1` are for its tests |
 | [linux](linux) | the script, which has the program after it and also uninstalls |
 | [icon](icon) | ytre's own icons |
 | [msix](msix/README.md) | the Windows package for the Microsoft Store, and its test |
