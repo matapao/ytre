@@ -60,7 +60,7 @@ jobs:
           $env:CGO_ENABLED = '0'
           python -I installers\identity.py overlay "$env:RUNNER_TEMP\overlay.json" $env:DISTRIBUTION
           if ($LASTEXITCODE) { exit 1 }
-          go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w' -o build\webapps-shell.exe .
+          go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w' -o build\webapps-shell.exe .\cmd\ytre
           if ($LASTEXITCODE) { exit 1 }
           go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w -H=windowsgui' -o build\WebApps.exe .\installers\launcher
           if ($LASTEXITCODE) { exit 1 }
@@ -110,7 +110,7 @@ jobs:
           $env:CGO_ENABLED = '0'
           python -I installers\identity.py overlay "$env:RUNNER_TEMP\overlay.json" $env:DISTRIBUTION
           if ($LASTEXITCODE) { exit 1 }
-          go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w' -o build\webapps-shell.exe .
+          go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w' -o build\webapps-shell.exe .\cmd\ytre
           if ($LASTEXITCODE) { exit 1 }
           go build -overlay "$env:RUNNER_TEMP\overlay.json" -trimpath -ldflags '-s -w -H=windowsgui' -o build\WebApps.exe .\installers\launcher
           if ($LASTEXITCODE) { exit 1 }

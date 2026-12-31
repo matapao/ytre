@@ -25,7 +25,7 @@ export class NamesError extends Error {
 
 // A page's connection where its worker encrypts fetches and so can't open a
 // WebSocket: one streamed GET and ordered POSTs, used as a WebSocket is
-// (internal/stream). The clients of operations and wires have it from here.
+// (internal/stream). The client of operations has it from here.
 
 /** Makes the error a client throws: its code for why, and its words. */
 export type Failure = (code: string, message: string) => Error;

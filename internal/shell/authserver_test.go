@@ -864,6 +864,19 @@ func TestOAuthClientMetadata(t *testing.T) {
 	}
 }
 
+// replaceDemo installs another app under the id demo, and keeps nothing of the first.
+func replaceDemo(t *testing.T, e *shellEnv) {
+	t.Helper()
+	pkg := string(zipOf(t, map[string]string{"demo/app.json": `{"id":"demo","name":"Replacement"}`, "demo/index.html": "<p>new</p>"}))
+	st, got := e.offer(t, pkg, map[string]string{"Content-Type": "application/octet-stream"})
+	if st != 200 || got.Offer == nil {
+		t.Fatal("offer failed")
+	}
+	if res, _ := e.do("POST", "/shell/offers/"+got.Offer.ID, `{"keep":false,"confirmReplace":true}`, asJSON); res.StatusCode != 200 {
+		t.Fatalf("replace: %d", res.StatusCode)
+	}
+}
+
 // Neither a pending connection nor a code waiting for exchange may transfer
 // an approval to a different installation under the same app ID.
 func TestOAuthReplacement(t *testing.T) {
@@ -878,7 +891,7 @@ func TestOAuthReplacement(t *testing.T) {
 		t.Fatal("missing code")
 	}
 	r.openConnect(grant)
-	replaceWireApp(t, r.shellEnv)
+	replaceDemo(t, r.shellEnv)
 	rm := r.s.remote
 	rm.mu.Lock()
 	pending := rm.connectOpenLocked() != nil

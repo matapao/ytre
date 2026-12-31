@@ -39,7 +39,7 @@ git diff --exit-code -- internal/shell/page/js internal/channel/mlkem.js interna
 
 ```sh
 work=$(mktemp -d)
-go build -o "$work/ytre" .
+go build -o "$work/ytre" ./cmd/ytre
 "$work/ytre" install -data "$work/data" ./some-app
 "$work/ytre" serve -data "$work/data" -addr 127.0.0.1:4721
 ```

@@ -1,6 +1,6 @@
 package shell
 
-// An app's pages' live connections, for names, wires and operations: which page
+// An app's pages' live connections, for names and operations: which page
 // may open one, from this computer, a device or a public address, and for how
 // long it holds.
 

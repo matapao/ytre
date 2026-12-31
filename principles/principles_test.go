@@ -1,7 +1,6 @@
-package main
-
-// What holds for the whole repository. Each check names its principle, in
-// principles/README.md here and in indre.
+// Package principles_test checks what holds for the whole repository. Each check
+// names its principle, in README.md here or in indre.
+package principles_test
 
 import (
 	"go/ast"
@@ -17,10 +16,12 @@ import (
 	"testing"
 )
 
+const root = ".." // the repository, from here
+
 // eachFile calls do with every file that is ytre's own.
 func eachFile(t *testing.T, do func(repo fs.FS, file string)) {
 	t.Helper()
-	repo := os.DirFS(".")
+	repo := os.DirFS(root)
 	err := fs.WalkDir(repo, ".", func(file string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
@@ -154,7 +155,7 @@ var (
 // above it. Only the root has working rules, and its README.md is a short map.
 func TestDescriptions(t *testing.T) {
 	there := func(file string) bool {
-		_, err := fs.Stat(os.DirFS("."), file)
+		_, err := fs.Stat(os.DirFS(root), file)
 		return err == nil
 	}
 	code := map[string]bool{} // a folder -> whether it has Go code

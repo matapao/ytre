@@ -29,7 +29,7 @@ def modules():
     found = {}
     for goos, goarch in TARGETS:
         listed = go("list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}",
-                    ".", GOOS=goos, GOARCH=goarch)
+                    "./cmd/ytre", GOOS=goos, GOARCH=goarch)
         for line in listed.splitlines():
             if line:
                 path, version, folder = line.split(" ", 2)

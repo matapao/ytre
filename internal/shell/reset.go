@@ -92,8 +92,7 @@ func (s *shell) deleteApp(id, installation, build string) error {
 	st := s.state(id)
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	host := s.browserHost(id, m)
-	retire := s.retirement(id, host)
+	retire := s.retirement(id)
 	removed := false
 	err := replaceAll(s.data, id, []string{"", "", "", ""}, func() error {
 		if err := unseal(s.data, id); err != nil {
@@ -118,7 +117,7 @@ func (s *shell) deleteApp(id, installation, build string) error {
 		return err
 	}
 	access.build = randID()
-	s.clearInstallation(id, host, st)
+	s.clearInstallation(id, st)
 	return err
 }
 
@@ -133,14 +132,9 @@ func sameSource(have, src *source) bool {
 var errElsewhere = errors.New(identity.Say("an app of that id is installed from elsewhere: replace it in {product} (Add a web app), which says what goes with it"))
 
 // Capture the old tools before a replacement or deletion changes the graph.
-func (s *shell) retirement(id, host string) func() error {
+func (s *shell) retirement(id string) func() error {
 	nodes := s.appNodes(id)
-	return func() error {
-		if err := s.retire(id, nodes); err != nil {
-			return err
-		}
-		return s.wires.retire(host)
-	}
+	return func() error { return s.retire(id, nodes) }
 }
 
 // Revocation errors fail closed and roll back the application transaction.
@@ -168,8 +162,7 @@ func (s *shell) retire(id string, nodes map[string]bool) error {
 }
 
 // The caller holds the turn and document locks.
-func (s *shell) clearInstallation(id, host string, st *appState) {
-	s.wires.Forget(host)
+func (s *shell) clearInstallation(id string, st *appState) {
 	st.retired = true
 	s.resources.Retire(id, nil)
 	s.smu.Lock()

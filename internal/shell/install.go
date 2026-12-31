@@ -248,16 +248,14 @@ func (p installation) publish(data, tmp string, app AppInfo, m appMeta, mode ins
 	files := []string{tmp}
 	var retire func() error
 	var old *appState
-	var oldHost string
 	switch mode {
 	case installReset:
 		retire = p.retireLegacy
 		if p.live != nil {
-			oldHost = p.live.browserHost(id, m)
 			old = p.live.state(id)
 			old.mu.Lock()
 			defer old.mu.Unlock()
-			retire = p.live.retirement(id, oldHost)
+			retire = p.live.retirement(id)
 		}
 		// Move the old app, folders, state and entire history aside together.
 		files = append(files, "", "", "")
@@ -292,7 +290,7 @@ func (p installation) publish(data, tmp string, app AppInfo, m appMeta, mode ins
 	}, retire)
 	p.live.published(id, rev, err)
 	if err == nil && old != nil {
-		p.live.clearInstallation(id, oldHost, old)
+		p.live.clearInstallation(id, old)
 		p.live.declareOperations(app) // the old one's went with it
 	}
 	return err

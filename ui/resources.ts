@@ -1,11 +1,9 @@
 // Local app mounts. The shell still decides what the authenticated app owns,
 // what it may import and which calls need a person's approval.
-import { connect, type Binding } from "./wires.js";
 
 export type Mount =
   | { kind: "document" }
   | { kind: "folder"; folder: string }
-  | ({ kind: "subject" } & Binding)
   | { kind: "service" | "graph"; tool: string; instance?: string };
 
 function component(value: string): boolean {
@@ -31,26 +29,6 @@ export function resources<T extends Record<string, Mount>>(token: string, mounts
     return fetch(origin + path, {
       method, body, signal, mode: "same-origin", credentials: "omit", redirect: "error", referrerPolicy: "strict-origin",
       headers: { Authorization: "Bearer " + token, ...headers },
-    });
-  }
-
-  // The subjects share concurrent opens, and the client until it ends. A failed connection may be retried, and a
-  // connection that finishes after close is immediately released.
-  type Client = Awaited<ReturnType<typeof connect>>;
-  const bindings: Binding[] = [];
-  let pending: Promise<Client> | undefined, wires: Client | undefined;
-  signal.addEventListener("abort", () => wires?.close(), { once: true });
-  function subjects(): Promise<Client> {
-    if (wires?.closed) pending = wires = undefined;
-    return pending ??= connect(token, bindings).then(client => {
-      if (signal.aborted) {
-        client.close();
-        signal.throwIfAborted();
-      }
-      return wires = client;
-    }, err => {
-      pending = undefined;
-      throw err;
     });
   }
 
@@ -83,24 +61,6 @@ export function resources<T extends Record<string, Mount>>(token: string, mounts
     };
   }
 
-  function subject(target: Binding) {
-    const binding: Binding = { name: target.name };
-    if (target.export !== undefined) binding.export = target.export;
-    if (target.from !== undefined) binding.from = target.from;
-    if (target.resource !== undefined) binding.resource = target.resource;
-    const id = bindings.push(binding);
-    return async () => {
-      const client = await subjects();
-      return {
-        read: () => client.read(id),
-        send(bytes: Uint8Array, flags?: number) {
-          if (binding.from || /[*>]/.test(binding.name)) throw new Error("read-only subject");
-          return client.send(id, bytes, flags);
-        },
-      };
-    };
-  }
-
   function agent(tool: string, instance?: string) {
     if (typeof tool !== "string" || !tool) throw new Error("tool name required");
     if (instance !== undefined && (typeof instance !== "string" || !instance)) throw new Error("invalid connector instance");
@@ -119,16 +79,14 @@ export function resources<T extends Record<string, Mount>>(token: string, mounts
   type Handles = {
     document: ReturnType<typeof document>;
     folder: ReturnType<typeof folder>;
-    subject: Awaited<ReturnType<ReturnType<typeof subject>>>;
     service: ReturnType<typeof agent>;
     graph: ReturnType<typeof agent>;
   };
   type Handle = Handles[keyof Handles];
-  const table = new Map<string, () => Handle | Promise<Handle>>();
+  const table = new Map<string, () => Handle>();
   for (const [name, target] of Object.entries(mounts)) {
     switch (target.kind) {
       case "document": table.set(name, document); break;
-      case "subject": table.set(name, subject(target)); break;
       case "folder": table.set(name, folder.bind(null, target.folder)); break;
       case "service":
       case "graph": table.set(name, agent.bind(null, target.tool, target.instance)); break;
@@ -140,7 +98,7 @@ export function resources<T extends Record<string, Mount>>(token: string, mounts
       active();
       const open = table.get(name);
       if (!open) throw new Error("unknown mount");
-      return await open() as Handles[T[K]["kind"]];
+      return open() as Handles[T[K]["kind"]];
     },
     close() { controller.abort(); },
   };

@@ -1,4 +1,4 @@
-package main
+package principles_test
 
 import (
 	"go/ast"

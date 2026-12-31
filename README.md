@@ -14,6 +14,7 @@ read only as far as you need.
 
 | Part | What it does |
 | --- | --- |
+| [cmd/ytre](cmd/ytre/README.md) | The program: its commands, and the settings of each |
 | [ui](ui/README.md) | The interface in the browser, and what an app’s page may load from it |
 | [internal/shell](internal/shell/README.md) | Serves the apps, keeps what each was granted, and shows what waits for the person |
 | [internal/web](internal/web/README.md) | What the shell tells a browser, and checks of what a browser sends |
@@ -32,10 +33,10 @@ read only as far as you need.
 | [installers](installers/README.md), [installers/launcher](installers/launcher/README.md), [installers/device](installers/device/README.md) | What people download, the program they open it with, and the browser of a device without a person |
 | [.github/workflows](.github/workflows/README.md) | What GitHub checks and builds with each change |
 
-Three tests at the root hold for all of it. [principles_test.go](principles_test.go) finds a folder nobody describes, a
-link out of the repository and a connection opened past indre's guards. [kinds_test.go](kinds_test.go) finds a driver
-named outside `internal/drivers`, and a user agent that is read. [programs_test.go](programs_test.go) lists the few
-places where a program is started.
+Three tests beside the principles hold for all of it. [principles_test.go](principles/principles_test.go) finds a folder
+nobody describes, a link out of the repository and a connection opened past indre's guards.
+[kinds_test.go](principles/kinds_test.go) finds a driver named outside `internal/drivers`, and a user agent that is read.
+[programs_test.go](principles/programs_test.go) lists the few places where a program is started.
 
 ## Guides
 
@@ -57,7 +58,7 @@ Create a `counter` folder with an `index.html` and this `app.json`, and run it w
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts && pnpm run build
 work=$(mktemp -d)
-go build -o "$work/ytre" .
+go build -o "$work/ytre" ./cmd/ytre
 "$work/ytre" install -data "$work/data" ./counter
 "$work/ytre" serve -data "$work/data" -addr 127.0.0.1:4721
 ```

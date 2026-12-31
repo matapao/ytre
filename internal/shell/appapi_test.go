@@ -147,8 +147,8 @@ func TestAppAPI(t *testing.T) {
 			t.Errorf("app_api doesn't say where %s is", name)
 		}
 	}
-	// What the others are made of has no text of its own, nor what is there for the apps that were made with it.
-	unsaid := []string{web.MLKEMModule, web.NamesModule, web.WiresModule}
+	// What the others are made of has no text of its own.
+	unsaid := []string{web.MLKEMModule, web.NamesModule}
 	equal("the modules", matches(allTexts, `(/\.webapps/\w+\.js)\b`), slices.DeleteFunc(web.Modules(), func(path string) bool { return slices.Contains(unsaid, path) }))
 
 	app, module := said(t, "## `/.webapps/app.js`"), code(t, "app.ts")

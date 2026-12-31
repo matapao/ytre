@@ -25,7 +25,7 @@ import (
 // livePath is a connection a page keeps open: the shell never holds an
 // app's lease while it lasts.
 func livePath(p string) bool {
-	return p == web.Names || p == web.Wires || p == web.Operations
+	return p == web.Names || p == web.Operations
 }
 
 // pageTokenKey is the token a page on a device has, which serveApp found:

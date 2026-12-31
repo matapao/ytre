@@ -72,8 +72,6 @@ func TestDeviceAppDispatch(t *testing.T) {
 		{web.AppModule, "other", via.origin, web.AppModule, 204},
 		{web.Names, "", via.origin, web.Names, 204},
 		{web.Names, "", "https://" + pubName, "", 403},
-		{web.Wires, "", via.origin, web.Wires, 204},
-		{web.Wires, "", "https://" + pubName, "", 403},
 		{api, "", via.origin, "", 401},
 		{api, "other", via.origin, "", 401},
 		{api, "demo", via.origin, api, 204},
@@ -735,7 +733,7 @@ func TestRemoteDevice(t *testing.T) {
 		checkAppPolicy(t, h, "https://"+remoteName, "frame-ancestors 'self' https://"+deviceName)
 	}
 	// Browser imports send the app cookie, but cannot set an Authorization header.
-	for _, module := range []string{web.ActionsModule, web.ResourcesModule, web.WiresModule} {
+	for _, module := range []string{web.ActionsModule, web.ResourcesModule} {
 		for _, method := range []string{"GET", "HEAD"} {
 			status, body, headers := r.get(method, module, "", map[string]string{"Origin": "https://" + remoteName})
 			if status != 200 || !strings.HasPrefix(headers.Get("Content-Type"), "text/javascript") || (body != "") != (method == "GET") {

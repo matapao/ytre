@@ -103,7 +103,7 @@ fill() {
 # gobuild GOOS GOARCH OUT [LDFLAG] [PACKAGE]: the program, or the one in PACKAGE such as the launcher, with the
 # distribution's names and icons compiled into it
 gobuild() {
-	(cd "$SRC" && CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build -overlay "$WORK/overlay.json" -trimpath -ldflags "-s -w ${4:-}" -o "$3" "${5:-.}")
+	(cd "$SRC" && CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build -overlay "$WORK/overlay.json" -trimpath -ldflags "-s -w ${4:-}" -o "$3" "${5:-./cmd/ytre}")
 }
 
 LAUNCHER=./installers/launcher # what opens the program: the Start menu's, the Dock's and the applications menu's

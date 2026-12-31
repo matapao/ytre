@@ -16,7 +16,7 @@ func TestModules(t *testing.T) {
 		files[file] = &fstest.MapFile{Data: []byte("export const file = " + `"` + file + `"`)}
 	}
 	delete(files, "qr.js")
-	if InstalledModule(Names) || InstalledModule(Wires) || InstalledModule(Keeper) {
+	if InstalledModule(Names) || InstalledModule(Keeper) {
 		t.Error("a path that is no module passes for one")
 	}
 	mux := http.NewServeMux()

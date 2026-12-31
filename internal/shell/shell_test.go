@@ -406,9 +406,6 @@ func next(t *testing.T, ch <-chan sse, name string) sse {
 func TestShellTurn(t *testing.T) {
 	e := newShell(t)
 	out := fakeDriver(t, e)
-	// This tool targets a service. A page may ask for a turn, but
-	// cannot bind the tool directly or grant itself a standing rule.
-	checkPageToolRefused(t, e)
 	decisions := make(chan gates.BoxItem, 4)
 	e.s.srv.OnDecision(func(it gates.BoxItem) {
 		e.s.heard(it)

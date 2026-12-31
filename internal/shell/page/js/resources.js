@@ -1,6 +1,5 @@
 // Local app mounts. The shell still decides what the authenticated app owns,
 // what it may import and which calls need a person's approval.
-import { connect } from "./wires.js";
 function component(value) {
     return typeof value === "string" && !!value && value !== "." && value !== ".." && !/[/\\\0]/.test(value);
 }
@@ -23,23 +22,6 @@ export function resources(token, mounts) {
         return fetch(origin + path, {
             method, body, signal, mode: "same-origin", credentials: "omit", redirect: "error", referrerPolicy: "strict-origin",
             headers: { Authorization: "Bearer " + token, ...headers },
-        });
-    }
-    const bindings = [];
-    let pending, wires;
-    signal.addEventListener("abort", () => wires?.close(), { once: true });
-    function subjects() {
-        if (wires?.closed)
-            pending = wires = undefined;
-        return pending ??= connect(token, bindings).then(client => {
-            if (signal.aborted) {
-                client.close();
-                signal.throwIfAborted();
-            }
-            return wires = client;
-        }, err => {
-            pending = undefined;
-            throw err;
         });
     }
     const json = { "Content-Type": "application/json" };
@@ -72,27 +54,6 @@ export function resources(token, mounts) {
             remove: () => request(root, "DELETE"),
         };
     }
-    function subject(target) {
-        const binding = { name: target.name };
-        if (target.export !== undefined)
-            binding.export = target.export;
-        if (target.from !== undefined)
-            binding.from = target.from;
-        if (target.resource !== undefined)
-            binding.resource = target.resource;
-        const id = bindings.push(binding);
-        return async () => {
-            const client = await subjects();
-            return {
-                read: () => client.read(id),
-                send(bytes, flags) {
-                    if (binding.from || /[*>]/.test(binding.name))
-                        throw new Error("read-only subject");
-                    return client.send(id, bytes, flags);
-                },
-            };
-        };
-    }
     function agent(tool, instance) {
         if (typeof tool !== "string" || !tool)
             throw new Error("tool name required");
@@ -116,9 +77,6 @@ export function resources(token, mounts) {
             case "document":
                 table.set(name, document);
                 break;
-            case "subject":
-                table.set(name, subject(target));
-                break;
             case "folder":
                 table.set(name, folder.bind(null, target.folder));
                 break;
@@ -135,7 +93,7 @@ export function resources(token, mounts) {
             const open = table.get(name);
             if (!open)
                 throw new Error("unknown mount");
-            return await open();
+            return open();
         },
         close() { controller.abort(); },
     };
