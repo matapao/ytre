@@ -197,6 +197,10 @@ export function phone(app) {
     $("dock").replaceChildren(home, choose);
     $("dock").hidden = true;
     $("to-split").hidden = true;
+    // A phone that scans again has a new tab, and the one before may still be there. It is one phone: the last tab it was
+    // let in with steers.
+    const tabs = new BroadcastChannel("webapps.steer");
+    let steers = false;
     let live = false;
     let active = "";
     let current = "";
@@ -268,6 +272,9 @@ export function phone(app) {
         const pads = controls(value, app);
         if (!pads)
             return wait(false);
+        if (!steers)
+            tabs.postMessage("");
+        steers = true;
         live = true;
         grid.inert = false;
         document.body.classList.add("steer-live");
@@ -277,8 +284,10 @@ export function phone(app) {
     if (!join)
         return;
     screen = meet(join, { said: refresh, away: () => wait(false), over: () => wait(true) });
-    window.addEventListener("pagehide", () => {
+    const end = () => {
         screen.end();
         wait(true);
-    });
+    };
+    tabs.onmessage = end;
+    window.addEventListener("pagehide", end);
 }

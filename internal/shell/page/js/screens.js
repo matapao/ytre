@@ -167,14 +167,17 @@ export function shownOn(all, scenes, n) {
     const some = new Set((seen.length ? seen : every).slice(0, MAX_PANES));
     return scenes.filter((s) => some.has(s.id)).map((s) => s.id);
 }
-/** The scene a screen has but nobody uses there, as on a television: a device that comes to steer takes it up. */
-export function unused(all, scenes, n) {
+/** The scene a screen has that no other device or gamepad acts in: a device that comes to steer that screen has it too. */
+export function lone(all, scenes, n) {
     var _a, _b;
     var _c;
     const screen = (_a = all.find((m) => m.n === n)) === null || _a === void 0 ? void 0 : _a.screen;
-    if (!screen || screen.used)
-        return "";
-    return (_c = (_b = screen.holds.find((h) => inputs(all, scenes, n, h.scene).join() === "here")) === null || _b === void 0 ? void 0 : _b.scene) !== null && _c !== void 0 ? _c : "";
+    return (_c = (_b = screen === null || screen === void 0 ? void 0 : screen.holds.find((h) => inputs(all, scenes, n, h.scene).join() === "here")) === null || _b === void 0 ? void 0 : _b.scene) !== null && _c !== void 0 ? _c : "";
+}
+/** The same where nobody uses the screen itself either, as on a television: any device that comes to steer takes it up. */
+export function unused(all, scenes, n) {
+    var _a, _b;
+    return ((_b = (_a = all.find((m) => m.n === n)) === null || _a === void 0 ? void 0 : _a.screen) === null || _b === void 0 ? void 0 : _b.used) ? "" : lone(all, scenes, n);
 }
 /** The scenes on another's screen, in their order there, and how they lie. */
 export function lying(shown, { shape, split }) {
@@ -187,9 +190,9 @@ const FIELD = "webapps.screens";
 export function wayIn(hash) {
     var _a;
     const [of = "", scene = "", as = "", ...more] = ((_a = new URLSearchParams(hash.replace(/^#/, "")).get(FIELD)) !== null && _a !== void 0 ? _a : "").split("~");
-    if (!/^\d{1,3}$/.test(of) || scene && !ID.test(scene) || as && as !== "steer" || more.length)
+    if (!/^\d{1,3}$/.test(of) || scene && !ID.test(scene) || as && as !== "steer" && as !== "first" || more.length)
         return null;
-    return { of: Number(of), scene, as: as === "steer" ? as : "" };
+    return { of: Number(of), scene, as: as };
 }
 export const wayText = ({ of, scene, as }) => FIELD + "=" + [of, scene, ...(as ? [as] : [])].join("~");
 /** Takes the way in out of this page's address, and leaves the rest of it. */
@@ -483,7 +486,7 @@ export class Screens {
     get screen() { return __classPrivateFieldGet(this, _Screens_screen, "f"); }
     get asks() { return __classPrivateFieldGet(this, _Screens_asks, "f") !== null; }
     /** It is on its way in, and has been told what to be: there is nothing to ask. */
-    get comes() { var _a; return ((_a = __classPrivateFieldGet(this, _Screens_asks, "f")) === null || _a === void 0 ? void 0 : _a.as) === "steer" && !this.n; }
+    get comes() { var _a; return !!((_a = __classPrivateFieldGet(this, _Screens_asks, "f")) === null || _a === void 0 ? void 0 : _a.as) && !this.n; }
     get guest() { return __classPrivateFieldGet(this, _Screens_guest, "f"); }
     get cut() { return __classPrivateFieldGet(this, _Screens_cut, "f"); }
     /** Its app has controls for a device that steers, and there is a screen to steer. */
@@ -523,7 +526,7 @@ export class Screens {
         this.choose(scene, nextChoice(this.choices, (_a = chosen(this.all, __classPrivateFieldGet(this, _Screens_scenes, "f")).get(scene)) !== null && _a !== void 0 ? _a : "", way, __classPrivateFieldGet(this, _Screens_instances, "m", _Screens_taken).call(this, scene)));
     }
     /** What this device would steer, on which screen: the scene its link names, beside whoever has it; one that nobody uses
-     * there; its own; or else one that is free. */
+     * there; the one of the screen itself, for the first who comes to steer that; its own; or else one that is free. */
     toSteer() {
         const { all } = this, way = __classPrivateFieldGet(this, _Screens_asks, "f"), [own] = __classPrivateFieldGet(this, _Screens_screen, "f").holds;
         const screens = all.filter((m) => m.n !== this.n && m.screen && !m.screen.steers).map((m) => m.n);
@@ -532,8 +535,9 @@ export class Screens {
             return null;
         const theirs = (way === null || way === void 0 ? void 0 : way.scene) && inputs(all, __classPrivateFieldGet(this, _Screens_scenes, "f"), of, way.scene).length ? way.scene : "";
         const idle = theirs || own ? "" : unused(all, __classPrivateFieldGet(this, _Screens_scenes, "f"), of);
-        const free = theirs || idle || (own === null || own === void 0 ? void 0 : own.scene) || this.free[0], scene = free !== null && free !== void 0 ? free : shownOn(all, __classPrivateFieldGet(this, _Screens_scenes, "f"), of)[0];
-        return scene ? Object.assign({ scene, of, idle: !!idle, beside: !!theirs || !!idle || !free }, ((own === null || own === void 0 ? void 0 : own.choice) && free ? { choice: own.choice } : {})) : null;
+        const first = theirs || own || (way === null || way === void 0 ? void 0 : way.as) !== "first" ? "" : lone(all, __classPrivateFieldGet(this, _Screens_scenes, "f"), of);
+        const free = theirs || idle || first || (own === null || own === void 0 ? void 0 : own.scene) || this.free[0], scene = free !== null && free !== void 0 ? free : shownOn(all, __classPrivateFieldGet(this, _Screens_scenes, "f"), of)[0];
+        return scene ? Object.assign({ scene, of, idle: !!idle, beside: !!theirs || !!idle || !!first || !free }, ((own === null || own === void 0 ? void 0 : own.choice) && free ? { choice: own.choice } : {})) : null;
     }
     /** This device is a screen of its own, or steers another. */
     be(what) {
@@ -628,7 +632,7 @@ async function _Screens_announce() {
     const to = await publicHome();
     if (!to || !await this.together())
         return;
-    const link = this.link("", "steer");
+    const link = this.link("", "first");
     if (link)
         __classPrivateFieldGet(this, _Screens_stops, "f").push(__classPrivateFieldGet(this, _Screens_shell, "f").invite(__classPrivateFieldGet(this, _Screens_at, "f"), link, (url) => { if (url)
             parent.postMessage({ type: "webapps.controller", url }, to); }));
@@ -764,7 +768,7 @@ async function _Screens_come(at, way) {
     var _c, _d;
     const s = __classPrivateFieldGet(this, _Screens_screen, "f");
     if (__classPrivateFieldGet(this, _Screens_asks, "f")) {
-        if (__classPrivateFieldGet(this, _Screens_asks, "f").as === "steer" && this.steers)
+        if (__classPrivateFieldGet(this, _Screens_asks, "f").as && this.steers)
             this.be("steer");
         return;
     }

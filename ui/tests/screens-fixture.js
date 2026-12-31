@@ -566,8 +566,15 @@ const cases = {
     const one = await open("/apps/pages/places.html?public");
     await until("it is told", () => told.length === 1);
     const [url] = told;
-    assert(/^http:[/\w.:]+\/apps\/pages\/places\.html#webapps\.screens=1~~steer&webapps\.join=~[\w-]{16}\.webapps\.screens\.\w{10}:[\w-]{22}:[\w-]{43}$/.test(url), url);
+    assert(/^http:[/\w.:]+\/apps\/pages\/places\.html#webapps\.screens=1~~first&webapps\.join=~[\w-]{16}\.webapps\.screens\.\w{10}:[\w-]{22}:[\w-]{43}$/.test(url), url);
+    // Somebody used it there before. The phone is no second one for that, and the next phone is.
+    one.frame.contentWindow.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    assert(one.screens.screen.used, "the key wasn't heard");
     const phone = await open(url, 390, 700);
+    await one.is("1:here device:2");
+    const next = await open(url, 390, 700);
+    await one.is("1:here device:2 2:device:3");
+    next.gone();
     await one.is("1:here device:2");
     assert(phone.screens.now().steers === "page-1" && !phone.root().querySelector("dialog").open, "it steers without being asked");
     // Strangers see nobody but those who sent them a link, and nothing of it can be read on the way. The tab that came by
@@ -580,7 +587,7 @@ const cases = {
     assert(!asked("who").some((a) => a.at.endsWith("webapps.screens")), "it looked for others");
     // One that came by a link says nothing of it to the home it is in, until it goes on by itself.
     await until("the other's home is told", () => told.length === 2 || told);
-    const guest = await open("/apps/pages/places.html?public" + new URL(url).hash.replace("steer", ""));
+    const guest = await open("/apps/pages/places.html?public" + new URL(url).hash.replace("first", ""));
     await guest.hit("here");
     await guest.link();
     assert(told.length === 2, "the way to somebody else's screen was told");

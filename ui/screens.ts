@@ -291,11 +291,14 @@ export function shownOn(all: readonly Told[], scenes: readonly Scene[], n: numbe
   return scenes.filter((s) => some.has(s.id)).map((s) => s.id);
 }
 
-/** The scene a screen has but nobody uses there, as on a television: a device that comes to steer takes it up. */
-export function unused(all: readonly Told[], scenes: readonly Scene[], n: number): string {
+/** The scene a screen has that no other device or gamepad acts in: a device that comes to steer that screen has it too. */
+export function lone(all: readonly Told[], scenes: readonly Scene[], n: number): string {
   const screen = all.find((m) => m.n === n)?.screen;
-  if (!screen || screen.used) return "";
-  return screen.holds.find((h) => inputs(all, scenes, n, h.scene).join() === "here")?.scene ?? "";
+  return screen?.holds.find((h) => inputs(all, scenes, n, h.scene).join() === "here")?.scene ?? "";
+}
+/** The same where nobody uses the screen itself either, as on a television: any device that comes to steer takes it up. */
+export function unused(all: readonly Told[], scenes: readonly Scene[], n: number): string {
+  return all.find((m) => m.n === n)?.screen?.used ? "" : lone(all, scenes, n);
 }
 
 /** The scenes on another's screen, in their order there, and how they lie. */
@@ -307,15 +310,15 @@ export function lying(shown: readonly string[], { shape, split }: Pick<Screen, "
 
 // ---- The link to a screen: what it says beside the invitation in it (app.ts), which a page takes out of its address ----
 
-/** `as`: what the one who comes is, without being asked. */
-interface Way { of: number; scene: string; as: "" | "steer" }
+/** `as`: what the one who comes is, without being asked. "first" steers the screen itself, also where somebody uses it. */
+interface Way { of: number; scene: string; as: "" | "steer" | "first" }
 const FIELD = "webapps.screens";
 
 /** Reads which screen a link leads to, or null. */
 export function wayIn(hash: string): Way | null {
   const [of = "", scene = "", as = "", ...more] = (new URLSearchParams(hash.replace(/^#/, "")).get(FIELD) ?? "").split("~");
-  if (!/^\d{1,3}$/.test(of) || scene && !ID.test(scene) || as && as !== "steer" || more.length) return null;
-  return { of: Number(of), scene, as: as === "steer" ? as : "" };
+  if (!/^\d{1,3}$/.test(of) || scene && !ID.test(scene) || as && as !== "steer" && as !== "first" || more.length) return null;
+  return { of: Number(of), scene, as: as as Way["as"] };
 }
 export const wayText = ({ of, scene, as }: Way): string => FIELD + "=" + [of, scene, ...(as ? [as] : [])].join("~");
 
@@ -478,7 +481,7 @@ export class Screens {
     if (!this.#shell || !this.#o.steer || this.#guest || parent === window) return;
     const to = await publicHome();
     if (!to || !await this.together()) return;
-    const link = this.link("", "steer");
+    const link = this.link("", "first");
     if (link) this.#stops.push(this.#shell.invite(this.#at, link, (url) => { if (url) parent.postMessage({ type: "webapps.controller", url }, to); }));
   }
 
@@ -639,7 +642,7 @@ export class Screens {
   get screen(): Screen { return this.#screen; }
   get asks(): boolean { return this.#asks !== null; }
   /** It is on its way in, and has been told what to be: there is nothing to ask. */
-  get comes(): boolean { return this.#asks?.as === "steer" && !this.n; }
+  get comes(): boolean { return !!this.#asks?.as && !this.n; }
   get guest(): boolean { return this.#guest; }
   get cut(): boolean { return this.#cut; }
   /** Its app has controls for a device that steers, and there is a screen to steer. */
@@ -694,7 +697,7 @@ export class Screens {
     if (!this.#screen.holds.length && !this.#screen.shows.length && first) this.#screen.shows = first.single ? "all" : [first.id];
   }
   /** What this device would steer, on which screen: the scene its link names, beside whoever has it; one that nobody uses
-   * there; its own; or else one that is free. */
+   * there; the one of the screen itself, for the first who comes to steer that; its own; or else one that is free. */
   toSteer(): Steers & { idle: boolean } | null {
     const { all } = this, way = this.#asks, [own] = this.#screen.holds;
     const screens = all.filter((m) => m.n !== this.n && m.screen && !m.screen.steers).map((m) => m.n);
@@ -702,8 +705,9 @@ export class Screens {
     if (of === undefined) return null;
     const theirs = way?.scene && inputs(all, this.#scenes, of, way.scene).length ? way.scene : "";
     const idle = theirs || own ? "" : unused(all, this.#scenes, of);
-    const free = theirs || idle || own?.scene || this.free[0], scene = free ?? shownOn(all, this.#scenes, of)[0];
-    return scene ? { scene, of, idle: !!idle, beside: !!theirs || !!idle || !free, ...(own?.choice && free ? { choice: own.choice } : {}) } : null;
+    const first = theirs || own || way?.as !== "first" ? "" : lone(all, this.#scenes, of);
+    const free = theirs || idle || first || own?.scene || this.free[0], scene = free ?? shownOn(all, this.#scenes, of)[0];
+    return scene ? { scene, of, idle: !!idle, beside: !!theirs || !!idle || !!first || !free, ...(own?.choice && free ? { choice: own.choice } : {}) } : null;
   }
   /** This device is a screen of its own, or steers another. */
   be(what: "here" | "steer"): void {
@@ -852,7 +856,7 @@ export class Screens {
   #settle(): void {
     const s = this.#screen;
     if (this.#asks) {
-      if (this.#asks.as === "steer" && this.steers) this.be("steer");
+      if (this.#asks.as && this.steers) this.be("steer");
       return;
     }
     const held = holders(this.all, this.#scenes);

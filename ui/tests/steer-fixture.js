@@ -70,15 +70,25 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
   const link = () => `${location.origin}/?steer#webapps.join=${invited().at}:${invited().invite}:${seal}`;
   // The screen that the phone scanned: what it asked its person, and what the phone asked of it.
   const asked = [];
+  const phones = [];
   let screen, digits, decide, shown = home;
   if (phone) {
-    screen = pairing({ picture() {}, status() {}, update: () => shown, receive: data => asked.push(data),
+    screen = pairing({ picture() {}, status: (n) => phones.push(n), update: () => shown, receive: data => asked.push(data),
       confirm(...args) { [digits, decide] = args; return () => {}; } });
     screen.show(true);
     await until(() => invited(), "no picture to scan");
     history.replaceState(null, "", link());
   } else history.replaceState(null, "", "/");
-  window.BroadcastChannel = undefined; // This public tab has no peer with a token.
+  // This public tab has no peer with a token. A phone tells its tabs apart by one.
+  const tabs = [];
+  window.BroadcastChannel = class {
+    told = 0;
+    constructor(name) {
+      if (!phone || name !== "webapps.steer") throw new TypeError("no channel " + name);
+      tabs.push(this);
+    }
+    postMessage() { this.told++; }
+  };
   window.fetch = async (path, { method = "GET" } = {}) => {
     if (method === "GET" && path === "/shell/seat") return new Response(null, { status: 404 });
     if (method === "GET" && path === "/shell/public") return Response.json({
@@ -237,6 +247,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     decide(true);
     await until(() => query(".pair-card").hidden && !query("#app-grid").inert, "phone stayed on the number");
     check(!asked.length, "unapproved phone sent a command");
+    check(tabs.length === 1 && tabs[0].told === 1, "the phone's other tabs weren't told, once, that this one steers");
     const request = async (button, id) => {
       query(button).click();
       await until(() => asked.length, "missing steering command");
@@ -260,6 +271,12 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     publish(home);
     await until(() => !query("#steer-controller"), "controller remained open at home");
     check(query("#dock").hidden && !query("#app-grid").hidden && !choices().length, "controller picker remained at home");
+    // The same phone scans again, in another tab.
+    publish({ id: app.id, url });
+    await until(() => query("#steer-controller"), "controller did not open again");
+    tabs[0].onmessage(new MessageEvent("message", { data: "" }));
+    check(!query("#steer-controller") && query("#app-grid").inert, "the tab before went on steering");
+    await until(() => phones.at(-1) === 0, "the screen still counts the tab before");
   }
   check(!unexpected.length, "unexpected public home request");
 }

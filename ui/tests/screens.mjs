@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 // The module reads the address of the page it is in.
 globalThis.location = new URL("http://demo.localhost:4721/apps/demo/");
 globalThis.addEventListener = () => {};
-const { chosen, freeScenes, holders, inputs, lying, nextChoice, screenOf, shownOn, unused, wayIn, wayText } = await import("../../internal/shell/page/js/screens.js");
+const { chosen, freeScenes, holders, inputs, lone, lying, nextChoice, screenOf, shownOn, unused, wayIn, wayText } = await import("../../internal/shell/page/js/screens.js");
 
 const seats = ["a", "b", "c", "d", "e"].map((id) => ({ id, mark: id, name: id, single: true }));
 const pages = ["p", "q"].map((id) => ({ id, mark: id, name: id }));
@@ -65,6 +65,8 @@ test("a device that comes to steer takes up the place nobody uses, and no other"
   const tv = at(1, hold("a"));
   assert.equal(unused([tv], seats, 1), "a");
   assert.equal(unused([at(1, { ...hold("a"), used: true })], seats, 1), "");
+  assert.equal(lone([at(1, { ...hold("a"), used: true })], seats, 1), "a");
+  assert.equal(lone([at(1, { ...hold("a"), used: true }), at(2, { steers: { scene: "a", of: 1, beside: true } })], seats, 1), "");
   assert.equal(unused([tv, at(2, { steers: { scene: "a", of: 1, beside: true } })], seats, 1), "");
   assert.equal(unused([at(1, { holds: [{ scene: "a", by: "pad:0" }] })], seats, 1), "");
   assert.equal(unused([at(1)], seats, 1), "");
@@ -100,7 +102,7 @@ test("what another page tells of itself is taken only where it fits", () => {
 test("a link says which screen it leads to, whole or not at all, beside what else the address has", () => {
   const way = { of: 12, scene: "a", as: "" };
   assert.deepEqual(wayIn("#x=1&" + wayText(way) + "&webapps.join=a:b"), way);
-  for (const other of [{ ...way, scene: "" }, { ...way, as: "steer" }, { ...way, scene: "", as: "steer" }])
+  for (const other of [{ ...way, scene: "" }, { ...way, as: "steer" }, { ...way, scene: "", as: "steer" }, { ...way, scene: "", as: "first" }])
     assert.deepEqual(wayIn("#" + wayText(other)), other);
   for (const bad of ["", "#token=1", "#webapps.screens=", "#webapps.screens=x~", "#webapps.screens=~a", "#webapps.screens=1234~", "#webapps.screens=1~a~watch",
     "#webapps.screens=1~A B", "#webapps.screens=1~a~~more", "#webapps.screens=r~i~k~1~"]) assert.equal(wayIn(bad), null, bad);
