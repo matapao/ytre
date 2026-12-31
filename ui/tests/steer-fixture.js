@@ -61,6 +61,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
   const invited = () => server.sockets.flatMap(ws => ws.asked).filter(a => a.do === "invite" && !a.off).at(-1);
   const app = { id: "a", name: "Atlas", url: "https://a.example/apps/a/" };
   const other = { id: "b", name: "Birch", url: "https://b.example/apps/b/" };
+  const picture = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/>";
   const all = selector => [...document.querySelectorAll(selector)];
   const home = { id: "", url: "" };
   const unexpected = [];
@@ -92,7 +93,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
   window.fetch = async (path, { method = "GET" } = {}) => {
     if (method === "GET" && path === "/shell/seat") return new Response(null, { status: 404 });
     if (method === "GET" && path === "/shell/public") return Response.json({
-      apps: [{ ...app, icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/>" }, other], installers: [
+      apps: [{ ...app, icon: picture, description: "Maps of <b>places</b>.", shots: ["data:image/png,none", picture, picture + "#2"] }, other], installers: [
         { system: "macos", arch: "universal", url: location.origin + "/ytre.dmg", version: "0.1.5", signing: "notarized" },
         { system: "linux", arch: "amd64", url: location.origin + "/ytre-linux-amd64.run", signing: "unsigned" },
         { system: "linux", arch: "arm64", url: location.origin + "/ytre-linux-arm64.run", signing: "unsigned" },
@@ -156,6 +157,29 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(query('#dock button[popovertarget="dock-linux"]')?.textContent === "Linux" &&
       query('#dock-linux [href$="/ytre-linux-amd64.run"][download]')?.textContent === "Intel or AMD" &&
       query('#dock-linux [href$="/ytre-linux-arm64.run"][download]')?.textContent === "Arm", "Linux processor menu");
+    // What an app is shows beside its tile: for a mouse that rests there, and for the keyboard.
+    const about = query('#app-grid a[data-app="a"]'), plain = query('#app-grid a[data-app="b"]'), later = window.setTimeout;
+    const over = (tile, type, pointerType) => tile.dispatchEvent(new PointerEvent(type, { pointerType }));
+    const resting = (tile, pointerType) => {
+      let rested = 0;
+      window.setTimeout = (fn, ms, ...args) => { if (ms === 350) { rested++; fn(...args); } return 0; };
+      over(tile, "pointerenter", pointerType);
+      window.setTimeout = later;
+      return rested;
+    };
+    check(query("#" + about.getAttribute("aria-describedby")).textContent === "Maps of <b>places</b>." && !about.title && plain.title === "Birch" && !plain.hasAttribute("aria-describedby"), "what an app is isn't said of its tile");
+    check(!resting(about, "touch") && !resting(plain, "mouse") && !query(".glance"), "a card for a finger, or with nothing on it");
+    check(resting(about, "mouse") === 1 && query(".glance p").textContent === "Maps of <b>places</b>." && !query(".glance b"), "a mouse on a tile shows nothing");
+    await until(() => all(".glance-shots img").length === 2 && all(".glance-shots .now").length === 1, "its shots");
+    const box = query(".glance").getBoundingClientRect(), under = about.getBoundingClientRect();
+    check(box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && (box.top >= under.bottom || box.bottom <= under.top), "the card lies over its tile, or outside the window");
+    over(about, "pointerleave", "mouse");
+    check(!query(".glance"), "the card stayed");
+    about.focus({ focusVisible: true });
+    check(query(".glance"), "the keyboard shows nothing");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    check(!query(".glance") && document.activeElement === about, "Escape doesn't take it away");
+    about.blur();
     tools();
     const pictured = () => invited() && query("#steer-preview img")?.src === qrImage(link());
     await until(pictured, "missing local QR preview");

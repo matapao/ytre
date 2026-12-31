@@ -9,7 +9,10 @@ export interface App extends AppIdentity {
   version?: string;
   build?: string;
   starter?: boolean;
+  description?: string;
   icon?: string;
+  /** Pictures of it in use, as addresses. */
+  shots?: string[];
   url: string;
   /** On a device that keeps it: where, and the build of its files (keep.ts). */
   keep?: { origin: string; build: string };

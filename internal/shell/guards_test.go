@@ -48,6 +48,11 @@ func TestIconIsAPicture(t *testing.T) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
+	for shots, ok := range map[string]bool{`[]`: true, `["a.webp","b/c.GIF","d.png","e.svg"]`: true, `["a.html"]`: false, `[""]`: false, `["1.png","2.png","3.png","4.png","5.png"]`: false} {
+		if _, err := appFrom([]byte(`{"id":"a","shots":` + shots + `}`)); (err == nil) != ok {
+			t.Errorf("shots %s: %v", shots, err)
+		}
+	}
 	w := httptest.NewRecorder()
 	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")

@@ -24,14 +24,15 @@ import (
 	"github.com/matapao/ytre/internal/web"
 )
 
-// publicApp is an app on the public home: its icon and where it opens.
+// publicApp is an app on the public home: what its tile shows and where it opens.
 type publicApp struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version,omitempty"`
-	Description string `json:"description,omitempty"`
-	Icon        string `json:"icon,omitempty"`
-	URL         string `json:"url"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Version     string   `json:"version,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Icon        string   `json:"icon,omitempty"`
+	Shots       []string `json:"shots,omitempty"`
+	URL         string   `json:"url"`
 }
 
 // publicApps are the public apps installed, by name.
@@ -49,6 +50,9 @@ func (rm *remote) publicApps() []publicApp {
 			URL: "https://" + name + "/apps/" + a.ID + "/"}
 		if a.Icon != "" {
 			p.Icon = "https://" + name + a.Icon
+		}
+		for _, shot := range a.Shots {
+			p.Shots = append(p.Shots, "https://"+name+shot)
 		}
 		out = append(out, p)
 	}

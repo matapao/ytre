@@ -16,6 +16,7 @@ import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
 import { setupActivity } from "./activity.js";
+import { glance } from "./glance.js";
 import { savedArt, statusOf, tileFor, type App } from "./home.js";
 import { setupWork } from "./work.js";
 import { partsIn, setupParts, type Parts } from "./parts.js";
@@ -649,7 +650,7 @@ function renderApps(): void {
       id: "delete-tile-" + app.id, class: "delete-app", type: "button", title: w("deleteApp"),
       "aria-label": w("deleteNamedApp", appLabel(app)), onclick: () => confirmDeleteApp(app),
     }, icon(icons.trash));
-    grid.append(h("li", {}, link, remove));
+    grid.append(h("li", {}, link, mode === "edit" ? null : glance(link, app), remove));
   }
   if (canEdit() && mode !== "edit") {
     const choosing = mode === "split";

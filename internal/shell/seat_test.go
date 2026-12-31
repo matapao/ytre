@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/matapao/ytre/internal/web"
 )
 
 func TestSeatEditChecksCurrentGrant(t *testing.T) {
@@ -52,6 +54,19 @@ func TestDeviceSeat(t *testing.T) {
 		out := map[string]string{"Authorization": seat["Authorization"]}
 		maps.Copy(out, h)
 		return out
+	}
+
+	// What the app's tile shows is at the device's own home: its icon and its shots, by their numbers.
+	home := "https://" + r.homeHost
+	if st, b, _ := r.home("GET", "/shell/apps", "", seat); st != 200 || !strings.Contains(b, `"description":"Shows things.","icon":"`+home+web.Icon+
+		`demo","shots":["`+home+web.Icon+`demo/0","`+home+web.Icon+`demo/1"]`) {
+		t.Fatalf("its apps: %d %s", st, b)
+	}
+	for path, want := range map[string]string{"demo": "<svg/>", "demo/0": "<svg/>", "demo/1": "", "demo/2": "", "demo/-1": "", "demo/": "", "demo/icon.svg": "", "other/0": ""} {
+		st, b, h := r.home("GET", web.Icon+path, "", nil)
+		if (st == 200) != (want != "") || want != "" && (b != want || h.Get("X-Content-Type-Options") != "nosniff") {
+			t.Errorf("%s: %d %s %v", path, st, b, h)
+		}
 	}
 
 	// Its page's API: with the token its home gives its page, and from that

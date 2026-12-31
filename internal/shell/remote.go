@@ -1217,20 +1217,28 @@ func lowerExt(name string) string { return strings.ToLower(path.Ext(name)) }
 // iconTypes are the files an icon may be: pictures, never a page.
 var iconTypes = map[string]bool{".svg": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".avif": true, ".ico": true}
 
-// icon is an app's icon, for a device's home to show: as the app's own page
-// has it, as a picture alone. It is served on the home's address, so nothing
+// icon is an app's icon or one of its shots, for a device's home to show: as the
+// app's own page has it, as a picture alone. It is served on the home's address, so nothing
 // in it runs there: not a page, and an SVG's script sandboxed.
-func (rm *remote) icon(w http.ResponseWriter, r *http.Request, d *Device, app string) {
+func (rm *remote) icon(w http.ResponseWriter, r *http.Request, d *Device, which string) {
+	app, number, numbered := strings.Cut(which, "/")
 	revMu.RLock()
 	a, ok := rm.s.verifiedApp(app)
-	if !ok || !d.reaches(app) || a.Icon == "" || r.Method != http.MethodGet || !iconTypes[lowerExt(a.Icon)] || !rm.stillReaches(d, app) {
+	file := a.Icon
+	if numbered {
+		file = ""
+		if i, err := strconv.Atoi(number); err == nil && i >= 0 && i < len(a.Shots) {
+			file = a.Shots[i]
+		}
+	}
+	if !ok || !d.reaches(app) || file == "" || r.Method != http.MethodGet || !iconTypes[lowerExt(file)] || !rm.stillReaches(d, app) {
 		revMu.RUnlock()
 		http.NotFound(w, r)
 		return
 	}
 
 	q := r.Clone(r.Context())
-	q.URL.Path, q.URL.RawPath, q.URL.RawQuery = a.Icon, "", ""
+	q.URL.Path, q.URL.RawPath, q.URL.RawQuery = file, "", ""
 	q.Host, q.RemoteAddr, q.TLS = strings.TrimPrefix(rm.s.appOrigin(app), "http://"), "127.0.0.1:0", nil
 	revMu.RUnlock()
 	q.Header = http.Header{}

@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -162,21 +163,28 @@ func seesView(d *Device, view string) bool {
 	return true
 }
 
-// seatApp is an app as a device's page has it: its icon at the device's
+// seatApp is an app as a device's page has it: its pictures at the device's
 // home, and its address there, which opens it (web.Open).
 type seatApp struct {
-	ID           string `json:"id"`
-	Installation string `json:"installation"`
-	Build        string `json:"build"`
-	Name         string `json:"name"`
-	Version      string `json:"version,omitempty"`
-	Icon         string `json:"icon,omitempty"`
-	URL          string `json:"url"`
-	Locked       bool   `json:"locked,omitempty"`
-	Maker        bool   `json:"maker,omitempty"`
-	CopyOf       string `json:"copyOf,omitempty"`
+	ID           string   `json:"id"`
+	Installation string   `json:"installation"`
+	Build        string   `json:"build"`
+	Name         string   `json:"name"`
+	Version      string   `json:"version,omitempty"`
+	Description  string   `json:"description,omitempty"`
+	Icon         string   `json:"icon,omitempty"`
+	Shots        []string `json:"shots,omitempty"`
+	URL          string   `json:"url"`
+	Locked       bool     `json:"locked,omitempty"`
+	Maker        bool     `json:"maker,omitempty"`
+	CopyOf       string   `json:"copyOf,omitempty"`
 	// Keep: the device keeps its files (keep.go). Nil when it doesn't.
 	Keep *seatKeep `json:"keep,omitempty"`
+}
+
+// shot is where the device's home has the app's shot number i.
+func (a *seatApp) shot(origin string, i int) string {
+	return origin + web.Icon + a.ID + "/" + strconv.Itoa(i)
 }
 
 // seatKeep is where a device keeps an app, and which build of its files.
@@ -240,7 +248,7 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (
 		if !rm.s.validApp(a, m) {
 			continue
 		}
-		sa := seatApp{ID: a.ID, Name: a.Name, Version: a.Version, URL: via.origin + web.Open + a.ID,
+		sa := seatApp{ID: a.ID, Name: a.Name, Version: a.Version, Description: a.Description, URL: via.origin + web.Open + a.ID,
 			Installation: m.Installation, Build: rm.s.appAccess(a.ID).build}
 		if d.Edit {
 			sa.Locked, sa.Maker = m.Locked, m.Maker
@@ -250,6 +258,9 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (
 		}
 		if a.Icon != "" {
 			sa.Icon = via.origin + web.Icon + a.ID
+		}
+		for i := range a.Shots {
+			sa.Shots = append(sa.Shots, sa.shot(via.origin, i))
 		}
 		if keep && d.keeps(a.ID) {
 			l, err := rm.s.keptFiles(a.ID)

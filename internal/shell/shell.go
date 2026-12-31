@@ -123,6 +123,7 @@ type AppInfo struct {
 	Version     string      `json:"version,omitempty"`
 	Description string      `json:"description,omitempty"`
 	Icon        string      `json:"icon,omitempty"`
+	Shots       []string    `json:"shots,omitempty"` // pictures of it in use, that its tile shows
 	URL         string      `json:"url"`
 	LocalTools  bool        `json:"localTools,omitempty"`
 	Graph       *graph.File `json:"graph,omitempty"`
@@ -391,6 +392,14 @@ func readApp(dir string) (AppInfo, error) {
 	return appFrom(b)
 }
 
+// maxShots is how many pictures of itself in use an app shows.
+const maxShots = 4
+
+// file is the path of one of the app's files at its address.
+func (a *AppInfo) file(name string) string {
+	return a.URL + strings.TrimPrefix(path.Clean("/"+name), "/")
+}
+
 // appFrom is the app that manifest, an app.json, describes.
 func appFrom(manifest []byte) (AppInfo, error) {
 	app := AppInfo{manifestSum: sha256.Sum256(manifest)}
@@ -434,7 +443,16 @@ func appFrom(manifest []byte) (AppInfo, error) {
 	}
 	app.URL = "/apps/" + app.ID + "/"
 	if app.Icon != "" {
-		app.Icon = app.URL + strings.TrimPrefix(path.Clean("/"+app.Icon), "/")
+		app.Icon = app.file(app.Icon)
+	}
+	if len(app.Shots) > maxShots {
+		return app, fmt.Errorf("app.json: at most %d shots", maxShots)
+	}
+	for i, shot := range app.Shots {
+		if !iconTypes[lowerExt(shot)] {
+			return app, fmt.Errorf("app.json: the shot %q isn't a picture's file", shot)
+		}
+		app.Shots[i] = app.file(shot)
 	}
 	return app, nil
 }
@@ -948,6 +966,9 @@ func (s *shell) Routes(mux *http.ServeMux) {
 			}
 			if app.Icon != "" {
 				app.Icon = origin + app.Icon
+			}
+			for i, shot := range app.Shots {
+				app.Shots[i] = origin + shot
 			}
 			app.URL = origin + app.URL
 			v := appView{AppInfo: app}

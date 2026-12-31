@@ -27,7 +27,7 @@ const (
 	Start            = "start"            // the home's query with the code it starts with from a home screen
 	Wait             = "/.webapps/wait"   // a waiting device hears here the moment it is decided
 	Open             = "/.webapps/open/"  // + an app: its home gives a device a pass to it
-	Icon             = "/.webapps/icon/"  // + an app: its icon, on its home
+	Icon             = "/.webapps/icon/"  // + an app: its icon, on its home, and with / and a number one of its shots
 	Enter            = "/.webapps/enter"  // the app's own address takes the pass
 	Launch           = "/.webapps/launch" // the app's cookie is checked before a page token is given
 	// What a device keeps, to open while the computer is away: at its home,
