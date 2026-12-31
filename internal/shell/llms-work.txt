@@ -12,7 +12,7 @@ The package, what an app's pages can and can't do, and the other interfaces are 
 - *Resources*: separate sessions at a service or an outside address.
 - *At a public home*: a page of the app on the phones that are connected to a public home.
 
-A request here goes to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. `operations.js` takes it from there, and `resources.js` is given it. A public address has no token, and of these interfaces only *At a public home*. *Actions* and `resources.js` are on the computer alone, the others also on the person's other devices.
+A request here goes to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. `operations.js` takes it from there. A public address has no token, and of these interfaces only *At a public home*. *Actions* are on the computer alone, the others also on the person's other devices.
 
 Signatures are TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value.
 
@@ -123,13 +123,6 @@ A resource is a session of its own at a service or an outside address, beside th
 - `DELETE /shell/apps/{id}/resources/{resource}` ends one.
 - Work uses one as `{ "name", "instance": id, "as"?: another name for the tool, "mode"?: "ask" }` in its `resources`. A request to an outside address uses one with the header `X-WebApps-Instance: {resource}`.
 - An app has at most 64. A name is unique among its kind. A restart, a new installation and a withdrawn permission end them, and no id is used again.
-
-```ts
-import { resources } from "/.webapps/resources.js"  // one client for the document, folders and services
-
-resources(token: string, mounts: { [name]: { kind: "document" } | { kind: "folder", folder }
-  | { kind: "service" | "graph", tool, instance? } }): { async open(name), close(): void }
-```
 
 ## At a public home: a controller on its phones
 

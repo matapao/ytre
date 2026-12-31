@@ -42,7 +42,7 @@ answers its requests, so show what the page can without them.
 | Offer an existing control to Assistant | [registerActions](../../ui/actions.ts) on the local app page |
 | Delegate a task and follow it | `/shell/work` and `/shell/turns`. ytre selects the runtime. |
 | Use a service in a task | Register its MCP server or web API at `/shell/connections`, or use a connector the person shares with the app. |
-| Separate connector sessions | `/shell/apps/<id>/resources` and [named resources](../../ui/resources.ts) via `/.webapps/resources.js`, on the computer itself |
+| Separate connector sessions | `/shell/apps/<id>/resources`, and `instance` in the task that uses one |
 | Serve and call the app’s operations, and follow its state | `serve`, `call`, `list` and `follow` from [operations](../../internal/operations/README.md) via `/.webapps/operations.js` |
 
 Use **Edit → Share** to export a `.webapp` ZIP with the manifest at its root. It is at most

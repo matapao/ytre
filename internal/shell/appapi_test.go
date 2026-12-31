@@ -201,7 +201,6 @@ func TestAppAPI(t *testing.T) {
 		"qr.ts":         {"## QR codes", []string{"qrImage", "qrModules"}},
 		"operations.ts": {"## Operations", []string{"serve", "call", "list", "follow", "use", "end"}},
 		"actions.ts":    {"## Actions", []string{"registerActions"}},
-		"resources.ts":  {"## Resources", []string{"resources"}},
 		"screens.ts":    {"## `/.webapps/screens.js`", []string{"openScreens"}},
 		"split.ts":      {"## Split views", []string{"openSplit"}},
 	} {

@@ -19,7 +19,6 @@ const (
 	Operations       = "/.webapps/operations"    // a page's operations
 	OperationsModule = "/.webapps/operations.js" // their client
 	MLKEMModule      = "/.webapps/mlkem.js"      // what it seals calls with, where the browser has none
-	ResourcesModule  = "/.webapps/resources.js"
 	ActionsModule    = "/.webapps/actions.js"
 	Channel          = "/.webapps/channel" // a paired browser's channel through the hub
 	Worker           = "/.webapps/worker"  // which worker the page host installs, by its digest
@@ -44,7 +43,7 @@ const (
 var modules = map[string]string{
 	AppModule: "app.js", NamesModule: "names.js", QRModule: "qr.js", ScreensModule: "screens.js", SplitModule: "split.js",
 	OperationsModule: "operations.js", MLKEMModule: "mlkem.js",
-	ResourcesModule: "resources.js", ActionsModule: "actions.js",
+	ActionsModule: "actions.js",
 }
 
 // Modules are the paths of every module, in order.
