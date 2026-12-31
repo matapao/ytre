@@ -38,7 +38,7 @@ end(): void
 ```
 
 - `serve` answers calls from the app's pages and its work while this page is open, and gives what ends that. The handler and `output` can return promises. On a paired device, the person decides whether the device serves the app. Arguments and result are checked against the schemas. `from` is the same for the same caller and says nothing more. `signal` is aborted when the call is cancelled or its time is up.
-- `call` waits while the page isn't connected. `timeout` is in milliseconds, at most an hour. A missing `idempotencyKey` is filled in, new for each call. Called with the same one again, the page that answered gives its first result again: a page remembers 256 of them while it stays open.
+- `call` waits while the page isn't connected. `timeout` is in milliseconds, at most an hour. A missing `idempotencyKey` is filled in, new for each call. Called with the same one and arguments again, the page that answered gives its first result again: a page remembers 256 of them while it stays open. With other arguments the call fails.
 - A failed call has a `code`: `nobody` (no page serves it), `unavailable` (no page took it, or this one has no token), `busy` (64 calls at once), `lost` (whether it ran is unknown), `refused`, `invalid`, `timeout`, `cancelled` or `failed`.
 - Arguments and a result are at most 1 MiB. Longer data is streamed: the handler reads the caller's `input` as its own, and what it gives `write` comes to the caller's `output` in order, before the result.
 - `subject` in what `follow` tells is `"document"`, `"folders/{folder}"`, or `"folders"` when work the app sent has ended.

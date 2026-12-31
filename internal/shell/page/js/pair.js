@@ -144,6 +144,8 @@ export function meet({ at, screen, invite, seal }, on) {
     return { tell: data => line.tell(at + ".phone", screen, data), end };
 }
 const LIMIT = 8;
+/** The longest pause before a screen that couldn't show a picture tries again. */
+const PAUSE = 60_000;
 // sixDigits is a number to compare, each as likely as another: twenty random
 // bits, drawn again when they make a million or more.
 export function sixDigits() {
@@ -160,10 +162,12 @@ export function pairing(display) {
     let pending;
     let visible = false;
     let count = 0;
+    let wait = 1000, again = 0;
     const status = (failed = false) => display.status(sessions.size - Number(!!pending), failed);
     const of = (name) => sessions.get(name.split(".")[1] ?? "");
     const tell = (s, data) => line?.tell(`~${line.names?.me}.${s.word}.screen`, s.phone, data) ?? false;
     function offer() {
+        clearTimeout(again);
         if (!visible || pending || sessions.size >= LIMIT)
             return;
         const s = pending = { word: "p" + ++count, invite: secret(), seal: newKey(), phone: "", connected: false, approved: false, told: "", timer: 0 };
@@ -207,6 +211,7 @@ export function pairing(display) {
             return;
         display.picture(`${location.origin}/?steer#webapps.join=${at}:${s.invite}:${s.seal}`);
         s.timer = window.setTimeout(() => close(s), 105_000);
+        wait = 1000;
         status();
     }
     function who(at, pages) {
@@ -279,6 +284,12 @@ export function pairing(display) {
         status(failed);
         if (!failed)
             offer();
+        else if (visible) {
+            // Nobody may be at the screen to ask for another picture.
+            clearTimeout(again);
+            again = window.setTimeout(offer, wait);
+            wait = Math.min(PAUSE, 2 * wait);
+        }
         if (sessions.size)
             return;
         line?.end();
@@ -288,8 +299,9 @@ export function pairing(display) {
         show(show) {
             visible = show;
             if (show)
-                offer();
-            else if (pending)
+                return offer();
+            clearTimeout(again);
+            if (pending)
                 close(pending);
         },
         publish() {
@@ -298,6 +310,7 @@ export function pairing(display) {
         },
         stop() {
             visible = false;
+            clearTimeout(again);
             for (const s of sessions.values())
                 close(s);
         },

@@ -903,7 +903,7 @@ let declared = waiting<void>();
 const handlers = new Map<string, Handler>();
 const calls = new Map<string, Pending>();
 const runs = new Map<string, Run>();
-const memo = new Map<string, Promise<unknown>>();
+const memo = new Map<string, { asked: string; result: Promise<unknown> }>();
 const followers = new Set<(e: StateEvent) => void>();
 let following = false;
 let state: StateEvent | undefined; // the document as last heard, which a later follower gets first
@@ -1346,7 +1346,10 @@ async function run(h: Head, body: Uint8Array): Promise<void> {
   const why = isObject(args) ? check(k.input, args) : "The arguments are an object.";
   if (why) return answer(failed(`Invalid arguments: ${why}`));
   const a = args as Record<string, unknown>;
-  const key = k.changes && typeof a[KEY] === "string" ? `${r.name}\u0000${a[KEY] as string}` : "";
+  const key = k.changes && typeof a[KEY] === "string" ? JSON.stringify([r.name, h.from ?? "", a[KEY]]) : "";
+  const asked = key && JSON.stringify(sorted(a));
+  const before = memo.get(key);
+  if (before && before.asked !== asked) return answer(failed(`The ${KEY} was used for a call with other arguments.`));
   const timer = h.deadline ? setTimeout(() => r.abort.abort(), h.deadline) : undefined;
   const ctx: Context = { from: h.from ?? "", signal: r.abort.signal, ...(r.input ? { input: by ? by.in.opened(r.input) : r.input } : {}) };
   let written: Promise<void> = Promise.resolve();
@@ -1364,10 +1367,10 @@ async function run(h: Head, body: Uint8Array): Promise<void> {
   }
   let result: Record<string, unknown>;
   try {
-    let pending = key ? memo.get(key) : undefined;
+    let pending = before?.result;
     if (!pending) {
       pending = Promise.resolve().then(() => handler(a, ctx));
-      if (key) remember(key, pending);
+      if (key) remember(key, asked, pending);
     }
     const out = JSON.stringify(await pending);
     await written;
@@ -1390,8 +1393,14 @@ async function run(h: Head, body: Uint8Array): Promise<void> {
   await answer(result);
 }
 
-function remember(key: string, result: Promise<unknown>): void {
-  memo.set(key, result);
+/** A value whose objects have their names in order, to compare two by their text. */
+function sorted(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sorted);
+  return isObject(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
+}
+
+function remember(key: string, asked: string, result: Promise<unknown>): void {
+  memo.set(key, { asked, result });
   result.catch(() => memo.delete(key));
   while (memo.size > MEMO) memo.delete(memo.keys().next().value as string);
 }

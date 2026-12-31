@@ -184,6 +184,8 @@ interface Session {
 }
 
 const LIMIT = 8;
+/** The longest pause before a screen that couldn't show a picture tries again. */
+const PAUSE = 60_000;
 
 // sixDigits is a number to compare, each as likely as another: twenty random
 // bits, drawn again when they make a million or more.
@@ -201,11 +203,13 @@ export function pairing(display: Display) {
   let pending: Session | undefined;
   let visible = false;
   let count = 0;
+  let wait = 1000, again = 0;
   const status = (failed = false) => display.status(sessions.size - Number(!!pending), failed);
   const of = (name: string) => sessions.get(name.split(".")[1] ?? "");
   const tell = (s: Session, data: unknown) => line?.tell(`~${line.names?.me}.${s.word}.screen`, s.phone, data) ?? false;
 
   function offer(): void {
+    clearTimeout(again);
     if (!visible || pending || sessions.size >= LIMIT) return;
     const s = pending = { word: "p" + ++count, invite: secret(), seal: newKey(), phone: "", connected: false, approved: false, told: "", timer: 0 };
     sessions.set(s.word, s);
@@ -240,6 +244,7 @@ export function pairing(display: Display) {
     if (pending !== s || s.phone) return;
     display.picture(`${location.origin}/?steer#webapps.join=${at}:${s.invite}:${s.seal}`);
     s.timer = window.setTimeout(() => close(s), 105_000);
+    wait = 1000;
     status();
   }
 
@@ -303,6 +308,12 @@ export function pairing(display: Display) {
     }
     status(failed);
     if (!failed) offer();
+    else if (visible) {
+      // Nobody may be at the screen to ask for another picture.
+      clearTimeout(again);
+      again = window.setTimeout(offer, wait);
+      wait = Math.min(PAUSE, 2 * wait);
+    }
     if (sessions.size) return;
     line?.end();
     line = undefined;
@@ -311,14 +322,16 @@ export function pairing(display: Display) {
   return {
     show(show: boolean) {
       visible = show;
-      if (show) offer();
-      else if (pending) close(pending);
+      if (show) return offer();
+      clearTimeout(again);
+      if (pending) close(pending);
     },
     publish() {
       for (const s of sessions.values()) publish(s);
     },
     stop() {
       visible = false;
+      clearTimeout(again);
       for (const s of sessions.values()) close(s);
     },
   };

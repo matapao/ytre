@@ -770,6 +770,23 @@ test("a page's token is the tab's: another of the app's pages has it, and it goe
   await assert.rejects(gone.app.load(), (e) => e.code === "unavailable" && !/fetch/.test(e.message));
 });
 
+test("who follows after a failed read that nobody was left to wait for gets the document", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = shellOf();
+  s.save('{"best":1}');
+  let away = true;
+  const { app } = await page(null, { at: "#token=t0k3n", shell: async (...a) => { if (away) throw new TypeError("Failed to fetch"); return s.fetch(...a); } });
+  app.follow(() => assert.fail("no longer follows"))();
+  await settled();
+  t.mock.timers.tick(2000);
+  await settled();
+  away = false;
+  const heard = [];
+  app.follow(doc => heard.push(doc));
+  await settled();
+  assert.deepEqual(heard, [{ best: 1 }]);
+});
+
 test("without a token the document is this browser's own, and the rest isn't there", async () => {
   const of = newBrowser();
   const never = async () => assert.fail("no request");

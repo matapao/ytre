@@ -317,7 +317,9 @@ export function follow(fn: (document: any) => void): () => void {
     following = true;
     void hearOfSaves();
     void look();
-  } else if (known) {
+  } else if (!known) {
+    void look(); // the first read may have failed, and nobody was left to read again for
+  } else {
     void Promise.resolve().then(() => { if (known && followers.has(fn)) tellAll([fn], f => f(documentOf(known!))); });
   }
   return () => { followers.delete(fn); };

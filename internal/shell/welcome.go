@@ -168,7 +168,7 @@ func (rm *remote) letIn(w http.ResponseWriter, r *http.Request, app string, via 
 	}
 	rm.devices[id] = &Device{
 		ID: id, Revision: 1, Label: rm.visitorLocked(pageWords(r).visitor), Apps: []string{app},
-		Keys: map[string]string{app: hashOf(secret)}, Added: time.Now(), Approved: true, Direct: true, Welcomed: true,
+		Keys: map[string]string{app: hashOf(secret)}, Added: wallNow(), Approved: true, Direct: true, Welcomed: true,
 	}
 	if err := rm.saveLocked(); err != nil {
 		delete(rm.devices, id)

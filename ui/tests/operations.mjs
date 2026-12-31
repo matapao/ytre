@@ -412,10 +412,10 @@ test("a page serves an operation: input and output are checked, and a key's resu
   await serving;
 
   // The request's id goes back as it came, past 2^53 and with spacing.
-  const run = async (n, id, args, rawID = "12345678901234567890") => {
+  const run = async (n, id, args, rawID = "12345678901234567890", from = "stamp") => {
     host.deliver({ n, op: "offer", id, name: "add" });
     assert.equal((await host.next("take")).h.id, id);
-    host.deliver({ n: n + 1, op: "run", id, name: "demo.add", from: "stamp" },
+    host.deliver({ n: n + 1, op: "run", id, name: "demo.add", from },
       `{"jsonrpc":"2.0","id": ${rawID} ,"method":"tools/call","params":{"name":"demo.add","arguments":${JSON.stringify(args)}}}`);
     const r = await host.next("result");
     assert.equal(r.h.id, id);
@@ -424,16 +424,20 @@ test("a page serves an operation: input and output are checked, and a key's resu
     return JSON.parse(text).result;
   };
   assert.deepEqual(await run(3, "h1", { title: "a", idempotencyKey: "k1" }), { resultType: "complete", content: [], structuredContent: { count: 1 } });
-  assert.deepEqual((await run(5, "h2", { title: "b", idempotencyKey: "k1" }, `"a \\" {id}"`)).structuredContent, { count: 1 });
+  assert.deepEqual((await run(5, "h2", { idempotencyKey: "k1", title: "a" }, `"a \\" {id}"`)).structuredContent, { count: 1 });
   assert.equal((await run(7, "h3", { title: "" , idempotencyKey: "k2" })).isError, true);
   assert.deepEqual(seen, [["a", "stamp"]]);
+  // Another call with the same key isn't taken for the first, nor another caller's.
+  assert.equal((await run(9, "h5", { title: "b", idempotencyKey: "k1" })).isError, true);
+  assert.deepEqual((await run(11, "h6", { title: "b", idempotencyKey: "k1" }, 1, "other")).structuredContent, { count: 2 });
+  assert.deepEqual(seen, [["a", "stamp"], ["b", "other"]]);
 
   // A request that names another operation than its subject.
-  host.deliver({ n: 9, op: "offer", id: "h4", name: "add" });
+  host.deliver({ n: 13, op: "offer", id: "h4", name: "add" });
   await host.next("take");
-  host.deliver({ n: 10, op: "run", id: "h4", name: "demo.add" }, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"demo.copy","arguments":{}}}`);
+  host.deliver({ n: 14, op: "run", id: "h4", name: "demo.add" }, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"demo.copy","arguments":{}}}`);
   assert.equal(JSON.parse(dec.decode((await host.next("result")).body)).result.isError, true);
-  assert.equal(seen.length, 1);
+  assert.equal(seen.length, 2);
 });
 
 test("a write that fails fails the call, also when its handler doesn't wait for it", async t => {

@@ -227,6 +227,34 @@ test("a phone that slept finds out that its connection is gone", async t => {
   assert.deepEqual(phone.heard, ["away", h.apps]);
 });
 
+test("a screen that lost its connection draws a new picture by itself once the home is reached", async t => {
+  const h = home(t);
+  h.sessions.show(true);
+  await settled();
+  const first = h.link;
+  h.server.sockets[0].cut();
+  await settled();
+  assert.deepEqual([h.link, h.told.at(-1)], [undefined, "failed"]);
+  await h.pass(1);
+  assert.ok(h.link && h.link !== first);
+  // Tried less and less often while the home is away, but never longer than a minute apart.
+  h.server.away = true;
+  const tried = h.server.sockets.length;
+  h.server.sockets.at(-1).cut();
+  for (let i = 0; i < 600; i++) await h.pass(1);
+  assert.ok(h.server.sockets.length - tried < 20, "tried " + (h.server.sockets.length - tried) + " times");
+  h.server.away = false;
+  await h.pass(60);
+  assert.ok(h.link);
+  // One that shows none doesn't try.
+  h.server.away = true;
+  h.server.sockets.at(-1).cut();
+  h.sessions.show(false);
+  const sockets = h.server.sockets.length;
+  await h.pass(120);
+  assert.equal(h.server.sockets.length, sockets);
+});
+
 test("a picture is replaced before it is over, and none is shown while the home isn't reached", async t => {
   const h = home(t);
   h.sessions.show(true);

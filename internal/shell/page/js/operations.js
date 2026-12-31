@@ -1369,7 +1369,7 @@ async function take(id, r, theirs) {
 // its answer as it came.
 async function run(h, body) {
     var _a, _b;
-    var _c, _d, _e, _f, _g;
+    var _c, _d, _e, _f, _g, _h;
     const id = (_c = h.id) !== null && _c !== void 0 ? _c : "";
     const r = runs.get(id);
     if (!r)
@@ -1407,7 +1407,7 @@ async function run(h, body) {
     try {
         request = JSON.parse(text);
     }
-    catch (_h) {
+    catch (_j) {
         request = null;
     }
     const params = isObject(request) ? request.params : undefined;
@@ -1423,9 +1423,13 @@ async function run(h, body) {
     if (why)
         return answer(failed(`Invalid arguments: ${why}`));
     const a = args;
-    const key = k.changes && typeof a[KEY] === "string" ? `${r.name}\u0000${a[KEY]}` : "";
+    const key = k.changes && typeof a[KEY] === "string" ? JSON.stringify([r.name, (_g = h.from) !== null && _g !== void 0 ? _g : "", a[KEY]]) : "";
+    const asked = key && JSON.stringify(sorted(a));
+    const before = memo.get(key);
+    if (before && before.asked !== asked)
+        return answer(failed(`The ${KEY} was used for a call with other arguments.`));
     const timer = h.deadline ? setTimeout(() => r.abort.abort(), h.deadline) : undefined;
-    const ctx = Object.assign({ from: (_g = h.from) !== null && _g !== void 0 ? _g : "", signal: r.abort.signal }, (r.input ? { input: by ? by.in.opened(r.input) : r.input } : {}));
+    const ctx = Object.assign({ from: (_h = h.from) !== null && _h !== void 0 ? _h : "", signal: r.abort.signal }, (r.input ? { input: by ? by.in.opened(r.input) : r.input } : {}));
     let written = Promise.resolve();
     if ((_b = h.streams) === null || _b === void 0 ? void 0 : _b.includes("out")) {
         const credit = new Credit();
@@ -1456,11 +1460,11 @@ async function run(h, body) {
     }
     let result;
     try {
-        let pending = key ? memo.get(key) : undefined;
+        let pending = before === null || before === void 0 ? void 0 : before.result;
         if (!pending) {
             pending = Promise.resolve().then(() => handler(a, ctx));
             if (key)
-                remember(key, pending);
+                remember(key, asked, pending);
         }
         const out = JSON.stringify(await pending);
         await written;
@@ -1479,14 +1483,20 @@ async function run(h, body) {
                 await send(id, "out", r.credit, await by.out.record(new Uint8Array(), true));
             current === null || current === void 0 ? void 0 : current.send({ op: "end", id, stream: "out" });
         }
-        catch (_j) {
+        catch (_k) {
             // Gone with the connection.
         }
     }
     await answer(result);
 }
-function remember(key, result) {
-    memo.set(key, result);
+/** A value whose objects have their names in order, to compare two by their text. */
+function sorted(v) {
+    if (Array.isArray(v))
+        return v.map(sorted);
+    return isObject(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
+}
+function remember(key, asked, result) {
+    memo.set(key, { asked, result });
     result.catch(() => memo.delete(key));
     while (memo.size > MEMO)
         memo.delete(memo.keys().next().value);

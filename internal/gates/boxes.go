@@ -933,6 +933,9 @@ func (b *boxStore) saveRules(rules []*graph.Rule, seq int) error {
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
 	err = json.NewEncoder(f).Encode(map[string]any{"next": seq + 1, "rules": rules, "choices": b.choices})
+	if err == nil {
+		err = f.Sync() // a power cut leaves the rules there were or these, never an empty file
+	}
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
