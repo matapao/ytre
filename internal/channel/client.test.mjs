@@ -29,6 +29,7 @@ globalThis.fetch = async (target, init) => {
     assert.equal(init.redirect, "error")
     assert.equal(init.credentials, "omit")
     assert.equal(init.referrerPolicy, "no-referrer")
+    if (first === 3) assert.equal(init.cache, undefined) // or a browser asks for leave each time
     const body = init.body
     assert(!Buffer.from(body).includes(marker))
     assert(!Buffer.from(body).includes(pub))

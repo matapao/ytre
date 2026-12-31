@@ -31,10 +31,12 @@ export async function exchange(url, serverKey, deviceKeys, data, signal) {
 
     // Bound every read, including the unauthenticated server hello. HTTP
     // chunk boundaries need not coincide with encrypted record boundaries.
+    // The fetch names no cache mode: with "no-store" Chromium asks for leave
+    // (CORS) before each one, though the computer's answer holds for minutes.
     async function post(body) {
         const response = await fetch(target.href, {
             method: "POST", mode: "cors", credentials: "omit", redirect: "error",
-            referrerPolicy: "no-referrer", cache: "no-store", signal,
+            referrerPolicy: "no-referrer", signal,
             headers: { "Content-Type": "application/octet-stream" }, body,
         })
         const reader = response.body?.getReader()
