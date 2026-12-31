@@ -5,7 +5,7 @@ import { api, errorMessage, errorStatus, isRecord, listIn, text } from "./api.js
 import { h } from "./dom.js";
 import { w } from "./words.js";
 
-export interface Source {
+interface Source {
   title: string;
   source: string;
 }

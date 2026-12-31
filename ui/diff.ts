@@ -3,9 +3,9 @@
 // a bound on how different two texts may be; past it, the text before is removed and the text after added whole.
 
 /** A line kept, removed or added. */
-export type Op = " " | "-" | "+";
+type Op = " " | "-" | "+";
 
-export interface Line {
+interface Line {
   op: Op;
   text: string;
   /** The text has no line end after this line: its last, without one. */
@@ -13,7 +13,7 @@ export interface Line {
 }
 
 /** Changed lines with what is kept around them: from the line before and to the line after, counted from 1. */
-export interface Hunk {
+interface Hunk {
   from: number;
   fromCount: number;
   to: number;

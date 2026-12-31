@@ -51,8 +51,7 @@ const (
 type Server struct {
 	g          *graph.Graph
 	server     *mcp.Server
-	maxChars   int
-	graphTools bool
+	maxChars   int // the longest text in one result; graph_result pages through the rest
 	results    resultStore
 	key        []byte // signs requestState
 	mu         sync.Mutex
@@ -69,9 +68,7 @@ type Server struct {
 
 // Options are how a server serves its graph.
 type Options struct {
-	MaxChars   int    // the longest text in one result; graph_result pages through the rest
-	GraphTools bool   // offer graph_find, graph_describe, graph_call, graph_run and graph_result
-	AskIn      string // which boxes a client that declares elicitation is asked about: none (the default), outbox or both
+	AskIn string // which boxes a client that declares elicitation is asked about: none (the default), outbox or both
 }
 
 // NewServer serves the graph g.
@@ -89,13 +86,10 @@ func NewServer(g *graph.Graph, o Options) (*Server, error) {
 	if askIn == "" {
 		askIn = "none"
 	}
-	if o.MaxChars <= 0 {
-		o.MaxChars = 20000
-	}
 	if askIn != "none" && askIn != "both" && askIn != "outbox" {
 		return nil, fmt.Errorf("invalid elicitation mode")
 	}
-	s := &Server{g: g, maxChars: o.MaxChars, graphTools: o.GraphTools, key: k, registered: map[string]*graph.Node{}, boxes: boxes, askIn: askIn, instance: RandID()[:8]}
+	s := &Server{g: g, maxChars: 20000, key: k, registered: map[string]*graph.Node{}, boxes: boxes, askIn: askIn, instance: RandID()[:8]}
 	s.boxes.instance = s.instance
 	s.server = mcp.NewServer(&mcp.Implementation{Name: "webapps", Title: identity.This.Name, Version: graph.Version}, &mcp.ServerOptions{
 		Instructions: s.instructions(),
@@ -337,9 +331,7 @@ func (s *Server) instructions() string {
 	fmt.Fprintf(&b, "Tool graph %q. A tool's name is a set of terms that says what it is (shop_orders_get = {shop, orders, get}); any order of the terms names the same tool. ", s.g.Name())
 	b.WriteString("Calling a tool returns data or makes more tools available; the result says which. ")
 	fmt.Fprintf(&b, "Entry points: %s.", strings.Join(s.g.Roots(), ", "))
-	if s.graphTools {
-		b.WriteString("\n\ngraph_find, graph_describe, graph_call, graph_run and graph_result are ordinary tools for finding, reading and calling tools by name.")
-	}
+	b.WriteString("\n\ngraph_find, graph_describe, graph_call, graph_run and graph_result are ordinary tools for finding, reading and calling tools by name.")
 	if extra := s.g.Instructions(); extra != "" {
 		b.WriteString("\n\n" + extra)
 	}
@@ -401,7 +393,7 @@ func (s *Server) syncTools() {
 	defer s.mu.Unlock()
 	present := map[string]*graph.Node{}
 	for _, n := range s.g.Snapshot() {
-		if s.graphTools && graphToolKeys[n.Key()] {
+		if graphToolKeys[n.Key()] {
 			continue
 		}
 		present[n.Name] = n
@@ -483,30 +475,28 @@ func resultArgs(args map[string]any) (string, int, bool) {
 }
 
 func (s *Server) registerStatic() {
-	if s.graphTools {
-		no := false
-		ro := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &no}
-		call := map[string]any{"type": "object", "properties": map[string]any{"name": StrProp("Tool name; any order of its terms"),
-			"arguments": map[string]any{"type": "object", "description": "Arguments matching the tool's input schema"}}, "required": []string{"name"}}
-		yes := true
-		defs := []*mcp.Tool{
-			{Name: "graph_find", Title: "Find tools", Annotations: ro,
-				Description: "Find tools by terms. A tool's name is a set of terms; names containing every term come first, then the closest matches by name and description. No terms lists the entry points.",
-				InputSchema: map[string]any{"type": "object", "properties": map[string]any{"terms": StrProp("For example \"order refund\""),
-					"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 100}}}},
-			{Name: "graph_describe", Title: "Describe a tool", Annotations: ro,
-				Description: "The MCP contract of one tool: description, input schema, output schema and annotations.",
-				InputSchema: map[string]any{"type": "object", "properties": map[string]any{"name": StrProp("Tool name")}, "required": []string{"name"}}},
-			{Name: "graph_call", Title: "Call a read-only tool by name", Annotations: ro, InputSchema: call,
-				Description: "Call a tool marked read-only, by name. Any other tool: graph_run, or call it directly."},
-			{Name: "graph_run", Title: "Call any tool by name", InputSchema: call,
-				Annotations: &mcp.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &yes},
-				Description: "Call any tool by name, including ones that change things."},
-			resultTool(),
-		}
-		for _, t := range defs {
-			s.server.AddTool(t, s.graphHandler(t.Name))
-		}
+	no := false
+	ro := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &no}
+	call := map[string]any{"type": "object", "properties": map[string]any{"name": StrProp("Tool name; any order of its terms"),
+		"arguments": map[string]any{"type": "object", "description": "Arguments matching the tool's input schema"}}, "required": []string{"name"}}
+	yes := true
+	defs := []*mcp.Tool{
+		{Name: "graph_find", Title: "Find tools", Annotations: ro,
+			Description: "Find tools by terms. A tool's name is a set of terms; names containing every term come first, then the closest matches by name and description. No terms lists the entry points.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"terms": StrProp("For example \"order refund\""),
+				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 100}}}},
+		{Name: "graph_describe", Title: "Describe a tool", Annotations: ro,
+			Description: "The MCP contract of one tool: description, input schema, output schema and annotations.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"name": StrProp("Tool name")}, "required": []string{"name"}}},
+		{Name: "graph_call", Title: "Call a read-only tool by name", Annotations: ro, InputSchema: call,
+			Description: "Call a tool marked read-only, by name. Any other tool: graph_run, or call it directly."},
+		{Name: "graph_run", Title: "Call any tool by name", InputSchema: call,
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &yes},
+			Description: "Call any tool by name, including ones that change things."},
+		resultTool(),
+	}
+	for _, t := range defs {
+		s.server.AddTool(t, s.graphHandler(t.Name))
 	}
 	s.server.AddResourceTemplate(&mcp.ResourceTemplate{URITemplate: "webapps://node/{name}", Name: "tool-contract", Title: "Tool contract",
 		Description: "The MCP contract of any tool, by name", MIMEType: "text/markdown"}, s.readContract)

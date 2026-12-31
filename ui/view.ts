@@ -1,8 +1,8 @@
 // Draws what a View shows from its content alone: text, figures, tables and charts, with no script in the result.
 // A web app made from a View gets a copy of this file, so it imports nothing and has its few words here.
 
-export interface Figure { name: string; value: string }
-export interface Series { name: string; values: (number | null)[] }
+interface Figure { name: string; value: string }
+interface Series { name: string; values: (number | null)[] }
 export interface Chart { type: "line" | "bar"; unit?: string; labels: string[]; series: Series[] }
 export interface Table { columns: string[]; rows: string[][] }
 /** A section has text, or figures, a chart or a table that the text explains. */

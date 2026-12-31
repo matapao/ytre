@@ -53,7 +53,7 @@ type Client struct {
 	SharingRevision func(app string) string `json:"-"` // lock-free grant ID for app, empty when withdrawn
 	Kind            string                  `json:"kind"`
 	Title           string                  `json:"title,omitempty"`       // how people name this service, e.g. "Customer database"
-	Description     string                  `json:"description,omitempty"` // shown to approvers
+	Description     string                  `json:"description,omitempty"` // for whoever reads the file
 	Headers         map[string]string       `json:"headers,omitempty"`     // values may use ${ENV}; never shown, never in a request's payload
 	TimeoutSec      int                     `json:"timeout_sec,omitempty"`
 	// Zone says whether traffic to this client leaves the system: "external"

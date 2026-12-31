@@ -369,7 +369,8 @@ test("a failed permission answer stays visible, then retries by ID without echoi
   await chat.answerAsk(ask, true);
   assert.deepEqual(chat.state.asks, [ask]);
   await chat.answerAsk(ask, true);
-  assert.deepEqual(chat.state.asks, []);
+  await chat.answerAsk(ask, true);
+  assert.equal(fetch.mock.callCount(), 2, "answered again before its receipt");
   assert.deepEqual(JSON.parse(fetch.mock.calls[1].arguments[1].body), { id: "permission", result: { behavior: "allow" } });
 });
 

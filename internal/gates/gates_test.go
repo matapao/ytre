@@ -219,7 +219,7 @@ func (e *env) serve(askIn, rulesFile, restURL, mcpURL string) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.app, err = NewServer(g, Options{MaxChars: 20000, GraphTools: true, AskIn: askIn}); err != nil {
+	if e.app, err = NewServer(g, Options{AskIn: askIn}); err != nil {
 		t.Fatal(err)
 	}
 	e.app.SetCallers(func(r *http.Request) (string, bool) { return "", Bearer(r) == e.token })

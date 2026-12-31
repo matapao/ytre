@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/matapao/ytre/internal/stream"
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // Protocol is the WebSocket subprotocol a page's socket asks for.
@@ -388,7 +389,7 @@ func (c *client) mayLocked(name string) *refusal {
 			return nil
 		}
 	}
-	return &refusal{"forbidden", "this page isn't invited to " + clip(name)}
+	return &refusal{"forbidden", "this page isn't invited to " + textutil.Clip(name, 80)}
 }
 
 // listenLocked adds what c listens to, all or nothing.
@@ -397,7 +398,7 @@ func (c *client) listenLocked(names []string) *refusal {
 	for _, name := range names {
 		words := wordsOf(name, true)
 		if words == nil {
-			return &refusal{"invalid", "not a name: " + clip(name)}
+			return &refusal{"invalid", "not a name: " + textutil.Clip(name, 80)}
 		}
 		if no := c.mayLocked(name); no != nil {
 			return no
@@ -539,12 +540,4 @@ func (a *app) listeningLocked(name string, words pattern, from *client) []*clien
 		}
 	}
 	return targets
-}
-
-// clip is text of a page's as a refusal repeats it.
-func clip(s string) string {
-	if len(s) > 80 {
-		s = strings.ToValidUTF8(s[:80], "") + "…"
-	}
-	return s
 }

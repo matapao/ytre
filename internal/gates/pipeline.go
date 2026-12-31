@@ -369,9 +369,6 @@ func (s *Server) canAsk(req *mcp.CallToolRequest) bool {
 
 func (s *Server) heldResult(h Held) *mcp.CallToolResult {
 	follow := fmt.Sprintf("Follow it with graph_result {\"id\": %q}.", h.ID)
-	if !s.graphTools {
-		follow = "An approver decides through the approvals API."
-	}
 	return TextResult(fmt.Sprintf("Held as %s: %s. Nothing reaches you until an approver decides. %s", h.ID, h.Stage, follow))
 }
 

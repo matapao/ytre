@@ -309,7 +309,7 @@ func TestWorkChatPrivate(t *testing.T) {
 	if res, _ := e.do("POST", path, body, headers); res.StatusCode != 404 {
 		t.Fatal("app started a private work conversation")
 	}
-	for _, field := range []string{`"session":"other"`, `"tools":["demo_send"]`, `"graph":{}`, `"helper":"codex"`, `"reviewNetwork":true`} {
+	for _, field := range []string{`"session":"other"`, `"tools":["demo_send"]`, `"graph":{}`, `"reviewNetwork":true`} {
 		if res, _ := e.do("POST", path, strings.TrimSuffix(body, "}")+","+field+"}", nil); res.StatusCode != 400 {
 			t.Fatal("conversation acquired extra permissions", field)
 		}
@@ -329,9 +329,6 @@ func TestWorkChatPrivate(t *testing.T) {
 	ch := e.startTurn(body)
 	start := next(t, ch, "turn").data
 	id, _ := start["turn"].(string)
-	if start["callReceipts"] != true {
-		t.Fatal("action receipts not advertised")
-	}
 	waitFile(t, filepath.Join(out, "ready"))
 	args := waitFile(t, filepath.Join(out, "args"))
 	if e.exists("folders", "demo", workChat) || !strings.Contains(args, "--mcp-config") {

@@ -34,7 +34,6 @@ interface Running {
   replies?: PageReply[];
   startedAt?: string;
   lastReply?: number;
-  callReceipts?: boolean;
   activeAgents?: number;
   /** Ended before this window read it. */
   past?: boolean;
@@ -402,11 +401,10 @@ export class Conversation {
       const key = this.o.key;
       const stored = parseReview(sessionStorage.getItem(key) || "null");
       const s = isRecord(stored) ? stored : {};
-      // Older versions saved the message history with the turn. Migrate it on the next save.
-      const messages: unknown = s.messages ?? JSON.parse(sessionStorage.getItem(key + "/messages") || "[]");
+      const messages: unknown = JSON.parse(sessionStorage.getItem(key + "/messages") || "[]");
       if (Array.isArray(messages)) {
         this.fresh = !stored;
-        this.savedMessages = s.messages ? -1 : messages.length;
+        this.savedMessages = messages.length;
         return { session: text(s.session) || undefined, running: s.running ?? null,
           asks: s.asks ?? [], messages } as ConvState;
       }
@@ -487,9 +485,9 @@ export class Conversation {
     this.renderMessages();
   }
 
-  /** The runtime this conversation's turns named, or else `otherwise`. */
-  private who(otherwise = w("agent")): string {
-    return this.runtime || otherwise;
+  /** The runtime this conversation's turns named, or else an agent. */
+  private who(): string {
+    return this.runtime || w("agent");
   }
 
   private nearEnd(): boolean {
@@ -600,7 +598,6 @@ export class Conversation {
     }
     const title = permissionTitle(this.who(), a.tool);
     title.id = `ask-${this.o.key}-${a.id}`;
-    const disabled = this.answering.has(a.id);
     card = h(
       "div",
       { class: "ask-card", dataset: { ask: a.id }, role: "group", tabindex: -1, "aria-labelledby": title.id },
@@ -609,8 +606,8 @@ export class Conversation {
       h(
         "div",
         { class: "ask-actions" },
-        h("button", { type: "button", disabled, class: "button primary", text: w("allowOnce"), onclick: () => answer(true) }),
-        h("button", { type: "button", disabled, class: "button", text: w("deny"), onclick: () => answer(false) }),
+        h("button", { type: "button", class: "button primary", text: w("allowOnce"), onclick: () => answer(true) }),
+        h("button", { type: "button", class: "button", text: w("deny"), onclick: () => answer(false) }),
       ),
     );
     return card;
@@ -630,25 +627,17 @@ export class Conversation {
     const response = a.network ? { result: allow } : a.question === "shared"
       ? answers ? { result: Object.values(answers)[0] } : { error: "Skipped" }
       : { result };
-    let gone = false;
     let problem: string | undefined;
     try {
       await api("/shell/turns/answer", { method: "POST", body: { id: a.id, ...response } });
     } catch (err) {
-      if (errorStatus(err) === 404) gone = true;
-      else problem = errorMessage(err);
+      if (errorStatus(err) !== 404) problem = errorMessage(err);
     }
-    if (this.state.running !== running || !this.state.asks.includes(a) || this.o.isStopped()) return;
-    if (problem !== undefined) {
-      this.answering.delete(a.id);
-      return this.add("error", problem);
-    }
-    // A call_end receipt is ordered before later dialogue and done, even on
+    // The call_end receipt settles it, in order before later dialogue and done, even on
     // replay or when the driver finishes before this POST returns.
-    if (running.callReceipts) return;
-    if (gone) return this.settle(a, "expired");
-    if (a.question) return this.settle(a, allow ? "answered" : "skipped");
-    this.settle(a, allow ? "allowed" : "denied");
+    if (problem === undefined || this.state.running !== running || !this.state.asks.includes(a) || this.o.isStopped()) return;
+    this.answering.delete(a.id);
+    this.add("error", problem);
   }
 
   private settle(a: Ask, state: string): void {
@@ -884,7 +873,6 @@ export class Conversation {
         case "turn":
           running.turn = text(d.turn) || running.turn;
           running.startedAt = text(d.startedAt);
-          running.callReceipts = d.callReceipts === true;
           if (running.stopping) void this.sendStop(running);
           else this.status(w("working"));
           break;

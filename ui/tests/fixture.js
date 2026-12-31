@@ -1285,7 +1285,7 @@ async function composer() {
   check(query("#chat-send").disabled && !body("/shell/turns") && input.value === "draft", "unready send discarded draft");
   const key = "quota-test";
   const running = { turn: "test", lastId: "1" };
-  sessionStorage.setItem(key, JSON.stringify({ running, messages: [] }));
+  sessionStorage.setItem(key, JSON.stringify({ running }));
   let calls = 0;
   const create = () => new Conversation(conversationDom(key).els, {
     key, body: {}, empty: () => document.createElement("p"), isStopped: () => false,
@@ -1307,7 +1307,7 @@ async function composer() {
   chat.dispose();
   reloaded.dispose();
 
-  sessionStorage.setItem(key, JSON.stringify({ running, messages: [{ role: "user", text: "history" }] }));
+  sessionStorage.setItem(key, JSON.stringify({ running }));
   const limited = create();
   Storage.prototype.setItem = function (name, value) {
     if (name === key + "/messages") throw new DOMException("full", "QuotaExceededError");
@@ -1315,6 +1315,8 @@ async function composer() {
   };
   try {
     limited.state.running.lastId = "3";
+    limited.add("user", "history");
+    check(!limited.storageWarning.hidden, "lost history without a word");
     await limited.answerPage(limited.state.running, "recorded", "save", {});
   } finally {
     Storage.prototype.setItem = set;
@@ -1503,12 +1505,11 @@ async function genConversation() {
   try {
     const assistant = { folder: "chat" };
     // Kept by an earlier version, with a session for each driver: none of them goes on.
-    await open(assistant, { runtime: "claude-code", sessions: { "claude-code": "a", codex: "b" }, messages: [] });
+    await open(assistant, { runtime: "claude-code", sessions: { "claude-code": "a", codex: "b" } });
     await run(undefined, "a", true);
     await run("a", "a1");
     const saved = JSON.parse(sessionStorage.getItem(key));
     check(!("runtime" in saved) && !("sessions" in saved) && saved.session === "a1", "kept a driver, or lost the session");
-    saved.messages = JSON.parse(sessionStorage.getItem(key + "/messages"));
 
     await open({ app: "a", folder: "work-chat", installation: "first" });
     await run(undefined);
@@ -1531,7 +1532,7 @@ async function genConversation() {
 }
 
 async function permissionHistory(create, key) {
-  sessionStorage.setItem(key, JSON.stringify({ running: { turn: "review" }, messages: [] }));
+  sessionStorage.setItem(key, JSON.stringify({ running: { turn: "review" } }));
   const chat = create(), list = chat.els.messages, start = requests.length;
   const root = list.parentElement;
   document.body.append(root);
@@ -1547,7 +1548,7 @@ async function permissionHistory(create, key) {
   const end = Promise.withResolvers();
   let emit;
   const stream = chat.follow((send) => { emit = send; return end.promise; });
-  emit({ event: "turn", data: { turn: "review", callReceipts: true } });
+  emit({ event: "turn", data: { turn: "review" } });
   const ask = (id) => {
     const input = { command: "echo '<b>review-only-" + id + "</b>'\necho done", token: "[redacted]" };
     emit({ event: "call", data: { id, name: "permission", arguments: { tool_name: "Bash", input } } });
@@ -1640,7 +1641,7 @@ async function dialogue(runtime) {
   let send, cursor = 0;
   const stream = chat.follow((emit) => { send = emit; return end.promise; });
   const emit = (event, data) => send({ event, id: String(++cursor), data });
-  emit("turn", { turn: key, callReceipts: true });
+  emit("turn", { turn: key });
   const progress = (kind, event, fields) => emit("progress", { kind, event, at: "2026-01-01T00:00:00Z", state: "completed", ...fields });
   const message = (id, text) => progress("message", claude ? "assistant" : "item.completed", { id, text });
   const named = claude ? "Claude Code" : "Codex", begun = claude ? "init" : "turn.started";
@@ -1897,7 +1898,7 @@ async function sourcesInSettings() {
 // A conversation shows what its own turn waits for, and the rest is left to Activity.
 function heldInConversation() {
   const key = "held-test";
-  sessionStorage.setItem(key, JSON.stringify({ running: { turn: key, lastId: "0" }, messages: [] }));
+  sessionStorage.setItem(key, JSON.stringify({ running: { turn: key, lastId: "0" } }));
   const { root, els } = conversationDom(key);
   document.body.append(root);
   const chat = new Conversation(els, { key, body: {}, isStopped: () => false, empty: () => document.createElement("p") });
@@ -2569,7 +2570,8 @@ async function deleteApp() {
   apps.push(target);
   window.dispatchEvent(new Event("focus"));
   await until(tile, "locked app missing");
-  sessionStorage.setItem(key, JSON.stringify({ messages: [{ role: "user", text: "private draft" }] }));
+  sessionStorage.setItem(key, "{}");
+  sessionStorage.setItem(key + "/messages", JSON.stringify([{ role: "user", text: "private draft" }]));
   check(!query(".delete-app"), "delete outside Edit");
   query("#to-edit").click();
   const controls = document.querySelectorAll(".delete-app");
@@ -2657,7 +2659,8 @@ async function layoutOrReplacement() {
     await creatorSplit();
     const key = editorKey("a", "first");
     check(key === prefix + "make-a:first", "editor storage belongs to another profile");
-    sessionStorage.setItem(key, JSON.stringify({ messages: [{ role: "user", text: "old message" }] }));
+    sessionStorage.setItem(key, "{}");
+  sessionStorage.setItem(key + "/messages", JSON.stringify([{ role: "user", text: "old message" }]));
     await deleteApp();
     location.hash = "make=a";
     await until(() => query(".app-editor .messages")?.textContent.includes("old message"), "editor not loaded");
@@ -2939,7 +2942,8 @@ async function exercise() {
     running: { turn: "previous", replies: [{ id: "previous", result: "previous" }] },
   }));
   sessionStorage.setItem(prefix + "token", "fixture");
-  sessionStorage.setItem(prefix + "chat", JSON.stringify({ messages: [{ role: "user", text: "current" }] }));
+  sessionStorage.setItem(prefix + "chat", "{}");
+  sessionStorage.setItem(prefix + "chat/messages", JSON.stringify([{ role: "user", text: "current" }]));
   if (!fresh) localStorage.setItem("webapps-shell-tour", '"done"');
   if (role === "pair") {
     sessionStorage.removeItem(prefix + "token");

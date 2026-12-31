@@ -102,18 +102,13 @@ func TestRemotePublicDownloads(t *testing.T) {
 	if st, _, _ := r.fetch("GET", homeName, name+"-windows-x64-setup.exe"); st != 404 {
 		t.Fatalf("Windows download with the wrong architecture: %d", st)
 	}
-	// Retired files must remain unavailable even before an operator replaces an old manifest.
-	retired := name + "-Desktop.dmg"
-	write("downloads"+retired, "old build")
 	write("installers.json", `[`+image+`,
-		{"system":"macos","arch":"universal","url":"https://`+homeName+retired+`","bytes":123},
-		{"system":"windows","arch":"x64","url":"https://example.com/release`+name+`%2DDesktop-windows-x64-setup.exe?old"},
 		{"system":"windows"}]`)
 	if status, body, _ := r.fetch("GET", homeName, "/shell/public"); status != 200 ||
 		!strings.Contains(body, `"installers":[`+image+`,{"system":"windows"}]`) {
 		t.Fatalf("expected the current Mac build and Windows placeholder: %d %s", status, body)
 	}
-	for _, path := range []string{retired, name + "-windows-x64-setup.exe", name + "-windows-arm64-setup.exe"} {
+	for _, path := range []string{name + "-windows-x64-setup.exe", name + "-windows-arm64-setup.exe"} {
 		for _, method := range []string{"GET", "HEAD"} {
 			if st, _, _ := r.fetch(method, homeName, path); st != 404 {
 				t.Errorf("unexpected %s download %s: %d", method, path, st)

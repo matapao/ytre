@@ -293,11 +293,7 @@ func (s *Server) cut(text string, scope pageScope) string {
 	if id == "" {
 		return text[:end] + fmt.Sprintf("\n… the result exceeds the %d MiB paging limit.", maxResultBytes>>20)
 	}
-	more := "continue with graph_result {\"id\": %q, \"offset\": %d}"
-	if !s.graphTools && !strings.HasPrefix(scope.owner, "turn:") {
-		more = "result %q continues at offset %d"
-	}
-	return text[:end] + fmt.Sprintf("\n… cut at %d of %d bytes; "+more, end, len(text), id, end)
+	return text[:end] + fmt.Sprintf("\n… cut at %d of %d bytes; continue with graph_result {\"id\": %q, \"offset\": %d}", end, len(text), id, end)
 }
 
 // Offsets are bytes. Even a very small page must fit one whole character.

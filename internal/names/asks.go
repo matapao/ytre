@@ -3,6 +3,8 @@ package names
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // What a page asks for, in text. Each request is answered with the number it
@@ -69,5 +71,5 @@ func (c *client) do(a *ask, own bool) *refusal {
 	case doEnter:
 		return c.enterLocked(a)
 	}
-	return &refusal{"invalid", "no such request: " + clip(a.Do)}
+	return &refusal{"invalid", "no such request: " + textutil.Clip(a.Do, 80)}
 }

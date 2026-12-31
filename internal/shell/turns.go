@@ -529,7 +529,6 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	turnEvent := map[string]any{"turn": t.ID}
 	if own || spec.ownerChat {
 		turnEvent["startedAt"] = t.Started.UTC().Format(time.RFC3339Nano)
-		turnEvent["callReceipts"] = true
 	}
 	var edits *turnEdits
 	revision := "" // a maker's turn that changed its app: the revision it made
@@ -1029,21 +1028,8 @@ func (ts *turns) Routes(mux *http.ServeMux) {
 			http.NotFound(w, r)
 			return
 		}
-		// Reject old two-provider requests without changing the decoding of
-		// optional fields sent by existing apps.
-		var req struct {
-			turnSpec
-			Helper json.RawMessage `json:"helper"`
-		}
-		if !readObject(w, r, 16<<20, &req) {
-			return
-		}
-		spec := req.turnSpec
-		if !mine(w, r, spec.App) {
-			return
-		}
-		if req.Helper != nil {
-			writeJSON(w, 400, map[string]string{"error": "a turn goes to one driver, the first in Settings that can run"})
+		var spec turnSpec
+		if !readObject(w, r, 16<<20, &spec) || !mine(w, r, spec.App) {
 			return
 		}
 		if spec.Folder == workChat {

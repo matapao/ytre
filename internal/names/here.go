@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/matapao/ytre/internal/textutil"
 )
 
 // list is who is here in one namespace, and which pages follow that.
@@ -100,7 +102,7 @@ func (p *page) here() []*place {
 // follows who is.
 func (c *client) listAt(at string) (*list, *refusal) {
 	if wordsOf(at, false) == nil {
-		return nil, &refusal{"invalid", "not a name: " + clip(at)}
+		return nil, &refusal{"invalid", "not a name: " + textutil.Clip(at, 80)}
 	}
 	if no := c.mayLocked(at); no != nil {
 		return nil, no

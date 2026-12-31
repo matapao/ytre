@@ -1386,7 +1386,7 @@ async function deviceSeat() {
         if (!isRecord(got) || got.seat !== "device" || !text(got.token))
             return undefined;
         useToken(text(got.token));
-        return { label: text(got.label), edit: got.edit === true, manage: got.manage === true, guestView: text(got.guestView) };
+        return { edit: got.edit === true, manage: got.manage === true, guestView: text(got.guestView) };
     }
     catch {
         return undefined;

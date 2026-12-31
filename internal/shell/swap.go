@@ -392,14 +392,9 @@ func recoverUpdate(data, id string) error {
 		return finishUpdate(data, id, string(b))
 	}
 	var cp checkpoint
-	legacy := len(b) > 0 && b[0] == '['
-	if legacy {
-		err = json.Unmarshal(b, &cp.Had)
-	} else {
-		err = json.Unmarshal(b, &cp)
-	}
+	err = json.Unmarshal(b, &cp)
 	had := cp.Had
-	if err != nil || len(had) != 1 && len(had) != 3 && (legacy || len(had) != 4) {
+	if err != nil || len(had) != 1 && len(had) != 4 {
 		return fmt.Errorf("invalid recovery record for %s", id)
 	}
 	for i, p := range transactionPaths(data, id)[:len(had)] {
@@ -420,15 +415,10 @@ func recoverUpdate(data, id string) error {
 			}
 		}
 	}
-	if !legacy {
-		if err := cp.restore(data, id); err != nil {
-			return err
-		}
-	}
-	if err := os.Remove(file); err != nil {
+	if err := cp.restore(data, id); err != nil {
 		return err
 	}
-	return nil
+	return os.Remove(file)
 }
 
 func recoverUpdates(data string) error {

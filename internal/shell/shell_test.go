@@ -64,7 +64,7 @@ func newShell(t *testing.T) *shellEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := gates.NewServer(g, gates.Options{MaxChars: 20000, GraphTools: true})
+	a, err := gates.NewServer(g, gates.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

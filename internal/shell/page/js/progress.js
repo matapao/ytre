@@ -65,7 +65,7 @@ function duration(d) {
         return elapsed(d.elapsed_time_seconds * 1000);
     return "";
 }
-export function progressRow(p, agent, start) {
+function progressRow(p, agent, start) {
     const d = { ...(isRecord(start?.details) && start.details), ...(isRecord(p.details) && p.details) };
     const failed = p.state === "failed";
     const state = p.state === "stopped" ? w("stopped") : failed ? w("stepFailed") : p.state === "completed" ? w("stepDone") :

@@ -21,7 +21,7 @@ function announce(el: HTMLElement, text: string): void {
 
 // Check the exact installed public origin and directory on BOTH devices. Only a fragment
 // carries the invitation. No cross-app URLs, credentials, queries, or encoded path tricks.
-export function controllerURL(app: App, value: unknown): string | undefined {
+function controllerURL(app: App, value: unknown): string | undefined {
   if (value === "") return "";
   if (typeof value !== "string" || value.length > 1024 || !value.startsWith(app.url)) return;
   try {

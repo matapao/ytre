@@ -23,7 +23,7 @@ func serving(t *testing.T, client, node string) (*Server, *graph.Graph) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := NewServer(g, Options{GraphTools: true})
+	s, err := NewServer(g, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

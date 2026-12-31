@@ -56,7 +56,7 @@ func (s *Server) extensionMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 				break
 			}
 			n := s.g.Node(r.Params.Name)
-			if n == nil || n.Name != r.Params.Name || (s.graphTools && graphToolKeys[n.Key()]) {
+			if n == nil || n.Name != r.Params.Name || graphToolKeys[n.Key()] {
 				break
 			}
 			external := s.g.External(n)
@@ -124,8 +124,7 @@ func (s *Server) extensionMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 
 type taskParams struct {
 	mcp.ParamsBase
-	TaskID         string         `json:"taskId"`
-	InputResponses map[string]any `json:"inputResponses,omitempty"`
+	TaskID string `json:"taskId"`
 }
 
 type taskResult struct {

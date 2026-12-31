@@ -4,7 +4,7 @@
 import { w } from "./words.js";
 
 /** A file, and its path in what was given. */
-export interface Part {
+interface Part {
   path: string;
   file: File;
 }

@@ -49,7 +49,7 @@ func muxBefore(t *testing.T, base string) (*Server, *http.ServeMux, *graph.Node)
 	if err := g.Replace(c.Name, map[string]*graph.Client{c.Name: &c}, nodes); err != nil {
 		t.Fatal(err)
 	}
-	s, err := NewServer(g, Options{GraphTools: true})
+	s, err := NewServer(g, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

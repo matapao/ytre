@@ -47,7 +47,7 @@ func sum(s string) string {
 // line takes the place of.
 func TestVersionsByContent(t *testing.T) {
 	e := newShell(t)
-	lines, err := readLog(e.data, "demo")
+	lines, err := readLogFile(logFile(e.data, "demo"))
 	if err != nil || len(lines) != 1 || lines[0].Message != "Installed Demo 1.0.0" || lines[0].Files != 3 {
 		t.Fatalf("the first version: %v %+v", err, lines)
 	}
@@ -90,7 +90,7 @@ func TestVersionsByContent(t *testing.T) {
 	}
 	backupWrite(t, filepath.Join(appDir(e.data, "demo"), "after.html"), "<p>after</p>")
 	third, err := commitApp(e.data, "demo", "After a line cut short")
-	if all, rerr := readLog(e.data, "demo"); err != nil || rerr != nil || len(all) != 3 || all[2].Version != third {
+	if all, rerr := readLogFile(logFile(e.data, "demo")); err != nil || rerr != nil || len(all) != 3 || all[2].Version != third {
 		t.Fatalf("the version after a line cut short: %v %v %+v", err, rerr, all)
 	}
 	if _, err := changes(e.data, "demo", lines[0].Version[:63]+"x", "", true); !errors.Is(err, errNoVersion) {
@@ -112,7 +112,7 @@ func TestChangesOfAVersionGoneBackTo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lines, err := readLog(e.data, "demo")
+	lines, err := readLogFile(logFile(e.data, "demo"))
 	if err != nil || len(lines) != 3 || lines[0].Version != lines[2].Version {
 		t.Fatalf("back to the first version: %v %+v", err, lines)
 	}
@@ -164,7 +164,7 @@ func TestChangedFiles(t *testing.T) {
 	if f := byPath["index.html"]; f.Before != "<p>demo</p>" || f.After != "<p>demo</p>\n<p>more</p>\n" {
 		t.Fatalf("changed: %+v", f)
 	}
-	if lines, _ := readLog(e.data, "demo"); lines[len(lines)-1].Files != 4 {
+	if lines, _ := readLogFile(logFile(e.data, "demo")); lines[len(lines)-1].Files != 4 {
 		t.Fatalf("files counted: %+v", lines[len(lines)-1])
 	}
 	f, err := fileAt(e.data, "demo", rev, "icon.svg")
@@ -261,7 +261,7 @@ func TestBlobsGoWithTheirApp(t *testing.T) {
 	if !slices.Contains(got, sum("only demo had this")) || !slices.Contains(got, sum("<p>demo</p>")) {
 		t.Fatal("a file the copy has went with the app")
 	}
-	copied, err := readLog(e.data, "demo-copy")
+	copied, err := readLogFile(logFile(e.data, "demo-copy"))
 	if err != nil || len(copied) != 3 {
 		t.Fatalf("the copy's versions: %v %+v", err, copied)
 	}
@@ -460,7 +460,7 @@ func TestJournalFromBefore(t *testing.T) {
 	if exists(journal(e.data, "demo")) {
 		t.Fatal("the journal stayed")
 	}
-	if lines, err := readLog(e.data, "demo"); err != nil || len(lines) != 1 {
+	if lines, err := readLogFile(logFile(e.data, "demo")); err != nil || len(lines) != 1 {
 		t.Fatalf("the versions: %v %+v", err, lines)
 	}
 	// A first install cut off: the history folder it made goes.

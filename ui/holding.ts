@@ -4,7 +4,7 @@
 // for a while since it last opened, because it closed or stopped answering.
 
 /** The frames the home holds, one an app. */
-export interface Frames {
+interface Frames {
   /** Opens app's page; false when it can't yet, to try at the next turn. */
   open(app: string): boolean;
   /** Opens app's page again. */
@@ -13,7 +13,7 @@ export interface Frames {
 }
 
 /** What the home keeps open now, and what of that a page serves. */
-export interface Held {
+interface Held {
   serve: string[];
   serving: string[];
 }

@@ -206,10 +206,7 @@ func snapshot(profile, dir string) ([]entry, string, error) {
 	return entries, version, nil
 }
 
-// readLog is the app's versions, the oldest first.
-func readLog(data, id string) ([]logLine, error) { return readLogFile(logFile(data, id)) }
-
-// readLogFile is the versions a log lists. A last line cut short, by a write
+// readLogFile is the versions a log lists, the oldest first. A last line cut short, by a write
 // that never ended, is no version.
 func readLogFile(file string) ([]logLine, error) {
 	b, err := readStored(file, maxLog)

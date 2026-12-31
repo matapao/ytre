@@ -95,10 +95,6 @@ func (rm *remote) publicInstallers() []publicInstaller {
 			slog.Warn("installers.json has an installer it can't offer", "system", in.System, "arch", in.Arch)
 			return []publicInstaller{}
 		}
-		// An old manifest can still point to a retired build, including on a release host.
-		if strings.HasPrefix(strings.ToLower(path.Base(u.Path)), strings.ToLower(identity.This.Name)+"-desktop") {
-			continue
-		}
 		in.URL = u.String() // a space in the name as a browser asks for it
 		out = append(out, in)
 	}

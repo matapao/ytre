@@ -7,7 +7,7 @@ import { encapsulateHere } from "./mlkem.js";
 
 const base64 = (b: Uint8Array): string => btoa(String.fromCharCode(...b));
 
-export interface Sealed {
+interface Sealed {
   from: string;
   box: string;
 }

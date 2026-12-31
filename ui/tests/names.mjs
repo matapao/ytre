@@ -355,6 +355,7 @@ test("one that can't be sealed gives up its place and never goes as it is, and n
   await a.start();
   c.send(at + ".d", Uint8Array.of(4));
   go();
+  await a.ws.messages(1);
   await settled();
   assert.deepEqual(a.ws.sent.map(m => m.name), [at + ".d"]);
 });

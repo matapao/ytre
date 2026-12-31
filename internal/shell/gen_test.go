@@ -47,19 +47,6 @@ esac
 	codex := drivers.Driver{Kind: "codex", Program: filepath.Join(bin, "codex")}
 	e := newShell(t)
 	e.drive(claude, codex)
-	for _, body := range []string{
-		`{"app":"shell","prompt":"Test","helper":"codex"}`,
-		`{"app":"shell","prompt":"Test","make":"demo","helper":"claude-code"}`,
-		`{"app":"shell","prompt":"Test","Helper":null}`,
-	} {
-		if res, _ := e.do("POST", "/shell/turns", body, nil); res.StatusCode != 400 {
-			t.Fatalf("accepted a second driver: %d", res.StatusCode)
-		}
-	}
-	starts := filepath.Join(bin, "starts")
-	if _, err := os.Stat(starts); !os.IsNotExist(err) {
-		t.Fatal("a rejected turn started a driver")
-	}
 
 	const nodes = `"graph":{"entry":"main","nodes":[{"id":"main","exports":["review","check"]},{"id":"review","run":{"runtime":"claude-code"}},{"id":"check","run":{}}]}`
 	missing := drivers.Driver{Kind: "claude-code", Program: filepath.Join(bin, "missing")}
@@ -98,7 +85,7 @@ esac
 	if reply.IsError || textOf(reply) != "Claude" {
 		t.Fatal("nested work changed drivers")
 	}
-	if got := waitFile(t, starts); got != "claude\ncodex\ncodex\ncodex\nclaude\nclaude\ncodex\nclaude\n" {
+	if got := waitFile(t, filepath.Join(bin, "starts")); got != "claude\ncodex\ncodex\ncodex\nclaude\nclaude\ncodex\nclaude\n" {
 		t.Fatalf("drivers ran out of the person's order: %q", got)
 	}
 }

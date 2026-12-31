@@ -106,8 +106,8 @@ export function answerPeers() {
             ch.postMessage({ token: token() });
     };
 }
-/** The token from another tab of the shell, or "" when none answers within `wait` ms. */
-export function askPeers(wait = 500) {
+/** The token from another tab of the shell, or "" when none answers within half a second. */
+export function askPeers() {
     const ch = peers();
     if (!ch)
         return Promise.resolve("");
@@ -119,7 +119,7 @@ export function askPeers(wait = 500) {
                 useToken(tok);
             resolve(tok);
         };
-        const timer = setTimeout(() => done(""), wait);
+        const timer = setTimeout(() => done(""), 500);
         ch.onmessage = (e) => {
             if (isRecord(e.data) && typeof e.data["token"] === "string" && e.data["token"])
                 done(e.data["token"]);

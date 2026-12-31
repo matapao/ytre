@@ -551,11 +551,11 @@ func TestBackupSafetyCorruptRestore(t *testing.T) {
 }
 
 func TestBackupSafetySwapRollback(t *testing.T) {
-	for _, failAt := range []int{0, 1, 2, 3} {
+	for _, failAt := range []int{0, 1, 2, 3, 4} {
 		t.Run(fmt.Sprint(failAt), func(t *testing.T) {
 			data := t.TempDir()
-			dst := targets(data, "demo")
-			src := []string{filepath.Join(data, "next-app"), filepath.Join(data, "next-folders"), filepath.Join(data, "next-document")}
+			dst := transactionPaths(data, "demo")
+			src := []string{filepath.Join(data, "next-app"), filepath.Join(data, "next-folders"), filepath.Join(data, "next-document"), filepath.Join(data, "next-versions")}
 			items := func(p string, i int) string {
 				if i == 2 {
 					return p
@@ -570,7 +570,7 @@ func TestBackupSafetySwapRollback(t *testing.T) {
 			}
 			called := false
 			err := replaceAll(data, "demo", src, func() error { called = true; return errors.New("failed commit") })
-			if err == nil || called != (failAt == 3) {
+			if err == nil || called != (failAt == 4) {
 				t.Fatalf("unexpected result: %v %v", err, called)
 			}
 			for i, p := range dst {
@@ -581,15 +581,6 @@ func TestBackupSafetySwapRollback(t *testing.T) {
 			}
 		})
 	}
-	data := t.TempDir()
-	app := appDir(data, "demo")
-	backupWrite(t, filepath.Join(app+".previous", "item"), "old")
-	backupWrite(t, filepath.Join(app, "item"), "new")
-	backupWrite(t, journal(data, "demo"), "[true]")
-	if err := recoverUpdates(data); err != nil {
-		t.Fatal(err)
-	}
-	backupCheck(t, filepath.Join(app, "item"), "old")
 }
 
 func TestBackupSafetyInterruptedUpload(t *testing.T) {

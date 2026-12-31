@@ -28,18 +28,16 @@ import (
 
 // Options are how the shell serves.
 type Options struct {
-	Addr       string // HTTP address: the shell at /, MCP at /mcp, the approvals API at /boxes and /rules
-	Data       string // the data folder: its token, apps, their state, folders and connections, rules and log
-	Graph      string // a graph file; without one the graph starts empty, and apps and their connections add to it
-	Stdio      bool   // serve MCP over stdio too, for clients that start the server themselves
-	MaxChars   int    // the longest text in one result
-	GraphTools bool   // offer the graph_* tools
-	AskIn      string // which boxes a client that declares elicitation is asked about: none, outbox or both
-	Rules      string // the file approvers' rules are kept in (default: rules.json in Data)
-	Log        string // the file the decision log is appended to (default: log.jsonl in Data)
-	Catalogue  string // the catalogue of apps shown first, or none
-	Enroll     string // where a shell never at a hub enrolls as its hub switch is turned on (enroll.go): an EnrollConf's file
-	Setup      string // the address of the setup page, on a computer that runs the shell and nothing else (setup.go)
+	Addr      string // HTTP address: the shell at /, MCP at /mcp, the approvals API at /boxes and /rules
+	Data      string // the data folder: its token, apps, their state, folders and connections, rules and log
+	Graph     string // a graph file; without one the graph starts empty, and apps and their connections add to it
+	Stdio     bool   // serve MCP over stdio too, for clients that start the server themselves
+	AskIn     string // which boxes a client that declares elicitation is asked about: none, outbox or both
+	Rules     string // the file approvers' rules are kept in (default: rules.json in Data)
+	Log       string // the file the decision log is appended to (default: log.jsonl in Data)
+	Catalogue string // the catalogue of apps shown first, or none
+	Enroll    string // where a shell never at a hub enrolls as its hub switch is turned on (enroll.go): an EnrollConf's file
+	Setup     string // the address of the setup page, on a computer that runs the shell and nothing else (setup.go)
 }
 
 // How many connections the shell holds at once: from browsers and clients on
@@ -100,7 +98,7 @@ func Serve(ctx context.Context, o Options) error {
 	if o.Log == "" {
 		o.Log = filepath.Join(o.Data, "log.jsonl")
 	}
-	srv, err := gates.NewServer(g, gates.Options{MaxChars: o.MaxChars, GraphTools: o.GraphTools, AskIn: o.AskIn})
+	srv, err := gates.NewServer(g, gates.Options{AskIn: o.AskIn})
 	if err != nil {
 		return err
 	}

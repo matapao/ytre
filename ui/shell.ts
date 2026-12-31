@@ -69,7 +69,7 @@ let publicMode = false;
  * managing their versions and locks. The devices and the settings are the computer's, and a device's that manages it
  * (managing.go). Null on the computer itself.
  */
-let seat: { label: string; edit: boolean; manage: boolean; guestView: string } | null = null;
+let seat: { edit: boolean; manage: boolean; guestView: string } | null = null;
 /** Whether the settings, the requests and adding apps are here: on the computer, and on a device that manages it. */
 const owns = (): boolean => !publicMode && (seat === null || seat.manage);
 /** Whether this page may make and change apps, with the person's own agent runtime. */
@@ -1352,7 +1352,7 @@ async function deviceSeat(): Promise<typeof seat | undefined> {
     const got: unknown = await res.json();
     if (!isRecord(got) || got.seat !== "device" || !text(got.token)) return undefined;
     useToken(text(got.token));
-    return { label: text(got.label), edit: got.edit === true, manage: got.manage === true, guestView: text(got.guestView) };
+    return { edit: got.edit === true, manage: got.manage === true, guestView: text(got.guestView) };
   } catch {
     return undefined;
   }

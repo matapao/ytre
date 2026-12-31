@@ -67,7 +67,7 @@ function duration(d: Progress): string {
   return "";
 }
 
-export function progressRow(p: Progress, agent: string, start?: Progress): HTMLElement {
+function progressRow(p: Progress, agent: string, start?: Progress): HTMLElement {
   const d = { ...(isRecord(start?.details) && start.details), ...(isRecord(p.details) && p.details) };
   const failed = p.state === "failed";
   const state = p.state === "stopped" ? w("stopped") : failed ? w("stepFailed") : p.state === "completed" ? w("stepDone") :

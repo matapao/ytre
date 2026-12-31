@@ -85,7 +85,7 @@ export function webView(raw) {
 }
 // Build HTML from text nodes only. The sandbox has an opaque origin and no
 // exceptions, including scripts, same-origin, forms, links and new windows.
-export function documentFrame(doc) {
+function documentFrame(doc) {
     const frame = h("iframe", { class: "view-frame", title: doc.title, sandbox: "", referrerpolicy: "no-referrer" });
     frame.srcdoc = `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${viewStyle}</style>${drawView(doc, lang).outerHTML}</html>`;
     return frame;
