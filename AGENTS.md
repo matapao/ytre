@@ -92,7 +92,7 @@ Letters and numbers are the principles, here and in indre.
 18. **Does a write or send wait for the person** (Y3, Y4)?
 19. **Does it need an HTTPS-only browser feature** (Y5)?
 20. **Is it policy that belongs here,** or mechanism that belongs in indre (L5, L8)?
-21. **Is every setting of an agent runtime requested explicitly, and checked against what the runtime reports as it starts** (Y10)?
-22. **Can a graph reach anything its author can't** (Y16)?
+21. **Does a turn get only what it was given, and does the description say what limits the agent runtime and what doesn't** (Y10)?
+22. **Can a tool an app adds reach anything the app wasn't granted** (Y16)?
 23. **Does it put a distribution's name, domain or look into ytre's code, or let a distribution change what an approval says** (Y17)?
 24. **Does it open a listener or dial anything itself, rather than through indre** (L9)?
