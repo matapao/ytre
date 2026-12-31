@@ -14,32 +14,52 @@ import (
 
 func TestFlagOrder(t *testing.T) {
 	for _, tc := range []struct {
-		args    []string
-		file    string
-		browser bool
+		args []string
+		from string
 	}{
-		{[]string{"folder", "-data", "profile"}, "folder", false},
-		{[]string{"-data=profile", "--", "-folder"}, "-folder", false},
-		{[]string{"-", "-data=profile"}, "-", false},
-		{[]string{"-browser", "-data", "profile", "--", "-data=other"}, "-data=other", true},
-		{[]string{"-data=profile", "-browser", "--", "webapps:example"}, "webapps:example", true},
-		{[]string{"-browser", "-data", "profile", "--", "notes.webapp"}, "notes.webapp", true},
-		{[]string{"webapps:example", "-data=profile", "-browser"}, "webapps:example", true},
+		{[]string{"folder", "-data", "profile"}, "folder"},
+		{[]string{"-data", "profile", "folder"}, "folder"},
+		{[]string{"-id", "notes", "https://apps.example", "-data=profile"}, "https://apps.example"},
+		{[]string{"-data=profile", "--", "-folder"}, "-folder"},
+		{[]string{"-data", "profile", "--", "-data=other"}, "-data=other"},
+		{[]string{"-", "-data=profile"}, "-"},
 	} {
 		fs := flag.NewFlagSet("test", flag.ContinueOnError)
 		data := fs.String("data", "", "")
-		browser := fs.Bool("browser", false, "")
-		if err := fs.Parse(reorder(tc.args)); err != nil || fs.NArg() != 1 || fs.Arg(0) != tc.file || *data != "profile" || *browser != tc.browser {
+		_ = fs.String("id", "", "")
+		if err := fs.Parse(reorder(tc.args)); err != nil || fs.NArg() != 1 || fs.Arg(0) != tc.from || *data != "profile" {
 			t.Errorf("wrong flag order %v", tc.args)
 		}
 	}
 }
 
-func TestGatewayRejectsIncompleteZone(t *testing.T) {
-	for _, extra := range [][]string{{"-zone", "example.org"}, {"-cert", "cert", "-key", "key"}, {"-key", "key"}, {"-cert", "cert"}, {"-zone", "example.org", "-key", "key"}, {"-zone", "example.org", "-cert", "cert"}, {"extra"}} {
-		args := append([]string{"-hub", "invalid", "-creds", "missing", "-route", "name=host"}, extra...)
-		if err := gateway(args); err == nil || !strings.Contains(err.Error(), "usage:") {
-			t.Errorf("accepted %v: %v", extra, err)
+// Settings that don't go together are refused before the gateway reaches for the hub or a file.
+func TestGatewayRejectsIncompleteSettings(t *testing.T) {
+	tls := []string{"-cert", "cert", "-key", "key"}
+	control := append([]string{"-control", "-connector-zone", "c.example.org"}, tls...)
+	for _, given := range [][]string{
+		{},
+		tls,
+		{"-route", "name=host", "extra"},
+		{"-route", "name=host", "-hub-cert", "cert"},
+		append([]string{"-route", "name=host"}, tls...),
+		{"-zone", "example.org"},
+		{"-zone", "example.org", "-key", "key"},
+		{"-zone", "example.org", "-cert", "cert"},
+		append([]string{"-connector-zone", "c.example.org"}, tls...),
+		append([]string{"-control"}, tls...),
+		append([]string{"-route", "name=host"}, control...),
+		append([]string{"-client-cert", "cert"}, control...),
+		append([]string{"-zone", "example.org", "-client-cert", "cert", "-client-key", "key"}, tls...),
+	} {
+		if err := gateway(append([]string{"-hub", "invalid", "-creds", "missing"}, given...)); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Errorf("accepted %v: %v", given, err)
+		}
+	}
+	// These go on to the files, which aren't there.
+	for _, given := range [][]string{append([]string{"-zone", "example.org"}, tls...), control} {
+		if err := gateway(append([]string{"-hub", "invalid", "-creds", "missing"}, given...)); err == nil || strings.Contains(err.Error(), "usage:") {
+			t.Errorf("refused %v: %v", given, err)
 		}
 	}
 }

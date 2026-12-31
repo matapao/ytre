@@ -1,4 +1,4 @@
-// Command pagehost serves the fixed first page behind an HTTPS proxy.
+// Command pagehost serves the fixed first page and its workers behind an HTTPS proxy.
 package main
 
 import (
@@ -41,7 +41,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// Two small files need less than any other server, so its limits are lower.
+	// A page and its workers need less than any other server, so its limits are lower.
 	server := reach.Server(handler)
 	server.DisableGeneralOptionsHandler, server.ErrorLog = true, log.New(io.Discard, "", 0)
 	server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout = 5*time.Second, 10*time.Second, 10*time.Second
