@@ -450,10 +450,10 @@ test("an invitation is over once nobody has used it for a while, and works again
   late.p.app.here("other", "me");
   const stood = [], given = linkOf(late.p, "other");
   late.p.app.who("other", (_, status) => stood.push(status));
-  await settled();
+  while (!stood.includes("open")) await settled();
   assert.deepEqual([...new Set(stood)], ["connecting", "open"]);
   const c = await phone(server, "pad.html" + hashOf((await given).link));
-  await settled();
+  await c.seen.until(w => open(w) && w.pages.length === 2);
   assert.deepEqual([c.seen.status, c.seen.pages.map(x => x.about)], ["open", ["me", null]]);
   const cut = await phone(server, "pad.html#webapps.join=cut-off").catch(e => e);
   assert.equal(cut.code, "invalid", "a link that was cut off is an invitation to nothing");
