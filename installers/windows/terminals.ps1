@@ -156,7 +156,7 @@ function Get-Terminals {
         $line = $from.Line
         $about = "$($seen.At.ToString('HH:mm:ss.fff')) '$($seen.Title)' of $($line -join ' < ') ($($from.Commands -join ' < '))"
         $computers = $line.Count -gt 1 -and $line[0] -notin $hosts -and -not ($line | Where-Object { $_ -in $ours }) -and
-            ($line | Where-Object { $_ -in 'services.exe', 'explorer.exe', 'wininit.exe' })
+            ($line | Where-Object { $_ -in 'services.exe', 'explorer.exe', 'wininit.exe' -or $_ -like 'provjobd.exe*' }) # GitHub's own updates
         if ($computers) { $theirs.Add($about) } else { $about }
     }
 }
