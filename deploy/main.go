@@ -275,9 +275,6 @@ func issue(out string, p plan) error {
 	if f["haproxy/haproxy.cfg"], err = conf.haproxy(); err != nil {
 		return err
 	}
-	if f["haproxy/blocked"] == nil {
-		f["haproxy/blocked"] = []byte("# The name at the hub of each computer that is to stay out, one on a line.\n")
-	}
 	f["nats/operator.jwt"] = f["offline/operator.jwt"]
 	f["enroll-service/operator.jwt"] = f["offline/operator.jwt"]
 	f["enroll-service/account.jwt"] = f["offline/account.jwt"]

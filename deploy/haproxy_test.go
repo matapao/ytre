@@ -37,13 +37,13 @@ func TestHAProxySettings(t *testing.T) {
 		check(t, issue(out, plan{domain: "infra.example", wrap: wrap, private: ip}))
 		made := tree(t, out)
 		cfg := made["haproxy/haproxy.cfg"]
-		read := regexp.MustCompile(`(?: crt| key| ca-file) (\S+\.pem)| -f "/etc/haproxy/(\S+)"`).FindAllStringSubmatch(cfg, -1)
+		read := regexp.MustCompile(`(?: crt| key| ca-file) (\S+\.pem)`).FindAllStringSubmatch(cfg, -1)
 		for _, m := range read {
-			if _, ok := made["haproxy/"+m[1]+m[2]]; !ok {
-				t.Errorf("HAProxy reads %s, which the tool doesn't make", m[1]+m[2])
+			if _, ok := made["haproxy/"+m[1]]; !ok {
+				t.Errorf("HAProxy reads %s, which the tool doesn't make", m[1])
 			}
 		}
-		if len(read) != 9 || strings.Contains(cfg, "{{") {
+		if len(read) != 8 || strings.Contains(cfg, "{{") {
 			t.Errorf("HAProxy reads %q", read)
 		}
 		for backend, unit := range map[string]string{"control-gateway": "webapps-control-gateway.service", "gateway": "webapps-gateway.service"} {
@@ -304,8 +304,8 @@ func TestHAProxy(t *testing.T) {
 	check(t, err)
 	installer := newMember(t, []byte(ec.Creds), ec.Cert)
 	joining := comes(installer, nats.CustomInboxPrefix("_INBOX.enroll-public"))
-	name, computer := join(t, joining)
-	_, other := join(t, joining)
+	computer := join(t, joining)
+	other := join(t, joining)
 	comes(computer)
 
 	refused("no certificate", member{creds: computer.creds})
@@ -315,20 +315,6 @@ func TestHAProxy(t *testing.T) {
 	refused("a service's certificate", member{computer.creds, pair})
 	refused("an older TLS, which shows the certificate", computer,
 		nats.Secure(&tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12})) //nolint:gosec // to be refused
-
-	// A name in the list stays out, from when HAProxy starts again. The installer's is that of everyone who has none yet.
-	blocked := filepath.Join(out, "haproxy", "blocked")
-	for _, c := range []struct {
-		name          string
-		blocked, free member
-	}{{name, computer, installer}, {shell.Joining, installer, computer}} {
-		check(t, os.WriteFile(blocked, []byte("# names\n"+c.name+"\n"), 0o600))
-		d.start()
-		refused(c.name+", which is in the list", c.blocked)
-		comes(c.free)
-		comes(other)
-	}
-	check(t, os.WriteFile(blocked, nil, 0o600))
 
 	// Each limit, made 2, holds for whoever goes past it, and others still come in.
 	for _, c := range []struct {
@@ -400,8 +386,8 @@ func enrollment(t *testing.T, out string, ns *server.Server) {
 	t.Cleanup(func() { cancel(); check(t, <-served); nc.Close() })
 }
 
-// join is a new computer that asks the enrollment service through nc, and its name.
-func join(t *testing.T, nc *nats.Conn) (string, member) {
+// join is a new computer that asks the enrollment service through nc.
+func join(t *testing.T, nc *nats.Conn) member {
 	t.Helper()
 	key, err := nkeys.CreateUser()
 	check(t, err)
@@ -418,9 +404,7 @@ func join(t *testing.T, nc *nats.Conn) (string, member) {
 	}
 	var got struct{ JWT, Cert string }
 	check(t, json.Unmarshal(reply.Data, &got))
-	claims, err := jwt.DecodeUserClaims(got.JWT)
-	check(t, err)
 	creds, err := jwt.FormatUserConfig(got.JWT, seed)
 	check(t, err)
-	return claims.Name, newMember(t, creds, got.Cert)
+	return newMember(t, creds, got.Cert)
 }

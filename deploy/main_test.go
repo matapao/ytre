@@ -344,7 +344,6 @@ func TestEarlierHub(t *testing.T) {
 
 		// Then that folder is a hub's like any other.
 		again := filepath.Join(t.TempDir(), "again")
-		check(t, os.WriteFile(filepath.Join(out, "haproxy", "blocked"), []byte("somecomputer\n"), 0o600))
 		check(t, issue(again, plan{from: out, private: "10.25.0.8"}))
 		for name, b := range tree(t, out) {
 			if after := tree(t, again)[name]; after != b && !slices.Contains([]string{"nats/hub.pem", "haproxy/hub.pem", "installer/enroll.json"}, name) {

@@ -178,7 +178,7 @@ To try the hub, run a program built with the same `DISTRIBUTION`, open `open.htm
 webapps-shell serve -data hub-try -addr 127.0.0.1:4721 -enroll hub/installer/enroll.json
 ```
 
-## Keep a computer out
+## See who is connected
 
 HAProxy knows each computer by its name at the hub. On the gateway’s server, this lists those that are connected or were
 in the last ten minutes, and how much each sends in a second:
@@ -188,11 +188,8 @@ echo "show table computers" | socat stdio /run/haproxy/admin.sock
 echo "show table uploads" | socat stdio /run/haproxy/admin.sock
 ```
 
-Write the name on a line of its own in `/etc/haproxy/blocked`, and run `systemctl restart haproxy`. That closes every
-connection, and all other computers come back by themselves. It refuses the computer’s certificate, not its credentials
-at the NATS server, so it stops an ordinary installation and not someone who changes what it connects with. Whoever has
-the computer can also join again, as another one without devices. The name `joining` in the list keeps new
-computers out in the same way, until you take it away and restart HAProxy again. The limits are in `/etc/haproxy/haproxy.cfg`.
+The limits for each computer and address are in `/etc/haproxy/haproxy.cfg`. Restart HAProxy after a change: that closes every
+connection, and the computers come back by themselves.
 
 ## Renew what runs out
 
