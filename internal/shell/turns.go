@@ -623,7 +623,8 @@ func (ts *turns) run(ctx context.Context, t *turn) {
 	if spec.Make != "" {
 		before = head(ts.s.data, spec.Make)
 	}
-	origin := &graph.Origin{App: spec.App, Folder: spec.origin(), Turn: t.ID, Device: spec.device}
+	origin := &graph.Origin{App: spec.App, Folder: spec.origin(), Turn: t.ID, Device: spec.device,
+		Save: func(path string, file []byte) (string, error) { return ts.s.saveInFolder(dir, path, file) }}
 	// The shell's own chat is the person's own driver, as they set it up: none of the graph's tools
 	// (those belong to app turns), the shell's own (appTools), and the driver's
 	// permission questions asked of the person in the chat.

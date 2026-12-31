@@ -849,7 +849,8 @@ var errNotFound = fmt.Errorf("no such connection")
 
 // registryRoutes: GET /shell/connections?app=A (its own, and those the person
 // lets it use: shared), POST /shell/connections (a
-// Connection), POST /shell/connections/{app}/{id}/{action}.
+// Connection), POST /shell/connections/{app}/{id}/{action}, and
+// POST /shell/connections/{app}/{id}/call (pagecalls.go).
 func (s *shell) registryRoutes(mux *http.ServeMux) {
 	r := s.registry
 	mux.HandleFunc("GET /shell/connections", s.guard(func(w http.ResponseWriter, req *http.Request) {
@@ -878,6 +879,7 @@ func (s *shell) registryRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, v)
 	}))
+	mux.HandleFunc("POST /shell/connections/{app}/{id}/call", s.guard(forApp("app", s.callConnection)))
 	mux.HandleFunc("POST /shell/connections/{app}/{id}/{action}", s.guard(forApp("app", func(w http.ResponseWriter, req *http.Request) {
 		action := req.PathValue("action")
 		var values map[string]string

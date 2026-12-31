@@ -128,7 +128,7 @@ func (s *Server) editOutbox(cur BoxItem, args map[string]any) (*graph.Request, e
 
 // direct sends without gates (internal traffic).
 func (s *Server) direct(ctx context.Context, n *graph.Node, r *graph.Request) *mcp.CallToolResult {
-	res, commit := s.send(ctx, n, r)
+	res, _, commit := s.send(ctx, n, r)
 	e := about(r)
 	e["isError"] = res.IsError
 	s.boxes.note("sent inside", e)
@@ -182,7 +182,7 @@ func (s *Server) HoldInside(r *graph.Request, send func(context.Context) *mcp.Ca
 		s.boxes.mu.Lock()
 		s.boxes.arrived(h, res)
 		s.boxes.mu.Unlock()
-		s.answered(h, r, res, nil)
+		s.answered(h, r, res, nil, nil)
 	})
 	return h
 }
@@ -263,7 +263,7 @@ func (s *Server) pipeline(h *Held, n *graph.Node, r *graph.Request, ob string) {
 	if r, ok = s.passed(h, ob, r, "tool"); !ok {
 		return
 	}
-	res, commit := s.send(h.ctx, n, r)
+	res, keep, commit := s.send(h.ctx, n, r)
 	if h.ctx.Err() != nil {
 		return
 	}
@@ -271,11 +271,12 @@ func (s *Server) pipeline(h *Held, n *graph.Node, r *graph.Request, ob string) {
 		s.boxes.set(h, "withheld", ErrorResult("The tool or its permission changed. The answer was withheld."))
 		return
 	}
-	s.answered(h, r, res, commit)
+	s.answered(h, r, res, keep, commit)
 }
 
-// answered ends the call with its answer res, once that is let out of the inbox.
-func (s *Server) answered(h *Held, r *graph.Request, res *mcp.CallToolResult, commit func() error) {
+// answered ends the call with its answer res, once that is let out of the
+// inbox. keep, when set, then saves the file that came, and gives the answer.
+func (s *Server) answered(h *Held, r *graph.Request, res *mcp.CallToolResult, keep func() *mcp.CallToolResult, commit func() error) {
 	ib := s.boxes.Hold(h, "answered; waiting in the inbox", "inbox", r, res, commit)
 	if ib == nil {
 		return
@@ -290,24 +291,48 @@ func (s *Server) answered(h *Held, r *graph.Request, res *mcp.CallToolResult, co
 		s.boxes.set(h, "withheld", ErrorResult("The tool or its permission changed. The answer was withheld."))
 		return
 	}
+	if keep != nil {
+		if h.ctx.Err() != nil {
+			return
+		}
+		out = keep()
+	}
 	s.boxes.set(h, "delivered", out)
 }
 
-// send transmits a planned request and renders what came back. For a
+// send transmits a planned request and renders what came back. For a call
+// that saves a file the result says what came, and keep saves it. For a
 // discovery the result lists what was found, and commit adds it to the graph.
-func (s *Server) send(ctx context.Context, n *graph.Node, r *graph.Request) (*mcp.CallToolResult, func() error) {
+func (s *Server) send(ctx context.Context, n *graph.Node, r *graph.Request) (_ *mcp.CallToolResult, keep func() *mcp.CallToolResult, commit func() error) {
+	to := r.SavesTo()
+	if to != "" && (r.Origin == nil || r.Origin.Save == nil) {
+		return ErrorResult("%s saves a file, so only work with a folder can call it. Nothing was sent.", n.Name), nil, nil
+	}
 	out, err := r.SendContext(ctx)
 	if err != nil {
-		return ErrorResult("%s failed: %v", n.Name, err), nil
+		return ErrorResult("%s failed: %v", n.Name, err), nil, nil
+	}
+	if to != "" {
+		file, err := r.File(out)
+		if err != nil {
+			return ErrorResult("%s failed: %v", n.Name, err), nil, nil
+		}
+		return TextResult(fmt.Sprintf("A file of %d bytes, to be saved as %s.", len(file), to)), func() *mcp.CallToolResult {
+			at, err := r.Origin.Save(to, file)
+			if err != nil {
+				return ErrorResult("%s: the file wasn't saved: %v", n.Name, err)
+			}
+			return TextResult(fmt.Sprintf("Saved as %s (%d bytes).", at, len(file)))
+		}, nil
 	}
 	if !r.Discover {
-		return s.render(n, out), nil
+		return s.render(n, out), nil, nil
 	}
 	found, err := r.Found(out)
 	if err != nil {
-		return ErrorResult("%s failed: %v", n.Name, err), nil
+		return ErrorResult("%s failed: %v", n.Name, err), nil, nil
 	}
-	return foundResult(n, found, out.LeftOut), func() error { return s.g.Commit(n, found) }
+	return foundResult(n, found, out.LeftOut), nil, func() error { return s.g.Commit(n, found) }
 }
 
 // view is what the caller gets while a held call moves on.

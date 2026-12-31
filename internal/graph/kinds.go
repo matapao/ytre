@@ -140,6 +140,8 @@ type httpCall struct {
 	// "path" gives, or to Start (a source, of which only the address is known).
 	Within string `json:"within,omitempty"`
 	Start  string `json:"start,omitempty"`
+	// Save: the answer is a file, kept in the caller's folder (save.go).
+	Save *save `json:"save,omitempty"`
 }
 
 // maxSourcePath is the longest path and query a call within an address may give.
@@ -270,6 +272,14 @@ func (h *httpConn) Plan(call json.RawMessage, args map[string]any) (planned, err
 		}
 		delete(rest, "path")
 	}
+	var kept map[string]any
+	if c.Save != nil {
+		var err error
+		if kept, err = c.Save.plan(args); err != nil {
+			return planned{}, err
+		}
+		delete(rest, c.Save.To)
+	}
 	named := func(k string) string {
 		if n := c.Rename[k]; n != "" {
 			return n
@@ -320,6 +330,9 @@ func (h *httpConn) Plan(call json.RawMessage, args map[string]any) (planned, err
 		u += sep + q.Encode()
 	}
 	p := map[string]any{"method": c.Method, "url": u}
+	if kept != nil {
+		p["save"] = kept
+	}
 	switch {
 	case c.BodyRequired && len(rest) == 0:
 		return planned{}, fmt.Errorf("a request body is required")
@@ -378,6 +391,9 @@ func (h *httpConn) Send(ctx context.Context, p map[string]any) (*Outcome, error)
 		return nil, fmt.Errorf("invalid service request")
 	}
 	req.Header.Set("Accept", "application/json")
+	if to, ok := p["save"].(map[string]any); ok && to["from"] == nil {
+		req.Header.Set("Accept", "*/*")
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

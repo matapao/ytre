@@ -229,7 +229,7 @@ func TestWelcomeNoTasks(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/shell/work": `{"description":"test"}`, "/shell/turns": `{"app":"demo","prompt":"test"}`, "/shell/turns/stop": stop, "/shell//turns/stop": stop,
-		"/shell/turns/answer": `{"id":"` + id + `-c1"}`, "/boxes/any/approve": `{}`, "/boxes/any/reject": `{}`, "/shell/held/any/settle": `{"arrived":true}`,
+		"/shell/turns/answer": `{"id":"` + id + `-c1"}`, "/boxes/any/approve": `{}`, "/boxes/any/reject": `{}`, "/shell/held/any/settle": `{"arrived":true}`, "/shell/connections/demo/any/call": `{"name":"any"}`,
 	} {
 		ask("POST", path, body, http.StatusForbidden)
 	}

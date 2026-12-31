@@ -143,6 +143,9 @@ type Origin struct {
 	Device            string // the paired device the turn was started from, empty for this computer
 	Asks              bool   // the app wants the person asked about each such call, whatever they chose for it
 	CanSend           func() bool
+	// Save keeps a file a service answered with in the caller's folder, and
+	// gives its path there. Nil for a caller without one.
+	Save func(path string, file []byte) (string, error)
 }
 
 // Identity is the scope of a connector channel, independent of turn or folder.

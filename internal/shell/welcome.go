@@ -218,11 +218,12 @@ func (rm *remote) visitorLocked(words string) string {
 
 // toldVisitor answers what the app's page on a device let in as it scanned
 // asks of the app's tasks and of what waits for an answer. Nobody said who
-// holds the device, so it starts no task, sees none and decides nothing. What
-// it reads is empty, for the page to work without them.
+// holds the device, so it starts no task, sees none, decides nothing and calls
+// no service. What it reads is empty, for the page to work without them.
 func toldVisitor(w http.ResponseWriter, r *http.Request) bool {
 	p := path.Clean("/" + r.URL.Path)
-	if !slices.ContainsFunc([]string{"/shell/work", "/shell/turns", "/shell/held", "/boxes"}, func(of string) bool {
+	calls := strings.HasPrefix(p, "/shell/connections/") && strings.HasSuffix(p, "/call")
+	if !calls && !slices.ContainsFunc([]string{"/shell/work", "/shell/turns", "/shell/held", "/boxes"}, func(of string) bool {
 		return p == of || strings.HasPrefix(p, of+"/")
 	}) {
 		return false
