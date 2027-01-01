@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.17
-	github.com/matapao/indre v0.0.0-20261223134740-776d0ba8d7a0
+	github.com/matapao/indre v0.0.0-20270101190541-d47dc7b4c65c
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nats-io/jwt/v2 v2.9.1
 	github.com/nats-io/nats-server/v2 v2.15.4

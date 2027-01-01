@@ -12,8 +12,8 @@ github.com/google/jsonschema-go v0.4.4 h1:k03Le9wYXSzMRJZB4BoxSAKSj74rfP6iSLQpxA
 github.com/google/jsonschema-go v0.4.4/go.mod h1:r5quNTdLOYEz95Ru18zA0ydNbBuYoo9tgaYcxEYhJVE=
 github.com/klauspost/compress v1.21.0 h1:sGk6j2IOVftytfzKQhHFlCqk29knNsn5S4tp4k0vNGw=
 github.com/klauspost/compress v1.21.0/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
-github.com/matapao/indre v0.0.0-20261223134740-776d0ba8d7a0 h1:DCJ8YxCxGyXZPJu1iMSL9M19fJQqbvDaUqKnu3ssCF4=
-github.com/matapao/indre v0.0.0-20261223134740-776d0ba8d7a0/go.mod h1:hJIpy2dGsIqkGEqPZ4s+SugSu8ViwFHAd0NYlIPl5eQ=
+github.com/matapao/indre v0.0.0-20270101190541-d47dc7b4c65c h1:hKi6xQIO500yQmf0rCJfu1pqjdESji/oYWYM3mE+UrY=
+github.com/matapao/indre v0.0.0-20270101190541-d47dc7b4c65c/go.mod h1:KJGmRP5T1va8Kj5eR1YLjlnVUPP9Z4hs3d0QDZna4m8=
 github.com/minio/highwayhash v1.0.4 h1:asJizugGgchQod2ja9NJlGOWq4s7KsAWr5XUc9Clgl4=
 github.com/minio/highwayhash v1.0.4/go.mod h1:GGYsuwP/fPD6Y9hMiXuapVvlIUEhFhMTh0rxU3ik1LQ=
 github.com/modelcontextprotocol/go-sdk v1.9.1 h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUpH/L+vf0NChvI=
