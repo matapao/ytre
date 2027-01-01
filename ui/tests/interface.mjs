@@ -30,8 +30,8 @@ test("the installed shell can draw behind the status bar", async () => {
   assert.match(html, /name="apple-mobile-web-app-status-bar-style" content="black-translucent"/);
 });
 
-test("the page speaks the language chosen there, or the browser's first one it has words for, and writes dates as that one", async () => {
-  const own = ["navigator", "document", "localStorage", "location"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+test("the page speaks the language chosen in its tab, or the browser's first one it has words for, and writes dates as that one", async () => {
+  const own = ["navigator", "document", "sessionStorage", "location"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
   const give = (name, value) => Object.defineProperty(globalThis, name, { configurable: true, value });
   const read = (languages) => {
     give("navigator", { languages: languages.split(",") });
@@ -45,7 +45,7 @@ test("the page speaks the language chosen there, or the browser's first one it h
     }
     let loaded = 0;
     give("document", { querySelector: () => null });
-    give("localStorage", { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) });
+    give("sessionStorage", { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) });
     give("location", { reload: () => { loaded++; } });
     for (const [languages, lang, locale] of [["en-US", "nb", "nb"], ["nb-NO", "en", "en-GB"], ["nn-NO,en-US", "en", "en-US"]]) {
       kept.clear();

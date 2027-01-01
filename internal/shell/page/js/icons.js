@@ -5,6 +5,8 @@ export const icons = {
     creator: svg('<path d="M3.5 6.4 12 2l8.5 4.4L12 11z" fill="currentColor"/><path d="M3 11.8l9 4.7 9-4.7M3 17l9 4.7 9-4.7"/>'),
     desktop: svg('<rect x="2.5" y="4" width="19" height="13.5" rx="2"/><path d="M12 18v3m-4 0h8"/>'),
     tablet: svg('<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M11 18h2"/>'),
+    people: svg('<circle cx="9" cy="8.2" r="3.3"/><path d="M2.8 19.5c.3-3.6 2.7-5.8 6.2-5.8s5.9 2.2 6.2 5.8"/><path d="M15.3 5.2a3.3 3.3 0 0 1 0 6M17.6 14.3c2.1.8 3.4 2.6 3.6 5.2"/>'),
+    controller: svg('<path d="M7 7h10c3 0 4 4 4 7s-3 4-5 1l-1-1H9l-1 1c-2 3-5 2-5-1s1-7 4-7z"/><path d="M8 10v2M7 11h2M16 11h.01"/>'),
     phone: svg('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18h2"/>'),
     assistant: svg('<path d="M11 3.5l1.9 4.6 4.6 1.9-4.6 1.9L11 16.5l-1.9-4.6L4.5 10l4.6-1.9z"/><path d="M18 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/>'),
     grid: svg('<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>'),

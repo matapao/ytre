@@ -26,7 +26,7 @@ if (role === "legacy") {
   delete URLSearchParams.prototype.size;
 }
 // Chosen on the page before, in a browser that speaks another language.
-if (role === "mobile") localStorage.setItem("webapps-shell-language", locale);
+if (role === "mobile") sessionStorage.setItem("webapps-shell-language", locale);
 Object.defineProperty(navigator, "languages", { value: [role === "mobile" ? "en" : locale] });
 const { w, lang, product, program } = await import("/shell/js/words.js");
 const { qrImage } = await import("/shell/js/qr.js");

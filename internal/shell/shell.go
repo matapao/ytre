@@ -123,8 +123,12 @@ type AppInfo struct {
 	Version     string      `json:"version,omitempty"`
 	Description string      `json:"description,omitempty"`
 	Icon        string      `json:"icon,omitempty"`
-	Shots       []string    `json:"shots,omitempty"` // pictures of it in use, that its tile shows
-	Video       string      `json:"video,omitempty"` // a film of it in use, that plays over the first of them
+	Shots       []string    `json:"shots,omitempty"`      // pictures of it in use, that its tile shows
+	Video       string      `json:"video,omitempty"`      // a film of it in use, that plays over the first of them
+	Together    string      `json:"together,omitempty"`   // a film of it with several devices, for the front of a public home
+	People      int         `json:"people,omitempty"`     // how many can use it together
+	Controller  string      `json:"controller,omitempty"` // a picture of the controls it gives a phone that steers it
+	Phone       string      `json:"phone,omitempty"`      // a picture of it on a phone, with a view of its own
 	URL         string      `json:"url"`
 	LocalTools  bool        `json:"localTools,omitempty"`
 	Graph       *graph.File `json:"graph,omitempty"`
@@ -449,19 +453,50 @@ func appFrom(manifest []byte) (AppInfo, error) {
 	if len(app.Shots) > maxShots {
 		return app, fmt.Errorf("app.json: at most %d shots", maxShots)
 	}
-	for i, shot := range app.Shots {
-		if !iconTypes[lowerExt(shot)] {
-			return app, fmt.Errorf("app.json: the shot %q isn't a picture's file", shot)
+	pictures, films := app.shown()
+	for _, shot := range pictures {
+		if !iconTypes[lowerExt(*shot)] {
+			return app, fmt.Errorf("app.json: the shot %q isn't a picture's file", *shot)
 		}
-		app.Shots[i] = app.file(shot)
+		*shot = app.file(*shot)
 	}
-	if app.Video != "" {
-		if lowerExt(app.Video) != ".mp4" {
-			return app, fmt.Errorf("app.json: the video %q isn't an .mp4 file", app.Video)
+	for _, film := range films {
+		if lowerExt(*film) != ".mp4" {
+			return app, fmt.Errorf("app.json: the video %q isn't an .mp4 file", *film)
 		}
-		app.Video = app.file(app.Video)
+		*film = app.file(*film)
 	}
 	return app, nil
+}
+
+// shown are the files a home shows of an app in use, as far as it names them.
+func (app *AppInfo) shown() (pictures, films []*string) {
+	for i := range app.Shots {
+		pictures = append(pictures, &app.Shots[i])
+	}
+	for _, shot := range []*string{&app.Controller, &app.Phone} {
+		if *shot != "" {
+			pictures = append(pictures, shot)
+		}
+	}
+	for _, film := range []*string{&app.Video, &app.Together} {
+		if *film != "" {
+			films = append(films, film)
+		}
+	}
+	return pictures, films
+}
+
+// at puts the app, and every file a home shows of it, at that origin.
+func (app *AppInfo) at(origin string) {
+	if app.Icon != "" {
+		app.Icon = origin + app.Icon
+	}
+	pictures, films := app.shown()
+	for _, file := range slices.Concat(pictures, films) {
+		*file = origin + *file
+	}
+	app.URL = origin + app.URL
 }
 
 // addGraph adds what an app's graph declares: its clients (named
@@ -971,16 +1006,8 @@ func (s *shell) Routes(mux *http.ServeMux) {
 			for i := range app.HTTPS {
 				app.HTTPS[i].URL = displayAddress(app.HTTPS[i].URL)
 			}
-			if app.Icon != "" {
-				app.Icon = origin + app.Icon
-			}
-			for i, shot := range app.Shots {
-				app.Shots[i] = origin + shot
-			}
-			if app.Video != "" {
-				app.Video = origin + app.Video
-			}
-			app.URL = origin + app.URL
+			app.Together = ""
+			app.at(origin)
 			v := appView{AppInfo: app}
 			if who == "" {
 				v.URL += "#token=" + token

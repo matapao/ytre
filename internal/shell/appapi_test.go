@@ -277,7 +277,8 @@ func TestAppAPINumbers(t *testing.T) {
 		{"## Package", "at most 63 lowercase letters, digits and dashes, the first no dash", "../operations/operations.go", []string{"^[a-z0-9][a-z0-9-]{0,62}$"}},
 		{"## Package", "a list of up to 4 such images", "shell.go", []string{"const maxShots = 4"}},
 		{"## Package", "cut to 16:10", "page/shell.css", []string{"aspect-ratio: 16 / 10;"}},
-		{"## Package", "an MP4 file with H.264", "shell.go", []string{`lowerExt(app.Video) != ".mp4"`}},
+		{"## Package", "cut to 13:6", "page/shell.css", []string{"aspect-ratio: 13 / 6;"}},
+		{"## Package", "an MP4 file with H.264", "shell.go", []string{`lowerExt(*film) != ".mp4"`}},
 		{"## Package", "such as `1.0.0`", "seal.go", []string{"func versionParts("}},
 		{"## Pages", "an address with no file is a 404", "origins.go", []string{"http.NotFound(w, r)"}},
 		{"## Pages", "in Safari 15.5, Chrome 105, Firefox 121, Samsung Internet 20 and later", "README.md", []string{"**Runs on** Safari 15.5, Chrome 105, Firefox 121, Samsung Internet 20 and later."}},
@@ -315,7 +316,7 @@ func TestAppAPINumbers(t *testing.T) {
 		{"## `/.webapps/app.js`", "with 64 of the app's requests at once", "../resources/resources.go", []string{"const MaxPerApp = 64", "r.uses[s] >= MaxPerApp"}},
 
 		{"## `/.webapps/screens.js`", "what the app can show, 1 to 32", "screens.ts", []string{"MOST_SCENES = 32;", "scenes.length > MOST_SCENES"}},
-		{"## `/.webapps/screens.js`", "such as a figure, at most 32", "screens.ts", []string{"o.choices.length > MOST_SCENES"}},
+		{"## `/.webapps/screens.js`", "one of, at most 32", "screens.ts", []string{"o.choices.length > MOST_SCENES"}},
 		{"## `/.webapps/screens.js`", "0 by itself", "screens.ts", []string{"find((p) => p.you)?.n ?? 0"}},
 		{"## `/.webapps/screens.js`", "for all the others, at most 6 KiB", "screens.ts", []string{"STATE = 6 << 10;"}},
 		{"## `/.webapps/screens.js`", "An `id` has up to 24 lowercase letters, digits and dashes", "screens.ts", []string{"ID = /^[a-z0-9-]{1,24}$/;"}},

@@ -2,15 +2,15 @@
 
 > {product} runs web apps on a person's own computer (macOS, Windows, Linux) and opens them on the person's other devices. A web app is one `.webapp` file: a ZIP of static files with an `app.json`. It runs in the browser, with its own saved data.
 
-This text has what that file has to be, what an app's pages can and can't do, and their interfaces. {site}/llms.txt describes the current {product}, and the tool `app_api` a person's own.
+This text has what that file has to be, and what its pages can do and use. {site}/llms.txt describes the current {product}, and the tool `app_api` a person's own.
 
 ## Package
 
 The app's folder as a ZIP, its files stored or deflated, named `*.webapp`.
 
 - `app.json` is at the root of the ZIP, or in the only folder there. `index.html`, beside it, is the page the app opens with.
-- Everything the pages load is in that folder: scripts, libraries, fonts, images, sounds, models, WebAssembly, more pages. A library from a CDN works only as a file in the package.
-- Pages refer to the app's files by relative addresses. The folder isn't at the root of its origin, so an address that starts with `/` is none of its files.
+- Everything the pages load is in that folder, libraries from a CDN too: scripts, fonts, images, sounds, models, WebAssembly, pages.
+- Pages refer to the app's files by relative addresses. The folder isn't at its origin's root: an address that starts with `/` is none of them.
 - The package has at most 128 MiB, and unpacked 512 MiB, 10,000 files and folders, and 32 names in a path.
 - Links and names that start with a dot are left out. A name with `\` or `:` makes {product} refuse the package.
 
@@ -24,7 +24,10 @@ One JSON object. Only `id` is required.
 - `description`: text shown with the name.
 - `icon`: the path of an image in the folder: SVG, PNG, JPEG, GIF, WebP, AVIF or ICO.
 - `shots`: a list of up to 4 such images of the app in use, shown with the description, cut to 16:10.
-- `video`: an MP4 file with H.264, a film of the same. It plays there, silent and repeated, over the first of `shots`.
+- `video`: an MP4 file with H.264, a film of the same, silent and repeated over the first of `shots`.
+- `together`: a film of it on several devices, for the front of a public home.
+- `people`: how many can use it together.
+- `controller` and `phone`: images of it on a phone on its side, cut to 13:6: as its controller, and with a view of its own.
 - `https`: addresses outside the app that its pages reach. See *Other sites*.
 - `sandboxed`: folders of the app, by name, with pages it shows but doesn't trust. See *Pages*.
 - `editable`: `false` installs the app locked. It runs only as it came, and is updated only from where it came. It needs a numeric `version`.
@@ -36,7 +39,7 @@ One JSON object. Only `id` is required.
 
 **What loads.** On the computer and the person's devices, the Content-Security-Policy allows the app's own files, inline scripts and styles, import maps, WebAssembly, `blob:` addresses, and `data:` addresses except in frames and workers. It blocks every address outside the app's origin, in requests and forms too, and `object`, `embed`, `eval` and `new Function`.
 
-**What the browser lets a page do.** On any device, the page runs in a frame of {product's} own page or alone in a tab. The frame allows `fullscreen`, `gamepad`, `accelerometer`, `gyroscope`, `autoplay`, `screen-wake-lock`, `clipboard-write` and `web-share`. It allows no camera, microphone or position. The page isn't cross-origin isolated, so it has no `SharedArrayBuffer`.
+**What the browser lets a page do.** The page runs in a frame of {product's} page or alone in a tab. The frame allows `fullscreen`, `gamepad`, `accelerometer`, `gyroscope`, `autoplay`, `screen-wake-lock`, `clipboard-write` and `web-share`. It allows no camera, microphone or position. The page isn't cross-origin isolated, so it has no `SharedArrayBuffer`.
 
 **Size.** The page's area is the whole window or one pane of a split beside other apps, and can change while the page runs. `innerWidth`, `innerHeight`, `vw`, `vh`, media queries for width and height, and `resize` go by that area. `window.screen` describes the whole display.
 
@@ -52,17 +55,17 @@ One JSON object. Only `id` is required.
 
 Each is a module or an address at the app's own origin, and optional. One that a {product} doesn't have is a 404.
 
-- `/.webapps/app.js`: saved data, requests to other sites, and messages between the app's pages on any devices, such as a phone and the screen it steers.
+- `/.webapps/app.js`: saved data, requests to other sites, and messages between the app's pages on any devices.
 - `/.webapps/screens.js`: one app on several screens, each with what its person chose, and devices that steer them.
-- {site}/llms-data.txt: a page's area split between several views (`/.webapps/split.js`), QR codes of any text, and the saved data and other sites without `app.js`, by their HTTP addresses.
+- {site}/llms-data.txt: a page's area split between several views (`/.webapps/split.js`), QR codes of any text, and saved data and other sites by HTTP, without `app.js`.
 - {site}/llms-work.txt: what the app can do as MCP tools, tasks for an agent runtime on the person's computer, the services they use, and what the person approves.
 
 An app runs in four places:
 
-- **On the computer.** It has all of the interfaces.
-- **On the person's other devices**, those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network and once it trusts the computer's certificate. Both are HTTPS. When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
+- **On the computer.** It has all the interfaces.
+- **On the person's other devices**, those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network and once it trusts the computer's certificate. When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
 - **At a public address**, where a {product} serves some of its apps as a website. Its pages meet by invitation, and reach no other site.
-- **On any other web server, or opened as a file.** It has its files and none of the interfaces. `split.js`, and `screens.js` beside it, also run as copies among an app's files. The app is one screen by itself then. In {product}, a copy of `screens.js` uses {product}'s own.
+- **On any other web server, or opened as a file.** It has its files and none of the interfaces. `split.js`, and `screens.js` beside it, also run as copies among an app's files, for one screen. In {product}, a copy of `screens.js` uses {product}'s own.
 
 ## `/.webapps/app.js`
 
@@ -71,7 +74,7 @@ import { load, save, follow, folder, outside, request, send, listen, here, who, 
 
 async load(): JSON  // the app's saved document, {} before the first save
 async save(next: JSON | ((document) => JSON)): JSON  // saves it whole, and gives what was saved
-follow(fn: (document) => void): () => void  // the document now, then at each change from any page on any device, this one too
+follow(fn: (document) => void): () => void  // the document now, and at each change from any page on any device
 
 folder(name: string): Folder
 interface Folder {  // saved files
@@ -138,7 +141,7 @@ interface Options {
   scenes: Scene[]  // what the app can show, 1 to 32
   view?: (scene: string, as: "act" | "look" | "steer") => HTMLElement | null
   draw?: (now: { places: Place[], steers: string | null }, screens: Screens) => void  // at once, and at each change
-  choices?: { id: string, name: string, picture?: string }[]  // what each single scene has one of, such as a figure, at most 32
+  choices?: { id: string, name: string, picture?: string }[]  // what each single scene has one of, at most 32
   area?: HTMLElement  // where the scenes go, a positioned element. The whole page by default
   steer?: boolean  // true: the app draws controls on a device that steers another screen
   turn?: boolean  // true: the app can draw a scene upside down

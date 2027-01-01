@@ -226,6 +226,11 @@ const en = {
   pickCount: "{n} of at most {m} chosen. Drag them where you want them.",
   pickOpen: "Open",
   seeApp: "See {name} in use",
+  appPeople: "Alone, or up to {n} together",
+  appController: "A phone can be its controller",
+  appPhones: "Also with a phone",
+  appPhoneSteers: "As the controller",
+  appPhoneViews: "With its own view",
   pickSave: "Save together",
   viewTitle: "Save these web apps together",
   viewHelp: "They show as one tile next to your web apps.",
@@ -500,10 +505,11 @@ const en = {
   steerHome: "Home",
   steerStop: "Disconnect phones",
   steerUnavailable: "Close and reopen to try again.",
-  storyTitle: "Several devices, one web app",
-  storyScan: "Scan the code with a phone and choose a web app on it. It opens on this screen, and the phone can be its controller.",
-  storyPhone: "Open this page on a larger screen and scan its code with your phone. The web app you choose opens there, and the phone can be its controller.",
-  storyJoin: "An app can have a code too. Others scan it to join, beside you or over the internet, as a controller or with a view of their own.",
+  storyTitle: "On one device, or several",
+  storyHere: "Open a web app and use it here. It runs in the browser, with nothing to install.",
+  storyScan: "Or scan the code with a phone and choose on that, for example when this screen is a TV. The web app opens on this screen, and the phone can be its controller.",
+  storyPhone: "Or open this page on a larger screen, such as a TV, and scan its code with your phone. The web app you choose opens there, and the phone can be its controller.",
+  storyJoin: "Others can join where the app has a code for it, beside you or over the internet: as a controller, or with a view of their own.",
   storyStop: "Stop the moving pictures",
   storyPlay: "Show it in moving pictures",
   chatHow: "In {product} on your own computer, your own AI chat, such as Claude or ChatGPT, works in your web apps with you and makes new ones.",
@@ -1148,6 +1154,11 @@ const nb: Words = {
   pickCount: "{n} av høyst {m} valgt. Dra dem dit du vil ha dem.",
   pickOpen: "Åpne",
   seeApp: "Se {name} i bruk",
+  appPeople: "Alene, eller opptil {n} sammen",
+  appController: "En telefon kan være kontrolleren",
+  appPhones: "Også med telefon",
+  appPhoneSteers: "Som kontroller",
+  appPhoneViews: "Med egen visning",
   pickSave: "Lagre sammen",
   viewTitle: "Lagre disse web apps sammen",
   viewHelp: "De vises som én flis ved siden av dine web apps.",
@@ -1420,10 +1431,11 @@ const nb: Words = {
   steerHome: "Hjem",
   steerStop: "Koble fra telefonene",
   steerUnavailable: "Lukk og åpne igjen for å prøve på nytt.",
-  storyTitle: "Flere enheter, én web app",
-  storyScan: "Skann koden med en telefon og velg en web app på den. Den åpnes på denne skjermen, og telefonen kan være kontrolleren.",
-  storyPhone: "Åpne denne siden på en større skjerm og skann koden der med telefonen. Web appen du velger, åpnes på den skjermen, og telefonen kan være kontrolleren.",
-  storyJoin: "En app kan også ha en kode. Andre skanner den for å bli med, ved siden av deg eller over internett, som kontroller eller med sin egen visning.",
+  storyTitle: "På én enhet, eller flere",
+  storyHere: "Åpne en web app og bruk den her. Den kjører i nettleseren, uten at noe installeres.",
+  storyScan: "Eller skann koden med en telefon og velg på den, for eksempel når denne skjermen er en TV. Web appen åpnes på denne skjermen, og telefonen kan være kontrolleren.",
+  storyPhone: "Eller åpne denne siden på en større skjerm, for eksempel en TV, og skann koden der med telefonen. Web appen du velger, åpnes på den skjermen, og telefonen kan være kontrolleren.",
+  storyJoin: "Andre kan bli med når appen har en kode for det, ved siden av deg eller over internett: som kontroller, eller med sin egen visning.",
   storyStop: "Stopp de levende bildene",
   storyPlay: "Vis det i levende bilder",
   chatHow: "I {product} på din egen datamaskin jobber din egen AI-chat, som Claude eller ChatGPT, i dine web apps sammen med deg og lager nye.",
@@ -1839,20 +1851,20 @@ const nb: Words = {
   cardChooseHint: "Velg for hver tjeneste og hvert verktøy {name} bruker.",
 };
 
-/** Where this browser keeps the language that was chosen on a public home, for the pages there alone. */
+/** Where the tab keeps the language that was chosen on a public home, for the pages there alone. */
 const CHOSEN = "webapps-shell-language";
 
-/** Has the page in another language, from now on in this browser. */
+/** Has the page in another language, for as long as the tab is open: what is kept for longer needs the person's consent. */
 export function speak(language: "en" | "nb"): void {
   try {
-    localStorage.setItem(CHOSEN, language);
+    sessionStorage.setItem(CHOSEN, language);
     location.reload();
   } catch { /* a browser that keeps nothing stays with its own */ }
 }
 
 function spoken(): string | null {
   try {
-    return globalThis.document ? localStorage.getItem(CHOSEN) : null; // in Node's tests there is no page
+    return globalThis.document ? sessionStorage.getItem(CHOSEN) : null; // in Node's tests there is no page
   } catch {
     return null;
   }

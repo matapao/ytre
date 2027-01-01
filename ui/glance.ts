@@ -1,5 +1,6 @@
-// What an app is, before it is opened: the app in use, as a film or in pictures, its name and its description. A mouse
-// on its tile, and the keyboard, show it beside the tile. The tile's button, which a finger has too, shows it larger.
+// What an app is, before it is opened: the app in use, as a film or in pictures, its name and its description, how many
+// can use it together, and a phone as its controller and with its own view. A mouse on its tile, and the keyboard, show it
+// beside the tile. For a finger the tile has a button, which shows it larger.
 
 import type { App } from "./home.js";
 import { h, icon } from "./dom.js";
@@ -10,6 +11,8 @@ import { w } from "./words.js";
  *  left, so that the next tile's takes its place. How long each picture shows. */
 const REST = 50, LINGER = 80, EACH = 3600;
 const GAP = 10, EDGE = 12;
+/** How wide a card with pictures is, at most and at least, and from where it has room for phones. */
+const WIDE = 520, NARROW = 280, ROOMY = 480;
 /** Of how many apps the first picture is fetched before anyone asks for it. */
 const AHEAD = 12;
 
@@ -27,6 +30,8 @@ function still(img: HTMLImageElement): HTMLCanvasElement {
  *  a film, or where the browser can't play it, the pictures take turns. */
 export class Show {
   readonly box = h("div", { class: "shots", "aria-hidden": "true" });
+  /** What a phone can be to it, beside the device that shows it. */
+  readonly phones: HTMLElement | null;
   readonly from: string;
   readonly #left: string[];
   #film: HTMLVideoElement | undefined;
@@ -34,10 +39,11 @@ export class Show {
   #turns = 0;
   #over: (() => void) | undefined;
 
-  constructor(from: string, app: App) {
+  constructor(from: string, app: App, film = app.video) {
     this.from = from;
+    this.phones = phones(app);
     this.#left = [...app.shots ?? []];
-    if (app.video) this.#film = this.#filmed(app.video);
+    if (film) this.#film = this.#filmed(film);
     this.#next();
   }
 
@@ -83,6 +89,11 @@ export class Show {
     this.box.hidden = !this.#left.length && !this.box.childElementCount;
   }
 
+  /** Fetches all of its film, which is to play soon, so that it is there then. */
+  ready(): void {
+    if (this.#film) this.#film.preload = "auto";
+  }
+
   /** Plays, or goes on from where it was: again and again, or once, and calls over then. */
   play(over?: () => void): void {
     this.#playing = true;
@@ -123,6 +134,29 @@ export class Show {
   }
 }
 
+/** A phone on its side, as the controller of an app and with a view of its own, in the app's own pictures. */
+function phones(app: App): HTMLElement | null {
+  const ways = ([[app.controller, "appPhoneSteers"], [app.phone, "appPhoneViews"]] as const).filter(([shot]) => shot);
+  return ways.length ? h("div", { class: "phones" }, h("p", { text: w("appPhones") }), ways.map(([shot, words]) =>
+    h("figure", {}, h("span", {}, h("img", { src: shot, alt: "" })), h("figcaption", { text: w(words) })))) : null;
+}
+
+/** How many can use an app together, and whether a phone can be its controller. */
+const facts = (app: App): { kind: string; sign: string; short: string; words: string }[] => [
+  ...(app.people ?? 0) > 1 ? [{ kind: "people", sign: icons.people, short: "1–" + app.people, words: w("appPeople").replace("{n}", String(app.people)) }] : [],
+  ...app.controller ? [{ kind: "controller", sign: icons.controller, short: "", words: w("appController") }] : [],
+];
+
+/** What there is to say of an app under its name, with the phones beside it where there is room. */
+const told = (app: App, show: Show | undefined, name: (Node | string | null)[]): HTMLElement => h("div", { class: "told" },
+  h("div", {}, name, app.description ? h("p", { dir: "auto", text: app.description }) : null,
+    facts(app).length ? h("p", { class: "facts" }, facts(app).map(({ kind, sign, words }) => h("span", { class: kind }, icon(sign), words))) : null),
+  show?.phones);
+
+/** The same under its name on a public home, in signs: the card has the words, and so has whoever doesn't see them. */
+export const signs = (app: App): HTMLElement | null => facts(app).length ? h("span", { class: "app-signs", "aria-hidden": "true" },
+  facts(app).map(({ sign, short }) => h("span", {}, icon(sign), short))) : null;
+
 /** Each app's, kept while the tiles are drawn again. */
 const shows = new Map<string, Show>();
 
@@ -149,7 +183,7 @@ let card: { app: string; box: HTMLElement; show: Show | undefined } | undefined;
 let wait = 0;
 
 let look: (now: boolean) => void = () => { /* nobody asks */ };
-/** Is told when an app shows beside its tile or larger, which takes it from wherever else it was, and when it no longer does. */
+/** Is told when an app shows beside its tile or larger, and when it no longer does. */
 export function whenLooked(told: (now: boolean) => void): void {
   look = told;
 }
@@ -171,20 +205,47 @@ function present(tile: HTMLElement, app: App): void {
   look(true);
   show?.rest();
   // What it says is said of the tile itself, for whoever doesn't see it.
-  const box = h("div", { class: next ? "glance next" : "glance", "aria-hidden": "true" }, show?.box,
-    h("div", { class: "glance-text" },
-      h("strong", { dir: "auto", text: app.name || app.id }), app.version ? h("small", { text: app.version }) : null,
-      app.description ? h("p", { dir: "auto", text: app.description }) : null));
+  const box = h("div", { class: next ? "glance next" : "glance", "aria-hidden": "true" }, show?.box, h("div", { class: "glance-text" },
+    told(app, show, [h("strong", { dir: "auto", text: app.name || app.id }), app.version ? h("small", { text: app.version }) : null])));
   document.body.append(box);
   card = { app: app.id, box, show };
-  const at = tile.getBoundingClientRect(), { offsetWidth: width, offsetHeight: height } = box;
-  const middle = at.left + at.width / 2 - width / 2, under = at.bottom + GAP, over = at.top - GAP - height;
-  const right = at.right + GAP, aside = right + width <= innerWidth - EDGE ? right : at.left - GAP - width;
-  const fits = under + height <= innerHeight - EDGE || over >= EDGE;
-  const within = (from: number, size: number, room: number): string => Math.max(EDGE, Math.min(room - EDGE - size, from)) + "px";
-  box.style.left = within(fits ? middle : aside, width, innerWidth);
-  box.style.top = within(!fits ? at.top : under + height <= innerHeight - EDGE ? under : over, height, innerHeight);
+  put(box, tile);
   if (!calm.matches && !sparing()) show?.play();
+}
+
+/** Puts the card where it covers the least of what there is to choose, as large as it can be there. */
+function put(box: HTMLElement, tile: HTMLElement): void {
+  let best: { left: number; top: number; cost: number; wide: number } | undefined;
+  const as = (wide: number): void => {
+    box.style.setProperty("--wide", wide + "px");
+    box.classList.toggle("small", wide < ROOMY);
+  };
+  for (let wide = WIDE; wide >= NARROW && best?.cost !== 0; wide -= 40) {
+    as(wide);
+    const place = beside(tile, box.offsetWidth, box.offsetHeight);
+    if (!best || place.cost < best.cost) best = { ...place, wide };
+  }
+  const { left, top, wide } = best!;
+  as(wide);
+  box.style.left = left + "px";
+  box.style.top = top + "px";
+}
+
+/** Where a card of that size covers the least of what there is to choose, the home's code among it, and its own tile only
+ *  where it must: under the tile, over it, beside it, or beside every tile. */
+function beside(tile: HTMLElement, width: number, height: number): { left: number; top: number; cost: number } {
+  const boxes = (what: string): DOMRect[] => [...document.querySelectorAll(what)].map((el) => el.getBoundingClientRect());
+  const at = tile.getBoundingClientRect(), tiles = boxes(".app-tile"), others = boxes(".dock-item, #steer-preview:not([hidden])"), middle = at.left + at.width / 2 - width / 2;
+  const within = (from: number, size: number, room: number): number => Math.max(EDGE, Math.min(room - EDGE - size, from));
+  const places = ([
+    [middle, at.bottom + GAP], [middle, at.top - GAP - height], [at.right + GAP, at.top], [at.left - GAP - width, at.top],
+    [Math.max(...tiles.map((t) => t.right)) + GAP, at.top], [Math.min(...tiles.map((t) => t.left)) - GAP - width, at.top],
+  ] as const).map(([x, y]) => {
+    const left = within(x, width, innerWidth), top = within(y, height, innerHeight);
+    const covers = (b: DOMRect): boolean => b.left < left + width && b.right > left && b.top < top + height && b.bottom > top;
+    return { left, top, cost: [...tiles, ...others].filter(covers).length + (covers(at) ? 1000 : 0) };
+  });
+  return places.reduce((best, place) => place.cost < best.cost ? place : best);
 }
 
 for (const type of ["scroll", "pointerdown", "keydown", "blur", "hashchange"]) addEventListener(type, hide, { capture: true, passive: true });
@@ -197,8 +258,7 @@ function open(tile: HTMLAnchorElement, app: App): void {
   show?.rest();
   const dialog = h("dialog", { class: "see-dialog", tabindex: -1, "aria-labelledby": "see-name" }, show?.box,
     h("div", { class: "see-text" },
-      h("h2", { id: "see-name", dir: "auto" }, app.name || app.id, app.version ? h("small", { text: app.version }) : null),
-      app.description ? h("p", { dir: "auto", text: app.description }) : null,
+      told(app, show, [h("h2", { id: "see-name", dir: "auto" }, app.name || app.id, app.version ? h("small", { text: app.version }) : null)]),
       h("div", { class: "dialog-actions" },
         h("button", { class: "button", type: "button", text: w("close"), onclick: close }),
         h("a", { class: "button primary", href: tile.href, autofocus: keys, text: w("pickOpen"), onclick: close }))));
@@ -218,28 +278,27 @@ function open(tile: HTMLAnchorElement, app: App): void {
   show?.play();
 }
 
-/** Has a tile show what its app is. Gives what belongs beside it: the description, which the page has whether it shows or
- *  not, and with button the one that shows the app in use. */
+/** Has a tile show what its app is. Gives what belongs beside it: what the card says, which the page has whether it shows
+ *  or not, and with button the one that shows the app in use, where there is no mouse to do so (shell.css). */
 export function glance(tile: HTMLAnchorElement, app: App, button: boolean): (HTMLElement | null)[] {
-  if (!app.description && !pictured(app)) return [];
+  const about = [app.description, ...facts(app).map(({ words }) => words + ".")].filter(Boolean).join(" ");
+  if (!about && !pictured(app)) return [];
   tile.removeAttribute("title");
   const see = button && pictured(app) ? h("button", { id: "see-" + app.id, class: "see-app", type: "button",
     "aria-label": w("seeApp", app.name || app.id), onclick: () => open(tile, app) }, icon(icons.play)) : null;
-  for (const el of [tile, see] as (HTMLElement | null)[]) {
-    el?.addEventListener("pointerenter", (e) => {
-      if (e.pointerType !== "mouse") return;
-      clearTimeout(wait);
-      if (card) present(tile, app);
-      else wait = window.setTimeout(present, REST, tile, app);
-    });
-    el?.addEventListener("pointerleave", () => {
-      clearTimeout(wait);
-      wait = window.setTimeout(hide, LINGER);
-    });
-  }
+  tile.addEventListener("pointerenter", (e) => {
+    if (e.pointerType !== "mouse") return;
+    clearTimeout(wait);
+    if (card) present(tile, app);
+    else wait = window.setTimeout(present, REST, tile, app);
+  });
+  tile.addEventListener("pointerleave", () => {
+    clearTimeout(wait);
+    wait = window.setTimeout(hide, LINGER);
+  });
   tile.addEventListener("focus", () => { if (tile.matches(":focus-visible")) present(tile, app); });
-  if (!app.description) return [see];
+  if (!about) return [see];
   const id = "about-" + app.id;
   tile.setAttribute("aria-describedby", id);
-  return [h("span", { id, hidden: true, text: app.description }), see];
+  return [h("span", { id, hidden: true, text: about }), see];
 }

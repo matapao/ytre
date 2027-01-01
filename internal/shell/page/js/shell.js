@@ -15,7 +15,7 @@ import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
 import { setupActivity } from "./activity.js";
-import { glance, prepare } from "./glance.js";
+import { glance, prepare, signs } from "./glance.js";
 import { story } from "./story.js";
 import { savedArt, statusOf, tileFor } from "./home.js";
 import { setupWork } from "./work.js";
@@ -642,7 +642,7 @@ function renderApps() {
         const change = mode === "edit" && (canMake() || !canEdit());
         const href = change ? "#make=" + encodeURIComponent(app.id) : "#app=" + encodeURIComponent(app.id);
         const link = h("a", { class: "app-tile" + (chosen ? " picked" : ""), href, title: app.version ? `${app.name} ${app.version}` : app.name,
-            "aria-pressed": mode === "split" ? String(chosen) : null, role: mode === "split" ? "button" : null }, tileFor(app), h("span", { class: "app-name", text: app.name || app.id }), pickMark(app.id), change ? h("span", { class: "edit-mark" }, icon(icons.pencil), w("changeShort")) : null, app.locked ? h("span", { class: "visually-hidden", text: ", " + w("locked") }) : null, app.changed ? h("span", { class: "app-changed", text: w("changedOutside") }) : null, statusOf(app), isKept(app) ? h("span", { class: "app-kept", title: w("keptHere") }, icon(icons.download), h("span", { class: "visually-hidden", text: ", " + w("keptHere") })) : null);
+            "aria-pressed": mode === "split" ? String(chosen) : null, role: mode === "split" ? "button" : null }, tileFor(app), h("span", { class: "app-name", text: app.name || app.id }), publicMode ? signs(app) : null, pickMark(app.id), change ? h("span", { class: "edit-mark" }, icon(icons.pencil), w("changeShort")) : null, app.locked ? h("span", { class: "visually-hidden", text: ", " + w("locked") }) : null, app.changed ? h("span", { class: "app-changed", text: w("changedOutside") }) : null, statusOf(app), isKept(app) ? h("span", { class: "app-kept", title: w("keptHere") }, icon(icons.download), h("span", { class: "visually-hidden", text: ", " + w("keptHere") })) : null);
         link.dataset.app = app.id;
         if (mode === "split") {
             link.addEventListener("keydown", (e) => {
@@ -1465,7 +1465,7 @@ function renderDock(installers) {
                 continue;
             }
             if (of.length === 1) {
-                dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label, version ? h("small", { text: version }) : null));
+                dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label));
                 continue;
             }
             const builds = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" }, ...of.filter((i) => !i.arch).map((i) => h("a", { class: "store", href: i.url }, h("span", {}, w("fromStore"), h("em", { text: w("recommended") })), h("small", { text: i.version ?? "" }))), of.some((i) => !i.arch) && of.some((i) => i.signing === "unsigned") ? h("p", {}, ...marked(w("unsigned"))) : null, ...of.filter((i) => i.arch).map((i) => h("a", { href: i.url, download: "" }, h("span", { text: w(i.arch === "arm64" ? "archArm" : "archX64") }), h("small", { text: i.version ?? "" }))));
@@ -1500,10 +1500,9 @@ function aboveIt(button, over) {
         window.addEventListener("resize", place);
     });
 }
-/** At the foot of a public home: how to build a web app, the distribution's privacy policy and terms, if it has them, ytre's license (license.html) and the other language. */
+/** At the foot of a public home: how to build a web app, the distribution's privacy policy and terms, if it has them, and ytre's license (license.html). */
 function renderFoot() {
-    const other = lang === "nb" ? "en" : "nb";
-    $("home-foot").append(h("p", { class: "foot-links" }, h("button", { class: "foot-line", id: "build-line", type: "button", text: w("buildLine"), onclick: openBuildSheet }), ...textLinks("foot-line"), h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine")), h("button", { class: "foot-line", id: "language-line", type: "button", lang: other, text: other === "nb" ? "Norsk" : "English", onclick: () => speak(other) })));
+    $("home-foot").append(h("p", { class: "foot-links" }, h("button", { class: "foot-line", id: "build-line", type: "button", text: w("buildLine"), onclick: openBuildSheet }), ...textLinks("foot-line"), h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine"))));
 }
 /** Links to the distribution's privacy policy and terms, those it has. */
 function textLinks(look, tab) {
@@ -1607,7 +1606,7 @@ const shortSide = Math.min(window.screen.width, window.screen.height) || Math.mi
 const phoneScreen = /iPhone|iPod|Android.*Mobile/.test(navigator.userAgent) ||
     (navigator.maxTouchPoints > 0 && shortSide <= 600);
 const displayTools = !standalone && !phoneScreen;
-/** Both homes share the split and fullscreen controls. Only a public home offers steering. */
+/** Both homes share the split and fullscreen controls. Only a public home offers the other language, and steering. */
 function renderTopLine() {
     const nav = $("home-nav");
     const sign = (id, glyph, label) => {
@@ -1623,6 +1622,8 @@ function renderTopLine() {
             $("home-title").after(h("p", { class: "bar-tagline", id: "bar-tagline" }, h("span", { class: "steer-dot", "aria-hidden": "true" }), w("steerReaching")));
             return;
         }
+        const other = lang === "nb" ? "en" : "nb";
+        nav.prepend(h("button", { class: "pill worded", id: "to-language", type: "button", lang: other, text: other === "nb" ? "Norsk" : "English", onclick: () => speak(other) }));
         if (displayTools)
             publicTools(nav);
     }

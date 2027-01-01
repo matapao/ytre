@@ -11,9 +11,14 @@ export interface App extends AppIdentity {
   starter?: boolean;
   description?: string;
   icon?: string;
-  /** Pictures of it in use and a film of it, as addresses. */
+  /** Pictures of it in use and a film of it, as addresses, and on a public home one of it with several devices. */
   shots?: string[];
   video?: string;
+  together?: string;
+  /** How many can use it together, and pictures of a phone on its side with it: as its controller, and with its own view. */
+  people?: number;
+  controller?: string;
+  phone?: string;
   url: string;
   /** On a device that keeps it: where, and the build of its files (keep.ts). */
   keep?: { origin: string; build: string };

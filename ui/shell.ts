@@ -16,7 +16,7 @@ import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
 import { setupActivity } from "./activity.js";
-import { glance, prepare } from "./glance.js";
+import { glance, prepare, signs } from "./glance.js";
 import { story } from "./story.js";
 import { savedArt, statusOf, tileFor, type App } from "./home.js";
 import { setupWork } from "./work.js";
@@ -627,6 +627,7 @@ function renderApps(): void {
         "aria-pressed": mode === "split" ? String(chosen) : null, role: mode === "split" ? "button" : null },
       tileFor(app),
       h("span", { class: "app-name", text: app.name || app.id }),
+      publicMode ? signs(app) : null,
       pickMark(app.id),
       change ? h("span", { class: "edit-mark" }, icon(icons.pencil), w("changeShort")) : null,
       app.locked ? h("span", { class: "visually-hidden", text: ", " + w("locked") }) : null,
@@ -1436,7 +1437,7 @@ function renderDock(installers: readonly Installer[]): void {
         continue;
       }
       if (of.length === 1) {
-        dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label, version ? h("small", { text: version }) : null));
+        dock.append(h("a", { class: cls, href: of[0]?.url, download: "", title }, ...label));
         continue;
       }
       const builds = h("div", { class: "dock-menu", id: "dock-" + sys, popover: "" },
@@ -1477,14 +1478,12 @@ function aboveIt(button: HTMLElement, over: HTMLElement): void {
   });
 }
 
-/** At the foot of a public home: how to build a web app, the distribution's privacy policy and terms, if it has them, ytre's license (license.html) and the other language. */
+/** At the foot of a public home: how to build a web app, the distribution's privacy policy and terms, if it has them, and ytre's license (license.html). */
 function renderFoot(): void {
-  const other = lang === "nb" ? "en" : "nb";
   $("home-foot").append(h("p", { class: "foot-links" },
     h("button", { class: "foot-line", id: "build-line", type: "button", text: w("buildLine"), onclick: openBuildSheet }),
     ...textLinks("foot-line"),
-    h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine")),
-    h("button", { class: "foot-line", id: "language-line", type: "button", lang: other, text: other === "nb" ? "Norsk" : "English", onclick: () => speak(other) })));
+    h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine"))));
 }
 
 /** Links to the distribution's privacy policy and terms, those it has. */
@@ -1608,7 +1607,7 @@ const phoneScreen = /iPhone|iPod|Android.*Mobile/.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 0 && shortSide <= 600);
 const displayTools = !standalone && !phoneScreen;
 
-/** Both homes share the split and fullscreen controls. Only a public home offers steering. */
+/** Both homes share the split and fullscreen controls. Only a public home offers the other language, and steering. */
 function renderTopLine(): void {
   const nav = $("home-nav");
   const sign = (id: string, glyph: string, label: string) => {
@@ -1625,6 +1624,8 @@ function renderTopLine(): void {
         h("span", { class: "steer-dot", "aria-hidden": "true" }), w("steerReaching")));
       return;
     }
+    const other = lang === "nb" ? "en" : "nb";
+    nav.prepend(h("button", { class: "pill worded", id: "to-language", type: "button", lang: other, text: other === "nb" ? "Norsk" : "English", onclick: () => speak(other) }));
     if (displayTools) publicTools(nav);
   } else {
     sign("to-chat", icons.assistant, w("chat"));

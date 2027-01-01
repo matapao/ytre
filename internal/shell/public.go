@@ -33,6 +33,10 @@ type publicApp struct {
 	Icon        string   `json:"icon,omitempty"`
 	Shots       []string `json:"shots,omitempty"`
 	Video       string   `json:"video,omitempty"`
+	Together    string   `json:"together,omitempty"`
+	People      int      `json:"people,omitempty"`
+	Controller  string   `json:"controller,omitempty"`
+	Phone       string   `json:"phone,omitempty"`
 	URL         string   `json:"url"`
 }
 
@@ -47,18 +51,9 @@ func (rm *remote) publicApps() []publicApp {
 		if !ok || metaOf(rm.s.data, id).Installation != conf.Installations[id] {
 			continue
 		}
-		p := publicApp{ID: a.ID, Name: a.Name, Version: a.Version, Description: a.Description,
-			URL: "https://" + name + "/apps/" + a.ID + "/"}
-		if a.Icon != "" {
-			p.Icon = "https://" + name + a.Icon
-		}
-		for _, shot := range a.Shots {
-			p.Shots = append(p.Shots, "https://"+name+shot)
-		}
-		if a.Video != "" {
-			p.Video = "https://" + name + a.Video
-		}
-		out = append(out, p)
+		a.at("https://" + name)
+		out = append(out, publicApp{ID: a.ID, Name: a.Name, Version: a.Version, Description: a.Description, Icon: a.Icon, Shots: a.Shots,
+			Video: a.Video, Together: a.Together, People: a.People, Controller: a.Controller, Phone: a.Phone, URL: a.URL})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
