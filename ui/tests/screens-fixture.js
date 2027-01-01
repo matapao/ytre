@@ -286,7 +286,7 @@ const cases = {
     const late = await open(await one.link(), 390, 700);
     await until("the ways in", () => !!late.key("steer") && !!late.key("here"));
     assert(late.key("steer").textContent === "ControllerSteer Page 2 from here, and watch the other screen", late.key("steer").textContent);
-    assert(late.key("here").textContent === "Join herePage 2 gets a view of its own, on this device", late.key("here").textContent);
+    assert(late.key("here").textContent === "Own viewSee and steer Page 2 here, on this device", late.key("here").textContent);
     await late.hit("here");
     await late.is("2:here");
     // A view of its own can have a controller too, and the device that has it can become one.

@@ -40,6 +40,7 @@ const WORDS = {
     en: {
         title: "Screens", close: "Close", done: "Done", here: "Join here", hereAbout: "{name} gets a view of its own, on this device",
         hereAny: "With a view of its own, on this device", steer: "Controller", steerAbout: "Steer {name} from here, and watch the other screen",
+        ownAbout: "See and steer {name} here, on this device",
         watch: "Watch", watchAbout: "Every place is taken. Look on until one is free.", join: "Join", alone: "On my own", add: "Add someone here",
         all: "All", shows: "Show here", own: "Own view", mine: "This screen", screen: "Another screen", device: "This device", steering: "You steer {name} on the other screen",
         scan: "Scan to join", scanAbout: "With a view of its own, or as a controller", scanAny: "With a view of its own",
@@ -53,6 +54,7 @@ const WORDS = {
     nb: {
         title: "Skjermer", close: "Lukk", done: "Ferdig", here: "Bli med her", hereAbout: "{name} får en egen visning, på denne enheten",
         hereAny: "Med en egen visning, på denne enheten", steer: "Kontroller", steerAbout: "Styr {name} herfra, og se på den andre skjermen",
+        ownAbout: "Se og styr {name} her, på denne enheten",
         watch: "Se på", watchAbout: "Alle plassene er tatt. Se på til en blir ledig.", join: "Bli med", alone: "For meg selv", add: "Legg til noen her",
         all: "Alle", shows: "Vis her", own: "Egen visning", mine: "Denne skjermen", screen: "En annen skjerm", device: "Denne enheten", steering: "Du styrer {name} på den andre skjermen",
         scan: "Skann for å bli med", scanAbout: "Med en egen visning, eller som kontroller", scanAny: "Med en egen visning",
@@ -1157,11 +1159,14 @@ _Panel_s = new WeakMap(), _Panel_w = new WeakMap(), _Panel_root = new WeakMap(),
             if (!s.asks)
                 this.close();
         } }, drawing(ICONS[art]), el("span", {}, el("b", {}, name), el("span", { class: "dim" }, about)));
-    const steer = s.steers && vacant && to && way("steer", "device", w.steer, named(w.steerAbout, __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_scene).call(this, to.scene).name));
-    const here = vacant ? way("here", "here", w.here, free ? named(w.hereAbout, __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_scene).call(this, free).name) : w.hereAny) : s.watches && way("here", "look", w.watch, w.watchAbout);
     // A small one beside another screen is most often its controller. Small is this page, not the device: it may be one
     // pane of several, which no page is told.
-    const small = Math.min(innerWidth, innerHeight) < 600;
+    const small = Math.min(innerWidth, innerHeight) < 600, mine = small ? "device" : "here";
+    const steer = s.steers && vacant && to && way("steer", "pad", w.steer, named(w.steerAbout, __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_scene).call(this, to.scene).name));
+    // Beside the controller, which has its picture on the other screen, this is the picture and the controls on one device.
+    const here = !vacant ? s.watches && way("here", "look", w.watch, w.watchAbout)
+        : steer && free ? way("here", mine, w.own, named(w.ownAbout, __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_scene).call(this, free).name))
+            : way("here", mine, w.here, free ? named(w.hereAbout, __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_scene).call(this, free).name) : w.hereAny);
     return [el("div", { class: "head" }, el("h2", {}, document.title || w.join)), __classPrivateFieldGet(this, _Panel_status, "f"),
         !s.n ? el("p", { class: "dim" }, "…") : el("div", { class: "body" }, ...(small ? [steer, here] : [here, steer]), !here && el("p", { class: "none", style: "min-height:84px" }, w.full), el("button", { class: "wide", type: "button", "data-k": "alone", click: () => {
                 __classPrivateFieldSet(this, _Panel_apart, true, "f");
