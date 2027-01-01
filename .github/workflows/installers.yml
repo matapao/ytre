@@ -1,12 +1,10 @@
 name: Installers
 # The Windows and Linux installers of webapps.sh's distribution, WebApps, and those of a demo app that carry it, built, then installed and run on
-# each system they are for: WebApps' own, then the app's over it, which updates that WebApps and adds the app to it. A v* tag makes a draft
-# release of them with build provenance. They have no hub to join: a hub's settings (ENROLL_FILE) are in no workflow.
-# guides/making-a-release/README.md says what completes the draft.
+# each system they are for: WebApps' own, then the app's over it, which updates that WebApps and adds the app to it. They are for the
+# test alone, with no hub to join: a hub's settings (ENROLL_FILE) are in no workflow.
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -34,13 +32,7 @@ jobs:
       - name: Installer staging and smoke-test safeguards
         run: python3 -B installers/tests.py
       - name: Windows and Linux installers
-        env:
-          REF_NAME: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          VERSION=0.0.0
-          if [ "$REF_TYPE" = tag ]; then VERSION="${REF_NAME#v}"; fi
-          VERSION="$VERSION" installers/build.sh windows linux
+        run: VERSION=0.0.0 installers/build.sh windows linux
       - name: Installers that carry an app, of a demo app
         run: |
           mkdir demo
@@ -318,27 +310,3 @@ jobs:
           grep -Fxq 'keep me' "$root/apps/unrelated"
           test ! -e "$root/webapps-shell"
           test ! -L ~/.local/bin/webapps-shell
-
-  release:
-    name: Draft release
-    if: github.ref_type == 'tag'
-    needs: [windows, linux]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write # the release
-      id-token: write # the provenance's signature
-      attestations: write # the provenance
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: installers
-          path: dist
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: dist/*
-      - name: A draft release of them
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes dist/*

@@ -4,20 +4,18 @@ A release gives people a new version of a [distribution](../making-a-distributio
 makes its downloads and says what each target needs. An installed copy is updated by the names in the distribution’s
 `identity.json`, so none of them changes.
 
-## Choose a version and tag it
+## Choose a version
 
 The version has three numbers, such as `1.2.0`, and is higher than every earlier one. The Microsoft Store takes none that
-starts with 0. Commit everything, run the checks in [AGENTS.md](../../AGENTS.md), tag the commit `v1.2.0` and push the tag.
+starts with 0. Commit everything, run the checks in [AGENTS.md](../../AGENTS.md) and push the commit to `main`.
 
-The [Installers workflow](../../.github/workflows/README.md) then builds the installers for Windows and Linux at that
-version, tries them on each system, and leaves them in a draft release with their build provenance. The draft lacks:
-
-- the hub. No workflow has a hub’s settings, so **Hub** can’t be turned on in what these installers install.
-- the downloads for macOS, the Raspberry Pi and the Microsoft Store.
+The [Installers workflow](../../.github/workflows/README.md) then builds the installers for Windows and Linux and tries
+them on each system. Those are for the test alone: no workflow has a hub’s settings, so **Hub** can’t be turned on in what
+they install.
 
 ## Build the downloads
 
-Build on your own computer, from the tagged commit:
+Build on your own computer, from the same commit:
 
 ```sh
 export DISTRIBUTION=distributions/webapps.sh VERSION=1.2.0 ENROLL_FILE=/absolute/path/enroll.json
@@ -65,6 +63,3 @@ fields. If one of them is wrong, the home offers none.
 | `url` | an HTTPS address: the home’s with the file’s name, or one elsewhere, such as a store’s. Without it, the system is shown as coming soon |
 | `version` | the version people see |
 | `signing` | `notarized` for a Mac download that Apple has accepted, `unsigned`, or nothing |
-
-Before you publish the draft release, put what you built in it, or people get installers without the hub. The provenance
-covers the workflow’s own files alone.
