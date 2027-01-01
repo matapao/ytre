@@ -1,5 +1,5 @@
 # Go checks: golangci-lint v2 (bundles staticcheck, gosec, errcheck and more), the same file in every repository.
-# Run with `golangci-lint run`; CI runs it with govulncheck and the tests (AGENTS.md).
+# Run with `golangci-lint run`.
 version: '2'
 linters:
   default: standard # errcheck, govet, ineffassign, staticcheck, unused

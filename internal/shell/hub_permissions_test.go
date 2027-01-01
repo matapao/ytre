@@ -354,7 +354,7 @@ func checkHubStream(t *testing.T, name string, host, gateway *nats.Conn, channel
 	prefix, id := channel+"."+name+".", rand.Text()[:22]
 	down, err := gateway.SubscribeSync(prefix + id + ".down")
 	checkHubOperation(t, err)
-	reply, err := gateway.RequestWithContext(ctx, prefix+"open", []byte(id))
+	reply, err := gateway.RequestMsgWithContext(ctx, &nats.Msg{Subject: prefix + "open", Header: nats.Header{"Indre-Flow": {"1"}}, Data: []byte(id)})
 	checkHubOperation(t, err)
 	if string(reply.Data) != "ok" {
 		t.Fatal("the host refused its own stream")
@@ -363,13 +363,13 @@ func checkHubStream(t *testing.T, name string, host, gateway *nats.Conn, channel
 	checkHubOperation(t, err)
 	defer func() { _ = conn.Close() }()
 	checkHubOperation(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
-	checkHubOperation(t, gateway.Publish(prefix+id+".up", []byte("up")))
-	var buf [2]byte
-	_, err = io.ReadFull(conn, buf[:])
-	checkHubOperation(t, err)
 	_, err = conn.Write([]byte("down"))
 	checkHubOperation(t, err)
 	msg, err := down.NextMsgWithContext(ctx)
+	checkHubOperation(t, err)
+	checkHubOperation(t, gateway.PublishMsg(&nats.Msg{Subject: prefix + id + ".up", Header: nats.Header{"Indre-Seq": {"1"}}, Data: []byte("up")}))
+	var buf [2]byte
+	_, err = io.ReadFull(conn, buf[:])
 	checkHubOperation(t, err)
 	if string(buf[:]) != "up" || string(msg.Data) != "down" {
 		t.Fatal("the stream did not carry both messages")

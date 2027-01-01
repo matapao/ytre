@@ -763,7 +763,8 @@ func testLabHub(t *testing.T, wrap string) {
 		ln, err := edge.listen(host, claim.Name, 1)
 		check(t, err)
 		gw := service(edge.role, edge.inbox)
-		msg, err := gw.RequestWithContext(ctx, edge.channel+"."+claim.Name+".open", []byte(rand.Text()[:22]))
+		msg, err := gw.RequestMsgWithContext(ctx, &nats.Msg{Subject: edge.channel + "." + claim.Name + ".open",
+			Header: nats.Header{"Indre-Flow": {"1"}}, Data: []byte(rand.Text()[:22])})
 		check(t, err)
 		check(t, ln.Close())
 		if string(msg.Data) != "ok" {
