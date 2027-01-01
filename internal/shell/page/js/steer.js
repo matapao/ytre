@@ -43,6 +43,8 @@ export function command(data, app) {
         return;
     return data.id === "" || app(data.id) ? data.id : undefined;
 }
+/** Whether the window has room for this home's code beside the dock. */
+export const roomForCode = () => matchMedia("(min-width: 740px) and (min-height: 530px)");
 export function screen(app, panes, open) {
     const pop = $("steer-pop");
     const large = $("steer-qr", HTMLImageElement);
@@ -52,7 +54,7 @@ export function screen(app, panes, open) {
     const caption = h("span", { text: w("steer") });
     const preview = h("button", { type: "button", id: "steer-preview", popovertarget: pop.id, hidden: true }, small, caption);
     $("home").append(preview);
-    const wide = matchMedia("(min-width: 760px) and (min-height: 530px)");
+    const wide = roomForCode();
     const controllers = new WeakMap();
     let paused = false;
     let nextAction = 0;

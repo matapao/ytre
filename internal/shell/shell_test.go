@@ -44,7 +44,7 @@ func newShell(t *testing.T) *shellEnv {
 	}))
 	t.Cleanup(api.Close)
 	src := t.TempDir()
-	app := map[string]any{"id": "demo", "name": "Demo", "version": "1.0.0", "description": "Shows things.", "icon": "icon.svg", "shots": []string{"icon.svg", "../two.PNG"},
+	app := map[string]any{"id": "demo", "name": "Demo", "version": "1.0.0", "description": "Shows things.", "icon": "icon.svg", "shots": []string{"icon.svg", "../two.PNG"}, "video": "film.mp4",
 		"graph": map[string]any{
 			"clients": map[string]any{"api": map[string]any{"kind": "http", "base_url": api.URL}},
 			"nodes": map[string]any{"demo_send": map[string]any{"description": "Send something.", "inputSchema": obj("text"),
@@ -164,7 +164,7 @@ func TestShellAppsAndState(t *testing.T) {
 	e := newShell(t)
 	origin := e.s.appOrigin("demo")
 	if res, b := e.do("GET", "/shell/apps", "", nil); res.StatusCode != 200 || !strings.Contains(b, `"icon":"`+origin+`/apps/demo/icon.svg"`) ||
-		!strings.Contains(b, `"shots":["`+origin+`/apps/demo/icon.svg","`+origin+`/apps/demo/two.PNG"]`) ||
+		!strings.Contains(b, `"shots":["`+origin+`/apps/demo/icon.svg","`+origin+`/apps/demo/two.PNG"],"video":"`+origin+`/apps/demo/film.mp4"`) ||
 		!strings.Contains(b, `"url":"`+origin+`/apps/demo/#token=`+e.s.appToken("demo")+`"`) || strings.Contains(b, "graph") {
 		t.Fatalf("apps: %d %s", res.StatusCode, b)
 	}

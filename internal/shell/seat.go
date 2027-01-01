@@ -174,6 +174,7 @@ type seatApp struct {
 	Description  string   `json:"description,omitempty"`
 	Icon         string   `json:"icon,omitempty"`
 	Shots        []string `json:"shots,omitempty"`
+	Video        string   `json:"video,omitempty"`
 	URL          string   `json:"url"`
 	Locked       bool     `json:"locked,omitempty"`
 	Maker        bool     `json:"maker,omitempty"`
@@ -186,6 +187,9 @@ type seatApp struct {
 func (a *seatApp) shot(origin string, i int) string {
 	return origin + web.Icon + a.ID + "/" + strconv.Itoa(i)
 }
+
+// seatVideo is where a device's home has an app's video, after its icon's path.
+const seatVideo = "video"
 
 // seatKeep is where a device keeps an app, and which build of its files.
 type seatKeep struct {
@@ -261,6 +265,9 @@ func (rm *remote) seatList(d *Device, host string, via deviceRoute, keep bool) (
 		}
 		for i := range a.Shots {
 			sa.Shots = append(sa.Shots, sa.shot(via.origin, i))
+		}
+		if a.Video != "" {
+			sa.Video = via.origin + web.Icon + a.ID + "/" + seatVideo
 		}
 		if keep && d.keeps(a.ID) {
 			l, err := rm.s.keptFiles(a.ID)

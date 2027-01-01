@@ -33,7 +33,40 @@ function publicControls({ query, check }) {
   };
 }
 
-export async function exerciseSteering(phone, { query, check, nextTask, afterReading }) {
+/** Stands in for a film, which not every browser under test can play: whether it plays, how often it began to, and where it is. */
+function filmed() {
+  const film = { plays: false, begun: 0, at: 0 };
+  Object.defineProperties(HTMLMediaElement.prototype, {
+    src: { set(url) { film.el = this; film.src = url; } },
+    play: { value: async () => { film.plays = true; film.begun++; film.at ||= 1; } },
+    pause: { value: () => { film.plays = false; } },
+    currentTime: { get: () => film.at, set: (at) => { film.at = at; } },
+  });
+  return film;
+}
+
+/** The phone that shows what one can do there (story.ts). Each of its steps is an animation, and is done at once here. */
+function phoneShown({ query, nextTask }) {
+  const at = (selector) => query(selector).getBoundingClientRect();
+  const steps = () => document.getAnimations().filter((step) => query(".story-stage").contains(step.effect.target));
+  return {
+    still: () => steps().every((step) => step.playState === "paused"),
+    over(code) {
+      const a = at(".story-phone"), b = at(code);
+      return a.left < b.left && a.right > b.right && a.top < b.top && a.bottom > b.bottom;
+    },
+    async until(is, why) {
+      for (let i = 0; i < 200; i++) {
+        if (is()) return;
+        for (const step of steps()) step.finish();
+        await nextTask();
+      }
+      throw new Error(why);
+    },
+  };
+}
+
+export async function exerciseSteering(phone, { query, check, nextTask, afterReading, browser }) {
   // Sealing takes the browser's own time. Nothing is given up while it is under way.
   let sealing = 0, seal = "";
   for (const what of ["importKey", "encrypt", "decrypt"]) {
@@ -93,7 +126,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
   window.fetch = async (path, { method = "GET" } = {}) => {
     if (method === "GET" && path === "/shell/seat") return new Response(null, { status: 404 });
     if (method === "GET" && path === "/shell/public") return Response.json({
-      apps: [{ ...app, icon: picture, description: "Maps of <b>places</b>.", shots: ["data:image/png,none", picture, picture + "#2"] }, other], installers: [
+      apps: [{ ...app, icon: picture, description: "Maps of <b>places</b>.", shots: ["data:image/png,none", picture, picture + "#2"], video: "https://a.example/apps/a/film.mp4" }, other], installers: [
         { system: "macos", arch: "universal", url: location.origin + "/ytre.dmg", version: "0.1.5", signing: "notarized" },
         { system: "linux", arch: "amd64", url: location.origin + "/ytre-linux-amd64.run", signing: "unsigned" },
         { system: "linux", arch: "arm64", url: location.origin + "/ytre-linux-arm64.run", signing: "unsigned" },
@@ -108,11 +141,19 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     return new Response(null, { status: 404 });
   };
 
-  const tools = !phone && publicControls({ query, check });
+  if (store) {
+    const asks = window.matchMedia.bind(window);
+    window.matchMedia = (what) => what.includes("reduced-motion") ? { matches: true } : asks(what);
+  }
+  const tools = !phone && publicControls({ query, check }), film = filmed(), held = phoneShown({ query, nextTask });
   await import("/shell/js/shell.js");
   await until(() => query("#app-grid a"), "public home did not load");
   check(!query("#to-make, #to-add, #to-preview") && query("#to-settings").hidden, "private controls on public home");
   check(!query("#to-mcp, .mcp-guide"), "public home offered MCP setup");
+  if (phone) check(!query(".see-app, .story, #language-line"), "more than the tiles on a phone that steers");
+  else check(query(".story-text p").textContent.startsWith(mobile ? "Åpne denne siden på en større skjerm" : "Scan the code with a phone") &&
+    query("#language-line").textContent === (mobile ? "English" : "Norsk") && query("#language-line").lang === (mobile ? "en" : "nb"),
+    "what a phone can do here, or the other language");
   await until(() => all(".app-tile .app-art").map((art) => art.classList.contains("has-image")).join() === "true,false", "an app's icon, or its letter without one");
   if (store) {
     const said = [...query("#dock-windows").children].map((e) => e.tagName + " " + [...e.childNodes].map((n) => n.textContent).join(" "));
@@ -122,12 +163,18 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     const here = query("#dock .here > span:not(.icon)")?.textContent;
     check(all("#dock .dock-item > span:not(.icon)").map((b) => b.textContent).join() ===
       [here, ...["Windows", "macOS", "Linux"].filter((name) => name !== here)].filter(Boolean).join(), "order of the systems");
+    await until(() => query(".story-app canvas.now"), "where less is to move, the phone doesn't show an app in a picture");
+    check(!film.plays && held.still() && query("#story-stop").getAttribute("aria-label") === "Show it in moving pictures", "it moves by itself all the same");
   } else if (mobile) {
     check(!query("#dock a[download], #launch-hint"), "computer downloads on a phone");
     check(query("#to-split").hidden && query("#to-split").disabled, "split offered on a phone");
     check(!query("#steer-preview, #steer-pop, #to-steer") && !server.sockets.length, "phone offered a QR code");
+    query(".story-stage").scrollIntoView();
+    await browser(new Promise(requestAnimationFrame));
+    await held.until(() => held.over(".story-code") && getComputedStyle(query(".story-code")).opacity === "1", "the phone scans no code where the home has none");
     location.hash = "split=cols&p=a,b";
     await until(() => all(".app-frame").length === 2, "shared split link stopped working on a phone");
+    check(query("#stage webapps-split").shadowRoot.querySelector(".line").title.startsWith("Dra "), "the split has another language than the page");
   } else if (!phone) {
     const mac = query('#dock a[download][href$="/ytre.dmg"]');
     check(mac?.querySelector("span:not(.icon)")?.textContent === "macOS" && mac.querySelector("small")?.textContent === "0.1.5" && mac.title.includes("0.1.5") && mac.querySelector(".icon") && mac.offsetWidth &&
@@ -157,32 +204,73 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(query('#dock button[popovertarget="dock-linux"]')?.textContent === "Linux" &&
       query('#dock-linux [href$="/ytre-linux-amd64.run"][download]')?.textContent === "Intel or AMD" &&
       query('#dock-linux [href$="/ytre-linux-arm64.run"][download]')?.textContent === "Arm", "Linux processor menu");
-    // What an app is shows beside its tile: for a mouse that rests there, and for the keyboard.
-    const about = query('#app-grid a[data-app="a"]'), plain = query('#app-grid a[data-app="b"]'), later = window.setTimeout;
-    const over = (tile, type, pointerType) => tile.dispatchEvent(new PointerEvent(type, { pointerType }));
-    const resting = (tile, pointerType) => {
+    const stop = query("#story-stop");
+    stop.click();
+    check(stop.getAttribute("aria-label") === "Show it in moving pictures" && held.still(), "the phone doesn't stop");
+    // What an app is shows before it is opened: beside its tile for a mouse and the keyboard, and larger from its button.
+    const about = query('#app-grid a[data-app="a"]'), plain = query('#app-grid a[data-app="b"]'), see = query("#see-a"), later = window.setTimeout;
+    const over = (el, type, pointerType = "mouse") => el.dispatchEvent(new PointerEvent(type, { pointerType }));
+    /** Has the mouse be somewhere for as long as it takes. Says how often that was waited for. */
+    const resting = (...pointer) => {
       let rested = 0;
-      window.setTimeout = (fn, ms, ...args) => { if (ms === 350) { rested++; fn(...args); } return 0; };
-      over(tile, "pointerenter", pointerType);
+      window.setTimeout = (fn, ms, ...args) => { if (ms === 50 || ms === 80) { rested++; fn(...args); } return 0; };
+      over(...pointer);
       window.setTimeout = later;
       return rested;
     };
     check(query("#" + about.getAttribute("aria-describedby")).textContent === "Maps of <b>places</b>." && !about.title && plain.title === "Birch" && !plain.hasAttribute("aria-describedby"), "what an app is isn't said of its tile");
-    check(!resting(about, "touch") && !resting(plain, "mouse") && !query(".glance"), "a card for a finger, or with nothing on it");
-    check(resting(about, "mouse") === 1 && query(".glance p").textContent === "Maps of <b>places</b>." && !query(".glance b"), "a mouse on a tile shows nothing");
-    await until(() => all(".glance-shots img").length === 2 && all(".glance-shots .now").length === 1, "its shots");
+    check(see.getAttribute("aria-label") === "See Atlas in use" && !query("#see-b"), "the button that shows an app in use");
+    check(!resting(about, "pointerenter", "touch") && !resting(plain, "pointerenter") && !query(".glance"), "a card for a finger, or with nothing on it");
+    check(resting(about, "pointerenter") === 1 && query(".glance p").textContent === "Maps of <b>places</b>." && !query(".glance b"), "a mouse on a tile shows nothing");
+    await until(() => query(".glance img.now")?.src === picture, "its first picture that can be shown");
+    check(film.src === "https://a.example/apps/a/film.mp4" && film.el.muted && film.el.loop && film.plays && !film.el.matches(".now"), "its film doesn't start with the card, without sound");
+    film.el.dispatchEvent(new Event("playing"));
+    check(film.el.matches(".glance .now"), "its film doesn't show once it plays");
     const box = query(".glance").getBoundingClientRect(), under = about.getBoundingClientRect();
     check(box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && (box.top >= under.bottom || box.bottom <= under.top), "the card lies over its tile, or outside the window");
-    over(about, "pointerleave", "mouse");
-    check(!query(".glance"), "the card stayed");
+    const first = query(".glance");
+    over(about, "pointerleave");
+    over(see, "pointerenter");
+    check(query(".glance") === first && film.begun === 1, "the card went on the way to the tile's button");
+    check(resting(see, "pointerleave") === 1 && !query(".glance") && !film.plays && film.at === 0 && !film.el.matches(".now"), "the card stayed, or its film didn't go back to its start");
     about.focus({ focusVisible: true });
     check(query(".glance"), "the keyboard shows nothing");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     check(!query(".glance") && document.activeElement === about, "Escape doesn't take it away");
+    // The phone scans this home's own code, has the same apps, and opens the one tapped on it, in use.
+    const pictured = () => invited() && query("#steer-preview img")?.src === qrImage(link()), slot = query(".story-app");
+    await until(pictured, "missing local QR preview");
+    stop.click();
+    await held.until(() => held.over("#steer-preview img"), "the phone doesn't scan the home's code");
+    check(slot.hidden && all(".story-tile small").map((name) => name.textContent).join() === "Atlas,Birch", "the phone hasn't the home's apps");
+    await held.until(() => film.plays, "the app tapped on the phone doesn't open in use");
+    check(slot.contains(film.el) && !film.el.loop && slot.getAttribute("href") === "#app=a", "the phone opened something else");
+    stop.click();
+    check(!film.plays && held.still(), "the film goes on after the phone is stopped");
+    stop.click();
+    check(film.plays, "the film doesn't go on with the phone");
+    film.at = 5;
+    resting(about, "pointerenter");
+    check(query(".glance").contains(film.el) && film.plays && film.at === 1 && film.el.loop && held.still(), "the card hasn't the film from its start, or the phone goes on meanwhile");
+    resting(about, "pointerleave");
+    check(slot.contains(film.el) && film.plays && !film.el.loop, "the phone's app hasn't its film back");
+    film.el.dispatchEvent(new Event("ended"));
+    await held.until(() => slot.hidden && held.over("#steer-preview img"), "the phone doesn't scan again after the last film");
+    await held.until(() => film.plays, "the app doesn't open again");
+    film.el.dispatchEvent(new Event("ended"));
+    await held.until(() => stop.getAttribute("aria-label") === "Show it in moving pictures", "the phone never rests");
+    check(slot.contains(film.el) && !slot.hidden && held.still(), "the phone rests with nothing to see");
+    see.click();
+    const larger = query(".see-dialog");
+    check(larger.open && larger.contains(film.el) && film.plays && query("#see-name").textContent.startsWith("Atlas") && query(".see-text p").textContent === "Maps of <b>places</b>." &&
+      query(".see-text a").getAttribute("href").endsWith("#app=a"), "the button doesn't show the app in use, with the way into it");
+    film.el.dispatchEvent(new Event("error"));
+    await until(() => all(".see-dialog .shots > *").length === 2 && all(".see-dialog img.now").length === 1, "without its film, its pictures");
+    larger.click();
+    await browser(new Promise(requestAnimationFrame)); // which tells that it has closed
+    check(!query(".see-dialog"), "a press beside it doesn't close it");
     about.blur();
     tools();
-    const pictured = () => invited() && query("#steer-preview img")?.src === qrImage(link());
-    await until(pictured, "missing local QR preview");
     query("#steer-preview").click();
     await until(() => query("#steer-pop.open"), "QR preview did not open");
     check(query("#steer-qr").src === qrImage(link()) && query("#steer-stop"), "missing invitation or stop control");
@@ -202,7 +290,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     const allowed = await scan();
     query("#pair-allow").click();
     await until(() => allowed.heard.length === 2, "approval did not reach the phone");
-    check(denied.heard[1] === "over" && !query("dialog.pair-card") && allowed.heard[1].id === "", "approval did not open the home");
+    check(denied.heard[1] === "over" && !query("dialog.pair-card") && allowed.heard[1].id === "" && !query(".story").getClientRects().length, "approval did not open the home, or left the phone in pictures there");
     allowed.tell({ id: app.id });
     await until(() => query("#stage .app-frame")?.src === app.url && allowed.heard.at(-1).id === app.id, "the phone did not open an app");
     allowed.tell({ id: "" });

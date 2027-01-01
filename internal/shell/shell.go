@@ -124,6 +124,7 @@ type AppInfo struct {
 	Description string      `json:"description,omitempty"`
 	Icon        string      `json:"icon,omitempty"`
 	Shots       []string    `json:"shots,omitempty"` // pictures of it in use, that its tile shows
+	Video       string      `json:"video,omitempty"` // a film of it in use, that plays over the first of them
 	URL         string      `json:"url"`
 	LocalTools  bool        `json:"localTools,omitempty"`
 	Graph       *graph.File `json:"graph,omitempty"`
@@ -453,6 +454,12 @@ func appFrom(manifest []byte) (AppInfo, error) {
 			return app, fmt.Errorf("app.json: the shot %q isn't a picture's file", shot)
 		}
 		app.Shots[i] = app.file(shot)
+	}
+	if app.Video != "" {
+		if lowerExt(app.Video) != ".mp4" {
+			return app, fmt.Errorf("app.json: the video %q isn't an .mp4 file", app.Video)
+		}
+		app.Video = app.file(app.Video)
 	}
 	return app, nil
 }
@@ -969,6 +976,9 @@ func (s *shell) Routes(mux *http.ServeMux) {
 			}
 			for i, shot := range app.Shots {
 				app.Shots[i] = origin + shot
+			}
+			if app.Video != "" {
+				app.Video = origin + app.Video
 			}
 			app.URL = origin + app.URL
 			v := appView{AppInfo: app}

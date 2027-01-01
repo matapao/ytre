@@ -10,8 +10,8 @@ import { CREATOR, appIn, invitedPage, isWebView, makeOf, paneName, viewOf, type 
 import { appFrame, type App } from "./home.js";
 import { keptPage } from "./keep.js";
 import { hearLaunches, launchPage } from "./launch.js";
-import { openSplit, type Pane, type SplitOptions } from "./split.js";
-import { w } from "./words.js";
+import { openSplit, type Pane, type SplitOptions, WORDS } from "./split.js";
+import { lang, w } from "./words.js";
 
 type Panes = Extract<View, { kind: "panes" }>;
 
@@ -260,7 +260,7 @@ export function setupStage(o: StageOptions): Stage {
   const slots = new Map<string, HTMLElement>();
   let view: Panes | null = null;
   const split = openSplit({
-    area: stage, narrow: NARROW, turn: true, ...(o.add && { add: o.add }), ...(o.acts && { acts: o.acts }),
+    area: stage, narrow: NARROW, turn: true, words: WORDS[lang], ...(o.add && { add: o.add }), ...(o.acts && { acts: o.acts }),
     more: [{ id: "home", name: w("stageHome"), d: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", act: o.home }],
     changed: ({ layout, sizes, panes }) => { if (view) o.resized(view = { ...view, layout, sizes, panes }); },
   });

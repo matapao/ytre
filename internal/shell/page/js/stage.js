@@ -9,8 +9,8 @@ import { CREATOR, appIn, invitedPage, isWebView, makeOf, paneName, viewOf } from
 import { appFrame } from "./home.js";
 import { keptPage } from "./keep.js";
 import { hearLaunches, launchPage } from "./launch.js";
-import { openSplit } from "./split.js";
-import { w } from "./words.js";
+import { openSplit, WORDS } from "./split.js";
+import { lang, w } from "./words.js";
 /** The same name in the tab title and the split controls. */
 export function paneLabel(key, { app, viewTitle }) {
     if (key === CREATOR)
@@ -225,7 +225,7 @@ export function setupStage(o) {
     const slots = new Map();
     let view = null;
     const split = openSplit({
-        area: stage, narrow: NARROW, turn: true, ...(o.add && { add: o.add }), ...(o.acts && { acts: o.acts }),
+        area: stage, narrow: NARROW, turn: true, words: WORDS[lang], ...(o.add && { add: o.add }), ...(o.acts && { acts: o.acts }),
         more: [{ id: "home", name: w("stageHome"), d: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", act: o.home }],
         changed: ({ layout, sizes, panes }) => { if (view)
             o.resized(view = { ...view, layout, sizes, panes }); },

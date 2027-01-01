@@ -25,7 +25,9 @@ if (role === "legacy") {
   for (const name of ["toSorted", "toReversed", "toSpliced", "with"]) delete Array.prototype[name];
   delete URLSearchParams.prototype.size;
 }
-Object.defineProperty(navigator, "languages", { value: [locale] });
+// Chosen on the page before, in a browser that speaks another language.
+if (role === "mobile") localStorage.setItem("webapps-shell-language", locale);
+Object.defineProperty(navigator, "languages", { value: [role === "mobile" ? "en" : locale] });
 const { w, lang, product, program } = await import("/shell/js/words.js");
 const { qrImage } = await import("/shell/js/qr.js");
 const { showDeviceCode } = await import("/shell/js/remote.js");
@@ -2930,7 +2932,7 @@ async function exercise() {
     "a time told in another language than the page's");
   if (role === "display" || role === "steer" || role === "mobile" || role === "store") {
     const { exerciseSteering } = await import("/steer-fixture.js");
-    await exerciseSteering(role === "steer", { query, check, nextTask, afterReading });
+    await exerciseSteering(role === "steer", { query, check, nextTask, afterReading, browser });
     if (role === "display") await noCreator();
     return;
   }

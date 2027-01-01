@@ -189,7 +189,7 @@ export function handleAt(lines: readonly Line[]): { x: number; y: number; on: nu
 
 // ---- What is drawn over a page, in a shadow tree of its own ----
 
-const WORDS = {
+export const WORDS = {
   en: {
     title: "Split screen", close: "Close", done: "Done", add: "Add", place: "How they are placed", line: "Drag to resize, or press for more", one: "All in one view",
     cols: "Side by side", rows: "Stacked", grid: "Grid", main: "One large, on the left", "main-right": "One large, on the right",

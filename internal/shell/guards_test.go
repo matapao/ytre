@@ -41,7 +41,7 @@ func TestSignInAddressIsHTTPS(t *testing.T) {
 }
 
 // An icon a device's home shows is a picture: whatever its app's server
-// says of it, nothing in it runs.
+// says of it, nothing in it runs. An app's shots are pictures too, and its video a film.
 func TestIconIsAPicture(t *testing.T) {
 	for name, ok := range map[string]bool{"icon.svg": true, "i/ICON.PNG": true, "index.html": false, ".": false, "x.js": false} {
 		if got := iconTypes[lowerExt(name)]; got != ok {
@@ -51,6 +51,11 @@ func TestIconIsAPicture(t *testing.T) {
 	for shots, ok := range map[string]bool{`[]`: true, `["a.webp","b/c.GIF","d.png","e.svg"]`: true, `["a.html"]`: false, `[""]`: false, `["1.png","2.png","3.png","4.png","5.png"]`: false} {
 		if _, err := appFrom([]byte(`{"id":"a","shots":` + shots + `}`)); (err == nil) != ok {
 			t.Errorf("shots %s: %v", shots, err)
+		}
+	}
+	for video, ok := range map[string]bool{"": true, "a.mp4": true, "b/c.MP4": true, "a.webm": false, "a.html": false, "mp4": false} {
+		if _, err := appFrom([]byte(`{"id":"a","video":"` + video + `"}`)); (err == nil) != ok {
+			t.Errorf("video %q: %v", video, err)
 		}
 	}
 	w := httptest.NewRecorder()

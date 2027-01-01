@@ -56,17 +56,26 @@ func TestDeviceSeat(t *testing.T) {
 		return out
 	}
 
-	// What the app's tile shows is at the device's own home: its icon and its shots, by their numbers.
+	// What the app's tile shows is at the device's own home: its icon, its shots by their numbers, and its video, whole or in
+	// parts.
 	home := "https://" + r.homeHost
+	if err := os.WriteFile(filepath.Join(r.data, "apps", "demo", "film.mp4"), []byte("film"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if st, b, _ := r.home("GET", "/shell/apps", "", seat); st != 200 || !strings.Contains(b, `"description":"Shows things.","icon":"`+home+web.Icon+
-		`demo","shots":["`+home+web.Icon+`demo/0","`+home+web.Icon+`demo/1"]`) {
+		`demo","shots":["`+home+web.Icon+`demo/0","`+home+web.Icon+`demo/1"],"video":"`+home+web.Icon+`demo/video"`) {
 		t.Fatalf("its apps: %d %s", st, b)
 	}
-	for path, want := range map[string]string{"demo": "<svg/>", "demo/0": "<svg/>", "demo/1": "", "demo/2": "", "demo/-1": "", "demo/": "", "demo/icon.svg": "", "other/0": ""} {
+	for path, want := range map[string]string{"demo": "<svg/>", "demo/0": "<svg/>", "demo/1": "", "demo/2": "", "demo/-1": "", "demo/": "", "demo/icon.svg": "", "other/0": "",
+		"demo/video": "film", "demo/video/": "", "demo/film.mp4": "", "other/video": ""} {
 		st, b, h := r.home("GET", web.Icon+path, "", nil)
 		if (st == 200) != (want != "") || want != "" && (b != want || h.Get("X-Content-Type-Options") != "nosniff") {
 			t.Errorf("%s: %d %s %v", path, st, b, h)
 		}
+	}
+	if st, b, h := r.home("GET", web.Icon+"demo/video", "", map[string]string{"Range": "bytes=1-2"}); st != 206 || b != "il" ||
+		h.Get("Content-Range") != "bytes 1-2/4" || h.Get("Content-Type") != "video/mp4" {
+		t.Errorf("a part of its video: %d %s %v", st, b, h)
 	}
 
 	// Its page's API: with the token its home gives its page, and from that

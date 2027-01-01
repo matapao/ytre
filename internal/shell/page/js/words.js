@@ -224,6 +224,7 @@ const en = {
     pickHint: "Choose two to four web apps to show side by side.",
     pickCount: "{n} of at most {m} chosen. Drag them where you want them.",
     pickOpen: "Open",
+    seeApp: "See {name} in use",
     pickSave: "Save together",
     viewTitle: "Save these web apps together",
     viewHelp: "They show as one tile next to your web apps.",
@@ -478,7 +479,7 @@ const en = {
     fullscreenManual: "Use the full screen option in your browser’s menu. To leave full screen, use the same option or press Esc.",
     code: "{product's} code, on GitHub",
     steer: "Steer from a phone",
-    steerHow: "Scan with your phone. Compare the numbers, then tap Allow here.",
+    steerHow: "Scan with your phone, compare the numbers and press Allow here. Then choose a web app on the phone. It opens on this screen, and the phone can be its controller.",
     pairTitle: "Do the numbers match?",
     pairAccess: "Allow this phone to open and control the web apps on this screen. Only allow a phone you recognise.",
     pairWait: "If both screens show this number, tap Allow on the other screen.",
@@ -498,6 +499,12 @@ const en = {
     steerHome: "Home",
     steerStop: "Disconnect phones",
     steerUnavailable: "Close and reopen to try again.",
+    storyTitle: "Several devices, one web app",
+    storyScan: "Scan the code with a phone and choose a web app on it. It opens on this screen, and the phone can be its controller.",
+    storyPhone: "Open this page on a larger screen and scan its code with your phone. The web app you choose opens there, and the phone can be its controller.",
+    storyJoin: "An app can have a code too. Others scan it to join, beside you or over the internet, as a controller or with a view of their own.",
+    storyStop: "Stop the moving pictures",
+    storyPlay: "Show it in moving pictures",
     chatHow: "In {product} on your own computer, your own AI chat, such as Claude or ChatGPT, works in your web apps with you and makes new ones.",
     appsHere: "Choose on the computer, under Settings, which web apps this device may open.",
     appsError: "Couldn't read the list of web apps: ",
@@ -1136,6 +1143,7 @@ const nb = {
     pickHint: "Velg to til fire web apps å vise side om side.",
     pickCount: "{n} av høyst {m} valgt. Dra dem dit du vil ha dem.",
     pickOpen: "Åpne",
+    seeApp: "Se {name} i bruk",
     pickSave: "Lagre sammen",
     viewTitle: "Lagre disse web apps sammen",
     viewHelp: "De vises som én flis ved siden av dine web apps.",
@@ -1388,7 +1396,7 @@ const nb = {
     fullscreenManual: "Velg fullskjerm i menyen i nettleseren. Velg det samme igjen eller trykk Esc for å avslutte fullskjerm.",
     code: "Koden til {product}, på GitHub",
     steer: "Styr fra en telefon",
-    steerHow: "Skann med telefonen. Sammenlign tallene og trykk på Tillat her.",
+    steerHow: "Skann med telefonen, sammenlign tallene og trykk på Tillat her. Velg så en web app på telefonen. Den åpnes på denne skjermen, og telefonen kan være kontrolleren.",
     pairTitle: "Er tallene like?",
     pairAccess: "La telefonen åpne og styre web apps på denne skjermen. Tillat bare en telefon du kjenner igjen.",
     pairWait: "Hvis begge skjermene viser dette tallet, trykk på Tillat på den andre skjermen.",
@@ -1408,6 +1416,12 @@ const nb = {
     steerHome: "Hjem",
     steerStop: "Koble fra telefonene",
     steerUnavailable: "Lukk og åpne igjen for å prøve på nytt.",
+    storyTitle: "Flere enheter, én web app",
+    storyScan: "Skann koden med en telefon og velg en web app på den. Den åpnes på denne skjermen, og telefonen kan være kontrolleren.",
+    storyPhone: "Åpne denne siden på en større skjerm og skann koden der med telefonen. Web appen du velger, åpnes på den skjermen, og telefonen kan være kontrolleren.",
+    storyJoin: "En app kan også ha en kode. Andre skanner den for å bli med, ved siden av deg eller over internett, som kontroller eller med sin egen visning.",
+    storyStop: "Stopp de levende bildene",
+    storyPlay: "Vis det i levende bilder",
     chatHow: "I {product} på din egen datamaskin jobber din egen AI-chat, som Claude eller ChatGPT, i dine web apps sammen med deg og lager nye.",
     appsHere: "Velg på datamaskinen, under Innstillinger, hvilke web apps denne enheten kan åpne.",
     appsError: "Kunne ikke lese listen over web apps: ",
@@ -1820,16 +1834,33 @@ const nb = {
     cardChoose: "Velg …",
     cardChooseHint: "Velg for hver tjeneste og hvert verktøy {name} bruker.",
 };
-/** The language of the browser's first one the page has words for, and the one it writes dates and numbers as. */
-function pick() {
-    for (const l of navigator.languages ?? [navigator.language]) {
-        const code = l.toLowerCase().split("-")[0];
-        if (code === "nb" || code === "no" || code === "nn")
-            return { lang: "nb", locale: "nb", words: nb };
-        if (code === "en")
-            return { lang: "en", locale: l.replace(/@.*/, ""), words: en }; // Chrome on Linux may say en-US@posix
+/** Where this browser keeps the language that was chosen on a public home, for the pages there alone. */
+const CHOSEN = "webapps-shell-language";
+/** Has the page in another language, from now on in this browser. */
+export function speak(language) {
+    try {
+        localStorage.setItem(CHOSEN, language);
+        location.reload();
     }
-    return { lang: "en", locale: "en-GB", words: en };
+    catch { /* a browser that keeps nothing stays with its own */ }
+}
+function spoken() {
+    try {
+        return globalThis.document ? localStorage.getItem(CHOSEN) : null; // in Node's tests there is no page
+    }
+    catch {
+        return null;
+    }
+}
+/** The language that was chosen, or else the browser's first one the page has words for, and the one it writes dates and numbers as. */
+function pick() {
+    const own = navigator.languages ?? [navigator.language], code = (l) => l.toLowerCase().split("-")[0];
+    const norwegian = (l) => ["nb", "no", "nn"].includes(code(l) ?? "");
+    const english = (l) => code(l) === "en";
+    const first = spoken() ?? own.find((l) => norwegian(l) || english(l));
+    if (first && norwegian(first))
+        return { lang: "nb", locale: "nb", words: nb };
+    return { lang: "en", locale: (own.find(english) ?? "en-GB").replace(/@.*/, ""), words: en }; // Chrome on Linux may say en-US@posix
 }
 const chosen = pick();
 /** The page's language code, and the one for its dates and numbers: English as the browser has it, such as en-GB. */

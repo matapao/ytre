@@ -276,6 +276,8 @@ func TestAppAPINumbers(t *testing.T) {
 			[]string{"maxPackage = 128 << 20", "maxExpanded = 512 << 20", "maxAppEntries = 10000", "maxAppDepth = 32"}},
 		{"## Package", "at most 63 lowercase letters, digits and dashes, the first no dash", "../operations/operations.go", []string{"^[a-z0-9][a-z0-9-]{0,62}$"}},
 		{"## Package", "a list of up to 4 such images", "shell.go", []string{"const maxShots = 4"}},
+		{"## Package", "cut to 16:10", "page/shell.css", []string{"aspect-ratio: 16 / 10;"}},
+		{"## Package", "an MP4 file with H.264", "shell.go", []string{`lowerExt(app.Video) != ".mp4"`}},
 		{"## Package", "such as `1.0.0`", "seal.go", []string{"func versionParts("}},
 		{"## Pages", "an address with no file is a 404", "origins.go", []string{"http.NotFound(w, r)"}},
 		{"## Pages", "in Safari 15.5, Chrome 105, Firefox 121, Samsung Internet 20 and later", "README.md", []string{"**Runs on** Safari 15.5, Chrome 105, Firefox 121, Samsung Internet 20 and later."}},

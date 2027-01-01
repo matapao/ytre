@@ -4,7 +4,7 @@
 // the settings, each at an address of its own (layout.ts), so the browser's
 // history, tabs, windows and bookmarks do the rest. Installed windows have
 // their own navigation handle because the browser toolbar is absent.
-import { lang, privacy, product, site, terms, w } from "./words.js";
+import { lang, privacy, product, site, speak, terms, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
 import { nameChosen, setupInstall } from "./install.js";
 import { isKept, keepUp } from "./keep.js";
@@ -15,7 +15,8 @@ import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
 import { setupActivity } from "./activity.js";
-import { glance } from "./glance.js";
+import { glance, prepare } from "./glance.js";
+import { story } from "./story.js";
 import { savedArt, statusOf, tileFor } from "./home.js";
 import { setupWork } from "./work.js";
 import { partsIn, setupParts } from "./parts.js";
@@ -24,7 +25,7 @@ import { endpoint, newView, showGuest, showWebView, viewPicture, webView, webVie
 import { SETTINGS, CREATOR, appIn, isWebView, viewKey, hashOf, makeKey, makeOf, paneFor, viewOf } from "./layout.js";
 import { creatorMark, creatorStart } from "./creator.js";
 import { screen, phone } from "./steer.js";
-import { offered, openPicture, refitted, sizesFor, suited, MAX_PANES } from "./split.js";
+import { offered, openPicture, refitted, sizesFor, suited, MAX_PANES, WORDS } from "./split.js";
 import { heldFrame, NARROW, newerNotice, paneLabel, paneOf, setupStage, standalone } from "./stage.js";
 import { hold } from "./holding.js";
 import { makeEditor, editorKey } from "./editor.js";
@@ -546,6 +547,7 @@ let pickLayout;
 const picking = () => pickLayout && offered(picked.length).includes(pickLayout) ? pickLayout : suited(picked.length, 2);
 /** Where each of those chosen will be, to be moved about before any is open. */
 const picture = openPicture({
+    words: WORDS[lang],
     swap: (a, b) => {
         [picked[a], picked[b]] = [picked[b], picked[a]];
         renderApps();
@@ -659,8 +661,9 @@ function renderApps() {
             id: "delete-tile-" + app.id, class: "delete-app", type: "button", title: w("deleteApp"),
             "aria-label": w("deleteNamedApp", appLabel(app)), onclick: () => confirmDeleteApp(app),
         }, icon(icons.trash));
-        grid.append(h("li", {}, link, mode === "edit" ? null : glance(link, app), remove));
+        grid.append(h("li", {}, link, mode === "edit" ? null : glance(link, app, mode === "none" && !steering()), remove));
     }
+    prepare(apps);
     if (canEdit() && mode !== "edit") {
         const choosing = mode === "split";
         for (const [key, doc] of documents) {
@@ -1497,9 +1500,10 @@ function aboveIt(button, over) {
         window.addEventListener("resize", place);
     });
 }
-/** At the foot of a public home: how to build a web app, the distribution's privacy policy and terms, if it has them, and ytre's license (license.html). */
+/** At the foot of a public home: how to build a web app, the distribution's privacy policy and terms, if it has them, ytre's license (license.html) and the other language. */
 function renderFoot() {
-    $("home-foot").append(h("p", { class: "foot-links" }, h("button", { class: "foot-line", id: "build-line", type: "button", text: w("buildLine"), onclick: openBuildSheet }), ...textLinks("foot-line"), h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine"))));
+    const other = lang === "nb" ? "en" : "nb";
+    $("home-foot").append(h("p", { class: "foot-links" }, h("button", { class: "foot-line", id: "build-line", type: "button", text: w("buildLine"), onclick: openBuildSheet }), ...textLinks("foot-line"), h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine")), h("button", { class: "foot-line", id: "language-line", type: "button", lang: other, text: other === "nb" ? "Norsk" : "English", onclick: () => speak(other) })));
 }
 /** Links to the distribution's privacy policy and terms, those it has. */
 function textLinks(look, tab) {
@@ -1680,6 +1684,7 @@ async function startPublic() {
         phone(appOf);
         return true;
     }
+    $("views").after(story(apps, displayTools));
     renderDock(listIn(got, "installers"));
     renderFoot();
     if (displayTools)

@@ -32,6 +32,7 @@ type publicApp struct {
 	Description string   `json:"description,omitempty"`
 	Icon        string   `json:"icon,omitempty"`
 	Shots       []string `json:"shots,omitempty"`
+	Video       string   `json:"video,omitempty"`
 	URL         string   `json:"url"`
 }
 
@@ -53,6 +54,9 @@ func (rm *remote) publicApps() []publicApp {
 		}
 		for _, shot := range a.Shots {
 			p.Shots = append(p.Shots, "https://"+name+shot)
+		}
+		if a.Video != "" {
+			p.Video = "https://" + name + a.Video
 		}
 		out = append(out, p)
 	}

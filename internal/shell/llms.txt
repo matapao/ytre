@@ -23,7 +23,8 @@ One JSON object. Only `id` is required.
 - `version`: numbers with dots, such as `1.0.0`. A higher one is newer.
 - `description`: text shown with the name.
 - `icon`: the path of an image in the folder: SVG, PNG, JPEG, GIF, WebP, AVIF or ICO.
-- `shots`: a list of up to 4 such images of the app in use, which may move. A mouse on the icon shows them and the description.
+- `shots`: a list of up to 4 such images of the app in use, shown with the description, cut to 16:10.
+- `video`: an MP4 file with H.264, a film of the same. It plays there, silent and repeated, over the first of `shots`.
 - `https`: addresses outside the app that its pages reach. See *Other sites*.
 - `sandboxed`: folders of the app, by name, with pages it shows but doesn't trust. See *Pages*.
 - `editable`: `false` installs the app locked. It runs only as it came, and is updated only from where it came. It needs a numeric `version`.

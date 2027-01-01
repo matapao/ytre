@@ -30,16 +30,31 @@ test("the installed shell can draw behind the status bar", async () => {
   assert.match(html, /name="apple-mobile-web-app-status-bar-style" content="black-translucent"/);
 });
 
-test("the page speaks the browser's first language it has words for, and writes dates as that one", async () => {
-  const own = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+test("the page speaks the language chosen there, or the browser's first one it has words for, and writes dates as that one", async () => {
+  const own = ["navigator", "document", "localStorage", "location"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const give = (name, value) => Object.defineProperty(globalThis, name, { configurable: true, value });
+  const read = (languages) => {
+    give("navigator", { languages: languages.split(",") });
+    return import("../../internal/shell/page/js/words.js?" + languages + kept.size);
+  };
+  const kept = new Map();
   try {
     for (const [languages, lang, locale] of [["de-DE,en-GB,nb", "en", "en-GB"], ["nn-NO,en", "nb", "nb"], ["en-US@posix", "en", "en-US"], ["de-DE", "en", "en-GB"]]) {
-      Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: languages.split(",") } });
-      const words = await import("../../internal/shell/page/js/words.js?" + languages);
+      const words = await read(languages);
       assert.deepEqual([words.lang, words.locale], [lang, locale]);
     }
+    let loaded = 0;
+    give("document", { querySelector: () => null });
+    give("localStorage", { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) });
+    give("location", { reload: () => { loaded++; } });
+    for (const [languages, lang, locale] of [["en-US", "nb", "nb"], ["nb-NO", "en", "en-GB"], ["nn-NO,en-US", "en", "en-US"]]) {
+      kept.clear();
+      (await read(languages)).speak(lang);
+      const words = await read(languages);
+      assert.deepEqual([words.lang, words.locale, loaded--], [lang, locale, 1]);
+    }
   } finally {
-    Object.defineProperty(globalThis, "navigator", own);
+    for (const [name, was] of own) was ? Object.defineProperty(globalThis, name, was) : delete globalThis[name];
   }
 });
 
@@ -78,7 +93,7 @@ test("device access, approvals, connectors, offers and installation changes in t
     const [type, body] = files.get(req.url.split("?")[0]) ?? [];
     if (!type) return res.writeHead(404).end();
     // The controller URL belongs to another origin. Check the requested frame without loading it.
-    const steering = ["/?en&display", "/?en&steer", "/?en&mobile", "/?en&store"].includes(req.url);
+    const steering = ["/?en&display", "/?en&steer", "/?nb&mobile", "/?en&store"].includes(req.url);
     const work = req.url === "/?en&work";
     res.writeHead(200, {
       "Content-Type": type + ";charset=utf-8",
@@ -91,7 +106,7 @@ test("device access, approvals, connectors, offers and installation changes in t
   t.after(() => server.close());
   const cases = ["en", "nb", "nn", "en&seat", "en&legacy", "en&offline", "en&pwa", "en&seat-pwa", "en&invited", "en&invited-pwa", "en&desktop", "en&work", "en&pair", "en&guest", "en&fresh", "nb&fresh",
     "en&setup", "nb&setup", "en&host", "en&manage", "en&site", "en&kept"];
-  if (process.env.CI) cases.push("en&display", "en&steer", "en&mobile", "en&store");
+  if (process.env.CI) cases.push("en&display", "en&steer", "nb&mobile", "en&store");
   // On a machine that never ran it, reading the browser from the disk can take most of a minute. No case is timed on that.
   await t.test("the browser starts", async () => {
     const profile = await mkdtemp(join(tmpdir(), "ytre-page-"));
@@ -114,8 +129,8 @@ test("device access, approvals, connectors, offers and installation changes in t
           "--headless", "--use-mock-keychain", "--disable-background-networking", "--disable-extensions", "--disable-component-update",
           "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-default-apps", "--no-proxy-server",
           "--host-resolver-rules=MAP a.localhost 127.0.0.1,MAP b.localhost 127.0.0.1,MAP * ~NOTFOUND,EXCLUDE 127.0.0.1", "--user-data-dir=" + profile,
-          ...(lang === "en&mobile" ? ["--window-size=852,393"] : []),
-          ...(lang === "en&desktop" || lang === "en&display" ? ["--window-size=1280,900"] : []),
+          ...(lang === "nb&mobile" ? ["--window-size=852,393"] : []),
+          ...(["en&desktop", "en&display", "en&store"].includes(lang) ? ["--window-size=1280,900"] : []),
           ...(pwa || lang === "en&steer" ? ["--window-size=393,852"] : []),
           "--dump-dom", ...(lang === "en&work" ? [] : ["--virtual-time-budget=3000"]),
           "http://127.0.0.1:" + server.address().port + "/?" + lang,

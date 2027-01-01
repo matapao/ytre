@@ -1215,21 +1215,25 @@ func lowerExt(name string) string { return strings.ToLower(path.Ext(name)) }
 // iconTypes are the files an icon may be: pictures, never a page.
 var iconTypes = map[string]bool{".svg": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".avif": true, ".ico": true}
 
-// icon is an app's icon or one of its shots, for a device's home to show: as the
+// icon is an app's icon, one of its shots or its video, for a device's home to show: as the
 // app's own page has it, as a picture alone. It is served on the home's address, so nothing
 // in it runs there: not a page, and an SVG's script sandboxed.
 func (rm *remote) icon(w http.ResponseWriter, r *http.Request, d *Device, which string) {
-	app, number, numbered := strings.Cut(which, "/")
+	app, part, more := strings.Cut(which, "/")
 	revMu.RLock()
 	a, ok := rm.s.verifiedApp(app)
 	file := a.Icon
-	if numbered {
+	if more {
 		file = ""
-		if i, err := strconv.Atoi(number); err == nil && i >= 0 && i < len(a.Shots) {
+		if i, err := strconv.Atoi(part); err == nil && i >= 0 && i < len(a.Shots) {
 			file = a.Shots[i]
 		}
 	}
-	if !ok || !d.reaches(app) || file == "" || r.Method != http.MethodGet || !iconTypes[lowerExt(file)] || !rm.stillReaches(d, app) {
+	picture := iconTypes[lowerExt(file)]
+	if part == seatVideo {
+		file, picture = a.Video, true // appFrom took no other kind of file
+	}
+	if !ok || !d.reaches(app) || file == "" || r.Method != http.MethodGet || !picture || !rm.stillReaches(d, app) {
 		revMu.RUnlock()
 		http.NotFound(w, r)
 		return
@@ -1240,6 +1244,9 @@ func (rm *remote) icon(w http.ResponseWriter, r *http.Request, d *Device, which 
 	q.Host, q.RemoteAddr, q.TLS = strings.TrimPrefix(rm.s.appOrigin(app), "http://"), "127.0.0.1:0", nil
 	revMu.RUnlock()
 	q.Header = http.Header{}
+	if asked := r.Header.Get("Range"); asked != "" { // Safari plays no video without its parts
+		q.Header.Set("Range", asked)
+	}
 	rm.next.ServeHTTP(pictureOnly{noStore{w}}, q)
 }
 
