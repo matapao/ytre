@@ -43,9 +43,10 @@ func TestGatewayRejectsIncompleteSettings(t *testing.T) {
 		{"-route", "name=host", "extra"},
 		{"-route", "name=host", "-hub-cert", "cert"},
 		append([]string{"-route", "name=host"}, tls...),
-		{"-zone", "example.org"},
-		{"-zone", "example.org", "-key", "key"},
-		{"-zone", "example.org", "-cert", "cert"},
+		append([]string{"-zone", "example.org"}, tls...),
+		{"-pair", "pair.example.org"},
+		{"-pair", "pair.example.org", "-key", "key"},
+		{"-pair", "pair.example.org", "-cert", "cert"},
 		append([]string{"-connector-zone", "c.example.org"}, tls...),
 		append([]string{"-control"}, tls...),
 		append([]string{"-route", "name=host"}, control...),
@@ -56,8 +57,8 @@ func TestGatewayRejectsIncompleteSettings(t *testing.T) {
 			t.Errorf("accepted %v: %v", given, err)
 		}
 	}
-	// These go on to the files, which aren't there.
-	for _, given := range [][]string{append([]string{"-zone", "example.org"}, tls...), control} {
+	// These go on to what they name, which isn't there.
+	for _, given := range [][]string{{"-zone", "example.org"}, append([]string{"-zone", "example.org", "-pair", "pair.example.org"}, tls...), control} {
 		if err := gateway(append([]string{"-hub", "invalid", "-creds", "missing"}, given...)); err == nil || strings.Contains(err.Error(), "usage:") {
 			t.Errorf("refused %v: %v", given, err)
 		}

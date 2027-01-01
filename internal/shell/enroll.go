@@ -47,8 +47,7 @@ type EnrollConf struct {
 	Zone  string `json:"zone"`
 	Creds string `json:"creds"`
 	CA    string `json:"ca,omitempty"`
-	// Own: the zone's names are sealed, each ending its TLS at the shell with
-	// a root of the shell's own; Pair: the gateway's pairing page.
+	// Own goes with Zone (RemoteConf.Own); Pair: the gateway's pairing page.
 	Own  bool   `json:"own,omitempty"`
 	Pair string `json:"pair,omitempty"`
 	// ConnZone: where the AI chats' connector is named, when not the

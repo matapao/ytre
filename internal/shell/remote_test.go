@@ -40,12 +40,14 @@ import (
 )
 
 const (
-	zone       = "zone.example.test"                                      // the gateway's, for random names
-	remoteName = "aaaaaaaaaaaaaaaaaaaaaaaaaah1testhost.zone.example.test" // the app "demo"'s random name
-	deviceName = "cccccccccccccccccccccccccch1testhost.zone.example.test" // the devices' home's
-	aiName     = "bbbbbbbbbbbbbbbbbbbbbbbbbbh1testhost.zone.example.test" // the connector's, for AI chats
-	homeName   = "home.example.test"                                      // the public home, a fixed name
-	pubName    = "pub.example.test"                                       // the public app "other"
+	zone       = "zone.example.test"                                   // the gateway's, for AI chats' connectors
+	deviceZone = "d." + zone                                           // for the devices' names, whose TLS the gateway passes unread
+	remoteName = "aaaaaaaaaaaaaaaaaaaaaaaaaa.h1testhost." + deviceZone // the app "demo"'s random name
+	deviceName = "cccccccccccccccccccccccccc.h1testhost." + deviceZone // the devices' home's
+	aiName     = "bbbbbbbbbbbbbbbbbbbbbbbbbbh1testhost." + zone        // the connector's, for AI chats
+	pairName   = "pair." + zone                                        // the gateway's pairing page, where it has one
+	homeName   = "home.example.test"                                   // the public home, a fixed name
+	pubName    = "pub.example.test"                                    // the public app "other"
 )
 
 func grantDemoDevice(rm *remote) deviceRoute {
@@ -358,10 +360,7 @@ func newRemoteOn(t *testing.T, h *operatorHub, host string, rc RemoteConf) *remo
 	if rc.Public == nil {
 		rc.Public = map[string]string{pubName: "other"}
 	}
-	rc.Zone = zone
-	if rc.Own {
-		rc.Zone, rc.Pair = "d."+zone, "pair."+zone
-	}
+	rc.Zone, rc.Own = deviceZone, true
 	if rc.Control {
 		rc.ConnZone = strings.ToUpper(controlZone) // enrollments may spell DNS names in mixed case
 	}
@@ -379,7 +378,7 @@ func newRemoteOn(t *testing.T, h *operatorHub, host string, rc RemoteConf) *remo
 	// Names as the shell makes them, known here: the devices' home's, as the
 	// first code is made, demo's, as a device first opens it, and the
 	// connector's, as the first AI chat is added.
-	if rc.Own {
+	if rc.Pair != "" || host != "h1testhost" {
 		e.s.remote.nameLocked(deviceHome)
 	} else {
 		e.s.remote.names["demo"], e.s.remote.names[deviceHome] = remoteName, deviceName
@@ -389,7 +388,7 @@ func newRemoteOn(t *testing.T, h *operatorHub, host string, rc RemoteConf) *remo
 	}
 	homeHost := e.s.remote.names[deviceHome]
 	cert := &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
-	e.s.remote.tls = &tls.Config{Certificates: []tls.Certificate{*cert}, MinVersion: tls.VersionTLS12}
+	e.s.remote.tls = &tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }, MinVersion: tls.VersionTLS12}
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() { cancel(); <-e.s.remote.done })
 	if err := e.s.remote.start(ctx, e.h); err != nil {
@@ -403,13 +402,11 @@ func newRemoteOn(t *testing.T, h *operatorHub, host string, rc RemoteConf) *remo
 	}
 	data := transport.GatewayConf{Routes: map[string]string{homeName: host, pubName: host},
 		Zone: rc.Zone, Cert: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil }}
+	data.ConnZone = zone
 	if rc.Pair != "" { // a gateway serves the pairing page on a name of its own, or none
 		data.Local = map[string]http.Handler{rc.Pair: pairpage.Handler(rc.Zone)}
-	}
-	if rc.Own {
 		delete(data.Routes, pubName)
 		data.Edge = map[string]string{pubName: host}
-		data.ConnZone = zone
 	}
 	go func() { _ = transport.Gateway(ctx, pub, gw, data) }()
 
@@ -435,11 +432,16 @@ func newRemoteOn(t *testing.T, h *operatorHub, host string, rc RemoteConf) *remo
 		t.Cleanup(chat.CloseIdleConnections)
 	}
 
+	// Where the gateway has no pairing page, the device has the shell's root already.
+	trusted := pool.Clone()
+	if rc.Pair == "" {
+		trusted.AddCert(e.s.remote.own.root)
+	}
 	jar, _ := cookiejar.New(nil)
 	device := &http.Client{Jar: jar, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse // the test follows what it means to
 	}, Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13},
+		TLSClientConfig: &tls.Config{RootCAs: trusted, MinVersion: tls.VersionTLS13},
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", pub.Addr().String())
 		},
@@ -902,10 +904,10 @@ func TestRemoteJoinAndBadState(t *testing.T) {
 	creds, _ := jwt.FormatUserConfig(ujwt, seed)
 	file := filepath.Join(t.TempDir(), "x.creds")
 	_ = os.WriteFile(file, creds, 0o600)
-	if _, err := RemoteJoin(e.data, RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "a.test"}, file, "", ""); err == nil {
+	if _, err := RemoteJoin(e.data, RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "a.test", Own: true}, file, "", ""); err == nil {
 		t.Fatal("joined as a name that isn't a host's")
 	}
-	if _, err := RemoteJoin(e.data, RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "a.test"}, file, file, ""); err == nil {
+	if _, err := RemoteJoin(e.data, RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "a.test", Own: true}, file, file, ""); err == nil {
 		t.Fatal("joined with a CA that is no certificate")
 	}
 	dir := remoteDir(e.data)
@@ -1285,7 +1287,7 @@ func TestRemoteRandomName(t *testing.T) {
 	}
 	u, _ := url.Parse(c.Links[0].Link)
 	home := u.Host
-	if host, ok := transport.HostOf(home, zone); !ok || host != "h1testhost" || home == deviceName {
+	if host, ok := transport.SealedHostOf(home, deviceZone); !ok || host != "h1testhost" || home == deviceName {
 		t.Fatalf("not a random name of this shell: %q", home)
 	}
 	if st, _, _ := r.at(home, "POST", web.Pair, url.Values{"code": {c.Code}, "name": {"Tablet"}}.Encode(),
@@ -1296,7 +1298,7 @@ func TestRemoteRandomName(t *testing.T) {
 	st, _, h := r.at(home, "GET", web.Open+"other", "", nil)
 	loc, _ := url.Parse(h.Get("Location"))
 	name := loc.Host
-	if host, ok := transport.HostOf(name, zone); st != 303 || !ok || host != "h1testhost" || strings.Contains(name, "other") || name == home {
+	if host, ok := transport.SealedHostOf(name, deviceZone); st != 303 || !ok || host != "h1testhost" || strings.Contains(name, "other") || name == home {
 		t.Fatalf("not a random name of this shell: %d %q", st, name)
 	}
 	if st, _, _ := r.at(name, "GET", loc.RequestURI(), "", nil); st != 303 {

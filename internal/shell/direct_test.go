@@ -564,7 +564,7 @@ func TestDirectRootDamaged(t *testing.T) {
 
 // The two roots and their links have different scopes even when both use TLS.
 func TestDirectAndSealedRelay(t *testing.T) {
-	r := newRemoteOn(t, newOperatorHub(t), "h1testhost", RemoteConf{Own: true})
+	r := newRemoteOn(t, newOperatorHub(t), "h1testhost", RemoteConf{Pair: pairName})
 	rm := r.s.remote
 	r.pairSealed(t, map[string]string{})
 	localDirect(t, rm)
@@ -572,7 +572,7 @@ func TestDirectAndSealedRelay(t *testing.T) {
 		t.Fatal("direct access failed")
 	}
 	v, _ := r.s.remoteView()
-	if v["sealedRelay"] != true || v["directTLS"] != true {
+	if v["directTLS"] != true {
 		t.Fatal("incorrect device transport status")
 	}
 	res, body := r.do("POST", "/shell/remote/code", `{"apps":["demo"]}`, nil)

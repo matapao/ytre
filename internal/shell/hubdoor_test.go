@@ -453,7 +453,7 @@ func TestRemoteJoinWithADoor(t *testing.T) {
 	h := testHubDoor(t)
 	data, dir := t.TempDir(), ""
 	creds, others := h.hostCreds(t, "firstcomputer"), h.hostCreds(t, "othercomputer")
-	conf := RemoteConf{Hub: h.url, Door: h.door, Zone: zone, Home: homeName}
+	conf := RemoteConf{Hub: h.url, Door: h.door, Zone: deviceZone, Own: true, Home: homeName}
 	joined, err := RemoteJoin(data, conf, creds, h.caFile, h.hostCert(t, "firstcomputer", creds))
 	checkHubOperation(t, err)
 	dir = remoteDir(data)

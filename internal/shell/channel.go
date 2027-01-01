@@ -17,6 +17,9 @@ import (
 // A wrapped profile has no gateway-ended device names, public apps or
 // secondary listener. A missing gateway pin cannot turn wrapping off.
 func (c RemoteConf) checkChannel() error {
+	if c.Zone != "" && !c.Own {
+		return errors.New("a zone's names need their TLS to end on this computer: own")
+	}
 	if c.Wrap == "" && c.GatewayPin == "" {
 		return nil
 	}

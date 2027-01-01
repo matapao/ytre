@@ -29,10 +29,10 @@ func (h *operatorHub) enrollment(t *testing.T, client *tls.Certificate) *EnrollC
 	t.Helper()
 	ca, err := os.ReadFile(h.caFile)
 	checkHubOperation(t, err)
-	ec := &EnrollConf{Hub: h.url, CA: string(ca), Zone: "d.product.example", Control: true, Creds: h.public["enroll-public"]}
+	ec := &EnrollConf{Hub: h.url, CA: string(ca), Zone: "d.product.example", Own: true, Control: true, Creds: h.public["enroll-public"]}
 	if client != nil {
 		cfg := channelConfig(client)
-		ec.Zone, ec.ConnZone, ec.Wrap, ec.GatewayPin = "", cfg.ConnZone, cfg.Wrap, cfg.GatewayPin
+		ec.Zone, ec.Own, ec.ConnZone, ec.Wrap, ec.GatewayPin = "", false, cfg.ConnZone, cfg.Wrap, cfg.GatewayPin
 		ec.HostSigner, err = h.channel.key.PublicKey()
 		checkHubOperation(t, err)
 		ec.Creds = h.public["channel-enroll-public"]
@@ -173,7 +173,7 @@ func confirmHubReplacement(t *testing.T, h *operatorHub) {
 	enrollShell(t, newShell(t).s.remote, ec) // wait for the service subscription
 	e := newShell(t)
 	_, file := manualHost(t, false)
-	old, err := RemoteJoin(e.data, RemoteConf{Hub: "tls://127.0.0.1:1", Control: true, ConnZone: ec.ConnZone, Zone: zone}, file, "", "")
+	old, err := RemoteJoin(e.data, RemoteConf{Hub: "tls://127.0.0.1:1", Control: true, ConnZone: ec.ConnZone, Zone: deviceZone, Own: true}, file, "", "")
 	checkHubOperation(t, err)
 	rm, err := openRemote(e.s)
 	checkHubOperation(t, err)
@@ -315,7 +315,7 @@ func TestEnroll(t *testing.T) {
 	seed, _ := ukp.Seed()
 	public, _ := jwt.FormatUserConfig(tok, seed)
 	enrollFile := filepath.Join(e.data, "enroll.json")
-	raw, err := json.Marshal(EnrollConf{Hub: ns.ClientURL(), Zone: "W.Example", Creds: string(public)})
+	raw, err := json.Marshal(EnrollConf{Hub: ns.ClientURL(), Zone: "W.Example", Own: true, Creds: string(public)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,12 +326,7 @@ func TestEnroll(t *testing.T) {
 	if err != nil || e.s.enroll.Zone != "w.example" {
 		t.Fatal("mixed-case enrollment zone", err)
 	}
-	e.s.enroll.Own = true
-	if v, _ := e.s.remoteView(); v["canJoin"] != true || v["sealedRelay"] != true || v["on"] != false {
-		t.Fatal("the first switch must describe the configured encrypted relay while off")
-	}
-	e.s.enroll.Own = false
-	if v, _ := e.s.remoteView(); v["canJoin"] != true || v["sealedRelay"] != false {
+	if v, _ := e.s.remoteView(); v["canJoin"] != true || v["on"] != false {
 		t.Fatalf("view: %v", v)
 	}
 
@@ -434,7 +429,7 @@ func TestJoinKeepsWorkingCredentials(t *testing.T) {
 	}
 	old, _, oldSeed := makeCredentials("firsthost")
 	next, token, nextSeed := makeCredentials("secondhost")
-	conf := RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "Test.Example"}
+	conf := RemoteConf{Hub: "nats://127.0.0.1:1", Zone: "Test.Example", Own: true}
 	initial, err := joinWith(data, conf, old, nil, nil)
 	if initial.Zone != "test.example" {
 		t.Error("zone not normalized")

@@ -593,7 +593,7 @@ function scopeSummary(d, ways, code) {
     const directTLS = code ? !!code.directCert : last.directTLS;
     const routes = ways.map((way) => way === "direct"
         ? w(directTLS ? "deviceDirectTLS" : "deviceDirect")
-        : w(code?.root || last.sealedRelay ? "deviceRelaySealed" : "deviceRelay"));
+        : w("deviceRelaySealed"));
     if (d.guestView)
         return [...routes, w("scopeGuest"), guestName(d.guestView, d.guestTitle || w("guestUnavailable"))].join(" · ");
     const names = new Map((last.apps ?? []).map((a) => [a.id, appLabel(a)]));
@@ -654,7 +654,7 @@ function directAbout(r) {
         return w(r.directTLS ? "directOn" : "directLegacy");
     return w(r.directTLS === false ? "directUpgrade" : "directOn");
 }
-/** The hub switch's line: a change under way, what it is for, or the warning where the hub can read the traffic. */
+/** The hub switch's line: a change under way, or what it is for. */
 function hubLine(r) {
     if (switchingHub !== undefined)
         return w(switchingHub ? "remoteJoining" : "remoteDisconnecting");
@@ -664,11 +664,11 @@ function hubLine(r) {
         return w("remoteNotJoined");
     if (r.joined && r.on && !r.connected)
         return w("remoteOffline");
-    return w(r.sealedRelay ? "hubWhat" : "hubReads");
+    return w("hubWhat");
 }
 /** What the hub can read, and how a device pairs through it, in full. */
 function hubAbout(r) {
-    return r.sealedRelay ? w("hubSealed") + " " + w(r.wrappedRelay ? "hubWrapped" : "hubFingerprint") : w("hubPlain");
+    return w("hubSealed") + " " + w(r.wrappedRelay ? "hubWrapped" : "hubFingerprint");
 }
 function switchDirect(on) {
     if (on && last.directTLS === false && !confirm(w("directUpgrade"))) {

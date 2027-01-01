@@ -34,7 +34,7 @@ func TestHubPrivacy(t *testing.T) {
 	checkHubOperation(t, err)
 	checkHubOperation(t, tap.FlushTimeout(5*time.Second))
 
-	r := newRemoteOn(t, h, "h1testhost", RemoteConf{Own: true, Control: true})
+	r := newRemoteOn(t, h, "h1testhost", RemoteConf{Pair: pairName, Control: true})
 	secrets := map[string]string{
 		"tool": "deploy_app", "app code": "made over the control channel",
 		"device cookie header": "__Host-", "token header": "Bearer ",

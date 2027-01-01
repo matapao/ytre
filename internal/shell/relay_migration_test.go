@@ -2,8 +2,10 @@ package shell
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,38 +14,30 @@ import (
 	"github.com/matapao/ytre/internal/web"
 )
 
-// Every request here goes to the same listener. Old fixed names pass through,
-// old random names end at the edge, new device names pass through and new
-// public names end at the edge. Both profiles deliberately share app IDs.
-func TestMixedRelayMigration(t *testing.T) {
-	const legacyHost, privateHost = "h1testhost", "h2testhost"
+// Every request here goes to the same listener. Devices' names pass through,
+// one host's public name passes and the other's ends at the edge. Both hosts
+// deliberately have the same app IDs.
+func TestTwoHostsAtOneGateway(t *testing.T) {
+	const firstHost, secondHost = "h1testhost", "h2testhost"
 	const otherPublic = "second." + zone
 	h := newOperatorHub(t)
-	legacy := newRemoteOn(t, h, legacyHost, RemoteConf{})
-	private := newRemoteOn(t, h, privateHost, RemoteConf{Own: true, Control: true, Public: map[string]string{otherPublic: "other"}})
-	common := legacy.dataEdge(transport.GatewayConf{
-		Zone: "d." + zone, ConnZone: zone, Local: map[string]http.Handler{"pair." + zone: pairpage.Handler("d." + zone)},
-		Routes: map[string]string{pubName: legacyHost},
-		Edge:   map[string]string{otherPublic: privateHost},
+	first := newRemoteOn(t, h, firstHost, RemoteConf{Pair: pairName})
+	second := newRemoteOn(t, h, secondHost, RemoteConf{Pair: pairName, Control: true, Public: map[string]string{otherPublic: "other"}})
+	common := first.dataEdge(transport.GatewayConf{
+		Zone: deviceZone, ConnZone: zone, Local: map[string]http.Handler{pairName: pairpage.Handler(deviceZone)},
+		Routes: map[string]string{pubName: firstHost},
+		Edge:   map[string]string{otherPublic: secondHost},
 	})
 	tr, ok := common.Transport.(*http.Transport)
 	if !ok {
 		t.Fatal("no gateway transport")
 	}
-	for _, r := range []*remoteEnv{legacy, private} {
+	for _, r := range []*remoteEnv{first, second} {
 		r.device.Transport = tr.Clone()
 		t.Cleanup(r.device.CloseIdleConnections)
+		r.pairSealed(t, map[string]string{})
 	}
-	code, _ := legacy.code()
-	if legacy.pair(code) != 303 {
-		t.Fatal("legacy pairing")
-	}
-	id := legacy.approve()
-	if legacy.open("demo") != remoteName {
-		t.Fatal("legacy device could not open app")
-	}
-	private.pairSealed(t, map[string]string{})
-	for _, r := range []*remoteEnv{legacy, private} {
+	for _, r := range []*remoteEnv{first, second} {
 		if apps := r.seatApps(); len(apps) != 1 || apps[0] != "demo" {
 			t.Fatal("unexpected device scope")
 		}
@@ -58,55 +52,72 @@ func TestMixedRelayMigration(t *testing.T) {
 		c.Timeout = 0
 		return pageAt(t, &c, "wss://"+name+web.Names, "https://"+name, key, "")
 	}
-	left, right := open(legacy, pubName, "host"), open(private, otherPublic, "host")
+	left, right := open(first, pubName, "host"), open(second, otherPublic, "host")
 	if left.id != right.id {
 		t.Fatal("one key makes two pages")
 	}
 	invitation := fields{"at": "~" + left.id + ".wall", "invite": pageKey("ticket")}
 	left.ask("invite", invitation)
-	open(legacy, pubName, "guest").ask("enter", invitation)
-	open(private, otherPublic, "guest").refused("gone", "enter", invitation)
-	_, address := legacy.addAssistant("Legacy")
-	cs := legacy.chat(address)
+	open(first, pubName, "guest").ask("enter", invitation)
+	open(second, otherPublic, "guest").refused("gone", "enter", invitation)
+	_, address := first.addAssistant("Chat")
+	cs := first.chat(address)
 	if _, bad := call(t, cs, "app_api", nil); bad {
-		t.Fatal("legacy connector stopped")
+		t.Fatal("no connector on the data channel")
 	}
-	private.privateChat(t, h, map[string]string{})
+	second.privateChat(t, h, map[string]string{})
 	if _, bad := call(t, cs, "app_api", nil); bad {
-		t.Fatal("legacy connector lost after control sign-in")
+		t.Fatal("the first connector was lost after the other's sign-in")
 	}
 	_ = cs.Close()
+}
 
-	// Rejoin the legacy profile through the same entry point as remote join.
-	before := legacy.s.remote
-	before.mu.Lock()
-	before.devices["direct"] = &Device{ID: "direct", Revision: 1, Label: "Direct", Direct: true, Added: time.Now(), Approved: true, All: true}
-	err := before.saveLocked()
-	before.mu.Unlock()
+// An older profile, whose gateway ended the TLS of its devices' names, has no
+// such name any more, nor the devices that had one. What was paired directly
+// and the public names stay, and joining again gives names whose TLS ends here.
+func TestZoneWithoutOwnRoot(t *testing.T) {
+	const old = "ccccccccccccccccccccccccch1testhost." + zone
+	h := newOperatorHub(t)
+	r := newRemoteOn(t, h, "h1testhost", RemoteConf{})
+	rm := r.s.remote
+	rm.switching.Lock()
+	rm.disconnect()
+	rm.switching.Unlock()
+	rm.mu.Lock()
+	rm.names = map[string]string{deviceHome: old}
+	for _, id := range []string{"direct", "phone"} {
+		rm.devices[id] = &Device{ID: id, Revision: 1, Label: id, Direct: id == "direct", Added: time.Now(), Approved: true, All: true}
+	}
+	err := rm.saveLocked()
+	conf := rm.conf
+	rm.mu.Unlock()
 	checkHubOperation(t, err)
-	before.switching.Lock()
-	before.disconnect()
-	before.switching.Unlock()
-	_, err = RemoteJoin(legacy.data, RemoteConf{Hub: h.url, Zone: "d." + zone, Pair: "pair." + zone, Own: true, Control: true, ConnZone: controlZone}, h.hostCreds(t, legacyHost), h.caFile, "")
+	conf.Zone, conf.Own = zone, false
+	b, err := json.Marshal(conf)
 	checkHubOperation(t, err)
-	after, err := openRemote(legacy.s)
+	checkHubOperation(t, writeAtomic(filepath.Join(rm.dir, "remote.json"), b))
+
+	after, err := openRemote(r.s)
 	checkHubOperation(t, err)
-	if after.devices[id] != nil || len(after.names) != 0 || after.conn != "" {
-		t.Fatal("rejoin retained an old device, name or connector")
+	if !after.joined || len(after.names) != 0 || after.devices["phone"] != nil {
+		t.Fatal("kept a name the gateway could read, or a device that had it")
 	}
 	if d := after.devices["direct"]; d == nil || !d.Direct || !d.Approved {
-		t.Fatal("a direct pairing was lost on relay rejoin")
+		t.Fatal("a direct pairing was lost")
 	}
-	after.nameLocked(deviceHome)
-	legacy.s.remote = after
-	legacy.homeHost = after.names[deviceHome]
-	checkHubOperation(t, after.start(t.Context(), legacy.h))
-	legacy.pairSealed(t, map[string]string{})
-	if st, _, _ := legacy.at(deviceName, "GET", "/", "", nil); st != 404 {
-		t.Fatalf("legacy name still active: %d", st)
+	after.tls = rm.tls
+	r.s.remote = after
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(func() { cancel(); <-after.done })
+	checkHubOperation(t, after.start(ctx, r.h))
+	if _, code, err := after.pairing(scope{All: true}); err == nil || code != 409 {
+		t.Fatalf("a code for a device with no way here: %d %v", code, err)
 	}
-	if st, _, _ := private.home("GET", "/", "", nil); st != 200 {
-		t.Fatalf("other device disrupted by migration: %d", st)
+	if st, _, _ := r.at(pubName, "GET", "/apps/other/", "", nil); st != 200 {
+		t.Fatalf("the public app: %d", st)
+	}
+	if _, err := RemoteJoin(t.TempDir(), RemoteConf{Hub: h.url, Zone: zone}, h.hostCreds(t, "h1testhost"), h.caFile, ""); err == nil {
+		t.Fatal("joined with names the gateway could read")
 	}
 }
 
@@ -115,7 +126,7 @@ func TestMixedRelayMigration(t *testing.T) {
 func TestSealedDeviceRequiresTLS(t *testing.T) {
 	h := newOperatorHub(t)
 	const host = "h1testhost"
-	r := newRemoteOn(t, h, host, RemoteConf{Own: true, Control: true})
+	r := newRemoteOn(t, h, host, RemoteConf{Pair: pairName, Control: true})
 	gw := h.connect(t, "gateway")
 	c := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return transport.DialName(ctx, gw, host, r.homeHost)
@@ -132,7 +143,7 @@ func TestSealedDeviceRequiresTLS(t *testing.T) {
 
 // Only assigned names may add a leaf to the shell's certificate cache.
 func TestSealedDeviceRequiresAssignedName(t *testing.T) {
-	r := newRemoteOn(t, newOperatorHub(t), "h1testhost", RemoteConf{Own: true})
+	r := newRemoteOn(t, newOperatorHub(t), "h1testhost", RemoteConf{Pair: pairName})
 	r.pairSealed(t, map[string]string{})
 	rm := r.s.remote
 	conf, _ := rm.confNow()

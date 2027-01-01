@@ -74,7 +74,6 @@ interface Remote {
   /** The relay on. */
   on?: boolean;
   /** Only paired devices use this relay setting. */
-  sealedRelay?: boolean;
   wrappedRelay?: boolean;
   /** Devices reach this computer directly. Absent: the shell has no devices at all. */
   direct?: boolean;
@@ -769,7 +768,7 @@ function scopeSummary(d: Access, ways: Way[], code?: Code): string {
   const directTLS = code ? !!code.directCert : last.directTLS;
   const routes = ways.map((way) => way === "direct"
     ? w(directTLS ? "deviceDirectTLS" : "deviceDirect")
-    : w(code?.root || last.sealedRelay ? "deviceRelaySealed" : "deviceRelay"));
+    : w("deviceRelaySealed"));
   if (d.guestView) return [...routes, w("scopeGuest"), guestName(d.guestView, d.guestTitle || w("guestUnavailable"))].join(" · ");
   const names = new Map((last.apps ?? []).map((a) => [a.id, appLabel(a)]));
   const apps = d.all ? w("scopeAll") : (d.apps ?? []).map((id) => names.get(id) ?? id).join(", ");
@@ -846,18 +845,18 @@ function directAbout(r: Remote): string {
   return w(r.directTLS === false ? "directUpgrade" : "directOn");
 }
 
-/** The hub switch's line: a change under way, what it is for, or the warning where the hub can read the traffic. */
+/** The hub switch's line: a change under way, or what it is for. */
 function hubLine(r: Remote): string {
   if (switchingHub !== undefined) return w(switchingHub ? "remoteJoining" : "remoteDisconnecting");
   if (r.reconnect) return w("remoteReconnect");
   if (!r.joined && !r.canJoin) return w("remoteNotJoined");
   if (r.joined && r.on && !r.connected) return w("remoteOffline");
-  return w(r.sealedRelay ? "hubWhat" : "hubReads");
+  return w("hubWhat");
 }
 
 /** What the hub can read, and how a device pairs through it, in full. */
 function hubAbout(r: Remote): string {
-  return r.sealedRelay ? w("hubSealed") + " " + w(r.wrappedRelay ? "hubWrapped" : "hubFingerprint") : w("hubPlain");
+  return w("hubSealed") + " " + w(r.wrappedRelay ? "hubWrapped" : "hubFingerprint");
 }
 
 function switchDirect(on: boolean): void {

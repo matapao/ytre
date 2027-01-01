@@ -10,10 +10,9 @@ package shell
 // there was encrypted in its browser (wrap.go).
 //
 // An older profile has that channel for AI chats alone, and data streams for
-// the rest. The TLS of a sealed name ends here, under the shell's own root
+// the rest. The TLS of a device's name ends here, under the shell's own root
 // (ownroot.go), and so does a public name's (the home, public apps), unless the
-// gateway is set to end it. The TLS of a random name under the gateway's zone
-// ends in the gateway, which passes on what was sent, as it came, with the name.
+// gateway is set to end it.
 //
 // Every name but a public one is random, and says nothing of the app, the shell
 // or the person. Nothing of a connection is logged.
@@ -228,6 +227,9 @@ func (conf RemoteConf) hubFile(dir, name string) string {
 // From then on, losing the file cannot silently change the trust roots.
 func (rm *remote) checkHub() error {
 	rm.conf.Zone = strings.ToLower(rm.conf.Zone)
+	if !rm.conf.Own {
+		rm.conf.Zone = "" // one whose names ended their TLS in the gateway: they are served no more
+	}
 	if err := transport.CheckHub(rm.conf.Hub); err != nil {
 		return err
 	}
@@ -272,11 +274,7 @@ func (rm *remote) ours(n string) bool {
 		label, ok := strings.CutSuffix(n, "."+conf.Wrap)
 		return ok && pagehost.ValidLabel(label)
 	}
-	parse := transport.HostOf
-	if conf.Own {
-		parse = transport.SealedHostOf
-	}
-	host, ok := parse(n, conf.Zone)
+	host, ok := transport.SealedHostOf(n, conf.Zone)
 	return ok && host == conf.Host
 }
 
@@ -328,12 +326,8 @@ func (rm *remote) nameLocked(key string) {
 	switch {
 	case rm.conf.Wrap != "":
 		rm.newPageLocked(key)
-	case rm.conf.Zone == "":
-		return
-	case rm.conf.Own:
+	case rm.conf.Zone != "":
 		rm.names[key] = transport.NewSealedName(rm.conf.Host, rm.conf.Zone)
-	default:
-		rm.names[key] = transport.NewName(rm.conf.Host, rm.conf.Zone)
 	}
 }
 
@@ -584,7 +578,7 @@ func (rm *remote) dataTLS(conf RemoteConf) (*tls.Config, error) {
 	tc := rm.tls
 	if tc == nil {
 		// Let's Encrypt, whose check comes through the tunnel too, for the public
-		// names alone: the random ones' TLS ends at the gateway.
+		// names alone: no public CA signs for the devices'.
 		m := &autocert.Manager{
 			Prompt: autocert.AcceptTOS,
 			Cache:  autocert.DirCache(filepath.Join(rm.dir, "certs")),
@@ -599,7 +593,7 @@ func (rm *remote) dataTLS(conf RemoteConf) (*tls.Config, error) {
 		tc = m.TLSConfig()
 		tc.MinVersion = tls.VersionTLS12
 	}
-	if conf.Own && conf.Zone != "" {
+	if conf.Zone != "" {
 		own, err := loadOwnRoot(filepath.Join(rm.dir, "root"), conf.Host, conf.Zone)
 		if err != nil {
 			return nil, fmt.Errorf("the shell's own root: %w", err)
@@ -617,9 +611,6 @@ func (rm *remote) dataTLS(conf RemoteConf) (*tls.Config, error) {
 					return nil, errors.New("unassigned device name")
 				}
 				return own.cert(name)
-			}
-			if public == nil {
-				return nil, errors.New("no certificate for " + name)
 			}
 			return public(h)
 		}
@@ -701,8 +692,8 @@ func (rm *remote) relayHandler(next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		// The name the device asked for: in its TLS here, for a public name; as
-		// the gateway passed it on, for a random one, whose TLS it ended.
+		// The name that was asked for: in the TLS that ended here, or as the
+		// gateway passed it on, for a public name or a connector it ended that of.
 		name, sealed := "", r.TLS != nil
 		if sealed {
 			name = strings.ToLower(r.TLS.ServerName)
@@ -730,8 +721,8 @@ func (rm *remote) relayHandler(next http.Handler) http.Handler {
 			return
 		}
 		// A stream name supplied by the gateway is not proof of device TLS.
-		// The shell must terminate TLS itself for every sealed device name.
-		if sealed != conf.Own {
+		// The shell must terminate TLS itself for every device's name.
+		if !sealed {
 			http.NotFound(w, r)
 			return
 		}
@@ -742,8 +733,7 @@ func (rm *remote) relayHandler(next http.Handler) http.Handler {
 		}
 		// The name it asked TLS for is the one it asks HTTP for: one app's
 		// connection never reaches another's (421: a browser asks again on a
-		// connection of the name's own, as after HTTP/2 used one connection to
-		// the gateway for two names of its certificate).
+		// connection of the name's own).
 		if host, _, _ := strings.Cut(r.Host, ":"); !strings.EqualFold(host, name) {
 			http.Error(w, "misdirected", http.StatusMisdirectedRequest)
 			return

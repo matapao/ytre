@@ -177,7 +177,10 @@ func TestChannelPolicy(t *testing.T) {
 	id := channelCertificate(t, x509.ExtKeyUsageClientAuth)
 	conf := channelConfig(id)
 	checkHubOperation(t, conf.checkChannel())
-	checkHubOperation(t, (RemoteConf{Own: true, Control: true}).checkChannel())
+	checkHubOperation(t, (RemoteConf{Zone: "d.example", Own: true, Control: true}).checkChannel())
+	if (RemoteConf{Zone: "example", Control: true}).checkChannel() == nil {
+		t.Error("took a zone whose names end their TLS in the gateway")
+	}
 	for _, alter := range []func(*RemoteConf){
 		func(c *RemoteConf) { c.Control = false },
 		func(c *RemoteConf) { c.Zone = "old.example" },

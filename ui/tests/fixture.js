@@ -331,7 +331,7 @@ async function hubSwitch() {
   const on = query("#remote-on"), status = query("#remote-status"), error = query("#remote-error");
   const menu = () => query('#remote-menu [data-key="on"]');
   const changes = () => requests.filter(r => r.path === "/shell/remote" && r.method === "PUT").map(r => r.body.on);
-  const ready = { direct: false, joined: false, canJoin: true, sealedRelay: true };
+  const ready = { direct: false, joined: false, canJoin: true };
   push({ direct: false, joined: false });
   await until(() => on.disabled && status.textContent === w("remoteNotJoined"), "missing unconfigured hub hint");
   check(!status.textContent.includes(program), "settings required a command");
@@ -352,7 +352,7 @@ async function hubSwitch() {
   check(!error.hidden && error.textContent === w("remoteHubFailed"), "missing safe hub error");
   switchingHub = Promise.withResolvers();
   on.click();
-  const joined = { direct: true, joined: true, sealedRelay: true };
+  const joined = { direct: true, joined: true };
   push({ ...joined, on: true, connected: true });
   await until(() => menu(), "joined hub missing from menu");
   menu().click();
@@ -429,7 +429,6 @@ async function device() {
   check(pairing.installations.a === "first" && !pairing.installations.b && !pairing.edit, "stale pairing target");
   check(labelled(query("#device-dialog"), "A"), "selected apps absent at pairing");
   check(!query("#device-dialog").textContent.includes(w("codeRoot")), "no certificate to install");
-  check(query("#device-dialog").textContent.includes(w("deviceRelay")), "missing relay operator warning");
   await showDeviceCode({ all: true, apps: [] });
   const code = query("#device-dialog").textContent;
   check([w("scopeAll"), w("deviceRelaySealed"), w("deviceNoEdit")].every((s) => code.includes(s)), "incomplete QR scope");
@@ -551,14 +550,13 @@ async function directPairing() {
   const dialog = query("#device-dialog");
   const scope = { all: true, apps: [] };
   const about = (way) => query("#remote-about-" + way).textContent;
-  check(status() === w("directPlain") && about("direct").includes(w("directLegacy")) && about("hub").includes(w("hubPlain")),
+  check(status() === w("directPlain") && about("direct").includes(w("directLegacy")),
     "missing legacy warning");
   directLink = "http://127.0.0.1/pair";
   await showDeviceCode(scope);
   check(dialog.textContent.includes(w("deviceDirect")) && !dialog.querySelector(".remote-code button"), "legacy device needs no certificate");
   closeCode();
   push({ direct: false, directTLS: false, joined: true });
-  await until(() => query("#remote-status").textContent === w("hubReads"), "a hub that can read the traffic isn't said to");
   await until(() => status() === w("directWhat") && about("direct").includes(w("directUpgrade")), "missing upgrade warning");
   const confirm = window.confirm;
   let prompt;
@@ -570,7 +568,7 @@ async function directPairing() {
   query('#remote-menu [data-key="direct"]').click();
   window.confirm = confirm;
   check(body("/shell/remote/direct", "PUT")?.on, "no HTTPS upgrade");
-  push({ direct: true, directTLS: true, joined: true, sealedRelay: true, on: true, connected: true, ai: true,
+  push({ direct: true, directTLS: true, joined: true, on: true, connected: true, ai: true,
     devices: [{ id: "d", label: "Device", all: true, revision: 1, approved: false }] });
   await until(() => about("direct").includes(w("directOn")), "incorrect HTTPS status");
   check(status() === w("directWhat") && about("hub").includes(w("hubSealed")) && about("hub").includes(w("hubFingerprint")) &&
@@ -615,7 +613,7 @@ async function directPairing() {
   push({ apps, direct: true, ai: true });
   await until(() => !query("#remote-on").checked, "the hub is still on");
   check(!keepAsked(), "offered to keep apps over HTTP");
-  const wrapped = { joined: true, on: true, connected: true, sealedRelay: true, wrappedRelay: true, ai: true };
+  const wrapped = { joined: true, on: true, connected: true, wrappedRelay: true, ai: true };
   push({ ...wrapped, apps });
   await until(() => about("hub").includes(w("hubWrapped")), "missing wrapped status");
   check(keepAsked(), "no choice to keep apps through the hub");
@@ -627,7 +625,7 @@ async function directPairing() {
     "wrapped pairing exposed the link, showed a local code or omitted the copy action");
   closeCode();
   await welcoming();
-  push({ direct: true, directTLS: true, joined: true, sealedRelay: true, on: true, connected: true, ai: true });
+  push({ direct: true, directTLS: true, joined: true, on: true, connected: true, ai: true });
   await until(() => about("hub").includes(w("hubFingerprint")), "sealed mode did not return");
   await guestPairing();
 }

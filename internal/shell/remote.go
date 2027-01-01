@@ -73,8 +73,10 @@ type RemoteConf struct {
 	HostSigner string `json:"hostSigner,omitempty"`
 	Hub        string `json:"hub"`  // the NATS hub's URL
 	Host       string `json:"host"` // this shell's name at the hub (its credentials'), random
-	// Zone: the domain the gateway ends TLS for, which apps' and the
-	// connector's random names are made under; "" for none.
+	// Zone: the domain the devices' random names are made under, ""
+	// for none: <random>.<host>.<zone>. The gateway passes their TLS unread,
+	// and it ends here, with a certificate of a root of this shell's own,
+	// limited to <host>.<zone>, which each device installs once as it pairs.
 	Zone   string `json:"zone,omitempty"`
 	Pinned bool   `json:"pinned,omitempty"` // a saved hub CA is required
 	// Public: served to anyone, with no device and no approval: the home (its
@@ -89,11 +91,10 @@ type RemoteConf struct {
 	// GrantID changes when a join replaces a wrapped identity. Preserve
 	// the boundary even if another join restores the old settings offline.
 	GrantID string `json:"grantID,omitempty"`
-	// Own: the zone's names are sealed (<random>.<host>.<zone>): the gateway
-	// passes their TLS unread, and it ends here, with a certificate of a root
-	// of this shell's own, limited to <host>.<zone>, which each device installs
-	// once as it pairs. Pair: the gateway's page a pairing code opens first.
-	Own  bool   `json:"own,omitempty"`
+	// Own goes with Zone. Without it, a zone is from an older version, whose
+	// gateway ended the TLS, and isn't used.
+	Own bool `json:"own,omitempty"`
+	// Pair is the gateway's page a pairing code opens first.
 	Pair string `json:"pair,omitempty"`
 	// ConnZone: the domain the AI chats' connector is named under, when not
 	// the one connectorZone gives.
@@ -110,18 +111,15 @@ type RemoteConf struct {
 // connectorZone is the domain the AI chats' connector is named under, one
 // label below it. A chat in a browser, such as Claude's or ChatGPT's, reaches
 // the connector from its provider's servers, which trust public roots alone,
-// so its TLS ends at the gateway, with the gateway's public wildcard: under
-// the zone, or, where the zone's names are sealed, under the zone's parent.
-// A sealed zone is one no public CA may issue for (CAA), wildcards included,
-// so that no one but this shell's own root holds a certificate for its names.
+// so its TLS ends at the gateway, with the gateway's public wildcard, under
+// the zone's parent. The zone is one no public CA may issue for (CAA),
+// wildcards included, so that no one but this shell's own root holds a certificate for its names.
 func (c RemoteConf) connectorZone() string {
 	if c.ConnZone != "" {
 		return strings.ToLower(c.ConnZone)
 	}
-	if c.Own {
-		if _, parent, ok := strings.Cut(c.Zone, "."); ok && strings.Contains(parent, ".") {
-			return parent
-		}
+	if _, parent, ok := strings.Cut(c.Zone, "."); ok && strings.Contains(parent, ".") {
+		return parent
 	}
 	return c.Zone
 }
@@ -245,7 +243,7 @@ type remote struct {
 	joined      bool          // `remote join` ran: the relay may be on
 	reconnect   string        // binds confirmation to this startup's pending hub replacement
 	tls         *tls.Config   // nil: certificates from Let's Encrypt
-	own         *ownRoot      // the shell's own root, for sealed names: nil without
+	own         *ownRoot      // the shell's own root, for the devices' names: nil without
 	directIP    string        // the address apps' direct listeners listen on: "" for all of this computer's
 	directFirst int           // the first port apps' direct listeners are given: 0 for directFirstPort
 	steady      bool          // directly it is reached by its name, wherever its address changes to (setup.go)
@@ -491,8 +489,8 @@ func openRemote(s *shell) (*remote, error) {
 	if name := strings.ToLower(st.Connector); rm.connectorOurs(name) {
 		rm.conn = name
 	}
-	// Device cookies issued at a gateway-ended address must never authorize
-	// a newly sealed home. Direct pairings have their own origin and trust.
+	// Device cookies issued at another home's address must never authorize a
+	// new one. Direct pairings have their own origin and trust.
 	changed := hadState && st.Channel != rm.channelID()
 	if changed {
 		st.Assistants, st.Clients = nil, nil
@@ -515,7 +513,7 @@ func openRemote(s *shell) (*remote, error) {
 			return nil, err
 		}
 	}
-	rePair := changed || (rm.conf.Own || rm.conf.Wrap != "") && rm.names[deviceHome] == ""
+	rePair := changed || rm.joined && rm.names[deviceHome] == ""
 	for _, d := range st.Devices {
 		if d == nil || d.ID == "" || d.Added.IsZero() || rm.devices[d.ID] != nil {
 			return nil, errors.New("invalid device in remote state")
@@ -1914,10 +1912,7 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 	}
 	if rm.joined {
 		v["host"] = rm.conf.Host
-		v["sealedRelay"] = rm.conf.Own || rm.conf.Wrap != ""
 		v["wrappedRelay"] = rm.conf.Wrap != ""
-	} else if s.enroll != nil {
-		v["sealedRelay"] = s.enroll.Own || s.enroll.Wrap != ""
 	}
 	ring := rm.ring
 	rm.mu.Unlock()
@@ -2131,7 +2126,7 @@ func (rm *remote) pairing(sc scope) (*pairLinks, int, error) {
 	rm.mu.Lock()
 	wifi, conf, own := rm.wifi, rm.conf, rm.own
 	direct := rm.direct && port != 0 && rm.ports[deviceHome] == port
-	if rm.joined && !rm.off && (!conf.Own || own != nil) {
+	if rm.joined && !rm.off && (conf.Zone == "" || own != nil) {
 		rm.nameLocked(deviceHome)
 		if n := rm.names[deviceHome]; n != "" {
 			relay = "https://" + n
@@ -2187,9 +2182,9 @@ func (rm *remote) pairing(sc scope) (*pairLinks, int, error) {
 			if conf.Wrap != "" {
 				l.Link = wrappedLink
 			}
-			// Sealed: the device trusts this shell's own root first. The
+			// The device trusts this shell's own root first. The
 			// gateway's page has the root and the link in its fragment.
-			if conf.Own && conf.Pair != "" && own != nil {
+			if conf.Pair != "" && own != nil {
 				out.Root = own.Fingerprint()
 				l.Link = "https://" + conf.Pair + "/#r=" + base64.RawURLEncoding.EncodeToString(own.DER()) +
 					"&n=" + url.QueryEscape(l.Link)

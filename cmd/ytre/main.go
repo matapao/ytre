@@ -117,8 +117,6 @@ func main() {
 	fs.StringVar(&o.Data, "data", shell.DefaultData(), "the shell's data folder: its token, apps, their state, folders and connections, rules and log")
 	fs.BoolVar(&o.Stdio, "stdio", false, "serve MCP over stdio, for clients that start the server themselves")
 	fs.StringVar(&o.AskIn, "ask-in-client", "none", "also ask clients that declare elicitation, in their own UI: none (approvers only), outbox, or both. Only for clients that show the question to a person: some answer on their own in unattended modes")
-	fs.StringVar(&o.Rules, "rules", "", "file that keeps rules added by approvers across restarts (default: rules.json in the data folder)")
-	fs.StringVar(&o.Log, "log", "", "file the decision log is appended to, JSON lines (default: log.jsonl in the data folder)")
 	fs.StringVar(&o.Catalogue, "catalogue", shell.DefaultCatalogue(), "the catalogue of apps to add that the shell shows first (webapps.json)")
 	fs.StringVar(&o.Setup, "setup", "", "on a computer that runs the shell and nothing else: the address of its setup page, such as :80. The shell then manages the computer's Wi-Fi through NetworkManager")
 	fs.StringVar(&o.Enroll, "enroll", "", "a file saying where the shell enrolls at a hub as its hub switch is turned on: {hub, zone, creds, ca}")
@@ -179,10 +177,8 @@ func pairs(fs *flag.FlagSet, flag, usage string, m map[string]string) {
 // TLS of the names under the connector zone, each of which is made from the key
 // of one shell, and goes on in a second TLS to the shell with that key. Without
 // it, the TLS of a fixed name goes, unread, to the host it routes to, and that of
-// a sealed name to the host the name says. Any other random name under the zone
-// has its TLS ended here, with the zone's certificate, and what was sent goes on
-// as it came. All of it passes over the hub's subjects. Nothing of a connection
-// is logged.
+// a device's name under the zone to the host the name says. All of it passes over
+// the hub's subjects. Nothing of a connection is logged.
 func gateway(args []string) error {
 	fs := flag.NewFlagSet("gateway", flag.ExitOnError)
 	listen := fs.String("listen", ":443", "the public address devices connect to")
@@ -191,8 +187,8 @@ func gateway(args []string) error {
 	pairs(fs, "route", "NAME=HOST: a fixed name and the host it routes to, its TLS unread (again for more)", conf.Routes)
 	pairs(fs, "edge", "NAME=HOST: a fixed name whose TLS ends here, with -cert, for pages anyone opens (again for more)", conf.Edge)
 	pair := fs.String("pair", "", "a name this gateway serves the pairing page on, with -cert")
-	fs.StringVar(&conf.Zone, "zone", "", "the domain random names are under: the TLS of all but the sealed ones ends here")
-	fs.StringVar(&conf.ConnZone, "connector-zone", "", "the domain AI chats' connectors are named under, whose TLS ends here with -cert: a public certificate, as chats in browsers reach them from their providers' servers (with a sealed -zone, its parent)")
+	fs.StringVar(&conf.Zone, "zone", "", "the domain the devices' names are under, whose TLS goes unread to the host each name says")
+	fs.StringVar(&conf.ConnZone, "connector-zone", "", "the domain AI chats' connectors are named under, whose TLS ends here with -cert: a public certificate, as chats in browsers reach them from their providers' servers (with -zone, its parent)")
 	fs.BoolVar(&conf.Control, "control", false, "serve the pinned control endpoint for MCP and, with -client-cert, encrypted device traffic")
 	clientCert := fs.String("client-cert", "", "gateway identity certificate for the shell (PEM, with -control)")
 	clientKey := fs.String("client-key", "", "its private key (PEM)")
@@ -202,7 +198,7 @@ func gateway(args []string) error {
 	conf.Zone, conf.ConnZone = strings.ToLower(conf.Zone), strings.ToLower(conf.ConnZone)
 	wrong := usage("%s gateway -hub URL -creds FILE [-route NAME=HOST] [-edge NAME=HOST] [-pair NAME] [-zone DOMAIN] [-connector-zone DOMAIN] [-cert FILE -key FILE] [-ca FILE] [-hub-cert FILE -hub-key FILE] [-listen :443]\n" +
 		"       %s gateway -control -hub URL -creds FILE -connector-zone DOMAIN -cert FILE -key FILE [-client-cert FILE -client-key FILE] [-ca FILE] [-hub-cert FILE -hub-key FILE] [-listen :443]")
-	terminatesTLS := conf.Zone != "" || len(conf.Edge) > 0 || *pair != "" || conf.ConnZone != ""
+	terminatesTLS := len(conf.Edge) > 0 || *pair != "" || conf.ConnZone != ""
 	// A gateway is for devices, or with -control for the control endpoint alone.
 	devices := len(conf.Routes) > 0 || len(conf.Edge) > 0 || conf.Zone != "" || *pair != ""
 	if fs.NArg() != 0 || hub.incomplete() || terminatesTLS != (*cert != "") || terminatesTLS != (*key != "") ||
@@ -327,7 +323,7 @@ func enrollService(args []string) error {
 	return atHub(hub.url, hub.ca, hub.options("enroll"), service.Serve)
 }
 
-const joinUsage = "%s remote join -hub URL -creds FILE [-zone DOMAIN [-own [-pair NAME]]] [-connector-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-door URL -door-cert FILE] [-data D]\n" +
+const joinUsage = "%s remote join -hub URL -creds FILE [-zone DOMAIN [-pair NAME]] [-connector-zone DOMAIN] [-public NAME=APP] [-home NAME] [-ca FILE] [-door URL -door-cert FILE] [-data D]\n" +
 	"       %s remote join -hub URL -creds FILE -control -connector-zone DOMAIN -wrap PAGES -gateway-pin HEX -host-signer KEY [-ca FILE] [-door URL -door-cert FILE] [-data D]"
 
 // remoteJoin keeps the hub and this shell's credentials, for remote devices.
@@ -340,13 +336,12 @@ func remoteJoin(args []string) error {
 	var conf shell.RemoteConf
 	fs.StringVar(&conf.Hub, "hub", "", "the NATS hub's URL")
 	fs.StringVar(&conf.Door, "door", "", "the URL where computers go in to the hub, when that isn't -hub: a door that takes those with a certificate")
-	fs.StringVar(&conf.Zone, "zone", "", "the gateway's domain for random names: each app turned on gets one, and the AI chats' connector")
+	fs.StringVar(&conf.Zone, "zone", "", "the gateway's domain for devices: each app gets a random name there, whose TLS ends here, with a root of this shell's own")
 	conf.Public = map[string]string{}
 	pairs(fs, "public", "NAME=APP: the name an app is reached by from anywhere, as its files alone (again for more)", conf.Public)
 	fs.StringVar(&conf.Home, "home", "", "the name the public home is reached by: the public apps' icons")
-	fs.BoolVar(&conf.Own, "own", false, "sealed names under the zone: their TLS ends here, with a root of this shell's own")
-	fs.StringVar(&conf.Pair, "pair", "", "the gateway's pairing page, which a pairing code opens first (with -own)")
-	fs.StringVar(&conf.ConnZone, "connector-zone", "", "the domain the AI chats' connector is named under, whose TLS the gateway ends with a public certificate (default: the zone, or with -own its parent)")
+	fs.StringVar(&conf.Pair, "pair", "", "the gateway's pairing page, which a pairing code opens first (with -zone)")
+	fs.StringVar(&conf.ConnZone, "connector-zone", "", "the domain the AI chats' connector is named under, whose TLS the gateway ends with a public certificate (default: the zone's parent)")
 	fs.BoolVar(&conf.Control, "control", false, "use the pinned control listener for MCP and, with -wrap, encrypted device traffic")
 	fs.StringVar(&conf.Wrap, "wrap", "", "page host domain for encrypted device traffic on the control endpoint")
 	fs.StringVar(&conf.GatewayPin, "gateway-pin", "", "SHA-256 of the gateway identity's public key (SPKI, lowercase hex)")
@@ -356,6 +351,7 @@ func remoteJoin(args []string) error {
 		return errors.New("-control needs -connector-zone: the control edge's domain")
 	}
 	conf.Home, conf.Zone, conf.ConnZone = strings.ToLower(conf.Home), strings.ToLower(conf.Zone), strings.ToLower(conf.ConnZone)
+	conf.Own = conf.Zone != ""
 	if fs.NArg() != 0 || conf.Hub == "" || *creds == "" || len(conf.Public) == 0 && conf.Home == "" && conf.Zone == "" && conf.Wrap == "" || (conf.Door == "") != (*cert == "") {
 		return usage(joinUsage)
 	}

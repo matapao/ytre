@@ -33,8 +33,6 @@ type Options struct {
 	Graph     string // a graph file; without one the graph starts empty, and apps and their connections add to it
 	Stdio     bool   // serve MCP over stdio too, for clients that start the server themselves
 	AskIn     string // which boxes a client that declares elicitation is asked about: none, outbox or both
-	Rules     string // the file approvers' rules are kept in (default: rules.json in Data)
-	Log       string // the file the decision log is appended to (default: log.jsonl in Data)
 	Catalogue string // the catalogue of apps shown first, or none
 	Enroll    string // where a shell never at a hub enrolls as its hub switch is turned on (enroll.go): an EnrollConf's file
 	Setup     string // the address of the setup page, on a computer that runs the shell and nothing else (setup.go)
@@ -92,24 +90,18 @@ func Serve(ctx context.Context, o Options) error {
 	if err := startParts(o.Data, drivers.Look); err != nil {
 		return err
 	}
-	if o.Rules == "" {
-		o.Rules = filepath.Join(o.Data, "rules.json")
-	}
-	if o.Log == "" {
-		o.Log = filepath.Join(o.Data, "log.jsonl")
-	}
 	srv, err := gates.NewServer(g, gates.Options{AskIn: o.AskIn})
 	if err != nil {
 		return err
 	}
 	defer srv.Close()
-	if err := srv.LoadRules(o.Rules); err != nil {
+	if err := srv.LoadRules(filepath.Join(o.Data, "rules.json")); err != nil {
 		return err
 	}
 	if _, err := shippedApps(o.Data, srv, raw); err != nil { // before the apps' graphs are placed
 		return err
 	}
-	if err := srv.KeepLog(o.Log); err != nil {
+	if err := srv.KeepLog(filepath.Join(o.Data, "log.jsonl")); err != nil {
 		return err
 	}
 	// The approvers' token is the shell's: WEBAPPS_SHELL_APPROVER_TOKEN, or one

@@ -29,8 +29,8 @@ never starts or watches the browser.
 **Doesn't**
 
 - have files for macOS or Windows.
-- add the computer's own root, which a direct link needs, and one to a sealed name at a hub. No other link through a hub
-  needs it.
+- add the computer's own root, which a direct link needs, and one through a hub without `-wrap`. A link through a hub with it needs
+  none.
 - outlast other devices. It ends 30 days after it paired, and pairs again with a new link.
 
 **Proved by** `device_test.go`, which reads the unit and runs `ytre-device-open` in a temporary folder,

@@ -74,7 +74,7 @@ func TestControlConnector(t *testing.T) {
 
 	// A data edge set up with the control zone by mistake opens a data stream
 	// for it: the shell serves its connector on none.
-	wrong := r.dataEdge(transport.GatewayConf{Zone: zone, ConnZone: controlZone})
+	wrong := r.dataEdge(transport.GatewayConf{Zone: deviceZone, ConnZone: controlZone})
 	req, _ = http.NewRequestWithContext(t.Context(), "GET", issuer+"/.well-known/oauth-protected-resource", nil)
 	onData, err := wrong.Do(req)
 	if err != nil {

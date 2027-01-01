@@ -275,23 +275,22 @@ func TestAssistantConnectorName(t *testing.T) {
 	}
 }
 
-// With sealed names (Own), the connector is still named where the gateway's
-// public wildcard covers it: one label under the zone's parent, or under the
-// zone the settings give, never under the sealed zone, which no public CA may
-// issue for. A chat in a browser reaches it from its provider's servers,
-// which trust public roots alone; one named under the sealed zone before (as
-// this variant once named it) is replaced with the next chat, and kept after.
+// The connector is named where the gateway's public wildcard covers it: one
+// label under the zone's parent, or under the zone the settings give, never
+// under the devices' zone, which no public CA may issue for. A chat in a browser
+// reaches it from its provider's servers, which trust public roots alone; one
+// named under the devices' zone before is replaced with the next chat, and kept
+// after.
 func TestAssistantConnectorOwnRoot(t *testing.T) {
 	for _, c := range []struct{ zone, connZone, want string }{
 		{"d." + zone, "", zone},
 		{"d." + zone, "c.example.test", "c.example.test"},
-		{zone, "", zone}, // not sealed: the zone, as before
 	} {
 		r := newRemote(t)
 		rm := r.s.remote
 		rm.mu.Lock()
 		rm.confMu.Lock()
-		rm.conf.Own, rm.conf.Zone, rm.conf.ConnZone = c.zone != zone, c.zone, c.connZone
+		rm.conf.Zone, rm.conf.ConnZone = c.zone, c.connZone
 		saved, _ := json.MarshalIndent(rm.conf, "", "  ") // as joined with these settings
 		rm.confMu.Unlock()
 		if err := os.WriteFile(filepath.Join(rm.dir, "remote.json"), saved, 0o600); err != nil {
@@ -313,7 +312,7 @@ func TestAssistantConnectorOwnRoot(t *testing.T) {
 		if !ok || host != "h1testhost" || strings.Contains(label, ".") {
 			t.Fatalf("%+v: the connector %q isn't one label under %s, which a public wildcard covers", c, u.Host, c.want)
 		}
-		if _, sealed := transport.SealedHostOf(u.Host, c.zone); sealed || c.zone != zone && strings.HasSuffix(u.Host, "."+c.zone) {
+		if _, sealed := transport.SealedHostOf(u.Host, c.zone); sealed || strings.HasSuffix(u.Host, "."+c.zone) {
 			t.Fatalf("%+v: the connector %q is under the sealed zone", c, u.Host)
 		}
 		if reopened, err := openRemote(r.s); err != nil || reopened.conn != u.Host {

@@ -46,7 +46,7 @@ func TestWrappedJoinNeedsScopedHost(t *testing.T) {
 	conf.Hub = "nats://127.0.0.1:1"
 	old, broad := manualHost(t, false)
 	pinned, scoped := manualHost(t, true)
-	legacy := RemoteConf{Hub: conf.Hub, Control: true, Zone: zone, ConnZone: conf.ConnZone}
+	legacy := RemoteConf{Hub: conf.Hub, Control: true, Zone: deviceZone, Own: true, ConnZone: conf.ConnZone}
 	_, err := RemoteJoin(data, legacy, broad, "", "")
 	checkHubOperation(t, err)
 	// Invalid joins must not even stage credentials in the inactive slot.
@@ -99,7 +99,7 @@ func TestWrappedChatGrantRetirement(t *testing.T) {
 	c.HostSigner = signer
 	wrapped := join{c, scoped}
 	_, broad := manualHost(t, false)
-	legacy := join{RemoteConf{Hub: c.Hub, Zone: zone, ConnZone: c.ConnZone, Control: true}, broad}
+	legacy := join{RemoteConf{Hub: c.Hub, Zone: deviceZone, Own: true, ConnZone: c.ConnZone, Control: true}, broad}
 	next := wrapped
 	next.conf.HostSigner, next.file = manualHost(t, true)
 	for _, tc := range []struct {

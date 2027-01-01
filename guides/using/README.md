@@ -172,7 +172,7 @@ what each means for the connection.
   first. On iPhone and iPad, also turn it on under **Settings → General → About → Certificate Trust Settings**. Never
   bypass a certificate warning: web apps don't open that way, so the device can't pair until it trusts the certificate.
 - **Hub** works away from home. On a hub with `-wrap`, the device's browser encrypts what it sends for your computer,
-  and the gateway and the hub can't read it. On one without, a sealed connection's TLS ends on your computer.
+  and the gateway and the hub can't read it. On one without, the connection's TLS ends on your computer.
 
 For standard AI chat connections, the gateway decrypts the stream in memory and encrypts it again
 before forwarding it through the hub. It does not parse the messages. The chat provider’s retention
