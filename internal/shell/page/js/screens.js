@@ -346,7 +346,7 @@ export class Screens {
         const shell = __classPrivateFieldGet(this, _Screens_shell, "f");
         if (!shell)
             return Promise.resolve();
-        return __classPrivateFieldSet(this, _Screens_looks, (_a = __classPrivateFieldGet(this, _Screens_looks, "f")) !== null && _a !== void 0 ? _a : publicHome().then((home) => home ? undefined : new Promise((known) => {
+        return (_a = __classPrivateFieldGet(this, _Screens_looks, "f")) !== null && _a !== void 0 ? _a : __classPrivateFieldSet(this, _Screens_looks, publicHome().then((home) => home ? undefined : new Promise((known) => {
             setTimeout(known, WAIT);
             shell.who(ALL, (pages, status) => {
                 var _a;

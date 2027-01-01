@@ -587,15 +587,19 @@ export class Split {
                 const ids = panes.map((p) => p.id);
                 __classPrivateFieldGet(this, _Split_kept, "f").order = [...ids, ...__classPrivateFieldGet(this, _Split_kept, "f").order.filter((id) => !ids.includes(id))].slice(0, 64);
                 __classPrivateFieldGet(this, _Split_instances, "m", _Split_set).call(this, {});
-            }, lay: (layout) => this.lay(layout) }, (o.one && { one: () => { this.one = true; } })), { acts: (pane) => { var _a; var _b; return [
-                ...(o.turn && __classPrivateFieldGet(this, _Split_panes, "f").length > 1 && !this.one ? [{ id: "turn", name: __classPrivateFieldGet(this, _Split_w, "f").turn, d: TURN, pressed: __classPrivateFieldGet(this, _Split_turned, "f").has(pane.id), act: () => {
-                            if (!__classPrivateFieldGet(this, _Split_turned, "f").delete(pane.id))
-                                __classPrivateFieldGet(this, _Split_turned, "f").add(pane.id);
-                            __classPrivateFieldGet(this, _Split_instances, "m", _Split_set).call(this, {});
-                        } }] : []),
-                // What it did may be to be seen in the menu.
-                ...((_b = (_a = o.acts) === null || _a === void 0 ? void 0 : _a.call(o, pane)) !== null && _b !== void 0 ? _b : []).map((a) => (Object.assign(Object.assign({}, a), { act: () => { a.act(); __classPrivateFieldGet(this, _Split_instances, "m", _Split_redraw).call(this); } }))),
-            ]; } })), "f");
+            }, lay: (layout) => this.lay(layout) }, (o.one && { one: () => { this.one = true; } })), { acts: (pane) => {
+                var _a;
+                var _b;
+                return [
+                    ...(o.turn && __classPrivateFieldGet(this, _Split_panes, "f").length > 1 && !this.one ? [{ id: "turn", name: __classPrivateFieldGet(this, _Split_w, "f").turn, d: TURN, pressed: __classPrivateFieldGet(this, _Split_turned, "f").has(pane.id), act: () => {
+                                if (!__classPrivateFieldGet(this, _Split_turned, "f").delete(pane.id))
+                                    __classPrivateFieldGet(this, _Split_turned, "f").add(pane.id);
+                                __classPrivateFieldGet(this, _Split_instances, "m", _Split_set).call(this, {});
+                            } }] : []),
+                    // What it did may be to be seen in the menu.
+                    ...((_b = (_a = o.acts) === null || _a === void 0 ? void 0 : _a.call(o, pane)) !== null && _b !== void 0 ? _b : []).map((a) => (Object.assign(Object.assign({}, a), { act: () => { a.act(); __classPrivateFieldGet(this, _Split_instances, "m", _Split_redraw).call(this); } }))),
+                ];
+            } })), "f");
         if (!o.area)
             __classPrivateFieldGet(this, _Split_host, "f").setAttribute("whole", "");
         const { title } = __classPrivateFieldGet(this, _Split_w, "f");

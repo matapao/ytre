@@ -622,7 +622,7 @@ _Link_token = new WeakMap(), _Link_WS = new WeakMap(), _Link_ws = new WeakMap(),
     if (__classPrivateFieldGet(this, _Link_got, "f") - __classPrivateFieldGet(this, _Link_acked, "f") >= 32)
         __classPrivateFieldGet(this, _Link_instances, "m", _Link_ack).call(this);
     else
-        __classPrivateFieldSet(this, _Link_ackTimer, (_a = __classPrivateFieldGet(this, _Link_ackTimer, "f")) !== null && _a !== void 0 ? _a : setTimeout(() => __classPrivateFieldGet(this, _Link_instances, "m", _Link_ack).call(this), 100), "f");
+        (_a = __classPrivateFieldGet(this, _Link_ackTimer, "f")) !== null && _a !== void 0 ? _a : __classPrivateFieldSet(this, _Link_ackTimer, setTimeout(() => __classPrivateFieldGet(this, _Link_instances, "m", _Link_ack).call(this), 100), "f");
     this.heard(h, body);
 }, _Link_ack = function _Link_ack() {
     if (__classPrivateFieldGet(this, _Link_ackTimer, "f"))
@@ -706,7 +706,7 @@ class Incoming {
     end(e) {
         var _a;
         var _b;
-        __classPrivateFieldSet(this, _Incoming_ended, (_b = __classPrivateFieldGet(this, _Incoming_ended, "f")) !== null && _b !== void 0 ? _b : e !== null && e !== void 0 ? e : true, "f");
+        (_b = __classPrivateFieldGet(this, _Incoming_ended, "f")) !== null && _b !== void 0 ? _b : __classPrivateFieldSet(this, _Incoming_ended, e !== null && e !== void 0 ? e : true, "f");
         (_a = __classPrivateFieldGet(this, _Incoming_wake, "f")) === null || _a === void 0 ? void 0 : _a.call(this);
     }
     [(_Incoming_chunks = new WeakMap(), _Incoming_ended = new WeakMap(), _Incoming_wake = new WeakMap(), _Incoming_read = new WeakMap(), _Incoming_told = new WeakMap(), Symbol.asyncIterator)]() {
