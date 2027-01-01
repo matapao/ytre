@@ -26,6 +26,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	// The settings of HAProxy, which are no HTML.
+	// nosemgrep: go.lang.security.audit.xss.import-text-template.import-text-template
 	"text/template"
 	"time"
 

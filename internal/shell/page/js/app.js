@@ -786,7 +786,10 @@ export function here(namespace, about = null, { keep = KEEP, max = 0 } = {}) {
         throw fail("limit", "What a page says of itself has at most 8 KiB.");
     keep = Math.min(AGAIN, keep);
     const p = (_a = places.get(namespace)) !== null && _a !== void 0 ? _a : { about: null, text: "", keep, max, said: "", asked: 0, every: 0, waits: false, full: false };
-    Object.assign(p, { about: JSON.parse(said), text: JSON.stringify([said, keep, max]), keep, max });
+    p.about = JSON.parse(said);
+    p.text = JSON.stringify([said, keep, max]);
+    p.keep = keep;
+    p.max = max;
     places.set(namespace, p);
     settle();
     return () => {
