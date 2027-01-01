@@ -10,6 +10,10 @@ concurrency:
   group: checks-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Debian 13, which a device without a person and a hub's servers run.
+  DEBIAN: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+
 jobs:
   lint:
     name: Lint
@@ -48,17 +52,14 @@ jobs:
         with:
           node-version-file: package.json
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      # What it compiles to is removed first, so that a file that nothing makes any more shows too.
       - name: The page's TypeScript compiles to the JavaScript the program embeds
         run: |
-          expected="$(mktemp -d)"
-          mv internal/shell/page/js internal/channel/mlkem.js internal/pagehost/keep-worker.js internal/pagehost/qr.js internal/pagehost/scan.js "$expected/"
+          rm -r internal/shell/page/js internal/channel/mlkem.js internal/pagehost/keep-worker.js internal/pagehost/qr.js internal/pagehost/scan.js
           pnpm run build
-          diff -ru "$expected/js" internal/shell/page/js
-          diff -u "$expected/mlkem.js" internal/channel/mlkem.js
-          diff -u "$expected/keep-worker.js" internal/pagehost/keep-worker.js
-          diff -u "$expected/qr.js" internal/pagehost/qr.js
-          diff -u "$expected/scan.js" internal/pagehost/scan.js
-          node --test ui/tests/*.mjs
+          git add --all internal
+          git diff --cached --exit-code
+      - run: pnpm test
 
   test:
     name: Tests (${{ matrix.os }})
@@ -104,8 +105,6 @@ jobs:
       # own with its sandbox on. Its sandbox makes user namespaces, as Debian lets it, where Ubuntu lets only a
       # program with an AppArmor profile; and a container's default filters let none.
       - name: The device unit, and the runtime check in that browser
-        env:
-          DEBIAN: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
         run: |
           go mod download
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -131,8 +130,6 @@ jobs:
           cache: false
       # Debian 13's own package of HAProxy, the one that guides/running-a-hub/README.md installs.
       - name: HAProxy, with the settings the hub's tool makes
-        env:
-          DEBIAN: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
         run: |
           go mod download
           docker run --rm --init \

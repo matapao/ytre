@@ -4,11 +4,6 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      live:
-        description: Also the checks that read advisory databases and the registry now
-        type: boolean
-        default: true
   schedule:
     - cron: '17 5 * * *' # daily: new advisories arrive without a push
 permissions:
@@ -24,7 +19,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      MODE: ${{ (github.event_name == 'schedule' || inputs.live) && '--live' || '' }}
+      # Also the checks that read advisories and rules as they are now: daily, and when started by hand.
+      LIVE: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,38 +30,35 @@ jobs:
         run: |
           set -euo pipefail
           tools="$RUNNER_TEMP/tools"
-          mkdir -p "$tools/unpacked"
+          mkdir -p "$tools"
           cd "$tools"
           get() { curl -fsSL --retry 3 -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }
-          get https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 osv-scanner \
-            fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          get https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64 osv-scanner \
+            57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
           get https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_x64.tar.gz betterleaks.tar.gz \
             c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e
           get https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz actionlint.tar.gz \
             8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
           get https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz zizmor.tar.gz \
             3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
-          for t in betterleaks actionlint zizmor; do
-            tar -xzf "$t.tar.gz" -C unpacked
-            install "$(find unpacked -type f -name "$t" | head -n 1)" "$t"
-          done
+          for t in betterleaks actionlint zizmor; do tar -xzf "$t.tar.gz"; done
           chmod +x osv-scanner
           echo "$tools" >> "$GITHUB_PATH"
 
       # A finding still fails the job, but doesn't hide the results of later checks.
       - name: Betterleaks, including history
-        run: betterleaks git --redact --gitleaks-ignore-path .gitleaksignore .
+        run: betterleaks git --redact .
       - name: actionlint
         if: ${{ !cancelled() }}
         run: actionlint
       - name: OSV Scanner (live only)
-        if: ${{ !cancelled() && env.MODE == '--live' }}
+        if: ${{ !cancelled() && env.LIVE == 'true' }}
         run: osv-scanner scan source -r .
       - name: Semgrep (live only)
-        if: ${{ !cancelled() && env.MODE == '--live' }}
+        if: ${{ !cancelled() && env.LIVE == 'true' }}
         env:
-          # Semgrep 1.183.0, at its image's digest.
-          SEMGREP_IMAGE: semgrep/semgrep@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
+          # Semgrep 1.190.0, at its image's digest.
+          SEMGREP_IMAGE: semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
         run: docker run --rm -v "$PWD:/src:ro" -w /src "$SEMGREP_IMAGE" semgrep scan --error --metrics=off --config p/default --config p/javascript --config p/golang .
       # zizmor's stricter auditor persona on every workflow, offline.
       - name: zizmor, auditor persona
@@ -74,10 +67,10 @@ jobs:
 
       # govulncheck reads the standard library of the Go it runs on, go.mod's, as the Checks workflow builds with.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: ${{ !cancelled() && env.MODE == '--live' }}
+        if: ${{ !cancelled() && env.LIVE == 'true' }}
         with:
           go-version-file: go.mod
           cache: false
       - name: Go, with govulncheck (live only)
-        if: ${{ !cancelled() && env.MODE == '--live' }}
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        if: ${{ !cancelled() && env.LIVE == 'true' }}
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

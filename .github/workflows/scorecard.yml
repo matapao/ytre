@@ -1,10 +1,8 @@
 name: Scorecard
-# OpenSSF Scorecard: the repository's supply-chain posture, weekly and on main, as code scanning results. Public
-# repositories only (a private one needs GitHub Code Security).
+# OpenSSF Scorecard: the repository's supply-chain posture, weekly and on main, as code scanning results.
 on:
   push:
     branches: [main]
-  branch_protection_rule:
   schedule:
     - cron: '41 4 * * 2'
   workflow_dispatch:
@@ -15,7 +13,6 @@ concurrency:
 
 jobs:
   analysis:
-    if: github.event.repository.visibility == 'public'
     name: Scorecard
     runs-on: ubuntu-24.04
     timeout-minutes: 15

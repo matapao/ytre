@@ -1,6 +1,6 @@
 name: Dependency review
 # Every pull request: the dependencies it adds or changes, against GitHub's advisory database. A pull request that
-# brings in a known vulnerability fails. Public repositories only (a private one needs GitHub Code Security).
+# brings in a known vulnerability fails.
 on:
   pull_request:
 permissions:
@@ -11,7 +11,6 @@ concurrency:
 
 jobs:
   review:
-    if: github.event.repository.visibility == 'public'
     name: Dependency review
     runs-on: ubuntu-24.04
     timeout-minutes: 10
