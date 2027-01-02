@@ -10,7 +10,7 @@ The app's folder as a ZIP, its files stored or deflated, named `*.webapp`.
 
 - `app.json` is at the root of the ZIP, or in the only folder there. `index.html`, beside it, is the page the app opens with.
 - Everything the pages load is in that folder, libraries from a CDN too: scripts, fonts, images, sounds, models, WebAssembly, pages.
-- Pages refer to the app's files by relative addresses. The folder isn't at its origin's root: an address that starts with `/` is none of them.
+- Pages refer to the app's files by relative addresses. An address that starts with `/` is none of them.
 - The package has at most 128 MiB, and unpacked 512 MiB, 10,000 files and folders, and 32 names in a path.
 - Links and names that start with a dot are left out. A name with `\` or `:` makes {product} refuse the package.
 
@@ -25,12 +25,12 @@ One JSON object. Only `id` is required.
 - `icon`: the path of an image in the folder: SVG, PNG, JPEG, GIF, WebP, AVIF or ICO.
 - `shots`: a list of up to 4 such images of the app in use, shown with the description, cut to 16:10.
 - `video`: an MP4 file with H.264, a film of the same, silent and repeated over the first of `shots`.
-- `together`: a film of it on several devices, for the front of a public home.
+- `together`: a film of it on several devices, for the front of a public home. See {site}/llms-work.txt.
 - `people`: how many can use it together.
 - `controller` and `phone`: images of it on a phone on its side, cut to 13:6: as its controller, and with a view of its own.
 - `https`: addresses outside the app that its pages reach. See *Other sites*.
 - `sandboxed`: folders of the app, by name, with pages it shows but doesn't trust. See *Pages*.
-- `editable`: `false` installs the app locked. It runs only as it came, and is updated only from where it came. It needs a numeric `version`.
+- `editable`: `false` installs the app locked. It runs only as it came, updated only from there. It needs a numeric `version`.
 - `operations`, `approvals`, `graph` and `localTools`: for tools, agent runtimes and services. See {site}/llms-work.txt.
 
 ## Pages
@@ -39,9 +39,9 @@ One JSON object. Only `id` is required.
 
 **What loads.** On the computer and the person's devices, the Content-Security-Policy allows the app's own files, inline scripts and styles, import maps, WebAssembly, `blob:` addresses, and `data:` addresses except in frames and workers. It blocks every address outside the app's origin, in requests and forms too, and `object`, `embed`, `eval` and `new Function`.
 
-**What the browser lets a page do.** The page runs in a frame of {product's} page or alone in a tab. The frame allows `fullscreen`, `gamepad`, `accelerometer`, `gyroscope`, `autoplay`, `screen-wake-lock`, `clipboard-write` and `web-share`. It allows no camera, microphone or position. The page isn't cross-origin isolated, so it has no `SharedArrayBuffer`.
+**What a page may do.** The page runs in a frame of {product's} page or alone in a tab. The frame allows `fullscreen`, `gamepad`, `accelerometer`, `gyroscope`, `autoplay`, `screen-wake-lock`, `clipboard-write` and `web-share`. It allows no camera, microphone or position. The page isn't cross-origin isolated, so it has no `SharedArrayBuffer`.
 
-**Size.** The page's area is the whole window or one pane of a split beside other apps, and can change while the page runs. `innerWidth`, `innerHeight`, `vw`, `vh`, media queries for width and height, and `resize` go by that area. `window.screen` describes the whole display.
+**Size.** The page's area is the whole window or a pane beside other apps, and can change while the page runs. `innerWidth`, `innerHeight`, `vw`, `vh`, media queries for width and height, and `resize` go by that area. `window.screen` describes the whole display.
 
 **Storage.** `localStorage` and IndexedDB belong to one browser at one origin, so each device has its own.
 
@@ -157,7 +157,7 @@ interface Place { scene: string, x: number, y: number, width: number, height: nu
 interface Screens {
   n: number  // this page's number among the screens, 0 by itself
   others: { id: string, n: number, connected: boolean, state: JSON }[]
-  leading: boolean  // true on one page alone: the screen that has been there the longest
+  leading: boolean  // true on one page alone, the screen there the longest
   namespace: string  // for the app's own names among these screens, "" by itself
   scenes: Scene[]; button: boolean  // can be set
   one: boolean  // whether they are in one picture: each place then has the whole area. Can be set
@@ -186,6 +186,6 @@ interface Screens {
 ## Adding an app
 
 - **Add a web app** in {product} takes a `.webapp` file, its address, or the address of a site with a catalogue. It also takes a ZIP, a folder or one HTML file without an `app.json`, and makes that from the page's title. The person sees the app and what it reaches before it is installed.
-- An app that comes again from the address it came from is updated, and keeps its data and permissions. A file doesn't say where it is from. When it has the `id` of an app that is there, the person chooses: it takes that app's place, without its data and permissions, or is kept beside it with an `id` of its own.
+- An app that comes again from the same address is updated, and keeps its data and permissions. When a file has the `id` of an app that is there, the person chooses: it takes that app's place, without its data and permissions, or is kept beside it with an `id` of its own.
 - A site's catalogue is `/.well-known/webapps.json`: `{ "name"?, "apps": [{ "id", "name", "version"?, "description"?, "icon"?, "package", "sha256"? }] }`. `package` is the address of a `.webapp` file, and `sha256` that file's checksum in hex. `icon` is the address of an image of at most 1 MiB. An address can be relative.
 - An MCP client that the person connected to {product} adds and changes apps without a file: `deploy_app` takes an app's files as text and `install_app` the path of a folder on that computer, and `list_apps`, `read_app`, `app_history`, `app_changes` and `restore_version` show and restore what is there. What an AI chat asks to change waits until the person approves it. `app_api` gives this text, and the two others as its parts `data` and `work`.

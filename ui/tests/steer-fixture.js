@@ -41,12 +41,14 @@ function filmed() {
     src: { set(url) { films.push({ url, el: this, plays: false, at: 0 }); } },
     play: { async value() { of(this).plays = true; of(this).at ||= 1; } },
     pause: { value() { of(this).plays = false; } },
+    paused: { get() { return !of(this).plays; } },
+    readyState: { get() { return of(this).ready ?? 0; } },
     currentTime: { get() { return of(this).at; }, set(at) { of(this).at = at; } },
   });
   return films;
 }
 
-/** The phone that shows what one can do there (story.ts). Each of its steps is an animation, and is done at once here. */
+/** What shows how one uses an app there, and the phone in it (story.ts). Each step is an animation, and is done at once here. */
 function phoneShown({ query, nextTask }) {
   const at = (selector) => query(selector).getBoundingClientRect();
   const steps = () => document.getAnimations().filter((step) => query(".story-stage").contains(step.effect.target));
@@ -56,9 +58,24 @@ function phoneShown({ query, nextTask }) {
       const a = at(".story-phone"), b = at(code);
       return a.left < b.left && a.right > b.right && a.top < b.top && a.bottom > b.bottom;
     },
+    /** On its side at the lower left of the app, 400 of its 960 wide and 20 from both sides, as a film has it. */
+    lies() {
+      const a = at(".story-phone"), b = at(".story-stage"), by = b.width / 960;
+      return [a.left - b.left - 20 * by, b.bottom - a.bottom - 20 * by, a.width - 400 * by, a.height - 208 / 458.5 * 400 * by].every((off) => Math.abs(off) < 1);
+    },
+    /** Whether it is above what it lies on. A press goes through it otherwise. */
+    above() {
+      const phone = query(".story-phone"), { left, top, width, height } = at(".story-phone");
+      phone.style.pointerEvents = "auto";
+      const found = document.elementFromPoint(left + width / 2, top + height / 2);
+      phone.style.pointerEvents = "";
+      return phone.contains(found);
+    },
+    /** Gives how high the home was at most meanwhile. */
     async until(is, why) {
-      for (let i = 0; i < 200; i++) {
-        if (is()) return;
+      for (let i = 0, high = 0; i < 200; i++) {
+        high = Math.max(high, query("#home").scrollHeight);
+        if (is()) return high;
         for (const step of steps()) step.finish();
         await nextTask();
       }
@@ -161,8 +178,8 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
       "how one uses an app here, then what a phone can do, or the other language first of the buttons");
   }
   check(query('#app-grid a[data-app="a"] .app-signs').textContent === "1–4" && all(".app-signs .icon").length === 2, "how many can use it together, and that a phone can be its controller");
-  /** The films of the phone that shows what one can do there: of the app alone, and with several devices. */
-  const here = films.find(({ url }) => url === alone), joined = films.find(({ url }) => url === together);
+  /** The film that shows how one uses an app there. */
+  const inUse = films.find(({ url }) => url === together);
   await until(() => all(".app-tile .app-art").map((art) => art.classList.contains("has-image")).join() === "true,false", "an app's icon, or its letter without one");
   if (store) {
     const said = [...query("#dock-windows").children].map((e) => e.tagName + " " + [...e.childNodes].map((n) => n.textContent).join(" "));
@@ -173,13 +190,15 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(all("#dock .dock-item > span:not(.icon)").map((b) => b.textContent).join() ===
       [here, ...["Windows", "macOS", "Linux"].filter((name) => name !== here)].filter(Boolean).join(), "order of the systems");
     await until(() => query(".story-app canvas.now"), "where less is to move, no app shows in a picture");
-    check(!here.plays && !joined.plays && held.still() && query("#story-stop").getAttribute("aria-label") === "Show it in moving pictures", "it moves by itself all the same");
+    check(!inUse.plays && held.still() && query("#story-stop").getAttribute("aria-label") === "Show it in moving pictures", "it moves by itself all the same");
   } else if (mobile) {
     check(!query("#dock a[download], #launch-hint"), "computer downloads on a phone");
     check(query("#to-split").hidden && query("#to-split").disabled, "split offered on a phone");
     check(!query("#steer-preview, #steer-pop, #to-steer") && !server.sockets.length, "phone offered a QR code");
     query(".story-stage").scrollIntoView();
     await browser(new Promise(requestAnimationFrame));
+    await held.until(() => inUse.plays, "no app opens in use");
+    inUse.at = 1.6;
     await held.until(() => held.over(".story-code") && getComputedStyle(query(".story-code")).opacity === "1", "the phone scans no code where the home has none");
     location.hash = "split=cols&p=a,b";
     await until(() => all(".app-frame").length === 2, "shared split link stopped working on a phone");
@@ -232,7 +251,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(see.getAttribute("aria-label") === "See Atlas in use" && !query("#see-b"), "the button that shows an app in use");
     check(!resting(about, "pointerenter", "touch") && !resting(plain, "pointerenter") && !query(".glance"), "a card for a finger, or with nothing on it");
     check(resting(about, "pointerenter") === 1 && query(".glance p").textContent === said && !query(".glance b"), "a mouse on a tile shows nothing");
-    const film = films.find((one) => one.url === alone && one !== here), phones = all(".glance figure").map((el) => el.querySelector("img").src.split("#")[1] + " " + el.textContent);
+    const film = films.find(({ url }) => url === alone), phones = all(".glance figure").map((el) => el.querySelector("img").src.split("#")[1] + " " + el.textContent);
     check(query(".glance .people").textContent === "Alone, or up to 4 together" && phones.join() === "3 As the controller,4 With its own view", "how many it is for, and a phone as its controller and with its own view");
     await until(() => query(".glance .shots img.now")?.src === picture, "its first picture that can be shown");
     check(film.el.muted && film.el.loop && film.plays && !film.el.matches(".now"), "its film doesn't start with the card, without sound");
@@ -248,40 +267,52 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(query(".glance"), "the keyboard shows nothing");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     check(!query(".glance") && document.activeElement === about, "Escape doesn't take it away");
-    // An app is pressed here first and opens, with no phone. Then one scans this home's own code, has the same apps, and the
-    // same one tapped on it opens with several devices.
+    // An app's own tile is pressed on the home, and it opens there. While it is in use a phone comes, scans this home's own
+    // code and lies down as its controller where the film has the same phone from then on.
     const pictured = () => invited() && query("#steer-preview img")?.src === qrImage(link()), slot = query(".story-app"), seen = (selector) => getComputedStyle(query(selector)).opacity === "1";
     await until(pictured, "missing local QR preview");
     stop.click();
-    await held.until(() => here.plays, "the app doesn't open on the home itself");
+    await held.until(() => inUse.plays, "the app doesn't open on the home itself");
     const finger = query(".story-stage > .story-finger").getBoundingClientRect(), art = about.querySelector(".app-art").getBoundingClientRect();
-    check(slot.contains(here.el) && slot.getAttribute("href") === "#app=a" && !seen(".story-phone") &&
-      finger.left > art.left && finger.right < art.right && finger.top > art.top && finger.bottom < art.bottom, "it wasn't its own tile that was pressed, or a phone shows with it");
-    await held.until(() => held.over("#steer-preview img"), "the phone doesn't scan the home's code");
-    check(slot.hidden && seen(".story-phone") && !here.plays && here.at === 0 && all(".story-tile small").map((name) => name.textContent).join() === "Atlas,Birch", "the app is still open, or the phone hasn't the home's apps");
-    await held.until(() => joined.plays, "the app tapped on the phone doesn't open in use");
-    check(slot.contains(joined.el) && !slot.contains(here.el) && !joined.el.loop, "the phone opened something else than the film with several devices");
+    check(slot.contains(inUse.el) && !inUse.el.loop && slot.getAttribute("href") === "#app=a" && finger.left > art.left && finger.right < art.right && finger.top > art.top && finger.bottom < art.bottom,
+      "it wasn't its own tile that was pressed, or it opens something else");
+    for (let i = 0; i < 9; i++) {
+      for (const step of document.getAnimations()) if (query(".story-stage").contains(step.effect.target)) step.finish();
+      await nextTask();
+    }
+    check(!seen(".story-phone") && inUse.plays, "a phone comes before the app has been in use");
+    const high = query("#home").scrollHeight;
+    inUse.at = 1.6;
+    check(await held.until(() => held.over("#steer-preview img"), "the phone doesn't scan the home's code") === high, "the phone gives the home more to scroll");
+    check(!slot.hidden && inUse.plays && !seen(".story-pad") && !seen(".story-code"), "the app isn't in use meanwhile, or the phone has its controls too soon");
+    await held.until(() => held.lies(), "the phone doesn't lie down in the app's corner");
+    check(seen(".story-pad") && query(".story-pad").src === picture + "#3" && !slot.hidden && inUse.plays, "it isn't the app's controller there");
+    check(held.above(), "the phone lies under the app");
     stop.click();
-    check(!joined.plays && held.still(), "the film goes on after the phone is stopped");
+    check(!inUse.plays && held.still(), "the film goes on after it is stopped");
     stop.click();
-    check(joined.plays, "the film doesn't go on with the phone");
-    joined.at = 5;
+    check(inUse.plays, "the film doesn't go on");
+    inUse.at = 5;
+    await held.until(() => !seen(".story-phone"), "the page's phone stays over the film's");
     resting(about, "pointerenter");
-    check(query(".glance").contains(film.el) && film.plays && film.at === 1 && !joined.plays && held.still(), "the card hasn't the app's own film from its start, or the phone goes on meanwhile");
+    check(query(".glance").contains(film.el) && film.plays && film.at === 1 && !inUse.plays && held.still(), "the card hasn't the app's own film from its start, or the other goes on meanwhile");
     resting(about, "pointerleave");
-    check(!film.plays && joined.plays && joined.at === 5, "the phone doesn't go on from where it was");
+    check(!film.plays && inUse.plays && inUse.at === 5, "the film doesn't go on from where it was");
     // It shows all of this once, and again when it is asked to.
     async function rests() {
-      joined.el.dispatchEvent(new Event("ended"));
-      await held.until(() => stop.getAttribute("aria-label") === "Show it in moving pictures", "the phone doesn't rest after the last film");
-      check(slot.contains(joined.el) && !slot.hidden && held.still(), "the phone rests with nothing to see");
+      inUse.el.dispatchEvent(new Event("ended"));
+      await held.until(() => stop.getAttribute("aria-label") === "Show it in moving pictures", "it doesn't rest after the film");
+      check(!slot.hidden && !inUse.plays && held.still(), "it rests with nothing to see");
     }
     await rests();
+    inUse.ready = 4;
     stop.click();
-    await held.until(() => here.plays && !joined.plays, "the app doesn't open on the home again when asked to");
-    check(!seen(".story-phone"), "the phone of the time before is still there");
-    await held.until(() => slot.hidden && held.over("#steer-preview img"), "the phone doesn't scan again");
-    await held.until(() => joined.plays, "the app doesn't open again");
+    await held.until(() => slot.hidden, "the app is still open when it is to open again");
+    check(inUse.at === 0 && !seen(".story-phone"), "the film doesn't go back to its start");
+    await held.until(() => inUse.plays, "the app doesn't open again when asked to");
+    check(inUse.el.matches(".now"), "another picture shows before the film that is there already");
+    inUse.at = 4;
+    await held.until(() => held.lies(), "the phone doesn't come again");
     await rests();
     see.click();
     const larger = query(".see-dialog");
@@ -303,12 +334,11 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     performance.getEntriesByType = entries;
     // One app is enough, however many have pictures: the first with a film of several devices too, or else the first.
     const many = [..."cdefghi"].map((id) => ({ id, name: id })), shots = [picture];
-    for (const [apps, href, tiles] of [
-      [[...many, { ...app, shots }, { ...other, shots, together }], "#app=b", "cdefgb"], [[...many, { ...app, together }, { ...other, shots }], "#app=b", "cdefgb"], [many, undefined, ""],
+    for (const [apps, href] of [
+      [[...many, { ...app, shots }, { ...other, shots, together }], "#app=b"], [[...many, { ...app, together }, { ...other, shots }], "#app=b"], [[...many, { ...app, shots }, { ...other, shots }], "#app=a"], [many],
     ]) {
       const shown = story(apps, true);
-      check(shown.querySelector(".story-app")?.getAttribute("href") === (href ?? undefined) && [...shown.querySelectorAll(".story-tile small")].map((name) => name.textContent[0].toLowerCase()).join("") === tiles &&
-        !!shown.querySelector(".story-stop") === !!href, "which app shows what one can do: " + href);
+      check(shown.querySelector(".story-app")?.getAttribute("href") === href && !!shown.querySelector(".story-stop") === !!href, "which app shows how one uses it: " + href);
     }
     tools();
     query("#steer-preview").click();

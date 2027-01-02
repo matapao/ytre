@@ -358,6 +358,8 @@ func TestAppAPINumbers(t *testing.T) {
 		{"## Calls that wait for the person", ", for up to an hour after the call ended", "../gates/boxes.go", []string{"heldLifetime = time.Hour"}},
 		{"## Resources", "An app has at most 64", "../resources/resources.go", []string{"const MaxPerApp = 64", "len(items) >= MaxPerApp"}},
 		{"## At a public home", "at most 1,024 characters", "steer.ts", []string{"value.length > 1024"}},
+		{"## At a public home", "on its side at 3.8 seconds: in 960 by 600, it is 400 wide, 181 high and 20 from the left and bottom edges", "story.ts",
+			[]string{"WIDE = 208, HIGH = 458.5,", "THERE = 3.8, LIES = 400 / 960, EDGE = 20 / 960;"}},
 	} {
 		text, ok := left[n.heading]
 		if !ok || !strings.Contains(text, n.says) {

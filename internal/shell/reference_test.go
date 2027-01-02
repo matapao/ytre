@@ -29,8 +29,9 @@ func TestReference(t *testing.T) {
 		if st, _, _ := r.fetch("POST", homeName, path); st != 405 {
 			t.Errorf("POST %s: %d", path, st)
 		}
-		// Readers cut a longer text, and some leave out what stands between angle brackets.
-		if n := len([]rune(text)); n > 20000 {
+		// Readers cut a text at 20,000 characters, where a distribution's longer name and address have to fit too. Some
+		// leave out what stands between angle brackets.
+		if n := len([]rune(text)); n > 19870 {
 			t.Errorf("%s has %d characters", path, n)
 		}
 		if tag := regexp.MustCompile(`<[^\s<>][^<>\n]*>`).FindString(text); tag != "" {

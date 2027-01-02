@@ -50,6 +50,10 @@ export class Show {
             __classPrivateFieldSet(this, _Show_film, __classPrivateFieldGet(this, _Show_instances, "m", _Show_filmed).call(this, film), "f");
         __classPrivateFieldGet(this, _Show_instances, "m", _Show_next).call(this);
     }
+    /** How many seconds of its film it has shown, while that plays. */
+    get at() {
+        return __classPrivateFieldGet(this, _Show_film, "f") && !__classPrivateFieldGet(this, _Show_film, "f").paused ? __classPrivateFieldGet(this, _Show_film, "f").currentTime : undefined;
+    }
     /** Fetches all of its film, which is to play soon, so that it is there then. */
     ready() {
         if (__classPrivateFieldGet(this, _Show_film, "f"))
@@ -62,6 +66,8 @@ export class Show {
         if (!__classPrivateFieldGet(this, _Show_film, "f"))
             return __classPrivateFieldGet(this, _Show_instances, "m", _Show_turn).call(this);
         __classPrivateFieldGet(this, _Show_film, "f").loop = !over;
+        if (__classPrivateFieldGet(this, _Show_film, "f").readyState > 1 && !__classPrivateFieldGet(this, _Show_film, "f").seeking)
+            __classPrivateFieldGet(this, _Show_film, "f").classList.add("now");
         // Where the browser lets no film begin by itself, its picture stays.
         __classPrivateFieldGet(this, _Show_film, "f").play().catch(() => { if (over && __classPrivateFieldGet(this, _Show_playing, "f") && __classPrivateFieldGet(this, _Show_over, "f") === over)
             __classPrivateFieldGet(this, _Show_instances, "m", _Show_turn).call(this); });

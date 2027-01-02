@@ -47,6 +47,11 @@ export class Show {
     this.#next();
   }
 
+  /** How many seconds of its film it has shown, while that plays. */
+  get at(): number | undefined {
+    return this.#film && !this.#film.paused ? this.#film.currentTime : undefined;
+  }
+
   #filmed(src: string): HTMLVideoElement {
     const film = h("video", { playsinline: true, disableremoteplayback: true });
     const shown = (): void => { if (this.#playing && !film.seeking) film.classList.add("now"); };
@@ -100,6 +105,7 @@ export class Show {
     this.#over = over;
     if (!this.#film) return this.#turn();
     this.#film.loop = !over;
+    if (this.#film.readyState > 1 && !this.#film.seeking) this.#film.classList.add("now");
     // Where the browser lets no film begin by itself, its picture stays.
     this.#film.play().catch(() => { if (over && this.#playing && this.#over === over) this.#turn(); });
   }

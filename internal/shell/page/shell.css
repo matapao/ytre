@@ -5045,7 +5045,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   }
 }
 
-/* A public home: what a phone can do there, in words, and a phone that shows it above the dock (story.ts). */
+/* A public home: how an app is used there, in words, and one of them in use with a phone that comes (story.ts). */
 .story {
   --room: calc(var(--screen-h) - var(--home-top) - 454px);
   display: grid;
@@ -5108,13 +5108,16 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   height: 15px;
 }
 
+/* The phone moves past its sides, over all else here. With its layout contained, that gives the home no more to scroll. */
 .story-stage {
   position: relative;
+  z-index: 6;
   width: min(100%, 680px, max(300px, var(--room) * 1.6));
   aspect-ratio: 16 / 10;
+  contain: layout;
 }
 
-/* The phone, 208 by 416 pixels at its full size, and no make of phone in particular. Its glass is clear: what lies under
+/* The phone, 208 by 458.5 pixels at its full size, and no make of phone in particular. Its glass is clear: what lies under
    it shows through. */
 .story-phone {
   --frame: #2b303a;
@@ -5122,10 +5125,9 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   position: absolute;
   left: 0;
   top: 0;
-  z-index: 6;
   width: 208px;
-  height: 416px;
-  margin: -208px 0 0 -104px;
+  height: 458.5px;
+  margin: -229.25px 0 0 -104px;
   border: solid var(--frame);
   border-width: 18px 6.5px;
   border-radius: 18px;
@@ -5160,7 +5162,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 .story-marks {
   position: absolute;
   left: 6px;
-  top: 128.5px;
+  top: 181.75px;
   width: 183px;
   height: 183px;
   border: 4px solid var(--found);
@@ -5172,7 +5174,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 .story-link {
   position: absolute;
   left: 50%;
-  top: 82px;
+  top: 135px;
   max-width: 180px;
   padding: 5px 13px;
   overflow: hidden;
@@ -5186,36 +5188,17 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   opacity: 0;
 }
 
-/* The same page on the phone: the home's apps, and the finger that taps one. */
-.story-home {
-  --app-size: 62px;
+/* The app's controls, for a phone that lies on its side. */
+.story-pad {
   position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  align-content: start;
-  gap: 16px 0;
-  padding: 22px 10px 10px;
+  left: 195px;
+  top: 0;
+  width: 422.5px;
+  height: 195px;
   border-radius: 6px;
-  background: var(--wall);
+  transform: rotate(90deg);
+  transform-origin: 0 0;
   opacity: 0;
-}
-
-.story-tile {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.story-tile small {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--wall-label);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .story-finger {
@@ -5231,11 +5214,11 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   opacity: 0;
 }
 
-/* The app that was pressed, as large as the stage. */
+/* The app that was pressed, as large as the stage. What lies over what in its pictures stays within them, under the phone. */
 .story-app {
   position: absolute;
   inset: 0;
-  z-index: 6;
+  isolation: isolate;
   transform-origin: 0 0;
   overflow: hidden;
   border-radius: 22px;
@@ -5270,7 +5253,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 /* Above the home's code, where the window has no room for the two beside each other. */
 @media (max-width: 999px) and (min-height: 701px) {
   .public .home:has(#steer-preview:not([hidden])) .story {
-    --room: calc(var(--screen-h) - var(--home-top) - 546px);
+    --room: calc(var(--screen-h) - var(--home-top) - 628px);
   }
 }
 
@@ -5286,12 +5269,16 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 }
 
 /* With the words to the left. */
-@media (min-width: 1160px) {
+@media (min-width: 1000px) {
   .story {
-    --room: calc(var(--screen-h) - var(--home-top) - 324px);
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    --room: calc(var(--screen-h) - var(--home-top) - 328px);
+    grid-template-columns: minmax(250px, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: 28px;
+  }
+
+  .story-stage {
+    width: min(100vw - 582px, 640px, max(300px, var(--room) * 1.6));
   }
 }
 
