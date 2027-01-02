@@ -15,7 +15,7 @@ import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
 import { setupActivity } from "./activity.js";
-import { glance, prepare, signs } from "./glance.js";
+import { glance, prepare, signs, unsee } from "./glance.js";
 import { story } from "./story.js";
 import { savedArt, statusOf, tileFor } from "./home.js";
 import { setupWork } from "./work.js";
@@ -108,6 +108,7 @@ function takeParts(next) {
     chat?.start();
 }
 function closeHomeMenus() {
+    unsee();
     for (const open of document.querySelectorAll("#home [popover]"))
         menu.show(open, false);
 }
@@ -1595,8 +1596,7 @@ function barSign(id, glyph, label, ...body) {
         if (!menu.opening(e))
             return;
         const r = button.getBoundingClientRect();
-        pop.style.top = `${r.bottom + 8}px`;
-        pop.style.right = `${Math.max(12, innerWidth - Math.max(312, r.right))}px`;
+        pop.style.inset = `${r.bottom + 8}px ${Math.max(12, innerWidth - Math.max(312, r.right))}px auto auto`;
     });
     $("home").append(pop);
     return button;
@@ -1645,7 +1645,7 @@ function renderTopLine() {
         nav.append(fullscreen);
 }
 function publicTools(nav) {
-    nav.append(barSign("steer", icons.qr, w("steer"), h("figure", { class: "steer-qr", hidden: true }, h("img", { id: "steer-qr", alt: w("steer"), width: 228, height: 228 })), h("h2", { text: w("steer") }), h("p", { text: w("steerHow") }), h("p", { class: "steer-state", id: "steer-state", role: "status" }), h("button", { class: "button", id: "steer-stop", type: "button", hidden: true, text: w("steerStop") })));
+    nav.append(barSign("steer", icons.qr, w("wayPhone"), h("figure", { class: "steer-qr", hidden: true }, h("img", { id: "steer-qr", alt: w("wayPhone"), width: 228, height: 228 })), h("h2", { text: w("wayPhone") }), h("p", { text: w("steerHow") }), h("p", { class: "steer-state", id: "steer-state", role: "status" }), h("button", { class: "button", id: "steer-stop", type: "button", hidden: true, text: w("steerStop") })));
     nav.append(barSign("assistant", icons.assistant, w("chat"), h("h2", { text: w("chat") }), h("p", { text: w("chatHow") })));
     nav.append(h("a", { class: "pill", id: "to-code", href: CODE, target: "_blank", rel: "noopener noreferrer", title: w("code"), "aria-label": w("code") }, icon(icons.github)));
 }

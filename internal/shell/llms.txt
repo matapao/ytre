@@ -19,15 +19,15 @@ The app's folder as a ZIP, its files stored or deflated, named `*.webapp`.
 One JSON object. Only `id` is required.
 
 - `id`: at most 63 lowercase letters, digits and dashes, the first no dash. `shell` is taken.
-- `name`: the name shown. Without it, the `id`.
+- `name`: the name shown, or else the `id`.
 - `version`: numbers with dots, such as `1.0.0`. A higher one is newer.
 - `description`: text shown with the name.
-- `icon`: the path of an image in the folder: SVG, PNG, JPEG, GIF, WebP, AVIF or ICO.
+- `icon`: an image in the folder: SVG, PNG, JPEG, GIF, WebP, AVIF or ICO.
 - `shots`: a list of up to 4 such images of the app in use, shown with the description, cut to 16:10.
-- `video`: an MP4 file with H.264, silent, shown once over the first of `shots`.
-- `parts`: `{ "controller", "others" }`: the seconds of `video` at which a phone becomes its controller, and others join.
+- `video`: an MP4 file with H.264, silent, shown over the first of `shots`.
+- `parts`: `{ "controller", "others" }`: the seconds of `video` at which a phone becomes its controller and others join, each shown alone.
 - `people`: how many can use it together.
-- `controller` and `phone`: images of it on a phone on its side, cut to 13:6: as its controller, and with a view of its own.
+- `controller` and `phone`: images of it on a phone on its side, cut to 13:6, as its controller and with a view of its own.
 - `https`: addresses outside the app that its pages reach. See *Other sites*.
 - `sandboxed`: folders of the app, by name, with pages it shows but doesn't trust. See *Pages*.
 - `editable`: `false` installs the app locked. It runs only as it came, updated only from there. It needs a numeric `version`.

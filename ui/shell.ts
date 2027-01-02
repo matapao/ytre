@@ -16,7 +16,7 @@ import { icons } from "./icons.js";
 import * as menu from "./menu.js";
 import { agentsChanged, forgetConversation, setupChat } from "./chat.js";
 import { setupActivity } from "./activity.js";
-import { glance, prepare, signs } from "./glance.js";
+import { glance, prepare, signs, unsee } from "./glance.js";
 import { story } from "./story.js";
 import { savedArt, statusOf, tileFor, type App } from "./home.js";
 import { setupWork } from "./work.js";
@@ -110,6 +110,7 @@ function takeParts(next: Parts): void {
 }
 
 function closeHomeMenus(): void {
+  unsee();
   for (const open of document.querySelectorAll<HTMLElement>("#home [popover]")) menu.show(open, false);
 }
 
@@ -1594,8 +1595,7 @@ function barSign(id: string, glyph: string, label: string, ...body: HTMLElement[
   pop.addEventListener("beforetoggle", (e) => {
     if (!menu.opening(e)) return;
     const r = button.getBoundingClientRect();
-    pop.style.top = `${r.bottom + 8}px`;
-    pop.style.right = `${Math.max(12, innerWidth - Math.max(312, r.right))}px`;
+    pop.style.inset = `${r.bottom + 8}px ${Math.max(12, innerWidth - Math.max(312, r.right))}px auto auto`;
   });
   $("home").append(pop);
   return button;
@@ -1646,9 +1646,9 @@ function renderTopLine(): void {
 }
 
 function publicTools(nav: HTMLElement): void {
-  nav.append(barSign("steer", icons.qr, w("steer"),
-    h("figure", { class: "steer-qr", hidden: true }, h("img", { id: "steer-qr", alt: w("steer"), width: 228, height: 228 })),
-    h("h2", { text: w("steer") }),
+  nav.append(barSign("steer", icons.qr, w("wayPhone"),
+    h("figure", { class: "steer-qr", hidden: true }, h("img", { id: "steer-qr", alt: w("wayPhone"), width: 228, height: 228 })),
+    h("h2", { text: w("wayPhone") }),
     h("p", { text: w("steerHow") }),
     h("p", { class: "steer-state", id: "steer-state", role: "status" }),
     h("button", { class: "button", id: "steer-stop", type: "button", hidden: true, text: w("steerStop") })));

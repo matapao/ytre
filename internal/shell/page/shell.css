@@ -614,22 +614,54 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-lg);
-  pointer-events: none;
-  animation: glance 0.09s ease-out;
+  animation: glance 0.16s ease-out;
 }
 
 .glance:has(.shots:not([hidden])) {
   width: min(var(--wide), 100vw - 24px, (var(--screen-h) - 120px) * 1.6);
 }
 
+.glance:has(.glance-larger) {
+  cursor: pointer;
+}
+
 .glance.next {
   animation: none;
+}
+
+.glance.going {
+  animation: gone 0.12s ease-in forwards;
 }
 
 @keyframes glance {
   from {
     opacity: 0;
   }
+}
+
+@keyframes gone {
+  to {
+    opacity: 0;
+  }
+}
+
+/* A press on the card shows the app larger. */
+.glance-larger {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  padding: 7px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(10 14 20 / 50%);
+  transition: background-color 0.15s;
+}
+
+.glance:hover .glance-larger {
+  background: rgb(10 14 20 / 80%);
 }
 
 /* An app in use: its film, over the picture that is there from the start, or its pictures by turns. */
@@ -649,44 +681,17 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   transition: opacity 0.35s;
 }
 
+/* The film is there at once, and goes softly. */
 .shots > video {
   z-index: 1;
-  transition: none;
 }
 
 .shots > .now {
   opacity: 1;
 }
 
-/* What its film shows by turns, and what it shows now. */
-.parts {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  padding: 10px 16px 0;
-}
-
-.parts > * {
-  padding: 7px 2px 0;
-  border: 0;
-  border-top: 3px solid var(--surface-3);
-  color: var(--muted);
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.3;
-  text-align: start;
-}
-
-.parts > button {
-  min-height: 44px;
-  cursor: pointer;
-}
-
-.parts > [aria-current] {
-  border-color: var(--accent);
-  color: var(--text);
-  font-weight: 600;
+.shots > video.now {
+  transition: none;
 }
 
 .glance-text {
@@ -696,44 +701,23 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   overflow-wrap: anywhere;
 }
 
-:is(.glance-text, .see-text) small {
-  margin-inline-start: 6px;
-  color: var(--muted);
-}
-
 :is(.glance-text, .see-text) p {
   margin: 3px 0 0;
   color: var(--muted);
 }
 
-/* What there is to say of an app, and beside it, where there is room, a phone as its controller and with its own view. */
-.told {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 18px;
-}
-
-.told > :first-child {
-  flex: 1 1 190px;
-  min-width: 0;
-}
-
+/* A phone as an app's controller and with its own view, where the app has pictures of those. */
 .phones {
-  flex: 0 1 220px;
+  flex: 1 1 260px;
+  max-width: 320px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 5px 10px;
   align-content: start;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.3;
   text-align: center;
-}
-
-.see-text .phones {
-  flex: 1 1 260px;
-  max-width: 320px;
-  font-size: 13px;
 }
 
 .phones p:first-child {
@@ -776,9 +760,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   border-radius: 3px;
 }
 
-/* A small card says it in words alone. */
-.glance.small .phones,
-:is(.glance:not(.small), .see-text) .told:has(.phones) .controller {
+.see-about:has(.phones) .controller {
   display: none;
 }
 
@@ -804,10 +786,11 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   color: var(--text);
 }
 
-/* The same, larger, from the button a tile has for a finger. */
+/* The same, larger, for whoever asks, with the ways to use it. */
 .see-dialog {
-  width: min(760px, 100vw - 24px, (var(--screen-h) - 190px) * 1.6);
+  width: min(max(800px, 46vw), 100vw - 24px, (var(--screen-h) * 0.87 - 220px) * 1.6);
   max-width: none;
+  max-height: none;
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--glass-line);
@@ -816,7 +799,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   color: var(--text);
   box-shadow: var(--glass-shadow);
   overflow-wrap: anywhere;
-  animation: glance 0.12s ease-out;
+  animation: see 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .see-dialog:focus {
@@ -827,43 +810,362 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   background: rgb(10 14 20 / 36%);
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
+  animation: glance 0.26s ease-out;
+}
+
+.see-dialog.going {
+  animation: see-gone 0.16s ease-in forwards;
+}
+
+.see-dialog.going::backdrop {
+  animation: gone 0.16s ease-in forwards;
+}
+
+@keyframes see {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes see-gone {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.see-film {
+  position: relative;
+}
+
+/* The whole film is the button that stops it and has it go on. Its sign is small while the film plays, and in the middle
+   while it waits or is over. */
+.see-sign {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.25s;
+}
+
+.see-sign:focus-visible {
+  outline-offset: -5px;
+}
+
+.see-sign .icon {
+  width: 68px;
+  height: 68px;
+  padding: 20px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(10 14 20 / 66%);
+  transition: background-color 0.15s;
+}
+
+.see-sign:hover .icon {
+  background: rgb(10 14 20 / 84%);
+}
+
+.see-sign:is([data-now="waits"], [data-now="over"]) {
+  background: rgb(10 14 20 / 26%);
+}
+
+.see-sign[data-now="plays"] {
+  place-items: end;
+}
+
+.see-sign[data-now="plays"] .icon {
+  width: 34px;
+  height: 34px;
+  margin: 12px;
+  padding: 9px;
+  background: rgb(10 14 20 / 46%);
 }
 
 .see-text {
-  padding: 18px 22px 20px;
+  padding: 14px 20px 20px;
   font-size: 15px;
   line-height: 1.45;
 }
 
+/* The ways to use it. Each shows its part of the film. */
+.see-ways {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 15px;
+  background: var(--surface-3);
+}
+
+.see-ways button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 11px;
+  color: var(--muted);
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.see-ways button:hover {
+  color: var(--text);
+}
+
+.see-ways [aria-current] {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+/* What is said of each is in the same place, as high as the longest, so that nothing moves from one to another. */
+.see-says {
+  display: grid;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.see-says p {
+  grid-area: 1 / 1;
+  margin: 0;
+  color: var(--text);
+  visibility: hidden;
+  text-wrap: pretty;
+}
+
+.see-says .now {
+  visibility: visible;
+}
+
+.see-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding-inline: 4px 0;
+}
+
+.see-about > :first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
 .see-text h2 {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 650;
   letter-spacing: -0.02em;
 }
 
-.see-text small {
-  font-size: 13px;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-
 .see-text .dialog-actions {
-  margin-top: 16px;
+  margin: 0 0 0 auto;
 }
 
 .see-text .button {
   justify-content: center;
-  min-width: 84px;
+  min-width: 92px;
   text-decoration: none;
 }
 
-/* A phone on its side: the words beside the picture. */
-@media (max-height: 480px) and (min-aspect-ratio: 3 / 2) {
+/* On an upright phone it comes from the foot of the screen, where a thumb reaches it. */
+@media (max-width: 600px) and (min-height: 481px) {
+  .see-dialog {
+    width: 100%;
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: 24px 24px 0 0;
+    animation-name: see-up;
+  }
+
+  .see-dialog.going {
+    animation-name: see-down;
+  }
+
+  .see-text {
+    padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  }
+
+  .see-ways button {
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 4px;
+    font-size: 13px;
+  }
+
+  .see-text .dialog-actions {
+    flex: 1 1 100%;
+  }
+
+  .see-text .button {
+    flex: 1;
+    min-height: 48px;
+  }
+}
+
+@media (max-width: 600px) and (min-height: 481px) and (max-height: 600px) {
+  .see-text {
+    padding-top: 8px;
+    font-size: 14px;
+  }
+
+  .see-says {
+    margin-bottom: 12px;
+    padding-block: 9px;
+  }
+
+  .see-ways ~ .see-about p {
+    display: none;
+  }
+
+  .see-text .button {
+    min-height: 44px;
+  }
+}
+
+@keyframes see-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes see-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* On a screen that is wider than it is high, the words are beside the film, which can be larger so. */
+@media (min-aspect-ratio: 4 / 3) and (min-width: 560px) {
+  .see-dialog {
+    --beside: clamp(260px, 27vw, 340px);
+    width: min(clamp(1140px, 70vw, 1500px), 100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right), (var(--screen-h) - 24px) * 1.6 + var(--beside));
+  }
+
   .see-dialog[open] {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(190px, 0.5fr);
-    align-items: center;
-    width: min(900px, 100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right), (var(--screen-h) - 24px) * 1.6 + 220px);
+    grid-template-columns: minmax(0, 1fr) var(--beside);
+  }
+
+  /* As high as its film. Where the words need more, it is the surface round the film that grows. */
+  .see-film {
+    background: #10141c;
+  }
+
+  .see-film::before {
+    content: "";
+    display: block;
+    aspect-ratio: 16 / 10;
+  }
+
+  .see-film .shots {
+    position: absolute;
+    inset: 0;
+    aspect-ratio: auto;
+    background: none;
+  }
+
+  .see-film .shots > * {
+    object-fit: contain;
+  }
+
+  .see-text {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(var(--screen-h) - 26px);
+    padding: 14px;
+    overflow: auto;
+  }
+
+  .see-ways {
+    grid-template-columns: 1fr;
+    grid-auto-flow: row;
+  }
+
+  .see-ways button {
+    justify-content: flex-start;
+    gap: 12px;
+    padding-inline: 14px;
+  }
+
+  .see-says {
+    align-items: start;
+    margin-bottom: auto;
+    padding: 12px 14px;
+    border-bottom: 0;
+  }
+
+  .see-about {
+    margin-top: auto;
+    padding-inline: 14px 0;
+  }
+
+  .see-says + .see-about {
+    margin-top: 0;
+  }
+
+  /* The way in is there however much is said. */
+  .see-text .dialog-actions {
+    position: sticky;
+    bottom: 0;
+    flex: 1 1 100%;
+    margin: 0 0 0 -14px;
+  }
+
+  .see-text .button {
+    flex: 1;
+  }
+}
+
+/* Where there is little room for the words, those that the home has already are left out. */
+@media (min-aspect-ratio: 4 / 3) and (min-width: 560px) and (max-height: 560px) {
+  .see-ways ~ .see-about p {
+    display: none;
+  }
+}
+
+@media (min-aspect-ratio: 4 / 3) and (min-width: 560px) and (max-height: 480px) {
+  .see-dialog {
+    --beside: clamp(250px, 32vw, 340px);
+  }
+
+  .see-text {
+    padding: 10px;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  .see-ways {
+    gap: 2px;
+  }
+
+  .see-ways button {
+    min-height: 40px;
+  }
+
+  .see-says {
+    padding: 7px 12px;
+  }
+
+  .see-ways ~ .see-about > :first-child {
+    display: none;
   }
 }
 
@@ -965,10 +1267,11 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   color: var(--accent-text);
 }
 
-/* A mouse on the tile shows the app in use already. */
+/* A mouse on the tile shows the app in use already, so there the sign is for the keyboard alone. */
 @media (hover: hover) and (pointer: fine) {
-  .see-app {
-    display: none;
+  .see-app:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
@@ -2675,8 +2978,9 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   }
 
   .glance,
-  .see-dialog {
-    animation: none;
+  .see-dialog,
+  .see-dialog::backdrop {
+    animation: none !important;
   }
 }
 
@@ -5003,13 +5307,14 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   bottom: calc(40px + env(safe-area-inset-bottom));
 }
 
+/* While the code is there, the bar needs no button for it. */
+.home:has(#steer-preview:not([hidden])) #to-steer {
+  display: none;
+}
+
 #steer-preview:is(:hover, :focus-visible),
 #steer-stop:is(:hover, :focus-visible) {
   background-color: var(--glass-strong);
-}
-
-.public .home:has(#steer-preview:not([hidden])) .home-main {
-  padding-bottom: 250px;
 }
 
 #steer-controller {
@@ -5076,10 +5381,10 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   }
 }
 
-/* A public home: the ways to use an app there (story.ts). */
+/* A public home: the ways to use an app there (story.ts), on one surface. */
 .story {
   margin-top: auto;
-  padding-top: 20px;
+  padding-top: 24px;
 }
 
 .home[data-mode="split"] .story,
@@ -5088,89 +5393,105 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 }
 
 .story h2 {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 650;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
 }
 
 .story ul {
   display: grid;
-  gap: 12px;
-  margin: 12px 0 0;
+  margin: 10px 0 0;
   padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--glass-line);
+  border-radius: 18px;
+  background: var(--glass);
   list-style: none;
 }
 
 .story li {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 16px 18px;
-  border: 1px solid var(--glass-line);
-  border-radius: 18px;
-  background: var(--glass);
+  display: grid;
 }
 
-.story h3 {
+.story li + li {
+  border: 0 solid rgb(var(--wall-ink-rgb) / 9%);
+  border-top-width: 1px;
+}
+
+.story li > * {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin: 0;
+  gap: 13px;
+  min-height: 64px;
+  padding: 11px 14px 11px 16px;
+  border: 0;
+  color: rgb(var(--wall-ink-rgb) / 74%);
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: start;
+  transition: background-color 0.15s;
+}
+
+.story li > button {
+  cursor: pointer;
+}
+
+.story button:hover {
+  background: var(--glass-strong);
+}
+
+.story button:focus-visible {
+  outline-offset: -4px;
+  border-radius: 18px;
+}
+
+.story li .icon {
+  color: var(--wall-ink);
+}
+
+.story li > * > span:not(.icon) {
+  flex: 1;
+  min-width: 0;
+  text-wrap: pretty;
+}
+
+.story strong {
+  display: block;
+  color: var(--wall-ink);
   font-size: 15px;
   font-weight: 600;
 }
 
-.story p {
-  margin: 6px 0 12px;
-  color: rgb(var(--wall-ink-rgb) / 72%);
-  font-size: 14px;
-  line-height: 1.45;
-  text-wrap: pretty;
-}
-
-.story button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  margin-top: auto;
-  padding: 0 15px 0 11px;
-  border: 1px solid var(--glass-line);
-  border-radius: 18px;
-  color: inherit;
+.story .story-play {
+  width: 32px;
+  height: 32px;
+  padding: 8px;
+  border-radius: 50%;
   background: var(--glass-strong);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 550;
-  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
 }
 
-.story button .icon {
-  display: grid;
+.story button:hover .story-play {
+  color: var(--accent-text);
+  background: var(--accent);
 }
 
-.story button .icon svg {
-  width: 15px;
-  height: 15px;
-}
-
-@media (min-width: 740px) {
+@media (min-width: 1240px) {
   .story ul {
     grid-template-columns: repeat(3, 1fr);
   }
-}
 
-/* Clear of the home's code, where a low window has the two beside each other. */
-@media (min-width: 740px) and (max-width: 1599px) and (max-height: 830px) {
-  .public .home:has(#steer-preview:not([hidden])) .story {
-    padding-inline-end: 180px;
+  .story li + li {
+    border-top-width: 0;
+    border-inline-start-width: 1px;
   }
 }
 
-@media (min-width: 1200px) and (max-width: 1599px) and (max-height: 830px) {
-  .public .home:has(#steer-preview:not([hidden])) .story {
-    padding-inline-end: 130px;
-  }
+/* Beside the home's code, where the page is not so wide that the code lies outside it. */
+.public .home:has(#steer-preview:not([hidden])) .story {
+  margin-inline-end: clamp(0px, 780px - 50vw, 190px);
 }
 
 /* The dock: glass at the foot of the screen, as a computer's. */

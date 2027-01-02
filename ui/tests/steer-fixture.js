@@ -135,13 +135,39 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
   check(!query("#to-mcp, .mcp-guide"), "public home offered MCP setup");
   if (phone) check(!query(".see-app, .story, #to-language"), "more than the tiles on a phone that steers");
   else {
-    const other = query("#home-nav").firstElementChild, [here, scanned] = all(".story p").map((p) => p.textContent);
-    check(here.startsWith(mobile ? "Trykk på en web app" : "Press a web app") &&
-      scanned.startsWith(mobile ? "Åpne denne siden på en større skjerm" : "Scan the code here") &&
+    const other = query("#home-nav").firstElementChild, [here, scanned] = all(".story li").map((li) => li.textContent);
+    check(here.startsWith(mobile ? "Bruk den her Trykk på en web app" : "Use it here Press a web app") &&
+      scanned.startsWith(mobile ? "Telefon som kontroller Åpne denne siden på en TV" : "Phone as controller Scan the code here") &&
       other.id === "to-language" && other.textContent === (mobile ? "English" : "Norsk") && other.lang === (mobile ? "en" : "nb"),
       "how one uses an app here, then what a phone can do, or the other language first of the buttons");
     check(all(".story button").length === 3 && films.every((film) => !film.plays) && !document.getAnimations().some((a) => a.effect.getTiming().iterations === Infinity), "something moves before anyone asks for it");
   }
+  /** What is done, and then as long as it takes for a card to come or go. Says how long that is. */
+  const resting = (act) => {
+    const waits = [], later = window.setTimeout;
+    window.setTimeout = (fn, ms, ...args) => {
+      waits.push(ms);
+      fn(...args);
+      return 0;
+    };
+    act();
+    window.setTimeout = later;
+    return waits.join();
+  };
+  const over = (el, type, pointerType = "mouse") => el.dispatchEvent(new PointerEvent(type, { pointerType }));
+  const frame = async () => { for (let i = 0; i < 2; i++) await browser(new Promise(requestAnimationFrame)); };
+  /** What comes and goes has done so. A dialog tells that it is closed in the next frame. */
+  const still = async () => {
+    for (const a of document.getAnimations()) a.finish();
+    await frame();
+  };
+  /** What is done leads back in the history, as Back does. */
+  const back = async (act) => {
+    const stepped = new Promise((done) => addEventListener("popstate", done, { once: true }));
+    act();
+    await browser(stepped);
+    await still();
+  };
   check(query('#app-grid a[data-app="a"] .app-signs').textContent === "1–4" && all(".app-signs .icon").length === 2, "how many can use it together, and that a phone can be its controller");
   await until(() => all(".app-tile .app-art").map((art) => art.classList.contains("has-image")).join() === "true,false", "an app's icon, or its letter without one");
   if (store) {
@@ -152,9 +178,13 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     const here = query("#dock .here > span:not(.icon)")?.textContent;
     check(all("#dock .dock-item > span:not(.icon)").map((b) => b.textContent).join() ===
       [here, ...["Windows", "macOS", "Linux"].filter((name) => name !== here)].filter(Boolean).join(), "order of the systems");
+    resting(() => over(query('#app-grid a[data-app="a"]'), "pointerenter"));
+    const film = films.find(({ url }) => url === alone);
+    check(query(".glance .shots") && !film.plays, "where less is to move, a card's film plays");
     query(".story button").click();
-    check(films.find(({ url }) => url === alone).plays, "where less is to move, the film doesn't play when asked to");
-    query(".see-text .button").click();
+    await still();
+    check(film.plays && !query(".glance"), "where less is to move, the film doesn't play when asked to");
+    await back(() => query(".see-text .button").click());
   } else if (mobile) {
     check(!query("#dock a[download], #launch-hint"), "computer downloads on a phone");
     check(query("#to-split").hidden && query("#to-split").disabled, "split offered on a phone");
@@ -192,68 +222,87 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
       query('#dock-linux [href$="/ytre-linux-amd64.run"][download]')?.textContent === "Intel or AMD" &&
       query('#dock-linux [href$="/ytre-linux-arm64.run"][download]')?.textContent === "Arm", "Linux processor menu");
     // What an app is shows before it is opened: beside its tile for a mouse and the keyboard, and larger from its button.
-    const about = query('#app-grid a[data-app="a"]'), plain = query('#app-grid a[data-app="b"]'), see = query("#see-a"), later = window.setTimeout;
-    const over = (el, type, pointerType = "mouse") => el.dispatchEvent(new PointerEvent(type, { pointerType }));
-    /** Has the mouse be somewhere for as long as it takes. Says how often that was waited for. */
-    const resting = (...pointer) => {
-      let rested = 0;
-      window.setTimeout = (fn, ms, ...args) => { if (ms === 50 || ms === 80) { rested++; fn(...args); } return 0; };
-      over(...pointer);
-      window.setTimeout = later;
-      return rested;
-    };
+    const about = query('#app-grid a[data-app="a"]'), plain = query('#app-grid a[data-app="b"]'), see = query("#see-a");
     check(query("#" + about.getAttribute("aria-describedby")).textContent === said + " Alone, or up to 4 together. A phone can be its controller." && !about.title &&
       plain.title === "Birch" && !plain.hasAttribute("aria-describedby"), "what an app is isn't said of its tile");
     check(see.getAttribute("aria-label") === "See Atlas in use" && !query("#see-b"), "the button that shows an app in use");
-    check(!resting(about, "pointerenter", "touch") && !resting(plain, "pointerenter") && !query(".glance"), "a card for a finger, or with nothing on it");
-    check(resting(about, "pointerenter") === 1 && query(".glance p").textContent === said && !query(".glance b"), "a mouse on a tile shows nothing");
-    const film = films.find(({ url }) => url === alone);
-    check(query(".glance .people").textContent === "Alone, or up to 4 together" && !query(".glance figure"), "how many it is for, and no pictures of phones that its film shows");
+    check(!resting(() => over(about, "pointerenter", "touch")) && !resting(() => over(plain, "pointerenter")) && !query(".glance"), "a card for a finger, or with nothing on it");
+    check(resting(() => over(about, "pointerenter")) === "300" && query(".glance p").textContent === said && !query(".glance b"), "a mouse that rests on a tile shows nothing");
+    const film = films.find(({ url }) => url === alone), card = query(".glance");
+    check(query(".glance .people").textContent === "Alone, or up to 4 together" && !query(".glance figure, .glance button"), "how many it is for, and nothing that looks as if it could be pressed by itself");
     await until(() => query(".glance .shots img.now")?.src === picture, "its first picture that can be shown");
     check(film.el.muted && !film.el.loop && film.plays && !film.el.matches(".now"), "its film doesn't start with the card, without sound");
     film.el.dispatchEvent(new Event("playing"));
     check(film.el.matches(".glance .now"), "its film doesn't show once it plays");
-    const box = query(".glance").getBoundingClientRect(), under = about.getBoundingClientRect(), shows = (selector) => query(selector).getClientRects().length > 0;
-    check(shows(".glance .controller"), "the card doesn't say that a phone can be its controller");
+    const box = card.getBoundingClientRect(), under = about.getBoundingClientRect();
+    check(query(".glance .controller").getClientRects().length, "the card doesn't say that a phone can be its controller");
     const clear = (at) => at.left >= box.right || at.right <= box.left || at.top >= box.bottom || at.bottom <= box.top;
     check(box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && clear(under), "the card lies over its tile, or outside the window");
     check(all(".app-tile, .dock-item, #steer-preview").every((el) => clear(el.getBoundingClientRect())), "the card lies over what else there is to choose");
-    check(resting(about, "pointerleave") === 1 && !query(".glance") && !film.plays && film.at === 0 && !film.el.matches(".now"), "the card stayed, or its film didn't go back to its start");
-    about.focus({ focusVisible: true });
-    check(query(".glance"), "the keyboard shows nothing");
+    // It can be pointed at, and has its first picture again once what it shows is over.
+    const clears = window.clearTimeout, later = window.setTimeout;
+    let kept;
+    window.setTimeout = () => 7;
+    window.clearTimeout = (id) => { kept = id === 7; };
+    over(about, "pointerleave");
+    over(card, "pointerenter");
+    Object.assign(window, { setTimeout: later, clearTimeout: clears });
+    check(kept, "the card goes before the mouse is there");
+    await frame();
+    check(film.plays, "the film stopped before its part was over");
+    film.at = 3;
+    await frame();
+    check(query(".glance") === card && !film.plays && !film.el.matches(".now") && query(".glance img.now"), "the card went on to the next part, or stands still on the last picture of its film");
+    check(resting(() => over(card, "pointerleave")) === "300" && card.matches(".going"), "the card stayed");
+    await still();
+    check(!query(".glance"), "the card is still there");
+    check(resting(() => about.focus({ focusVisible: true })) === "300" && query(".glance"), "the keyboard shows nothing");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await still();
     check(!query(".glance") && document.activeElement === about, "Escape doesn't take it away");
-    // The card shows the film once, says what part it has come to, and goes.
-    const part = () => all("[aria-current=step]").map((el) => el.tagName + " " + el.textContent).join();
-    const comes = (at) => { film.at = at; film.el.dispatchEvent(new Event("timeupdate")); return part(); };
-    resting(about, "pointerenter");
-    check(comes(1) === "SPAN On the screen" && comes(3) === "SPAN A phone as the controller" && comes(7) === "SPAN Another joins", "the card doesn't say what its film shows");
-    film.el.dispatchEvent(new Event("ended"));
-    check(!query(".glance") && !film.plays && film.at === 0, "the card stays once its film is over");
-    // Each way to use an app opens the larger view at that part of the film.
+    // Each way to use an app opens the larger view at that part of the film, which then waits for more to be asked for.
+    const ways = ["Use it here", "Phone as controller", "With others"], sign = () => query(".see-sign"), starts = (at) => film.plays && (at ? film.at === at : film.at <= 1);
+    const says = (n) => query(".see-ways [aria-current=step]").textContent === ways[n] && all(".see-says p").filter((p) => getComputedStyle(p).visibility === "visible").map((p) => p.id).join() ===
+      query(".see-ways [aria-current=step]").getAttribute("aria-describedby");
     film.ready = 1;
-    for (const [n, at] of [0, 3, 6].entries()) {
+    for (const [n, [from, to]] of [[0, 3], [3, 6], [6, 0]].entries()) {
+      film.at = 9;
       all(".story button")[n].click();
-      check(film.plays && !film.el.loop && (film.at || 1) === (at || 1) && query(".see-dialog").contains(film.el), "the film doesn't start at part " + n);
-      if (n === 2) {
-        all(".see-dialog .parts button")[1].click();
-        check(film.at === 3 && comes(3) === "BUTTON A phone as the controller", "a part that is pressed isn't the one it goes to");
-        film.el.dispatchEvent(new Event("ended"));
-        check(query(".see-dialog").open && !film.plays && film.at === 0 && !part() && query(".see-dialog img.now"), "the larger view stands still on the last picture of its film");
-      }
-      query(".see-text .button").click();
-      await browser(new Promise(requestAnimationFrame));
-      check(!query(".see-dialog") && !film.plays, "it doesn't close");
+      check(query(".see-dialog").contains(film.el) && !film.plays && film.at === from && says(n), "the larger view isn't at part " + n + ", or its film moves with it");
+      await still();
+      check(starts(from) && sign().getAttribute("aria-label") === "Pause", "the film doesn't start at part " + n);
+      sign().click();
+      check(!film.plays && sign().getAttribute("aria-label") === "Play" && film.at, "the film can't be stopped");
+      sign().click();
+      if (to) film.at = to;
+      else film.el.dispatchEvent(new Event("ended"));
+      await frame();
+      check(!film.plays && sign().getAttribute("aria-label") === "See it again" && says(n) && query(".see-dialog").open, "part " + n + " went on into the next, or its words went with it");
+      sign().click();
+      check(starts(from) && says(n), "part " + n + " can't be seen again");
+      all(".see-ways button")[1].click();
+      check(starts(3) && says(1), "another part that is pressed isn't the one it goes to");
+      await back(() => query(".see-text .button").click());
+      check(!query(".see-dialog") && !film.plays && !location.hash, "it doesn't close");
     }
     see.click();
     const larger = query(".see-dialog");
-    check(larger.open && larger.contains(film.el) && film.plays && query("#see-name").textContent.startsWith("Atlas") && query(".see-text p").textContent === said &&
-      query(".see-text a").getAttribute("href").endsWith("#app=a"), "the button doesn't show the app in use, with the way into it");
+    await still();
+    check(larger.open && larger.contains(film.el) && starts(0) && says(0) && query("#see-name").textContent === "Atlas" && query(".see-about p").textContent === said && !query(".see-dialog figure"),
+      "the button doesn't show the app in use, with what it is");
     film.el.dispatchEvent(new Event("error"));
     await until(() => all(".see-dialog .shots > *").length === 2 && all(".see-dialog img.now").length === 1, "without its film, its pictures");
-    larger.click();
-    await browser(new Promise(requestAnimationFrame)); // which tells that it has closed
+    await back(() => history.back());
+    check(!query(".see-dialog"), "Back doesn't close it");
+    see.click();
+    await back(() => query(".see-dialog").click());
     check(!query(".see-dialog"), "a press beside it doesn't close it");
+    see.click();
+    query(".see-text a").click();
+    await still();
+    await until(() => query("#stage .app-frame")?.src === app.url && location.hash === "#app=a" && !query(".see-dialog"), "the way into the app doesn't lead there");
+    await back(() => history.back());
+    await until(() => !query("#home").hidden && !location.hash, "Back doesn't lead home from there");
     about.blur();
     // One app is enough, however many there are: the first whose film has all three parts. Without one there is nothing to press.
     const { story } = await import("/shell/js/story.js"), parts = { controller: 3, others: 6 };

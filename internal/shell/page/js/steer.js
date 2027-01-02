@@ -51,7 +51,7 @@ export function screen(app, panes, open) {
     const state = $("steer-state");
     const stop = $("steer-stop", HTMLButtonElement);
     const small = h("img", { alt: "", width: 144, height: 144 });
-    const caption = h("span", { text: w("steer") });
+    const caption = h("span", { text: w("wayPhone") });
     const preview = h("button", { type: "button", id: "steer-preview", popovertarget: pop.id, hidden: true }, small, caption);
     $("home").append(preview);
     const wide = roomForCode();
@@ -100,7 +100,7 @@ export function screen(app, panes, open) {
             const label = w(phones === 1 ? "steerOne" : phones ? "steerMany" : failed ? "steerUnavailable" : "steerNone")
                 .replace("{n}", String(phones));
             announce(state, label);
-            caption.textContent = phones ? label : w("steer");
+            caption.textContent = phones ? label : w("wayPhone");
             document.body.classList.toggle("steer-live", !!phones);
             stop.hidden = !phones && !large.hasAttribute("src");
         },
@@ -143,10 +143,15 @@ export function screen(app, panes, open) {
         menu.show(pop, false);
     };
     pop.addEventListener("beforetoggle", e => {
-        if (menu.opening(e)) {
-            paused = false;
-            sessions.show(true);
-        }
+        if (!menu.opening(e))
+            return;
+        paused = false;
+        sessions.show(true);
+        if (preview.hidden)
+            return;
+        // The code in the corner grows where it is.
+        const { right, bottom } = preview.getBoundingClientRect();
+        pop.style.inset = `auto ${innerWidth - right}px ${innerHeight - bottom}px auto`;
     });
     pop.addEventListener("toggle", () => {
         if (!wide.matches && !document.querySelector(".pair-card"))
