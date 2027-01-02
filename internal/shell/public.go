@@ -26,18 +26,18 @@ import (
 
 // publicApp is an app on the public home: what its tile shows and where it opens.
 type publicApp struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Version     string   `json:"version,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
-	Shots       []string `json:"shots,omitempty"`
-	Video       string   `json:"video,omitempty"`
-	Together    string   `json:"together,omitempty"`
-	People      int      `json:"people,omitempty"`
-	Controller  string   `json:"controller,omitempty"`
-	Phone       string   `json:"phone,omitempty"`
-	URL         string   `json:"url"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Version     string     `json:"version,omitempty"`
+	Description string     `json:"description,omitempty"`
+	Icon        string     `json:"icon,omitempty"`
+	Shots       []string   `json:"shots,omitempty"`
+	Video       string     `json:"video,omitempty"`
+	Parts       *filmParts `json:"parts,omitempty"`
+	People      int        `json:"people,omitempty"`
+	Controller  string     `json:"controller,omitempty"`
+	Phone       string     `json:"phone,omitempty"`
+	URL         string     `json:"url"`
 }
 
 // publicApps are the public apps installed, by name.
@@ -53,7 +53,7 @@ func (rm *remote) publicApps() []publicApp {
 		}
 		a.at("https://" + name)
 		out = append(out, publicApp{ID: a.ID, Name: a.Name, Version: a.Version, Description: a.Description, Icon: a.Icon, Shots: a.Shots,
-			Video: a.Video, Together: a.Together, People: a.People, Controller: a.Controller, Phone: a.Phone, URL: a.URL})
+			Video: a.Video, Parts: a.Parts, People: a.People, Controller: a.Controller, Phone: a.Phone, URL: a.URL})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out

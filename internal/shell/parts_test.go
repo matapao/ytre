@@ -87,7 +87,7 @@ func TestChooseParts(t *testing.T) {
 	if _, b := e.do("GET", "/shell/apps", "", nil); !strings.Contains(b, `"parts":{"creator":true,"agents":["claude-code","codex"]}`) {
 		t.Fatalf("the page isn't told: %s", b)
 	}
-	if _, b := e.do("GET", "/shell/apps", "", app()); strings.Contains(b, `"parts"`) {
+	if _, b := e.do("GET", "/shell/apps", "", app()); strings.Contains(b, `"creator"`) || strings.Contains(b, `"agents"`) {
 		t.Fatalf("an app is told: %s", b)
 	}
 	if res, _ := e.do("PUT", "/shell/parts", `{"creator":false}`, app()); res.StatusCode != 404 || !readParts(e.data).Creator {

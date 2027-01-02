@@ -160,7 +160,7 @@ func TestAppsOwnOrigins(t *testing.T) {
 	}
 
 	// Its own, yes; another's, as if there were none.
-	if res, b := e.do("GET", "/shell/apps", "", demo); res.StatusCode != 200 || strings.Contains(b, "other") || strings.Contains(b, "#token") {
+	if res, b := e.do("GET", "/shell/apps", "", demo); res.StatusCode != 200 || strings.Contains(strings.ReplaceAll(b, `"others"`, ""), "other") || strings.Contains(b, "#token") {
 		t.Fatalf("its apps: %d %s", res.StatusCode, b)
 	}
 	if res, _ := e.do("GET", "/shell/apps/demo/state", "", demo); res.StatusCode != 200 {

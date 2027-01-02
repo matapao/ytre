@@ -125,7 +125,7 @@ type AppInfo struct {
 	Icon        string      `json:"icon,omitempty"`
 	Shots       []string    `json:"shots,omitempty"`      // pictures of it in use, that its tile shows
 	Video       string      `json:"video,omitempty"`      // a film of it in use, that plays over the first of them
-	Together    string      `json:"together,omitempty"`   // a film of it with several devices, for the front of a public home
+	Parts       *filmParts  `json:"parts,omitempty"`      // what that film shows, and from when
 	People      int         `json:"people,omitempty"`     // how many can use it together
 	Controller  string      `json:"controller,omitempty"` // a picture of the controls it gives a phone that steers it
 	Phone       string      `json:"phone,omitempty"`      // a picture of it on a phone, with a view of its own
@@ -469,6 +469,14 @@ func appFrom(manifest []byte) (AppInfo, error) {
 	return app, nil
 }
 
+// filmParts are the seconds of an app's film (Video) at which a phone becomes
+// its controller, and at which others join. It begins with the app in use on
+// one device.
+type filmParts struct {
+	Controller float64 `json:"controller"`
+	Others     float64 `json:"others"`
+}
+
 // shown are the files a home shows of an app in use, as far as it names them.
 func (app *AppInfo) shown() (pictures, films []*string) {
 	for i := range app.Shots {
@@ -479,10 +487,8 @@ func (app *AppInfo) shown() (pictures, films []*string) {
 			pictures = append(pictures, shot)
 		}
 	}
-	for _, film := range []*string{&app.Video, &app.Together} {
-		if *film != "" {
-			films = append(films, film)
-		}
+	if app.Video != "" {
+		films = append(films, &app.Video)
 	}
 	return pictures, films
 }
@@ -1006,7 +1012,6 @@ func (s *shell) Routes(mux *http.ServeMux) {
 			for i := range app.HTTPS {
 				app.HTTPS[i].URL = displayAddress(app.HTTPS[i].URL)
 			}
-			app.Together = ""
 			app.at(origin)
 			v := appView{AppInfo: app}
 			if who == "" {

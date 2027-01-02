@@ -10,7 +10,7 @@ The package, what an app's pages can and can't do, and the other interfaces are 
 - *Connections*: the MCP servers and web APIs that work uses.
 - *Calls that wait for the person*: what the person approves.
 - *Resources*: separate sessions at a service or an outside address.
-- *At a public home*: a page of the app on the phones that are connected to a public home, and a film of the app at its front.
+- *At a public home*: a page of the app on the phones that are connected to a public home.
 
 A request here goes to the app's own origin with the header `Authorization: Bearer {token}`. The token is in the address that `index.html` is opened with, as `#token={token}`. `operations.js` takes it from there. A public address has no token, and of these interfaces only *At a public home*. *Actions* are on the computer alone, the others also on the person's other devices.
 
@@ -126,8 +126,6 @@ A resource is a session of its own at a service or an outside address, beside th
 - Work uses one as `{ "name", "instance": id, "as"?: another name for the tool, "mode"?: "ask" }` in its `resources`. A request to an outside address uses one with the header `X-WebApps-Instance: {resource}`.
 - An app has at most 64. A name is unique among its kind. A restart, a new installation and a withdrawn permission end them, and no id is used again.
 
-## At a public home: a controller on its phones, and a film
+## At a public home: a controller on its phones
 
 A public home is the page of a {product} that serves apps as a website. When a public home shows the app, the app's public address answers with the header `WebApps-Home`: the home's origin. The page can post `{ type: "webapps.controller", url }` to `parent` at that origin, and phones connected to the home then show the page at `url` while the app is open. `""` takes it back. `url` is on the app's own public origin, under `/apps/{id}/`, with a fragment, no query and at most 1,024 characters. Names in its path have letters, digits, `_` and `-`, and at most a last `.html`. The home frames it with `sandbox="allow-same-origin allow-scripts"`, and allows `accelerometer`, `gyroscope`, `autoplay` and `screen-wake-lock`. An app that opens its screens with `steer: true` in `/.webapps/screens.js` posts this itself.
-
-The front of a public home shows, once, the film `together` of the first app that has one. When that app has a `controller` too, a phone comes into the film with that image, and lies down on its side at 3.8 seconds: in 960 by 600, it is 400 wide, 181 high and 20 from the left and bottom edges. From then on the film has that phone itself.

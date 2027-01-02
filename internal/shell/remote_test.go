@@ -342,7 +342,7 @@ func newRemoteControl(t *testing.T) *remoteEnv {
 func newRemoteOn(t *testing.T, h *operatorHub, host string, rc RemoteConf) *remoteEnv {
 	t.Helper()
 	e := newShell(t)
-	installAnother(t, e, `{"id":"other","name":"Other","icon":"icon.svg","shots":["a.webp"],"video":"a.mp4","together":"b.mp4","people":4,"controller":"c.webp","phone":"d.webp"}`)
+	installAnother(t, e, `{"id":"other","name":"Other","icon":"icon.svg","shots":["a.webp"],"video":"a.mp4","parts":{"controller":2.5,"others":6},"people":4,"controller":"c.webp","phone":"d.webp"}`)
 	if err := os.WriteFile(filepath.Join(e.data, "apps", "other", "index.html"), []byte("<p>other</p>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1194,7 +1194,7 @@ func TestRemotePublic(t *testing.T) {
 	}
 	st, b, _ := r.fetch("GET", homeName, "/shell/public")
 	if st != 200 || !strings.Contains(b, `"url":"https://`+pubName+`/apps/other/"`) || strings.Contains(b, `"demo"`) ||
-		!strings.Contains(b, `"icon":"https://`+pubName+`/apps/other/icon.svg","shots":["https://`+pubName+`/apps/other/a.webp"],"video":"https://`+pubName+`/apps/other/a.mp4","together":"https://`+pubName+`/apps/other/b.mp4","people":4,`+
+		!strings.Contains(b, `"icon":"https://`+pubName+`/apps/other/icon.svg","shots":["https://`+pubName+`/apps/other/a.webp"],"video":"https://`+pubName+`/apps/other/a.mp4","parts":{"controller":2.5,"others":6},"people":4,`+
 			`"controller":"https://`+pubName+`/apps/other/c.webp","phone":"https://`+pubName+`/apps/other/d.webp"`) {
 		t.Fatalf("its apps: %d %s", st, b)
 	}

@@ -61,10 +61,8 @@ func TestIconIsAPicture(t *testing.T) {
 		}
 	}
 	for video, ok := range map[string]bool{"": true, "a.mp4": true, "b/c.MP4": true, "a.webm": false, "a.html": false, "mp4": false} {
-		for _, as := range []string{"video", "together"} {
-			if _, err := appFrom([]byte(`{"id":"a","` + as + `":"` + video + `"}`)); (err == nil) != ok {
-				t.Errorf("%s %q: %v", as, video, err)
-			}
+		if _, err := appFrom([]byte(`{"id":"a","video":"` + video + `"}`)); (err == nil) != ok {
+			t.Errorf("video %q: %v", video, err)
 		}
 	}
 	w := httptest.NewRecorder()
