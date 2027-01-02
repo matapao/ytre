@@ -11,7 +11,7 @@ const page = new URL("https://a" + "b".repeat(26) + ".example/apps/demo/"), plai
 const controller = { scriptURL: page.origin + "/sw-" + "a".repeat(43) + ".js" };
 Object.defineProperty(navigator, "serviceWorker", { value: { controller: null } });
 globalThis.location = plain;
-const { Names, canSeal, newKey, readKey, secret } = await import(NAMES + "?plain");
+const { Names, newKey, readKey, secret } = await import(NAMES + "?plain");
 navigator.serviceWorker.controller = controller;
 globalThis.location = page;
 const inWorker = await import(NAMES);
@@ -157,67 +157,95 @@ test("a local app ID that resembles a wrapped name keeps its links", async t => 
   await assert.rejects(offline.pageLink(page.href + "#a=1"), { code: "invalid" });
 });
 
-test("an app offers a page of its own, and is told its link however other devices reach the app", async t => {
+test("an app offers a page of its own, and is told its links however other devices reach the app", async t => {
   const { offer } = await at(t, "http://demo." + "f".repeat(32) + ".localhost:4721/apps/demo/", "offer");
-  t.after(() => { delete globalThis.document; });
-  globalThis.document = { hidden: false };
+  const { document: hadDocument, parent: hadParent, addEventListener: hadAdd, removeEventListener: hadRemove } = globalThis;
+  t.after(() => Object.assign(globalThis, { document: hadDocument, parent: hadParent, addEventListener: hadAdd, removeEventListener: hadRemove, window: undefined }));
+  const asked = [], answers = new Set(), shell = { postMessage: data => asked.push(data) };
+  Object.assign(globalThis, { document: { hidden: false }, window: {}, parent: shell,
+    addEventListener: (_, f) => answers.add(f), removeEventListener: (_, f) => answers.delete(f) });
   t.mock.timers.enable({ apis: ["setInterval"] });
-  let reach = { app: "", home: "" };
+  let reach = { ways: [], ask: false };
   t.mock.method(globalThis, "fetch", async path => {
     assert.equal(path, "/.webapps/reach");
     if (!reach) throw new TypeError("offline");
     return Response.json(reach);
   });
-  const links = [];
+  const told = [];
   let heard = Promise.withResolvers();
-  const stop = offer("pad.html#to=1", link => { links.push(link); heard.resolve(); });
-  const next = async how => {
-    reach = how;
+  const stop = offer("pad.html#to=1", links => { told.push(links); heard.resolve(); });
+  const next = async (ways, ask = false, look = () => t.mock.timers.tick(3000)) => {
+    reach = ways && { ways, ask };
     heard = Promise.withResolvers();
-    t.mock.timers.tick(3000);
+    look();
     await heard.promise;
-    return links.at(-1);
+    return told.at(-1).links;
   };
   await heard.promise;
-  assert.equal(links[0], "");
-  assert.equal(await next({ app: "https://192.0.2.7:47101", home: "" }), "https://192.0.2.7:47101/apps/demo/pad.html#to=1");
-  assert.equal(await next({ app: "https://192.0.2.7:47101", home: "", welcome: "abc" }),
-    "https://192.0.2.7:47101/apps/demo/pad.html?webapps.welcome=abc#to=1");
+  assert.deepEqual(told[0], { links: [] });
+  const wifi = "http://192.0.2.7:47101", vpn = "http://198.51.100.7:47101";
+  assert.deepEqual(await next([{ app: "https://192.0.2.7:47101" }]), ["https://192.0.2.7:47101/apps/demo/pad.html#to=1"]);
+  assert.deepEqual(await next([{ app: wifi, welcome: "abc" }, { app: vpn, welcome: "abc" }]),
+    [wifi + "/apps/demo/pad.html?webapps.welcome=abc#to=1", vpn + "/apps/demo/pad.html?webapps.welcome=abc#to=1"]);
+  // Over HTTP the key that seals the socket goes in the fragment, which no request has.
+  assert.deepEqual(await next([{ app: wifi, welcome: "abc", seal: "key" }]), [wifi + "/apps/demo/pad.html?webapps.welcome=abc#to=1&webapps.seal=key"]);
+  await next([{ app: wifi, welcome: "abc" }]);
   // The app's front page is named: at its folder, the token it opens with takes the fragment's place.
   const front = [];
   heard = Promise.withResolvers();
-  offer("?day=2#to=1", link => { front.push(link); heard.resolve(); });
+  offer("?day=2#to=1", ({ links }) => { front.push(links[0]); heard.resolve(); });
   await heard.promise;
-  assert.deepEqual(front, ["https://192.0.2.7:47101/apps/demo/index.html?day=2&webapps.welcome=abc#to=1"]);
+  assert.deepEqual(front, [wifi + "/apps/demo/index.html?day=2&webapps.welcome=abc#to=1"]);
   const app = "https://a" + "b".repeat(26) + ".example", home = "https://h" + "a".repeat(26) + ".example";
-  const wrapped = new URL(await next({ app, home }));
+  const wrapped = new URL((await next([{ app, home }]))[0]);
   assert.equal(wrapped.origin, home);
   assert.equal(invitedPage(wrapped.hash).page.href, app + "/apps/demo/pad.html#to=1");
   // One that lets devices in through the hub: what does that is the page host's, and never the page's.
-  const invited = new URL(await next({ app, home, welcome: "c=CODE&h=hash&k=pin&n=gateway" }));
+  const invited = new URL((await next([{ app, home, welcome: "c=CODE&h=hash&k=pin&n=gateway" }]))[0]);
   assert.match(invited.hash, /^#webapps\.open=[^&]+&webapps\.fragment=[^&]+&c=CODE&h=hash&k=pin&n=gateway$/);
   assert.equal(invitedPage(invited.hash).page.href, app + "/apps/demo/pad.html#to=1");
-  assert.equal(await next(null), "");
+  assert.deepEqual(await next(null), []);
+
+  // While the person could let devices in, the shell is asked once, and again only as the app has it asked.
+  assert.deepEqual(asked, []);
+  assert.deepEqual(await next([], true), []);
+  assert.deepEqual(asked.filter(m => m.again), []);
+  const before = asked.length;
+  await next([{ app, home }], true);
+  assert.equal(asked.length, before, "asked again by itself");
+  told.at(-1).ask();
+  assert.deepEqual(asked.at(-1), { type: "webapps.joining", again: true });
+  // Answered, it looks at once. Nobody else's word counts.
+  const answer = (source, data) => () => { for (const f of answers) f({ source, data }); };
+  const joined = await next([{ app: wifi, welcome: "abc" }], false, () => {
+    answer({}, { type: "webapps.joining" })();
+    answer(shell, { type: "other" })();
+    answer(shell, { type: "webapps.joining" })();
+  });
+  assert.deepEqual([joined, told.at(-1).ask], [[wifi + "/apps/demo/pad.html?webapps.welcome=abc#to=1"], undefined]);
+
   // It is told of what changes, and of nothing once it is stopped.
-  const { length } = links;
+  const { length } = told;
   t.mock.timers.tick(3000);
   await settled();
-  reach = { app: "https://192.0.2.7:47101", home: "" };
+  reach = { ways: [{ app: vpn }], ask: false };
   t.mock.timers.tick(3000);
   stop();
   await settled();
-  assert.equal(links.length, length);
-  assert.equal(await new Promise(show => offer("https://elsewhere.example/#to=1", show)), "", "another site's page");
+  assert.equal(told.length, length);
+  assert.deepEqual(await new Promise(show => offer("https://elsewhere.example/#to=1", show)), { links: [] }, "another site's page");
 });
 
 test("a page at a public address offers its own", async t => {
   const { offer } = await at(t, plain.href, "public");
-  assert.equal(await new Promise(show => offer("pad.html#to=1", show)), plain.href + "pad.html#to=1");
+  assert.deepEqual(await new Promise(show => offer("pad.html#to=1", show)), { links: [plain.href + "pad.html#to=1"] });
 });
 
-test("the names' client imports no other file, so a host that passes on only /.webapps/names.js serves all of it", () => {
+test("the names' client loads another file only where there is no Web Crypto, so a host that passes on only /.webapps/names.js over HTTPS serves all of it", () => {
   const client = readFileSync(new URL(NAMES, import.meta.url), "utf8");
-  assert.doesNotMatch(client, /^\s*(import|export)\s[^;]*?\bfrom\s*["']|^\s*import\s*["']|\bimport\(/m);
+  assert.doesNotMatch(client, /^\s*(import|export)\s[^;]*?\bfrom\s*["']|^\s*import\s*["']/m);
+  assert.deepEqual(client.match(/^.*\bimport\(.*$/gm), ['const plainKey = async (text) => new (await import("./aes.js")).AES(fromB64(text));']);
+  assert.deepEqual(client.match(/^.*\bplainKey\(.*$/gm).map(line => line.trim()), ["return plainKey(text);", "const sealed = socketKey && await plainKey(socketKey);"]);
 });
 
 // ------------------------------------------------------------ sealed ---
@@ -394,13 +422,27 @@ test("a limit holds for what the seal makes of a message, and the ones after it 
   assert.equal(c.buffered, 0);
 });
 
-test("a page seals on the computer itself too, and nowhere the browser has no cryptography", async t => {
-  assert.equal(canSeal(), true);
+test("a page over plain HTTP, where the browser has no Web Crypto, and one that has it open what the other sealed", async t => {
   for (const bad of ["", "A".repeat(42), "A".repeat(44), "A".repeat(42) + "+"]) await assert.rejects(readKey(bad), { code: "invalid" });
+  const a = await inviter(), { at } = a;
   t.after(() => { delete crypto.subtle; });
-  Object.defineProperty(crypto, "subtle", { configurable: true, value: undefined }); // as for a page over plain HTTP from elsewhere
-  assert.equal(canSeal(), false);
-  await assert.rejects(readKey(newKey()), { code: "unsupported" });
+  Object.defineProperty(crypto, "subtle", { configurable: true, value: undefined });
+  await assert.rejects(readKey("A".repeat(42)), { code: "invalid" });
+  const b = await guest(a);
+  delete crypto.subtle; // the other page's browser has it
+  assert.ok(!(b.c.seals.get(a.by) instanceof CryptoKey) && a.c.seals.get(a.by) instanceof CryptoKey);
+  await Promise.all([a, b].map(({ c }) => c.ask("listen", { names: [at + ".>"] })));
+  a.c.send(at + ".steer", Uint8Array.of(7, 8));
+  await b.h.until(1);
+  b.c.send(at + ".steer", Uint8Array.of(9));
+  await a.h.until(1);
+  assert.deepEqual([b, a].map(({ h }) => [...h.told[0][1].data]), [[7, 8], [9]]);
+  assert.equal(b.ws.raw.at(-1).length, HEAD + at.length + ".steer".length + IV + 1 + TAG);
+  const changed = passed(a.ws.raw.at(-1), a.c.me);
+  changed[changed.length - 1] ^= 1;
+  b.ws.tell(changed);
+  await settled();
+  assert.equal(b.h.told.length, 1, "what was changed on the way is heard");
 });
 
 test("what was asked fails when its connection goes, and a message that reached nobody is told of", async () => {

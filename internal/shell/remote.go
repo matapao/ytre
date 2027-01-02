@@ -161,6 +161,8 @@ type Device struct {
 	Welcomed  bool                 `json:"welcomed,omitempty"`   // let in by an app's own code (welcome.go), to that app, for a day
 	Live      bool                 `json:"connected,omitempty"`  // connected now: the person's view only, never kept
 	OnScreen  bool                 `json:"homeScreen,omitempty"` // its home is on its home screen too: the person's view only
+	Scanned   bool                 `json:"scanned,omitempty"`    // let in over HTTP on the same network (scan.go): the person's view only
+	Seal      string               `json:"seal,omitempty"`       // what seals its pages' names there, as the code it scanned has it
 	// App and Hash: a device of one app, as one was before devices reached
 	// the computer: read as one that reaches that app, never written.
 	App  string `json:"app,omitempty"`
@@ -179,6 +181,7 @@ func (d *Device) serves(app string) bool { return d.reaches(app) && slices.Conta
 // without its secrets, and with lists of its own, which are changed in place.
 func (d *Device) snapshot() *Device {
 	cp := *d
+	cp.Seal = ""
 	cp.Keys, cp.Apps, cp.Serve, cp.Keep = nil, slices.Clone(d.Apps), slices.Clone(d.Serve), slices.Clone(d.Keep)
 	return &cp
 }
@@ -721,12 +724,14 @@ func (rm *remote) forgetApp(id string) error {
 	delete(rm.names, id)
 	delete(rm.salts, id)
 	delete(rm.welcome, id)
-	if port := rm.ports[id]; port != 0 {
-		rm.retired = append(rm.retired, port)
-		delete(rm.ports, id)
+	for _, key := range []string{id, scanKey(id)} {
+		if port := rm.ports[key]; port != 0 {
+			rm.retired = append(rm.retired, port)
+			delete(rm.ports, key)
+		}
 	}
 	for _, d := range rm.devices {
-		if !d.Approved && !d.All && d.reaches(id) {
+		if (!d.Approved || d.scanned()) && !d.All && d.reaches(id) {
 			delete(rm.devices, d.ID)
 			continue
 		}
@@ -752,9 +757,11 @@ func (rm *remote) forgetApp(id string) error {
 		rm.revokedLocked()
 	}
 	rm.mu.Unlock()
-	if f := rm.listeners[id]; f != nil {
-		_ = f.hs.Close()
-		delete(rm.listeners, id)
+	for _, key := range []string{id, scanKey(id)} {
+		if f := rm.listeners[key]; f != nil {
+			_ = f.hs.Close()
+			delete(rm.listeners, key)
+		}
 	}
 	closeDeviceConns(active)
 	return err
@@ -978,7 +985,7 @@ func (rm *remote) connectedLocked() map[string]bool {
 func (rm *remote) reachesLocked(device *Device, key string) bool {
 	d := rm.devices[device.ID]
 	return d != nil && d.Revision == device.Revision && !gone(d) && d.Approved && (key == deviceHome || d.reaches(key)) &&
-		(!d.Direct || rm.direct) && (d.Direct || !rm.off) && (rm.ctx == nil || rm.ctx.Err() == nil)
+		(!d.Direct || rm.direct || d.scanned() && rm.scansLocked(key)) && (d.Direct || !rm.off) && (rm.ctx == nil || rm.ctx.Err() == nil)
 }
 
 // stillReaches is reachesLocked for what outlives the check its request
@@ -1013,10 +1020,20 @@ func (rm *remote) deviceToken(id, app string, direct bool) string {
 // deviceRoute is how a device reached this computer: through the relay, at origin
 // https://<a random name>, or directly, at https://<this computer's
 // address>:<a port>. A device paired by one route is a device of that route alone.
+// One that scanned an app's own code came to that app's plain address (scan.go).
 type deviceRoute struct {
-	proof  string // only after authenticating the browser key
-	origin string
-	direct bool
+	proof   string // only after authenticating the browser key
+	origin  string
+	direct  bool
+	scanned bool
+}
+
+// at is what this route has its port and its key for app by.
+func (via deviceRoute) at(app string) string {
+	if via.scanned {
+		return scanKey(app)
+	}
+	return app
 }
 
 func (via deviceRoute) secure() bool { return strings.HasPrefix(via.origin, "https://") }
@@ -1328,7 +1345,7 @@ func (rm *remote) homeOf(host string, via deviceRoute) string {
 	}
 	port := rm.ports[deviceHome]
 	h, _, err := net.SplitHostPort(host)
-	if port == 0 || err != nil {
+	if port == 0 || err != nil || via.scanned { // one that scanned a code has none
 		return ""
 	}
 	return via.directOrigin(h, port)
@@ -1337,6 +1354,9 @@ func (rm *remote) homeOf(host string, via deviceRoute) string {
 // The listener or relay may have selected this app before a replacement
 // retired the address. Check the binding again with the credentials.
 func (rm *remote) appHereLocked(app string, via deviceRoute) bool {
+	if via.scanned {
+		return rm.scansLocked(app)
+	}
 	if !via.direct {
 		return !rm.off && rm.names[app] != "" && via.origin == "https://"+rm.names[app]
 	}
@@ -1353,7 +1373,10 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	deviceHeaders(w)
 	// Home frames the whole handoff, including any error during launch.
 	home := rm.homeOf(r.Host, via)
-	if home != "" {
+	switch {
+	case via.scanned:
+		web.FramedBy(w.Header()) // its own pages, as one it steers from
+	case home != "":
 		web.FramedBy(w.Header(), home)
 	}
 	if r.URL.Path == web.Enter {
@@ -1416,7 +1439,10 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 		devicePage(w, http.StatusUnauthorized, pageWords(r).cantOpen, "", "")
 		return
 	}
-	token := rm.deviceToken(d.ID, app, via.direct)
+	token := ""
+	if !via.scanned {
+		token = rm.deviceToken(d.ID, app, via.direct)
+	}
 	lease.RUnlock()
 	rm.saw(d)
 	rm.renew(w, r, d, via)
@@ -1437,6 +1463,10 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	if page := appPage(app, r.URL.Query().Get("page")); page != "" && r.URL.Path == web.Launch {
 		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 		http.Redirect(w, r, (&url.URL{Path: page}).EscapedPath(), http.StatusFound)
+		return
+	}
+	if via.scanned && (r.URL.Path == "/" || r.URL.Path == web.Launch) {
+		http.Redirect(w, r, "/apps/"+app+"/", http.StatusFound) // no token: what would need it isn't here
 		return
 	}
 	if r.URL.Path == "/" || r.URL.Path == web.Launch {
@@ -1478,6 +1508,9 @@ func (rm *remote) serveApp(w http.ResponseWriter, r *http.Request, next http.Han
 	ctx := context.WithValue(fromDevice(r.Context(), d), pageOriginKey{}, strings.ToLower(via.origin))
 	if socket {
 		ctx = context.WithValue(ctx, pageTokenKey{}, token) // its first message carries it
+		if via.scanned {
+			ctx = context.WithValue(ctx, pageSealKey{}, rm.sealOf(d.ID))
+		}
 	}
 	q := r.Clone(context.WithValue(ctx, framerKey{}, home))
 	q.Host, q.RemoteAddr, q.TLS = strings.TrimPrefix(local, "http://"), "127.0.0.1:0", nil
@@ -1576,7 +1609,7 @@ func (rm *remote) deviceOf(r *http.Request, key string, via deviceRoute) *Device
 	if via.proof != "" {
 		return rm.wrappedDevice(key, via)
 	}
-	c, err := r.Cookie(via.cookie(key))
+	c, err := r.Cookie(via.cookie(via.at(key)))
 	if err != nil {
 		return nil
 	}
@@ -1591,7 +1624,7 @@ func (rm *remote) deviceOf(r *http.Request, key string, via deviceRoute) *Device
 	if d == nil || d.Direct != via.direct || gone(d) || (d.GuestView != "" && !via.secure()) || (key != deviceHome && !d.reaches(key)) {
 		return nil
 	}
-	from, ok := d.keyed(key, hash)
+	from, ok := d.keyed(via.at(key), hash)
 	if !ok {
 		return nil
 	}
@@ -1900,6 +1933,7 @@ func (s *shell) remoteView() (map[string]any, <-chan struct{}) {
 		cp := d.snapshot()
 		cp.Live = on[d.ID]
 		cp.OnScreen = d.Keys[homeScreen+deviceHome] != ""
+		cp.Scanned = d.scanned()
 		devices = append(devices, cp)
 	}
 	sort.Slice(devices, func(i, j int) bool { return devices[i].Added.Before(devices[j].Added) })

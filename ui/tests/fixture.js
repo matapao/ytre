@@ -543,8 +543,12 @@ async function welcoming() {
   const row = query('#remote-devices [data-row="v"]');
   check(row.textContent.includes(w("welcomed")) && row.querySelectorAll("button").length === 1, "a device let in offers more than Forget");
   query("#device-dialog").close();
-  push(state({ direct: false }));
-  await until(() => card.hidden, "offered with direct access off");
+  // On the computer's own network it takes neither direct access nor the hub.
+  push(state({ direct: false, devices: [{ ...visitor, scanned: true }] }));
+  await until(() => query('#remote-devices [data-row="v"]').textContent.includes(w("deviceScanned")), "a device on this network isn't said to be");
+  check(!card.hidden, "not offered with direct access off");
+  push(state({ apps: [] }));
+  await until(() => card.hidden, "offered with no apps");
 }
 
 async function directPairing() {
@@ -2307,7 +2311,39 @@ async function focusedWork() {
   await changed(() => !query("#work-picker[open]") && pick.hidden, "empty picker stayed open");
   stale.click();
   check(!drawer.open && !query("#open-work"), "a stale choice reopened the retired app");
+  await joining(frame, changed);
   check(!body("/shell/turns"), "opening an app drawer started an agent");
+}
+
+/** An app has the person asked whether phones get in. Only they answer, for that app, and it hears that they did. */
+async function joining(frame, changed) {
+  const dialog = () => query("dialog.joining"), path = "/shell/remote/welcome/";
+  const say = (id, text) => frame(id).contentWindow.postMessage(text, new URL(frame(id).src).origin);
+  const put = (id) => requests.filter((r) => r.path === path + id && r.method === "PUT");
+  const press = (i) => dialog().querySelectorAll("button")[i].click();
+  window.postMessage({ type: "webapps.joining", again: true }, location.origin); // no app
+  say("a", "join");
+  await changed(dialog, "the person wasn't asked");
+  check(dialog().textContent.includes(w("joinTitle", "A")) && dialog().contains(document.activeElement), "asked about another app, or out of the keyboard's way");
+  press(1);
+  check(dialog() && !put("a").length, "a press meant for the app answered");
+  afterReading();
+  press(0);
+  check(!dialog() && !put("a").length, "Not now let devices in");
+  // By itself it isn't asked about again, and a page that says it was pressed isn't believed.
+  say("a", "join");
+  say("a", "join again");
+  say("b", "join");
+  await changed(dialog, "the other app wasn't asked about");
+  check(dialog().textContent.includes(w("joinTitle", "B")), "asked again after Not now");
+  const heard = new Promise((resolve) => addEventListener("message", ({ source, data }) => {
+    if (source === frame("b").contentWindow && data === "joined") resolve();
+  }));
+  afterReading();
+  press(1);
+  await heard;
+  check(!dialog() && put("b").length === 1 && put("b")[0].body.on === true && put("b")[0].body.installation === apps[1].installation, "the app's switch wasn't set");
+  check(document.activeElement === frame("b"), "the app lost the keyboard");
 }
 
 async function blankStarter() {

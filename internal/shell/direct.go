@@ -4,7 +4,8 @@ package shell
 // ports, so each has its own origin. Network addresses limit reachability.
 // A device still pairs, is approved and can use only its approved apps.
 // Existing HTTP listeners stay on until switched off. Enabling direct
-// access always uses the profile's dedicated Wi-Fi root.
+// access always uses the profile's dedicated Wi-Fi root. A device that scanned
+// an app's own code has a way of its own, apart from all of it (scan.go).
 
 import (
 	"crypto/tls"
@@ -179,7 +180,7 @@ func (rm *remote) setDirect(on bool) error {
 	if wifi != nil && !rm.directTLS {
 		rm.directTLS = true
 		for id, d := range rm.devices {
-			if d.Direct {
+			if d.Direct && !d.scanned() {
 				delete(rm.devices, id)
 				rm.cleanup = append(rm.cleanup, id)
 			}
@@ -193,7 +194,7 @@ func (rm *remote) setDirect(on bool) error {
 		rm.revokedLocked()
 	}
 	if !rm.direct {
-		rm.closeLocked(func(d *Device) bool { return d.Direct })
+		rm.closeLocked(func(d *Device) bool { return d.Direct && !d.scanned() })
 	}
 	rm.mu.Unlock()
 	rm.syncDirect()
@@ -202,7 +203,8 @@ func (rm *remote) setDirect(on bool) error {
 
 // syncDirect listens, while direct is on, for the devices' home and each
 // installed app a device opened before (on the ports they had, so their links
-// still work), and for nothing else. switching is held.
+// still work), and, whether it is on or not, for those that devices scan their
+// way in to (scan.go). For nothing else. switching is held.
 func (rm *remote) syncDirect() {
 	if rm.next == nil || rm.ctx.Err() != nil {
 		return
@@ -211,13 +213,15 @@ func (rm *remote) syncDirect() {
 	rm.mu.Lock()
 	if rm.direct {
 		want[deviceHome] = true
-		for key := range rm.ports {
+	}
+	for key := range rm.ports {
+		if app, scan := strings.CutPrefix(key, scanPrefix); scan && rm.scansLocked(app) || !scan && rm.direct {
 			want[key] = true
 		}
 	}
 	rm.mu.Unlock()
 	for key := range want {
-		if _, ok := rm.s.verifiedApp(key); key != deviceHome && !ok {
+		if _, ok := rm.s.verifiedApp(strings.TrimPrefix(key, scanPrefix)); key != deviceHome && !ok {
 			delete(want, key)
 		}
 	}
@@ -334,7 +338,11 @@ func (rm *remote) listenDirect(key string, wifi *ownRoot) (*directListener, erro
 	}
 	rm.ports[key] = port
 	rm.mu.Unlock()
-	hs := rm.deviceServer(rm.ctx, rm.directHandler(key, port, wifi))
+	handler := rm.directHandler(key, port, wifi)
+	if app, scan := strings.CutPrefix(key, scanPrefix); scan {
+		handler = rm.scanHandler(app, port)
+	}
+	hs := rm.deviceServer(rm.ctx, handler)
 	if wifi != nil {
 		ln = tls.NewListener(ln, &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: wifi.directCertificate})
 	}

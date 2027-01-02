@@ -6429,6 +6429,24 @@ body.setup-page {
 .pair-card button {
   min-height: 44px;
   flex: 1;
+  justify-content: center;
+}
+
+/* It lies over an app, whatever that shows. */
+.joining {
+  width: min(420px, calc(100% - 32px));
+  color: var(--text);
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.joining p {
+  margin-top: 10px;
+}
+
+.joining .small {
+  font-size: 13px;
 }
 
 /* WebViews keep document content inside a separate, script-free frame. */

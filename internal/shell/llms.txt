@@ -2,14 +2,14 @@
 
 > {product} runs web apps on a person's own computer (macOS, Windows, Linux) and opens them on the person's other devices. A web app is one `.webapp` file: a ZIP of static files with an `app.json`. It runs in the browser, with its own saved data.
 
-This text says what that file is, and what its pages can do and use. {site}/llms.txt describes the current {product}, and the tool `app_api` a person's own.
+{site}/llms.txt describes the current {product}, and the tool `app_api` a person's own.
 
 ## Package
 
 The app's folder as a ZIP, its files stored or deflated, named `*.webapp`.
 
 - `app.json` is at the root of the ZIP, or in the only folder there. `index.html`, beside it, is the page the app opens with.
-- Everything the pages load is in that folder, libraries from a CDN too: scripts, fonts, images, sounds, models, WebAssembly, pages.
+- Everything the pages load is in that folder, libraries from a CDN too.
 - Pages refer to the app's files by relative addresses. An address that starts with `/` is none of them.
 - The package has at most 128 MiB, and unpacked 512 MiB, 10,000 files and folders, and 32 names in a path.
 - Links and names that start with a dot are left out. A name with `\` or `:` makes {product} refuse the package.
@@ -35,7 +35,7 @@ One JSON object. Only `id` is required.
 
 ## Pages
 
-**Address.** An app is served at `/apps/{id}/` on an origin of its own: `http://` with a name under `localhost` on the computer, and HTTPS everywhere else. A folder's address gives its `index.html`, and an address with no file is a 404. An app installed in place of another gets a new origin.
+**Address.** An app is served at `/apps/{id}/` on an origin of its own: `http://` with a name under `localhost` on the computer, `http://` too on a device that scanned the app's code, and HTTPS elsewhere. A folder's address gives its `index.html`, and an address with no file is a 404. An app installed in place of another gets a new origin.
 
 **What loads.** On the computer and the person's devices, the Content-Security-Policy allows the app's own files, inline scripts and styles, import maps, WebAssembly, `blob:` addresses, and `data:` addresses except in frames and workers. It blocks every address outside the app's origin, in requests and forms too, and `object`, `embed`, `eval` and `new Function`.
 
@@ -63,7 +63,7 @@ Each is a module or an address at the app's own origin, and optional. One that a
 An app runs in four places:
 
 - **On the computer.** It has all the interfaces.
-- **On the person's other devices**, those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network and once it trusts the computer's certificate. When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
+- **On the person's other devices**, those they paired or let in. A device reaches the computer through a hub, from anywhere and with nothing installed, or directly, on the same network: once it trusts the computer's certificate, or by the app's own code (`invite`). When the person chooses it, a device keeps an app of up to 100 MiB and 2,000 files, and opens its files while the computer is away. Nothing answers the interfaces then.
 - **At a public address**, where a {product} serves some of its apps as a website. Its pages meet by invitation, and reach no other site.
 - **On any other web server, or opened as a file.** It has its files and none of the interfaces. `split.js`, and `screens.js` beside it, also run as copies among an app's files, for one screen. In {product}, a copy of `screens.js` uses {product}'s own.
 
@@ -91,12 +91,12 @@ send(name: string, data: JSON | Uint8Array, o?: { to?: string, droppable?: boole
 listen(name: string, fn: (data, message: { name: string, from: string }) => void): () => void
 here(namespace: string, about?: JSON, o?: { keep?: number, max?: number }): () => void  // this page is there, and says this of itself
 who(namespace: string, fn: (pages: Page[], status: "connecting" | "open" | "full" | "closed") => void): () => void  // who is there, now and at each change
-invite(namespace: string, page: string, show: (link: string, picture: string) => void): () => void  // a link that opens a page of the app on another device
+invite(namespace: string, page: string, show: (link: string, picture: string, ways: { codes: { link, picture }[], ask? }) => void): () => void  // a link that opens a page of the app on another device
 invited: string  // the namespace that this page was invited to, "" for any other page
 interface Page { id: string, n: number, connected: boolean, about: JSON, you: boolean }
 ```
 
-This is TypeScript, with `async` before a function that returns a promise of the type given. `JSON` is any JSON value. What `follow`, `listen`, `here`, `who` and `invite` return ends what they began. An error has a `code`: `unavailable` (the computer doesn't answer, or the page has no access to the saved data), `refused` ({product} said no or couldn't reach the site, and `message` has why), `limit` (too large) or `invalid`.
+`async` stands where a function returns a promise of the type. `JSON` is any JSON value. What `follow`, `listen`, `here`, `who` and `invite` return ends what they began. An error has a `code`: `unavailable` (the computer doesn't answer, or the page has no access to the saved data), `refused` ({product} said no or couldn't reach the site, and `message` has why), `limit` (too large) or `invalid`.
 
 ### Saved data: a document and folders
 
@@ -107,19 +107,19 @@ This is TypeScript, with `async` before a function that returns a promise of the
 
 ### Names: messages between pages, a phone as a controller, several devices together
 
-- A message is sent on a name, such as `screen.4821.steer`: words of letters, digits, `-` and `_` with dots between, at most 200 characters. The app makes its names up, and registers none. Names that begin with the same words are a namespace: `screen.4821.steer` is in `screen.4821`.
-- `send` reaches every other page that listens to the name at that moment, on any device, or only the page with the `id` in `to`. What a page sends comes in the order it was sent. Nothing is kept for a page that comes later. `send` gives `false` while this page isn't connected. A message has at most 5 MB. With `droppable`, a page that is behind doesn't get it.
+- A message is sent on a name, such as `screen.4821.steer`: words of letters, digits, `-` and `_` with dots between, at most 200 characters. The app makes its names up. Names that begin with the same words are a namespace: `screen.4821.steer` is in `screen.4821`.
+- `send` reaches every other page that listens to the name then, on any device, or only the page with the `id` in `to`. What a page sends comes in the order it was sent. Nothing is kept for a page that comes later. `send` gives `false` while this page isn't connected. A message has at most 5 MB. With `droppable`, a page that is behind doesn't get it.
 - In the name given to `listen`, `*` stands for one word, and a last `>` for all that follow. Bytes come as a `Uint8Array`, and anything else as the JSON that was sent. `from` is the `id` of the page that sent it.
-- `here` puts this page on a namespace's list, with `about`: what it says of itself, at most 8 KiB, for everyone who follows the list with `who`, now or later. `here` again changes it. With `max`, the page waits while that many are on the list.
-- `who` gives everyone on the list, this page too, in the same order on every page: the one connected the longest first. `n` is the lowest number from 1 that was free. `id` stays the same when the page is loaded again, or opened again in the same browser, within 20 minutes.
-- `connected` is `false` at once when a page closes, and within 35 seconds, or 75 through a hub, when a device just disappears. The page stays on the list with its `n` for `keep` seconds: 30 unless given, at most 20 minutes. `here` before that takes its place back.
-- `status` is `"open"` when the list is whole, with this page on it if it said `here`, and `"connecting"` while this page isn't connected. It connects by itself, and again after a break. `"full"` is while the page waits because of `max`, and `"closed"` when the invitation that opened it doesn't work.
+- `here` puts this page on a namespace's list, with `about`: what it says of itself, at most 8 KiB, for all who follow the list with `who`. `here` again changes it. With `max`, the page waits while that many are on the list.
+- `who` gives everyone on the list, this page too, in the same order on every page: the longest connected first. `n` is the lowest number from 1 that was free. `id` stays the same when the page is loaded again, or opened again in the same browser, within 20 minutes.
+- `connected` is `false` at once when a page closes, and within 35 seconds, or 75 through a hub, when a device disappears. The page stays on the list with its `n` for `keep` seconds: 30 unless given, at most 20 minutes. `here` before that takes its place back.
+- `status` is `"open"` when the list is whole, with this page on it if it said `here`, and `"connecting"` while this page isn't connected. It connects by itself, also after a break. `"full"` is while the page waits because of `max`, and `"closed"` when the invitation that opened it doesn't work.
 - On the person's computer and paired devices, all pages of the app have the same names, and a namespace keeps none of them out. Any other page, such as each one at a public address, has names of its own, which reach no other page until it invites to a namespace of them. Knowing a name lets no page in.
-- `invite` calls `show` with a link that opens `page`, one of the app's pages, on another device, and with `picture`, the link as a QR code: an image as a `data:` address. It calls it again when they change, and with `""` for both while no other device can reach the computer: neither **Hub** nor **Direct** is on under **Settings → Other devices**, or there is no network.
-- The invitation is `webapps.join` in the fragment of the page that opens, read as `app.js` loads, also when the page is loaded again. It works while a page that gives it or came by it is connected, and 2 minutes more. A page that is loaded again gives the same one, and a page that was invited passes on its own.
-- The link works for the paired devices that the person gave the app. Any other device gets a page of {product's} about pairing, unless the person has turned the app on under **Settings → Other devices → Let devices in when they scan**. Then whoever opens the link within 5 minutes is let in to this app for a day, at most 32 devices at a time. The app can't turn this on or see it. From a page that is itself on another device, the link is for paired devices only. At a public address, it is for anyone.
+- `invite` calls `show` with a link that opens `page`, one of the app's, on another device, and with `picture`, the link as a QR code: an image as a `data:` address. It calls it again when they change, and with `""` for both while no other device can get in. `codes` has every way in, this one first: a device on another network takes another. `ask` is there until the person has let devices join, and asks them again.
+- The invitation is `webapps.join` in the fragment of the page that opens, read as `app.js` loads, also when the page is loaded again. It works while a page that gives it or came by it is connected, and 2 minutes more. A page loaded again gives the same one, and an invited page passes on its own.
+- The first time, {product} asks the person whether devices that scan get in, which **Settings → Other devices → Let devices in when they scan** has too. The app can't answer. From then on, whoever opens the link within 5 minutes is let in to this app for a day, at most 32 devices at a time: over HTTP on the computer's Wi-Fi, network or VPN, and through **Hub** while it is on. Until then, the link is for paired devices that have the app. Over HTTP a page has the app's files and names alone, no link of its own, and nothing that browsers keep for HTTPS, such as motion sensors. At a public address, a link is for anyone.
 - Messages and `about` are encrypted between each device and the computer, where {product} can read them. On names of a page's own they are encrypted between the pages, with a key that only the invitation has, and the server of a public address can read the names alone.
-- An app has at most 128 pages connected and 64 invitations at a time. A page listens to at most 256 names, 32 of them with `*` or `>`, and is on at most 64 lists and follows as many. All of an app's pages together send and get at most 8,192 messages a second and 64 MiB, and one page a quarter of that. A page that sends more loses its connection, and connects again. With five pages or more on a list, quick changes to `about` are sent less often, the latest always.
+- An app has at most 128 pages connected and 64 invitations at a time. A page listens to at most 256 names, 32 of them with `*` or `>`, and is on at most 64 lists and follows as many. All of an app's pages together send and get at most 8,192 messages a second and 64 MiB, and one page a quarter of that. A page that sends more is cut off, and connects again. With five pages or more on a list, quick changes to `about` are sent less often, the latest always.
 
 ### Other sites
 
@@ -131,7 +131,7 @@ This is TypeScript, with `async` before a function that returns a promise of the
 
 ## `/.webapps/screens.js`
 
-One app on several screens. A button in the page's corner opens a sheet where each person chooses what their screen shows and where, adds a gamepad, and lets other devices join by a QR code: with a view of their own, or as a controller of one. Its link lets in the same devices as that of `invite`.
+A button in the page's corner opens a sheet where each person chooses what their screen shows and where, adds a gamepad, and lets other devices join by a QR code: with a view of their own, or as a controller of one. Its link lets in those that `invite`'s does.
 
 ```ts
 import { openScreens } from "/.webapps/screens.js"

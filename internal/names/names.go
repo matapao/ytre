@@ -65,6 +65,7 @@ type Access struct {
 	App     string
 	Own     func(token string) bool // whether it may use the app's own names, by the token it says it has. nil: it may not
 	Current func() bool             // whether the app is still the one it asked for. nil: it is
+	Seal    []byte                  // the key of 32 bytes that seals its socket, which takes no other. nil: what carries it does that
 }
 
 // Manager holds every app's names, in memory alone.
@@ -201,16 +202,30 @@ func (m *Manager) Serve(w http.ResponseWriter, r *http.Request, access Access) {
 		return
 	}
 	defer c.unregister()
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{Protocol}})
+	protocol := Protocol
+	if access.Seal != nil {
+		protocol = SealedProtocol
+	}
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{protocol}})
 	if err != nil {
 		return
 	}
-	if ws.Subprotocol() != Protocol {
-		_ = ws.Close(websocket.StatusProtocolError, "subprotocol "+Protocol+" only")
+	if ws.Subprotocol() != protocol {
+		_ = ws.Close(websocket.StatusProtocolError, "subprotocol "+protocol+" only")
 		return
 	}
 	ws.SetReadLimit(int64(maxFrame))
-	m.run(c, ws, r)
+	if access.Seal == nil {
+		m.run(c, ws, r)
+		return
+	}
+	ws.SetReadLimit(int64(maxFrame + sealExtra))
+	s, err := sealSocket(r.Context(), ws, access.Seal)
+	if err != nil {
+		_ = ws.Close(ClosePolicy, errSeal.Error())
+		return
+	}
+	m.run(c, s, r)
 }
 
 // ServeStream is Serve for a page whose worker encrypts its requests: a

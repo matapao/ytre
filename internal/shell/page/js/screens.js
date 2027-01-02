@@ -31,10 +31,14 @@ var __rest = (this && this.__rest) || function (s, e) {
         }
     return t;
 };
-var _Screens_instances, _Screens_o, _Screens_shell, _Screens_split, _Screens_sheet, _Screens_scenes, _Screens_at, _Screens_pages, _Screens_stops, _Screens_said, _Screens_offered, _Screens_entering, _Screens_entered, _Screens_guest, _Screens_asks, _Screens_cut, _Screens_leading, _Screens_near, _Screens_looks, _Screens_screen, _Screens_views, _Screens_laid, _Screens_size, _Screens_laying, _Screens_state, _Screens_sent, _Screens_drawn, _Screens_handlers, _Screens_uses, _Screens_announce, _Screens_check, _Screens_post, _Screens_emit, _Screens_fits, _Screens_taken, _Screens_openHere, _Screens_come, _Screens_enter, _Screens_told, _Screens_steered, _Screens_lost, _Screens_leave, _Screens_alone, _Screens_settle, _Screens_lead, _Screens_tell, _Screens_lay, _Screens_see, _Screens_within, _Screens_keys, _Screens_changed, _Screens_draw, _Panel_instances, _Panel_s, _Panel_w, _Panel_root, _Panel_button, _Panel_sheet, _Panel_status, _Panel_pop, _Panel_failed, _Panel_link, _Panel_picture, _Panel_typed, _Panel_offered, _Panel_note, _Panel_apart, _Panel_sizes, _Panel_told, _Panel_gather, _Panel_show, _Panel_scene, _Panel_mark, _Panel_offer, _Panel_share, _Panel_asking, _Panel_popped, _Panel_whole, _Panel_picks, _Panel_remote, _Panel_mine, _Panel_mini, _Panel_joining, _Panel_field, _Panel_code;
+var _Screens_instances, _Screens_o, _Screens_shell, _Screens_split, _Screens_sheet, _Screens_scenes, _Screens_at, _Screens_pages, _Screens_stops, _Screens_said, _Screens_offered, _Screens_entering, _Screens_entered, _Screens_guest, _Screens_asks, _Screens_cut, _Screens_leading, _Screens_near, _Screens_looks, _Screens_screen, _Screens_views, _Screens_laid, _Screens_size, _Screens_laying, _Screens_state, _Screens_sent, _Screens_drawn, _Screens_handlers, _Screens_uses, _Screens_announce, _Screens_check, _Screens_post, _Screens_emit, _Screens_fits, _Screens_taken, _Screens_openHere, _Screens_come, _Screens_enter, _Screens_told, _Screens_steered, _Screens_lost, _Screens_leave, _Screens_alone, _Screens_settle, _Screens_lead, _Screens_tell, _Screens_lay, _Screens_see, _Screens_within, _Screens_keys, _Screens_changed, _Screens_draw, _Panel_instances, _Panel_s, _Panel_w, _Panel_root, _Panel_button, _Panel_sheet, _Panel_status, _Panel_pop, _Panel_failed, _Panel_link, _Panel_picture, _Panel_ways, _Panel_way, _Panel_typed, _Panel_offered, _Panel_note, _Panel_apart, _Panel_sizes, _Panel_told, _Panel_gather, _Panel_show, _Panel_scene, _Panel_mark, _Panel_offer, _Panel_turn, _Panel_share, _Panel_asking, _Panel_popped, _Panel_whole, _Panel_picks, _Panel_remote, _Panel_mine, _Panel_mini, _Panel_joining, _Panel_nearby, _Panel_field, _Panel_code;
 import { ADD, arrange, CLOSE, drawing, el, fits, FLAT, head, isLayout, language, lay, MAX_PANES, named, openSplit, paint, Sheet, sizesFor, STYLE, suited } from "./split.js";
 const SERVED = "/.webapps/", COPY = !new URL(import.meta.url).pathname.startsWith(SERVED);
 const served = (name) => import(/* @vite-ignore */ SERVED + name);
+/** The computer's own name for the app, which leads no other device to it. */
+const ON_COMPUTER = /\.localhost$/.test(location.hostname);
+/** A page that came over the computer's own network, as a code was scanned. */
+const SCANNED = !ON_COMPUTER && location.protocol === "http:";
 const fail = (code, text) => Object.assign(new Error(text), { code });
 const WORDS = {
     en: {
@@ -45,7 +49,10 @@ const WORDS = {
         all: "All", shows: "Show here", own: "Own view", mine: "This screen", screen: "Another screen", device: "This device", steering: "You steer {name} on the other screen",
         scan: "Scan to join", scanAbout: "With a view of its own, or as a controller", scanAny: "With a view of its own",
         share: "Share link", copied: "Link copied", bigger: "Show the code larger", smaller: "Show the code smaller",
-        noReach: "Other devices can’t reach this app yet. Turn them on under Settings, Other devices.", noJoin: "Other devices can’t join now.",
+        noReach: "Other devices can’t reach this app yet. This computer isn’t on a network.", noJoin: "Other devices can’t join now.",
+        notYet: "Phones can’t join yet.", letIn: "Let phones join", paired: "Only devices you have paired can use this code.",
+        onComputer: "The code on the computer lets others join.",
+        sameNet: "On the same Wi-Fi or network as this computer", anyNet: "From anywhere, over the internet", otherWay: "Not opening? Try another code",
         again: "Try again", full: "Every place is taken", addPad: "Gamepad: press any button", addDevice: "Phone as controller: scan a code", addHere: "Share this device",
         withDevice: "Use a phone as controller", withDeviceAbout: "Scan with the phone. It steers {name}, shown on this screen.",
         remove: "Leave this place", before: "Previous", after: "Next", leave: "Leave",
@@ -59,7 +66,10 @@ const WORDS = {
         all: "Alle", shows: "Vis her", own: "Egen visning", mine: "Denne skjermen", screen: "En annen skjerm", device: "Denne enheten", steering: "Du styrer {name} på den andre skjermen",
         scan: "Skann for å bli med", scanAbout: "Med en egen visning, eller som kontroller", scanAny: "Med en egen visning",
         share: "Del lenke", copied: "Lenken er kopiert", bigger: "Vis koden større", smaller: "Vis koden mindre",
-        noReach: "Andre enheter når ikke denne appen ennå. Slå dem på under Innstillinger, Andre enheter.", noJoin: "Andre enheter kan ikke bli med nå.",
+        noReach: "Andre enheter når ikke denne appen ennå. Datamaskinen er ikke på et nettverk.", noJoin: "Andre enheter kan ikke bli med nå.",
+        notYet: "Telefoner kan ikke bli med ennå.", letIn: "La telefoner bli med", paired: "Bare enheter du har koblet til, kan bruke denne koden.",
+        onComputer: "Koden på datamaskinen slipper inn andre.",
+        sameNet: "På samme Wi-Fi eller nettverk som denne datamaskinen", anyNet: "Fra hvor som helst, over internett", otherWay: "Åpnes den ikke? Prøv en annen kode",
         again: "Prøv igjen", full: "Alle plassene er tatt", addPad: "Spillkontroll: trykk på en knapp", addDevice: "Telefon som kontroller: skann en kode", addHere: "Del denne enheten",
         withDevice: "Bruk en telefon som kontroller", withDeviceAbout: "Skann med telefonen. Den styrer {name}, som vises på denne skjermen.",
         remove: "Forlat plassen", before: "Forrige", after: "Neste", leave: "Forlat",
@@ -989,6 +999,9 @@ class Panel {
         _Panel_failed.set(this, false);
         _Panel_link.set(this, null);
         _Panel_picture.set(this, "");
+        /** The ways others have to that page, and which of them shows. */
+        _Panel_ways.set(this, { codes: [] });
+        _Panel_way.set(this, 0);
         _Panel_typed.set(this, false);
         /** The page the link opens. */
         _Panel_offered.set(this, "");
@@ -1105,7 +1118,7 @@ class Panel {
         __classPrivateFieldGet(this, _Panel_sheet, "f").draw();
     }
 }
-_Panel_s = new WeakMap(), _Panel_w = new WeakMap(), _Panel_root = new WeakMap(), _Panel_button = new WeakMap(), _Panel_sheet = new WeakMap(), _Panel_status = new WeakMap(), _Panel_pop = new WeakMap(), _Panel_failed = new WeakMap(), _Panel_link = new WeakMap(), _Panel_picture = new WeakMap(), _Panel_typed = new WeakMap(), _Panel_offered = new WeakMap(), _Panel_note = new WeakMap(), _Panel_apart = new WeakMap(), _Panel_sizes = new WeakMap(), _Panel_told = new WeakMap(), _Panel_instances = new WeakSet(), _Panel_gather = async function _Panel_gather() {
+_Panel_s = new WeakMap(), _Panel_w = new WeakMap(), _Panel_root = new WeakMap(), _Panel_button = new WeakMap(), _Panel_sheet = new WeakMap(), _Panel_status = new WeakMap(), _Panel_pop = new WeakMap(), _Panel_failed = new WeakMap(), _Panel_link = new WeakMap(), _Panel_picture = new WeakMap(), _Panel_ways = new WeakMap(), _Panel_way = new WeakMap(), _Panel_typed = new WeakMap(), _Panel_offered = new WeakMap(), _Panel_note = new WeakMap(), _Panel_apart = new WeakMap(), _Panel_sizes = new WeakMap(), _Panel_told = new WeakMap(), _Panel_instances = new WeakSet(), _Panel_gather = async function _Panel_gather() {
     if (!__classPrivateFieldGet(this, _Panel_s, "f").reaches)
         return;
     __classPrivateFieldSet(this, _Panel_failed, false, "f");
@@ -1127,11 +1140,16 @@ _Panel_s = new WeakMap(), _Panel_w = new WeakMap(), _Panel_root = new WeakMap(),
     __classPrivateFieldSet(this, _Panel_link, null, "f");
     __classPrivateFieldSet(this, _Panel_typed, false, "f");
     if (page)
-        __classPrivateFieldGet(this, _Panel_s, "f").offer(page, (link, picture) => {
-            __classPrivateFieldSet(this, _Panel_link, link, "f");
-            __classPrivateFieldSet(this, _Panel_picture, picture, "f");
-            this.draw();
+        __classPrivateFieldGet(this, _Panel_s, "f").offer(page, (_link, _picture, ways) => {
+            __classPrivateFieldSet(this, _Panel_ways, ways, "f");
+            __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_turn).call(this, __classPrivateFieldGet(this, _Panel_way, "f"));
         });
+}, _Panel_turn = function _Panel_turn(way) {
+    var _a;
+    const { codes } = __classPrivateFieldGet(this, _Panel_ways, "f"), { link, picture } = (_a = codes[__classPrivateFieldSet(this, _Panel_way, way % (codes.length || 1), "f")]) !== null && _a !== void 0 ? _a : { link: "", picture: "" };
+    __classPrivateFieldSet(this, _Panel_link, link, "f");
+    __classPrivateFieldSet(this, _Panel_picture, picture, "f");
+    this.draw();
 }, _Panel_share = function _Panel_share() {
     const url = __classPrivateFieldGet(this, _Panel_link, "f");
     if (!url)
@@ -1237,9 +1255,16 @@ _Panel_s = new WeakMap(), _Panel_w = new WeakMap(), _Panel_root = new WeakMap(),
     const s = __classPrivateFieldGet(this, _Panel_s, "f"), w = __classPrivateFieldGet(this, _Panel_w, "f");
     if (__classPrivateFieldGet(this, _Panel_failed, "f") && !s.n)
         return el("div", { class: "join" }, el("div", { class: "none" }, w.noJoin), el("div", {}, el("button", { class: "wide", type: "button", "data-k": "again", click: () => void __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_gather).call(this) }, w.again)));
+    const ask = __classPrivateFieldGet(this, _Panel_ways, "f").ask;
     if (__classPrivateFieldGet(this, _Panel_link, "f") === "")
-        return el("div", { class: "join" }, el("div", { class: "none" }, w.noReach));
-    return el("div", { class: "join" }, __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_code).call(this, false), el("div", {}, el("p", {}, s.vacant ? w.scan : w.full), s.vacant && el("p", { class: "dim" }, s.steerable ? w.scanAbout : w.scanAny), __classPrivateFieldGet(this, _Panel_link, "f") && el("button", { class: "wide", type: "button", "data-k": "share", click: () => __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_share).call(this) }, w.share), __classPrivateFieldGet(this, _Panel_typed, "f") && __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_field).call(this)));
+        return el("div", { class: "join" }, el("div", { class: "none" }, ask ? w.notYet : SCANNED ? w.onComputer : w.noReach), ask && el("div", {}, el("button", { class: "wide", type: "button", "data-k": "let", click: ask }, w.letIn)));
+    return el("div", { class: "join" }, __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_code).call(this, false), el("div", {}, el("p", {}, s.vacant ? w.scan : w.full), s.vacant && el("p", { class: "dim" }, s.steerable ? w.scanAbout : w.scanAny), ...(__classPrivateFieldGet(this, _Panel_link, "f") ? __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_nearby).call(this) : []), ask && el("p", { class: "dim" }, w.paired), ask && el("button", { class: "wide", type: "button", "data-k": "let", click: ask }, w.letIn), __classPrivateFieldGet(this, _Panel_link, "f") && el("button", { class: "wide", type: "button", "data-k": "share", click: () => __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_share).call(this) }, w.share), __classPrivateFieldGet(this, _Panel_typed, "f") && __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_field).call(this)));
+}, _Panel_nearby = function _Panel_nearby() {
+    const w = __classPrivateFieldGet(this, _Panel_w, "f"), { codes, ask } = __classPrivateFieldGet(this, _Panel_ways, "f");
+    return [
+        !ask && ON_COMPUTER && el("p", { class: "dim" }, __classPrivateFieldGet(this, _Panel_link, "f").startsWith("http:") ? w.sameNet : w.anyNet),
+        codes.length > 1 && el("button", { class: "wide", type: "button", "data-k": "way", click: () => __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_turn).call(this, __classPrivateFieldGet(this, _Panel_way, "f") + 1) }, w.otherWay),
+    ];
 }, _Panel_field = function _Panel_field() {
     var _a;
     const field = el("input", { readonly: true, value: (_a = __classPrivateFieldGet(this, _Panel_link, "f")) !== null && _a !== void 0 ? _a : "", "aria-label": __classPrivateFieldGet(this, _Panel_w, "f").share, "data-k": "field" });
@@ -1248,7 +1273,7 @@ _Panel_s = new WeakMap(), _Panel_w = new WeakMap(), _Panel_root = new WeakMap(),
 }, _Panel_code = function _Panel_code(big) {
     const w = __classPrivateFieldGet(this, _Panel_w, "f");
     if (!__classPrivateFieldGet(this, _Panel_link, "f"))
-        return el("div", { class: "none" }, __classPrivateFieldGet(this, _Panel_link, "f") === "" ? w.noReach : __classPrivateFieldGet(this, _Panel_failed, "f") ? w.noJoin : w.loading);
+        return el("div", { class: "none" }, __classPrivateFieldGet(this, _Panel_link, "f") === "" ? SCANNED ? w.onComputer : w.noReach : __classPrivateFieldGet(this, _Panel_failed, "f") ? w.noJoin : w.loading);
     return el("button", { class: big ? "big" : "code", type: "button", "data-k": "code", "aria-label": big ? w.smaller : w.bigger,
         click: () => big ? __classPrivateFieldGet(this, _Panel_sheet, "f").back() : __classPrivateFieldGet(this, _Panel_instances, "m", _Panel_show).call(this, "code") }, el("img", { src: __classPrivateFieldGet(this, _Panel_picture, "f"), alt: "" }));
 };

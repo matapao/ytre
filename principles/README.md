@@ -37,9 +37,10 @@ ytre is the shell for web apps in the browser. It decides who gets which names, 
 
 **Y5. Treat a secure context as a requirement.**
 - *How:*
-  - On the computer, each app is at a `localhost` name, which browsers treat as secure. Everywhere else, apps are served over HTTPS, on Wi-Fi too.
+  - On the computer, each app is at a `localhost` name, which browsers treat as secure. Everywhere else, apps are served over HTTPS, on Wi-Fi too, but for what follows.
+  - A device that scanned an app's own code comes to that app over HTTP on the computer's own networks, so that it has nothing to trust or install first. It gets the app's files and its pages' names alone. All that the names carry is sealed with a key that is in the code and in no request.
   - Through a hub with a page host, a device's browser also encrypts what it sends, for the computer alone.
-- *Not covered:* the setup page of a computer that runs nothing else has a plain address, because no device trusts that computer yet. It seals what it sends. Direct access that was set up over HTTP before stays so until the person switches it off.
+- *Not covered:* the setup page of a computer that runs nothing else has a plain address, because no device trusts that computer yet. It seals what it sends. Direct access that was set up over HTTP before stays so until the person switches it off. Whoever can change the traffic on the network can change a page that is served over HTTP as it loads, and with it what the page does with that key.
 
 **Y6. Prefer data over code; sandbox code from elsewhere.**
 - *Where:* apps' sandboxed folders for content they host but don't trust; an app, whoever writes it, runs on its own origin with only its grants (Y2).

@@ -1,6 +1,6 @@
-// The cryptography of the setup page (seal.ts), as Web Crypto has it: SHA-256, HKDF, PBKDF2, AES-256-GCM and ECDH on
-// P-256. Only for a page with a plain address, where a browser offers none of it. JavaScript takes a time that depends
-// on the values, so a key in here is made for one message and is gone with the page.
+// The cryptography of the setup page (seal.ts), as Web Crypto has it: SHA-256, HKDF, PBKDF2 and ECDH on P-256, beside
+// AES-256-GCM (aes.ts). Only for a page with a plain address, where a browser offers none of it. JavaScript takes a
+// time that depends on the values, so a key in here is made for one message and is gone with the page.
 
 const view = (b: Uint8Array): DataView => new DataView(b.buffer, b.byteOffset, b.byteLength);
 
@@ -95,106 +95,11 @@ export function pbkdf2(password: Uint8Array, salt: Uint8Array, rounds: number): 
   return out;
 }
 
-// AES-256 (FIPS 197) in Galois/Counter Mode (NIST SP 800-38D), with a nonce of 12 bytes and a tag of 16.
-
-const double = (b: number): number => (b << 1 ^ (b >> 7) * 0x11b) & 255;
-/** The substitution of a byte: its inverse in the field of 256 elements, and then a fixed mix of its bits. */
-const SUBSTITUTE = new Uint8Array(256);
-for (let i = 0, power = 1, inverse = 1; i < 255; i++) {
-  SUBSTITUTE[power] = inverse ^ inverse << 1 ^ inverse << 2 ^ inverse << 3 ^ inverse << 4 ^
-    (inverse >> 7) ^ (inverse >> 6) ^ (inverse >> 5) ^ (inverse >> 4) ^ 0x63;
-  power ^= double(power); // times 3, and the inverse by 3
-  inverse ^= inverse << 1;
-  inverse ^= inverse << 2;
-  inverse ^= inverse << 4;
-  inverse = (inverse ^ (inverse >> 7 & 1) * 0x09) & 255;
-}
-SUBSTITUTE[0] = 0x63;
-
-export class AES {
-  readonly #keys = new Uint8Array(240);
-  readonly #hash: bigint;
-
-  constructor(key: Uint8Array) {
-    const keys = this.#keys;
-    keys.set(key);
-    for (let i = 32, round = 1; i < 240; i += 4) {
-      let word = keys.slice(i - 4, i);
-      if (i % 32 === 0) {
-        word = Uint8Array.of(word[1]!, word[2]!, word[3]!, word[0]!).map(b => SUBSTITUTE[b]!);
-        word[0]! ^= round;
-        round = double(round);
-      } else if (i % 32 === 16) word = word.map(b => SUBSTITUTE[b]!);
-      for (let j = 0; j < 4; j++) keys[i + j] = keys[i + j - 32]! ^ word[j]!;
-    }
-    this.#hash = whole(this.#block(new Uint8Array(16)));
-  }
-
-  #block(input: Uint8Array): Uint8Array {
-    const keys = this.#keys;
-    let state = input.map((b, i) => b ^ keys[i]!);
-    for (let round = 1; round < 15; round++) {
-      // Each byte substituted, and each row turned by its number.
-      const moved = state.map((_, i) => SUBSTITUTE[state[(i + 4 * (i % 4)) % 16]!]!);
-      state = moved.map((b, i) => {
-        const column = i - i % 4, next = moved[column + (i + 1) % 4]!;
-        const mixed = round === 14 ? b
-          : double(b ^ next) ^ next ^ moved[column + (i + 2) % 4]! ^ moved[column + (i + 3) % 4]!;
-        return mixed ^ keys[16 * round + i]!;
-      });
-    }
-    return state;
-  }
-
-  /** data with the key's stream over it, which both hides and shows it. */
-  #stream(nonce: Uint8Array, data: Uint8Array): Uint8Array {
-    const counter = concat(nonce, new Uint8Array(4)), out = data.slice();
-    for (let at = 0; at < data.length; at += 16) {
-      view(counter).setUint32(12, at / 16 + 2);
-      const mask = this.#block(counter);
-      for (let i = at; i < data.length && i < at + 16; i++) out[i]! ^= mask[i - at]!;
-    }
-    return out;
-  }
-
-  #tag(nonce: Uint8Array, hidden: Uint8Array): Uint8Array {
-    const padded = new Uint8Array((hidden.length + 15 >> 4) * 16 + 16);
-    padded.set(hidden);
-    view(padded).setUint32(padded.length - 4, hidden.length * 8);
-    let sum = 0n;
-    for (let at = 0; at < padded.length; at += 16) sum = multiply(sum ^ whole(padded.subarray(at, at + 16)), this.#hash);
-    const mask = this.#block(concat(nonce, Uint8Array.of(0, 0, 0, 1)));
-    return sized(sum, 16).map((b, i) => b ^ mask[i]!);
-  }
-
-  seal(nonce: Uint8Array, plain: Uint8Array): Uint8Array {
-    const hidden = this.#stream(nonce, plain);
-    return concat(hidden, this.#tag(nonce, hidden));
-  }
-
-  open(nonce: Uint8Array, box: Uint8Array): Uint8Array {
-    const hidden = box.slice(0, -16), tag = box.slice(-16);
-    const differs = tag.length !== 16 || this.#tag(nonce, hidden).reduce((d, b, i) => d | b ^ tag[i]!, 0);
-    if (differs) throw new Error("This was not sealed with the same key.");
-    return this.#stream(nonce, hidden);
-  }
-}
-
 const whole = (b: Uint8Array): bigint => b.reduce((n, byte) => n << 8n | BigInt(byte), 0n);
 function sized(n: bigint, length: number): Uint8Array {
   const out = new Uint8Array(length);
   for (let i = length - 1; i >= 0; i--, n >>= 8n) out[i] = Number(n & 255n);
   return out;
-}
-
-/** The product in GCM's field, whose first bit is the highest. */
-function multiply(a: bigint, b: bigint): bigint {
-  let product = 0n;
-  for (let bit = 127n; bit >= 0n; bit--) {
-    if (a >> bit & 1n) product ^= b;
-    b = b >> 1n ^ (b & 1n ? 0xe1n << 120n : 0n);
-  }
-  return product;
 }
 
 // Diffie–Hellman on P-256 (NIST SP 800-186 and 800-56A).

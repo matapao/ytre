@@ -10,7 +10,7 @@
 // split.ts. In a shell the copy leaves it to the shell's own, and elsewhere it
 // is one device alone, split the same way.
 
-import type { Page, Status } from "./app.js";
+import type { Page, Status, Ways } from "./app.js";
 import { type Act, ADD, arrange, type Child, CLOSE, drawing, el, fits, FLAT, head, isLayout, language, type Laid, lay, type Lies, MAX_PANES, named, openSplit, paint, type Pane, Sheet,
   sizesFor, type Split, STYLE, suited } from "./split.js";
 
@@ -18,6 +18,10 @@ import { type Act, ADD, arrange, type Child, CLOSE, drawing, el, fits, FLAT, hea
 type Shell = typeof import("./app.js");
 const SERVED = "/.webapps/", COPY = !new URL(import.meta.url).pathname.startsWith(SERVED);
 const served = <T>(name: string): Promise<T> => import(/* @vite-ignore */ SERVED + name) as Promise<T>;
+/** The computer's own name for the app, which leads no other device to it. */
+const ON_COMPUTER = /\.localhost$/.test(location.hostname);
+/** A page that came over the computer's own network, as a code was scanned. */
+const SCANNED = !ON_COMPUTER && location.protocol === "http:";
 const fail = (code: "invalid" | "limit", text: string): Error => Object.assign(new Error(text), { code });
 
 /** Something the app can show, on any screen. */
@@ -139,7 +143,10 @@ const WORDS = {
     all: "All", shows: "Show here", own: "Own view", mine: "This screen", screen: "Another screen", device: "This device", steering: "You steer {name} on the other screen",
     scan: "Scan to join", scanAbout: "With a view of its own, or as a controller", scanAny: "With a view of its own",
     share: "Share link", copied: "Link copied", bigger: "Show the code larger", smaller: "Show the code smaller",
-    noReach: "Other devices can’t reach this app yet. Turn them on under Settings, Other devices.", noJoin: "Other devices can’t join now.",
+    noReach: "Other devices can’t reach this app yet. This computer isn’t on a network.", noJoin: "Other devices can’t join now.",
+    notYet: "Phones can’t join yet.", letIn: "Let phones join", paired: "Only devices you have paired can use this code.",
+    onComputer: "The code on the computer lets others join.",
+    sameNet: "On the same Wi-Fi or network as this computer", anyNet: "From anywhere, over the internet", otherWay: "Not opening? Try another code",
     again: "Try again", full: "Every place is taken", addPad: "Gamepad: press any button", addDevice: "Phone as controller: scan a code", addHere: "Share this device",
     withDevice: "Use a phone as controller", withDeviceAbout: "Scan with the phone. It steers {name}, shown on this screen.",
     remove: "Leave this place", before: "Previous", after: "Next", leave: "Leave",
@@ -153,7 +160,10 @@ const WORDS = {
     all: "Alle", shows: "Vis her", own: "Egen visning", mine: "Denne skjermen", screen: "En annen skjerm", device: "Denne enheten", steering: "Du styrer {name} på den andre skjermen",
     scan: "Skann for å bli med", scanAbout: "Med en egen visning, eller som kontroller", scanAny: "Med en egen visning",
     share: "Del lenke", copied: "Lenken er kopiert", bigger: "Vis koden større", smaller: "Vis koden mindre",
-    noReach: "Andre enheter når ikke denne appen ennå. Slå dem på under Innstillinger, Andre enheter.", noJoin: "Andre enheter kan ikke bli med nå.",
+    noReach: "Andre enheter når ikke denne appen ennå. Datamaskinen er ikke på et nettverk.", noJoin: "Andre enheter kan ikke bli med nå.",
+    notYet: "Telefoner kan ikke bli med ennå.", letIn: "La telefoner bli med", paired: "Bare enheter du har koblet til, kan bruke denne koden.",
+    onComputer: "Koden på datamaskinen slipper inn andre.",
+    sameNet: "På samme Wi-Fi eller nettverk som denne datamaskinen", anyNet: "Fra hvor som helst, over internett", otherWay: "Åpnes den ikke? Prøv en annen kode",
     again: "Prøv igjen", full: "Alle plassene er tatt", addPad: "Spillkontroll: trykk på en knapp", addDevice: "Telefon som kontroller: skann en kode", addHere: "Del denne enheten",
     withDevice: "Bruk en telefon som kontroller", withDeviceAbout: "Skann med telefonen. Den styrer {name}, som vises på denne skjermen.",
     remove: "Forlat plassen", before: "Forrige", after: "Neste", leave: "Forlat",
@@ -752,7 +762,7 @@ export class Screens {
   }
   /** Has the link that leads others to that page shown, and a picture of it, now and as they change. It leads here for as
    * long as this page is there, as one that was sent to somebody may be opened later. */
-  offer(page: string, show: (link: string, picture: string) => void): void {
+  offer(page: string, show: (link: string, picture: string, ways: Ways) => void): void {
     const before = this.#offered;
     this.#offered = this.#shell?.invite(this.#at, page, show) ?? null;
     before?.();
@@ -1081,6 +1091,9 @@ class Panel {
   #failed = false;
   #link: string | null = null;
   #picture = "";
+  /** The ways others have to that page, and which of them shows. */
+  #ways: Ways = { codes: [] };
+  #way = 0;
   #typed = false;
   /** The page the link opens. */
   #offered = "";
@@ -1197,11 +1210,17 @@ class Panel {
     this.#offered = page ?? "";
     this.#link = null;
     this.#typed = false;
-    if (page) this.#s.offer(page, (link, picture) => {
-      this.#link = link;
-      this.#picture = picture;
-      this.draw();
+    if (page) this.#s.offer(page, (_link, _picture, ways) => {
+      this.#ways = ways;
+      this.#turn(this.#way);
     });
+  }
+  /** Shows the code for one of the ways to the page, which stays the one as they change. */
+  #turn(way: number): void {
+    const { codes } = this.#ways, { link, picture } = codes[this.#way = way % (codes.length || 1)] ?? { link: "", picture: "" };
+    this.#link = link;
+    this.#picture = picture;
+    this.draw();
   }
   #share(): void {
     const url = this.#link;
@@ -1363,11 +1382,23 @@ class Panel {
     const s = this.#s, w = this.#w;
     if (this.#failed && !s.n) return el("div", { class: "join" }, el("div", { class: "none" }, w.noJoin),
       el("div", {}, el("button", { class: "wide", type: "button", "data-k": "again", click: () => void this.#gather() }, w.again)));
-    if (this.#link === "") return el("div", { class: "join" }, el("div", { class: "none" }, w.noReach));
+    const ask = this.#ways.ask;
+    if (this.#link === "") return el("div", { class: "join" }, el("div", { class: "none" }, ask ? w.notYet : SCANNED ? w.onComputer : w.noReach),
+      ask && el("div", {}, el("button", { class: "wide", type: "button", "data-k": "let", click: ask }, w.letIn)));
     return el("div", { class: "join" }, this.#code(false), el("div", {},
       el("p", {}, s.vacant ? w.scan : w.full), s.vacant && el("p", { class: "dim" }, s.steerable ? w.scanAbout : w.scanAny),
+      ...(this.#link ? this.#nearby() : []), ask && el("p", { class: "dim" }, w.paired),
+      ask && el("button", { class: "wide", type: "button", "data-k": "let", click: ask }, w.letIn),
       this.#link && el("button", { class: "wide", type: "button", "data-k": "share", click: () => this.#share() }, w.share),
       this.#typed && this.#field()));
+  }
+  /** Where the device has to be, and a code for another way there, as it may be on another network or none. */
+  #nearby(): Child[] {
+    const w = this.#w, { codes, ask } = this.#ways;
+    return [
+      !ask && ON_COMPUTER && el("p", { class: "dim" }, this.#link!.startsWith("http:") ? w.sameNet : w.anyNet),
+      codes.length > 1 && el("button", { class: "wide", type: "button", "data-k": "way", click: () => this.#turn(this.#way + 1) }, w.otherWay),
+    ];
   }
   #field(): HTMLElement {
     const field = el("input", { readonly: true, value: this.#link ?? "", "aria-label": this.#w.share, "data-k": "field" }) as HTMLInputElement;
@@ -1376,7 +1407,7 @@ class Panel {
   }
   #code(big: boolean): HTMLElement {
     const w = this.#w;
-    if (!this.#link) return el("div", { class: "none" }, this.#link === "" ? w.noReach : this.#failed ? w.noJoin : w.loading);
+    if (!this.#link) return el("div", { class: "none" }, this.#link === "" ? SCANNED ? w.onComputer : w.noReach : this.#failed ? w.noJoin : w.loading);
     return el("button", { class: big ? "big" : "code", type: "button", "data-k": "code", "aria-label": big ? w.smaller : w.bigger,
       click: () => big ? this.#sheet.back() : this.#show("code") }, el("img", { src: this.#picture, alt: "" }));
   }

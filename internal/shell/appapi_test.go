@@ -123,7 +123,7 @@ func TestAppAPI(t *testing.T) {
 			t.Errorf("app_api doesn't say that an icon can be %s", kind)
 		}
 	}
-	for _, name := range []string{"Settings", "Other devices", "Hub", "Direct", "Let devices in when they scan", "Add a web app", "Waiting for you"} {
+	for _, name := range []string{"Settings", "Other devices", "Hub", "Let devices in when they scan", "Add a web app", "Waiting for you"} {
 		if !strings.Contains(allTexts, name) || !strings.Contains(code(t, "words.ts"), `"`+name+`"`) {
 			t.Errorf("%q isn't in both app_api and the interface", name)
 		}
@@ -148,7 +148,7 @@ func TestAppAPI(t *testing.T) {
 		}
 	}
 	// What the others are made of has no text of its own.
-	unsaid := []string{web.MLKEMModule, web.NamesModule}
+	unsaid := []string{web.MLKEMModule, web.NamesModule, web.AESModule}
 	equal("the modules", matches(allTexts, `(/\.webapps/\w+\.js)\b`), slices.DeleteFunc(web.Modules(), func(path string) bool { return slices.Contains(unsaid, path) }))
 
 	app, module := said(t, "## `/.webapps/app.js`"), code(t, "app.ts")

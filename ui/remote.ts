@@ -43,6 +43,8 @@ interface Device {
   homeScreen?: boolean;
   /** Let in by an app's own code, to that app, for a day. */
   welcomed?: boolean;
+  /** And on this computer's network, over HTTP, to the app's pages alone. */
+  scanned?: boolean;
 }
 
 /** An AI chat in a browser (Claude, ChatGPT) the person added: it works with the apps here as a connector. */
@@ -82,7 +84,7 @@ interface Remote {
   connected?: boolean;
   apps?: AppIdentity[];
   devices?: Device[];
-  /** The apps that let a device in as it scans their code, directly alone. */
+  /** The apps that let a device in as it scans their code. */
   welcome?: string[];
   /** The live one-time code, while there is one. */
   code?: string;
@@ -93,7 +95,7 @@ interface Remote {
   connecting?: { url: string; code?: string; until: string; signed: boolean };
 }
 
-type Way = "direct" | "relay";
+type Way = "direct" | "relay" | "scanned";
 
 interface Code<T = Blob> {
   code: string;
@@ -766,7 +768,7 @@ function decide(d: Device, report?: (problem?: string) => void): HTMLElement {
 /** The same access is shown at pairing, quick approval and in Settings. */
 function scopeSummary(d: Access, ways: Way[], code?: Code): string {
   const directTLS = code ? !!code.directCert : last.directTLS;
-  const routes = ways.map((way) => way === "direct"
+  const routes = ways.map((way) => way === "scanned" ? w("deviceScanned") : way === "direct"
     ? w(directTLS ? "deviceDirectTLS" : "deviceDirect")
     : w("deviceRelaySealed"));
   if (d.guestView) return [...routes, w("scopeGuest"), guestName(d.guestView, d.guestTitle || w("guestUnavailable"))].join(" · ");
@@ -779,7 +781,7 @@ function scopeSummary(d: Access, ways: Way[], code?: Code): string {
 }
 
 function deviceSummary(d: Device): string {
-  const summary = scopeSummary(d, [d.direct ? "direct" : "relay"]);
+  const summary = scopeSummary(d, [d.scanned ? "scanned" : d.direct ? "direct" : "relay"]);
   return d.welcomed ? summary + " · " + w("welcomed") : summary;
 }
 
@@ -970,7 +972,7 @@ function renderStatus(r: Remote): void {
 function renderWelcome(r: Remote): void {
   const card = $("remote-welcome");
   const apps = r.apps ?? [], on = r.welcome ?? [];
-  card.hidden = away || !(r.direct && r.directTLS || r.on && r.wrappedRelay) || !apps.length;
+  card.hidden = away || !apps.length;
   card.replaceChildren(h("strong", { text: w("welcomeTitle") }), h("span", { class: "muted", text: w("welcomeHelp") }),
     grantButtons(apps, on, (next) => {
       const app = apps.find((a) => on.includes(a.id) !== next.includes(a.id));

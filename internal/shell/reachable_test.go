@@ -13,15 +13,27 @@ import (
 	"github.com/matapao/ytre/internal/web"
 )
 
-// reach is what demo's page on the computer hears of where other devices find it.
+// ways is what app's page on the computer hears of where other devices find it.
+func (e *shellEnv) ways(t *testing.T, app string) ([]wayIn, bool) {
+	t.Helper()
+	res, b := e.do("GET", web.Reach, "", map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin(app), "http://"), "Authorization": ""})
+	var got struct {
+		Ways []wayIn
+		Ask  bool
+	}
+	if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(b), &got) != nil || got.Ways == nil {
+		t.Fatalf("where %s is: %d %s", app, res.StatusCode, b)
+	}
+	return got.Ways, got.Ask
+}
+
+// reach is the first of demo's.
 func (e *shellEnv) reach(t *testing.T) (at, home string) {
 	t.Helper()
-	res, b := e.do("GET", web.Reach, "", map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin("demo"), "http://"), "Authorization": ""})
-	var got struct{ App, Home string }
-	if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(b), &got) != nil {
-		t.Fatalf("where demo is: %d %s", res.StatusCode, b)
+	if ways, _ := e.ways(t, "demo"); len(ways) != 0 {
+		return ways[0].App, ways[0].Home
 	}
-	return got.App, got.Home
+	return "", ""
 }
 
 func TestReachDirect(t *testing.T) {

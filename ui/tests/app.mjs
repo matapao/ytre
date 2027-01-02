@@ -105,7 +105,7 @@ async function page(server, { of = newBrowser(), at = "", tab = new Storage(), s
   return me;
 }
 
-const reach = async (url) => url.pathname === "/.webapps/reach" ? Response.json({ app: "https://demo.example" }) : new Response("", { status: 404 });
+const reach = async (url) => url.pathname === "/.webapps/reach" ? Response.json({ ways: [{ app: "https://demo.example" }], ask: false }) : new Response("", { status: 404 });
 
 /** Who is here in a namespace, as a page's app has it: with and status as last told, and until resolves once is holds. */
 function watch(p, namespace) {

@@ -2,7 +2,10 @@ package shell
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,11 +27,84 @@ import (
 // and not been asked about.
 type namesPage struct {
 	t      *testing.T
-	ws     *websocket.Conn
+	ws     pageConn
 	asked  int
 	id     string
 	own    bool
 	passed []namesMessage
+}
+
+// pageConn is a page's socket, or one that seals what it carries.
+type pageConn interface {
+	Read(context.Context) (websocket.MessageType, []byte, error)
+	Write(context.Context, websocket.MessageType, []byte) error
+	Close(websocket.StatusCode, string) error
+	CloseNow() error
+}
+
+// sealedConn is the socket of a page that a scanned code opened, sealed as
+// internal/names/seal.go says.
+type sealedConn struct {
+	*websocket.Conn
+	aead      cipher.AEAD
+	hello     []byte
+	sent, had uint64
+}
+
+// scannedAt is a page that connects at url with the key of the code it
+// scanned, as base64url.
+func scannedAt(t *testing.T, client *http.Client, url, origin, key, seal string) *namesPage {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: client, Subprotocols: []string{names.SealedProtocol}, HTTPHeader: http.Header{"Origin": {origin}}})
+	if res != nil && res.Body != nil {
+		_ = res.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ws.CloseNow() })
+	b, _ := base64.RawURLEncoding.DecodeString(seal)
+	block, err := aes.NewCipher(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &sealedConn{Conn: ws, hello: []byte("0123456789abcdef")}
+	c.aead, _ = cipher.NewGCMWithRandomNonce(block)
+	if err := ws.Write(ctx, websocket.MessageBinary, c.hello); err != nil {
+		t.Fatal(err)
+	}
+	_, theirs, err := ws.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.hello = append(c.hello, theirs...)
+	p := &namesPage{t: t, ws: c}
+	p.be(key, "")
+	return p
+}
+
+func (c *sealedConn) bound(from byte, n uint64) []byte {
+	return binary.BigEndian.AppendUint64(append([]byte{from}, c.hello...), n)
+}
+
+func (c *sealedConn) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
+	_, b, err := c.Conn.Read(ctx)
+	if err == nil {
+		b, err = c.aead.Open(nil, nil, b, c.bound(2, c.had))
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	c.had++
+	return websocket.MessageType(b[0]), b[1:], nil
+}
+
+func (c *sealedConn) Write(ctx context.Context, typ websocket.MessageType, b []byte) error {
+	sealed := c.aead.Seal(nil, nil, append([]byte{byte(typ)}, b...), c.bound(1, c.sent)) //nolint:gosec // G115: 1 or 2
+	c.sent++
+	return c.Conn.Write(ctx, websocket.MessageBinary, sealed)
 }
 
 type namesMessage struct{ name, from, data string }
@@ -399,24 +475,30 @@ func TestNamesRejectChangedApp(t *testing.T) {
 	}
 }
 
-// A visitor's page that its scan opened has the names it was invited to, and
-// the same visitor's page that has the device's token has the app's.
+// The page a scan opened has the names it was invited to, never the app's own,
+// whatever token it says it has.
 func TestNamesForVisitor(t *testing.T) {
-	d, at := welcoming(t, true)
+	d, at := welcoming(t)
 	if !d.scan(t, at, d.invite(t), nil) {
 		t.Fatal("not let in")
 	}
-	id := d.view().Devices[0].ID
+	ways, _ := d.ways(t, "demo")
 	client := &http.Client{Transport: d.device.Transport, Jar: d.device.Jar}
-	for token, own := range map[string]bool{"": false, d.s.remote.deviceToken(id, "demo", true): true} {
-		if p := pageAt(t, client, "wss"+strings.TrimPrefix(at, "https")+web.Names, at, "visitor", token); p.own != own {
-			t.Errorf("with the token %q the app's names are its own: %v", token, p.own)
-		}
+	socket, seal := "ws"+strings.TrimPrefix(at, "http")+web.Names, ways[0].Seal
+	visitor := scannedAt(t, client, socket, at, "visitor", seal)
+	if visitor.be("visitor", d.s.remote.deviceToken(d.view().Devices[0].ID, "demo", true)); visitor.own {
+		t.Error("with a device's token the app's names are its own")
+	}
+	// It takes no socket that isn't sealed, with the key of the code it scanned.
+	plain, _ := namesAt(t, client, socket, at)
+	plain.closed()
+	if later := scanSeal(d.s.remote.welcome["demo"], "another"); later == seal || scanSeal("", ways[0].Welcome) == seal {
+		t.Error("each code has a key of its own")
 	}
 	screen := d.ownPage(t, "demo", "screen")
 	screen.ask("invite", fields{"at": "wall.1", "invite": pageKey("ticket")})
 	screen.ask("listen", fields{"names": []string{"wall.1.steer", "score"}})
-	pad := pageAt(t, client, "wss"+strings.TrimPrefix(at, "https")+web.Names, at, "pad", "")
+	pad := scannedAt(t, client, socket, at, "pad", seal)
 	pad.refused("gone", "enter", fields{"at": "wall", "invite": pageKey("ticket")})
 	pad.ask("enter", fields{"at": "wall.1", "invite": pageKey("ticket")})
 	pad.refused("forbidden", "listen", fields{"names": []string{"score"}})

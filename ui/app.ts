@@ -820,10 +820,16 @@ export function who(namespace: string, fn: See): () => void {
   return stop;
 }
 
+/** Every way others have to a page, the one to prefer first, each with its picture. ask is there only while the person could
+ * let devices in to the app as they scan, and doesn't yet: it has the shell ask them, as it does by itself the first time. */
+export interface Ways { codes: { link: string; picture: string }[]; ask?: () => void }
+
 /** Lets others use a namespace. show is called with the link that opens a page of the app for them, and a picture of it to
  * scan: now, and whenever they change. Both are "" while no other device reaches the app. The link works until what this
- * returns is called, and then for as long as anyone who came by it is there, and two minutes more. */
-export function invite(namespace: string, page: string, show: (link: string, picture: string) => void): () => void {
+ * returns is called, and then for as long as anyone who came by it is there, and two minutes more. On the computer, the
+ * shell asks the person the first time whether devices that scan get in to the app. ways has the others, as
+ * one on another network takes another link. */
+export function invite(namespace: string, page: string, show: (link: string, picture: string, ways: Ways) => void): () => void {
   checked(namespace);
   if (theirs(namespace) && namespace !== invited) throw fail("invalid", "A page that was invited passes on that invitation alone.");
   const url = new URL(page, location.href);
@@ -838,7 +844,11 @@ export function invite(namespace: string, page: string, show: (link: string, pic
       had = field;
       stop();
       url.hash = `${rest && rest + "&"}${JOIN}=${field}`;
-      stop = offer(url.href, link => tellAll([show], fn => fn(link, link && qrImage(link, "#fff"))));
+      stop = offer(url.href, links => {
+        const ways: Ways = { codes: links.links.map(link => ({ link, picture: qrImage(link, "#fff") })), ...links.ask && { ask: links.ask } };
+        const { link, picture } = ways.codes[0] ?? { link: "", picture: "" };
+        tellAll([show], fn => fn(link, picture, ways));
+      });
     },
   };
   offers.add(mine);

@@ -811,7 +811,9 @@ export function who(namespace, fn) {
 }
 /** Lets others use a namespace. show is called with the link that opens a page of the app for them, and a picture of it to
  * scan: now, and whenever they change. Both are "" while no other device reaches the app. The link works until what this
- * returns is called, and then for as long as anyone who came by it is there, and two minutes more. */
+ * returns is called, and then for as long as anyone who came by it is there, and two minutes more. On the computer, the
+ * shell asks the person the first time whether devices that scan get in to the app. ways has the others, as
+ * one on another network takes another link. */
 export function invite(namespace, page, show) {
     checked(namespace);
     if (theirs(namespace) && namespace !== invited)
@@ -830,7 +832,12 @@ export function invite(namespace, page, show) {
             had = field;
             stop();
             url.hash = `${rest && rest + "&"}${JOIN}=${field}`;
-            stop = offer(url.href, link => tellAll([show], fn => fn(link, link && qrImage(link, "#fff"))));
+            stop = offer(url.href, links => {
+                var _a;
+                const ways = Object.assign({ codes: links.links.map(link => ({ link, picture: qrImage(link, "#fff") })) }, links.ask && { ask: links.ask });
+                const { link, picture } = (_a = ways.codes[0]) !== null && _a !== void 0 ? _a : { link: "", picture: "" };
+                tellAll([show], fn => fn(link, picture, ways));
+            });
         },
     };
     offers.add(mine);

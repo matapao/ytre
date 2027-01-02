@@ -1,6 +1,6 @@
 // A page's connection to the names its app's pages meet by, whether they are on this computer, on other devices or at a
 // public address (internal/names): what it sends and listens to, who is here, and the links that open a page on another
-// device. app.js is what an app uses of it. It knows no app and imports nothing.
+// device. app.js is what an app uses of it. It knows no app, and loads aes.ts only where the browser has no Web Crypto.
 var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (receiver, state, value, kind, f) {
     if (kind === "m") throw new TypeError("Private method is not writable");
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a setter");
@@ -23,9 +23,10 @@ var __rest = (this && this.__rest) || function (s, e) {
         }
     return t;
 };
-var _PageStream_instances, _PageStream_abort, _PageStream_key, _PageStream_next, _PageStream_writes, _PageStream_sending, _PageStream_path, _PageStream_error, _PageStream_request, _PageStream_read, _PageStream_queue, _PageStream_send, _Names_instances, _Names_url, _Names_hears, _Names_WS, _Names_now, _Names_ended, _Names_n, _Names_asked, _Names_lists, _Names_keyOf, _Names_put, _Names_flush, _Names_heard, _Names_message, _Names_said;
+var _PageStream_instances, _PageStream_abort, _PageStream_key, _PageStream_next, _PageStream_writes, _PageStream_sending, _PageStream_path, _PageStream_error, _PageStream_request, _PageStream_read, _PageStream_queue, _PageStream_send, _SealedSocket_instances, _SealedSocket_ws, _SealedSocket_hello, _SealedSocket_sent, _SealedSocket_had, _SealedSocket_bound, _Names_instances, _Names_url, _Names_hears, _Names_WS, _Names_now, _Names_ended, _Names_n, _Names_asked, _Names_lists, _Names_keyOf, _Names_put, _Names_flush, _Names_heard, _Names_message, _Names_said;
 /** The WebSocket subprotocol, and what a message says of itself before its name. */
 const PROTOCOL = "webapps.names.v1";
+const SEALED = "webapps.names.sealed.v1";
 const PAGE = 12, HEAD = 1 + PAGE + 1;
 const DROPPABLE = 1, AS_JSON = 2, ALONE = 4;
 /** Bytes waiting to go, past which a droppable message isn't sent. */
@@ -198,6 +199,92 @@ _PageStream_abort = new WeakMap(), _PageStream_key = new WeakMap(), _PageStream_
     }
     __classPrivateFieldSet(this, _PageStream_sending, false, "f");
 };
+// A page over plain HTTP on the computer's own network, which a scanned code opened. The code has a key that the computer
+// knows and no request carries, and all that the socket carries is sealed with it, as internal/names/seal.go says.
+const SEAL = "webapps.seal";
+/** The key this page's socket is sealed with, from the link that opened it or as the browser kept it then. "" for a page
+ * that came over HTTPS or is on the computer itself. Read as the page loads, before a router can write its own there. */
+const socketKey = (() => {
+    if (typeof location === "undefined" || location.protocol !== "http:" || onComputer(location.hostname))
+        return "";
+    const given = new URLSearchParams(location.hash.slice(1)).get(SEAL);
+    try {
+        if (given)
+            localStorage.setItem(SEAL, given);
+        return given || localStorage.getItem(SEAL) || "";
+    }
+    catch (_a) {
+        return given !== null && given !== void 0 ? given : ""; // a browser that keeps nothing
+    }
+})();
+const PAGE_SIDE = 1, COMPUTER_SIDE = 2;
+/** Such a socket, used as a WebSocket is. */
+export class SealedSocket {
+    constructor(url, key, WS = WebSocket) {
+        _SealedSocket_instances.add(this);
+        this.readyState = WebSocket.CONNECTING;
+        _SealedSocket_ws.set(this, void 0);
+        _SealedSocket_hello.set(this, new Uint8Array(32));
+        _SealedSocket_sent.set(this, 0);
+        _SealedSocket_had.set(this, 0);
+        const ws = __classPrivateFieldSet(this, _SealedSocket_ws, new WS(url, SEALED), "f");
+        ws.binaryType = "arraybuffer";
+        ws.onopen = () => {
+            const mine = crypto.getRandomValues(new Uint8Array(16));
+            __classPrivateFieldGet(this, _SealedSocket_hello, "f").set(mine);
+            ws.send(mine);
+        };
+        ws.onmessage = ({ data }) => {
+            var _a, _b;
+            var _c, _d;
+            if (this.readyState > WebSocket.OPEN)
+                return;
+            const b = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array();
+            if (this.readyState === WebSocket.CONNECTING) {
+                if (b.length !== 16)
+                    return this.close(4000);
+                __classPrivateFieldGet(this, _SealedSocket_hello, "f").set(b, 16);
+                this.readyState = WebSocket.OPEN;
+                return (_a = this.onopen) === null || _a === void 0 ? void 0 : _a.call(this);
+            }
+            let plain;
+            try {
+                plain = key.open(b.subarray(0, 12), b.subarray(12), __classPrivateFieldGet(this, _SealedSocket_instances, "m", _SealedSocket_bound).call(this, COMPUTER_SIDE, (__classPrivateFieldSet(this, _SealedSocket_had, (_d = __classPrivateFieldGet(this, _SealedSocket_had, "f"), _c = _d++, _d), "f"), _c)));
+            }
+            catch (_e) {
+                return this.close(4000); // changed, repeated or left out on the way
+            }
+            (_b = this.onmessage) === null || _b === void 0 ? void 0 : _b.call(this, new MessageEvent("message", { data: plain[0] === 1 ? decode(plain.subarray(1)) : plain.slice(1).buffer }));
+        };
+        ws.onclose = e => {
+            var _a;
+            this.readyState = WebSocket.CLOSED;
+            (_a = this.onclose) === null || _a === void 0 ? void 0 : _a.call(this, e);
+        };
+        this.send = (data) => {
+            var _a, _b;
+            const iv = crypto.getRandomValues(new Uint8Array(12)), text = typeof data === "string";
+            const plain = joined(Uint8Array.of(text ? 1 : 2), text ? encode(data) : data);
+            ws.send(joined(iv, key.seal(iv, plain, __classPrivateFieldGet(this, _SealedSocket_instances, "m", _SealedSocket_bound).call(this, PAGE_SIDE, (__classPrivateFieldSet(this, _SealedSocket_sent, (_b = __classPrivateFieldGet(this, _SealedSocket_sent, "f"), _a = _b++, _b), "f"), _a)))));
+        };
+    }
+    get bufferedAmount() {
+        return __classPrivateFieldGet(this, _SealedSocket_ws, "f").bufferedAmount;
+    }
+    close(code) {
+        if (this.readyState < WebSocket.CLOSING)
+            this.readyState = WebSocket.CLOSING;
+        __classPrivateFieldGet(this, _SealedSocket_ws, "f").close(code);
+    }
+}
+_SealedSocket_ws = new WeakMap(), _SealedSocket_hello = new WeakMap(), _SealedSocket_sent = new WeakMap(), _SealedSocket_had = new WeakMap(), _SealedSocket_instances = new WeakSet(), _SealedSocket_bound = function _SealedSocket_bound(from, n) {
+    const out = new Uint8Array(41), view = new DataView(out.buffer);
+    out[0] = from;
+    out.set(__classPrivateFieldGet(this, _SealedSocket_hello, "f"), 1);
+    view.setUint32(33, Math.floor(n / 2 ** 32));
+    view.setUint32(37, n >>> 0);
+    return out;
+};
 export const wrapped = wrappedPage();
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 export const encode = (text) => encoder.encode(text);
@@ -220,27 +307,24 @@ const fromB64 = (t) => {
 };
 /** A secret of a page's own: its key, or an invitation's. */
 export const secret = () => toB64(crypto.getRandomValues(new Uint8Array(16)));
-/** Whether this page can seal, whatever carries it: a browser has Web Crypto over HTTPS and on the computer itself. */
-export function canSeal() {
-    return !!crypto.subtle;
-}
-// The names under a page's number are sealed: what is sent on them, and what pages say of themselves there, is encrypted
-// with AES-256-GCM under a key that travels only in the fragment of that page's invitations. Each is bound to its name
-// and the page it is from. The app's own names aren't: the computer they pass is the person's, and reads them.
 /** A key as a link carries it: 32 bytes in base64url. */
 export const newKey = () => toB64(crypto.getRandomValues(new Uint8Array(32)));
+const plainKey = async (text) => new (await import("./aes.js")).AES(fromB64(text));
 export async function readKey(text) {
-    if (!canSeal())
-        throw new NamesError("unsupported", "This page can't seal.");
     if (!/^[A-Za-z0-9_-]{43}$/.test(text))
         throw new NamesError("invalid", "That isn't a key.");
-    return crypto.subtle.importKey("raw", fromB64(text), "AES-GCM", false, ["encrypt", "decrypt"]);
+    const subtle = crypto.subtle;
+    if (!subtle)
+        return plainKey(text);
+    return subtle.importKey("raw", fromB64(text), "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 async function seal(key, plain, bound) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    return joined(iv, new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound }, key, plain)));
+    return joined(iv, "seal" in key ? key.seal(iv, plain, bound) : new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound }, key, plain)));
 }
 async function unseal(key, sealed, bound) {
+    if ("open" in key)
+        return key.open(sealed.subarray(0, 12), sealed.subarray(12), bound);
     return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.subarray(0, 12), additionalData: bound }, key, sealed.subarray(12)));
 }
 const aboutOf = (at, page) => encode(`here ${at} ${page}`);
@@ -299,14 +383,15 @@ export class Names {
         return ((_c = (_a = __classPrivateFieldGet(this, _Names_now, "f")) === null || _a === void 0 ? void 0 : _a.ws.bufferedAmount) !== null && _c !== void 0 ? _c : 0) + ((_d = (_b = __classPrivateFieldGet(this, _Names_now, "f")) === null || _b === void 0 ? void 0 : _b.queued) !== null && _d !== void 0 ? _d : 0);
     }
     /** Connects: resolves once there is a socket to ask on. */
-    start() {
+    async start() {
+        const sealed = socketKey && await plainKey(socketKey);
         if (__classPrivateFieldGet(this, _Names_ended, "f") || __classPrivateFieldGet(this, _Names_now, "f"))
-            return Promise.reject(new NamesError("unavailable", "this connection can't be started"));
+            throw new NamesError("unavailable", "this connection can't be started");
         return new Promise((resolve, reject) => {
-            const ws = wrapped ? new PageStream(new URL(__classPrivateFieldGet(this, _Names_url, "f")).pathname, (code, message) => new NamesError(code, message)) :
+            const ws = sealed ? new SealedSocket(__classPrivateFieldGet(this, _Names_url, "f"), sealed, __classPrivateFieldGet(this, _Names_WS, "f")) : wrapped ? new PageStream(new URL(__classPrivateFieldGet(this, _Names_url, "f")).pathname, (code, message) => new NamesError(code, message)) :
                 new (__classPrivateFieldGet(this, _Names_WS, "f"))(__classPrivateFieldGet(this, _Names_url, "f"), PROTOCOL);
             const now = __classPrivateFieldSet(this, _Names_now, { ws, out: [], queued: 0, in: Promise.resolve(), behind: 0 }, "f");
-            if (!(ws instanceof PageStream))
+            if ("binaryType" in ws)
                 ws.binaryType = "arraybuffer";
             let opened = false;
             ws.onopen = () => {
@@ -555,56 +640,89 @@ export async function homeLink(page, fields) {
     return home.origin + "/#webapps.open=" + encodeURIComponent(page.href) + "&" + fields;
 }
 // The computer's own name for an app leads no other device to it.
-const onComputer = (host) => /\.localhost$/.test(host);
-/** Where the person's other devices find this computer's app now, or "". */
-async function reachLink(href) {
+function onComputer(host) {
+    return /\.localhost$/.test(host);
+}
+const list = (v) => Array.isArray(v) ? v : [];
+/** Where other devices find this computer's app now. */
+async function reachLinks(href) {
     const page = new URL(href, location.href);
     if (page.origin !== location.origin)
         throw new NamesError("invalid", "Open this link from the same app.");
     const answer = await fetch("/.webapps/reach", { credentials: "omit", redirect: "error", cache: "no-store", mode: "same-origin" });
     if (!answer.ok)
-        return "";
-    const { app, home, welcome } = await answer.json();
-    if (typeof app !== "string" || !app.startsWith("https://"))
-        return "";
-    const there = new URL(page.pathname + page.search + page.hash, app);
-    // The person lets devices in to this app as they scan: the link says so, through the hub to the page host's page (index.html).
-    const invites = typeof welcome === "string" && welcome;
-    if (typeof home !== "string" || !home) {
-        // The front page opens with a token for its fragment: by its name it opens as any other page, and keeps its own.
-        if (there.pathname.endsWith("/"))
-            there.pathname += "index.html";
-        if (invites)
-            there.searchParams.set("webapps.welcome", welcome);
-        return there.href;
+        return { links: [] };
+    const { ways, ask } = await answer.json();
+    const links = [];
+    for (const { app, home, welcome, seal } of list(ways)) {
+        if (typeof app !== "string" || !/^https?:/.test(app))
+            continue;
+        const there = new URL(page.pathname + page.search + page.hash, app);
+        // The person lets devices in to this app as they scan: the link says so, through the hub to the page host's page (index.html).
+        const invites = typeof welcome === "string" && welcome;
+        if (typeof home !== "string" || !home) {
+            // The front page opens with a token for its fragment: by its name it opens as any other page, and keeps its own.
+            if (there.pathname.endsWith("/"))
+                there.pathname += "index.html";
+            if (invites)
+                there.searchParams.set("webapps.welcome", welcome);
+            if (typeof seal === "string" && seal)
+                there.hash += `${there.hash && "&"}${SEAL}=${seal}`;
+            links.push(there.href);
+            continue;
+        }
+        const fragment = there.hash.slice(1);
+        there.hash = "";
+        links.push(home + "/#webapps.open=" + encodeURIComponent(there.href) + "&webapps.fragment=" + encodeURIComponent(fragment) + (invites ? "&" + welcome : ""));
     }
-    const fragment = there.hash.slice(1);
-    there.hash = "";
-    return home + "/#webapps.open=" + encodeURIComponent(there.href) + "&webapps.fragment=" + encodeURIComponent(fragment) + (invites ? "&" + welcome : "");
+    return ask === true && parent !== window ? { links, ask: () => askToJoin(true) } : { links };
 }
+/** What an app's page and the shell's say to each other of letting devices in as they scan: that it is to be asked, and
+ * that it was answered (joining.ts). */
+const JOINING = "webapps.joining";
+/** Has the shell ask the person, over the app, whether devices that scan its code get in. Unless they press for it again,
+ * it asks once. An app can't answer, and one in a window of its own has no shell to ask. */
+const askToJoin = (again) => parent.postMessage({ type: JOINING, again }, "*");
 /** How often a page on the computer asks whether other devices reach it another way. */
 const REACH = 3000;
 /** Offers one of the app's own pages to other devices, as a phone's controls
- * for a screen: show is given the link to put in a code, drawn as the app likes,
- * now and whenever it changes, and "" while no other device reaches the app.
- * How they reach it, directly, through the hub or at a public address, is the
- * shell's matter. The page needs a fragment. What it returns stops it. */
+ * for a screen: show is given the links to put in a code, drawn as the app likes,
+ * now and whenever they change. How they reach it, directly, through the hub or
+ * at a public address, is the shell's matter, and so is asking the person to let
+ * them in. The page needs a fragment. What it returns stops it. */
 export function offer(href, show) {
     let last;
-    let stopped = false;
+    let stopped = false, asked = false;
+    const here = onComputer(location.hostname);
     const look = async () => {
         if (last !== undefined && document.hidden)
             return;
-        const link = await (onComputer(location.hostname) ? reachLink(href) : pageLink(new URL(href, location.href).href)).catch(() => "");
-        if (stopped || link === last)
+        // A page that a scan opened over HTTP has nothing that lets another device in: the computer's code does.
+        const found = await (here ? reachLinks(href) : socketKey ? Promise.resolve({ links: [] }) : pageLink(new URL(href, location.href).href).then((link) => ({ links: [link] })))
+            .catch(() => ({ links: [] }));
+        const now = JSON.stringify([found.links, !!found.ask]);
+        if (stopped || now === last)
             return;
-        show(last = link);
+        last = now;
+        show(found);
+        if (found.ask && !asked)
+            askToJoin(false);
+        asked || (asked = !!found.ask);
+    };
+    const answered = (e) => {
+        var _a;
+        if (e.source === parent && ((_a = e.data) === null || _a === void 0 ? void 0 : _a.type) === JOINING)
+            void look();
     };
     void look();
-    const timer = onComputer(location.hostname) ? setInterval(() => void look(), REACH) : undefined;
+    const timer = here ? setInterval(() => void look(), REACH) : undefined;
+    if (here)
+        addEventListener("message", answered);
     return () => {
         stopped = true;
         clearInterval(timer);
+        if (here)
+            removeEventListener("message", answered);
     };
 }
 /** Route an app's own invitation through the receiving device's Home.

@@ -4,10 +4,11 @@ package shell
 // each app, that a device need not be paired first: the link the app's page on
 // this computer offers (reachable.go) then carries an invitation, good for
 // minutes, and the device that opens it reaches that app for a day, but has no
-// part in its tasks (toldVisitor). No app can turn it on. It comes as a paired
-// one does, over HTTPS and encrypted all the way: through the hub with a key
-// its browser makes (letInWrapped), or, where there is no hub, directly, once
-// it trusts this computer's certificate (letIn).
+// part in its tasks (toldVisitor). No app can turn it on: its page can only
+// have the shell's page ask the person (ui/joining.ts). On this computer's
+// network the device comes over HTTP, with nothing to trust first (scan.go,
+// letIn). Through the hub it comes as a paired one does, encrypted all the way
+// with a key its browser makes (letInWrapped).
 
 import (
 	"crypto/hmac"
@@ -118,8 +119,8 @@ func (rm *remote) letInWrapped(code, visitor string, via deviceRoute) bool {
 }
 
 // setWelcome turns it on or off for app. On again, earlier invitations are
-// void. Off, the devices already let in stay until their day ends or the
-// person forgets them.
+// void. Off, those on this network have no way in any more and go. One that
+// came through the hub stays until its day ends or the person forgets it.
 func (rm *remote) setWelcome(app, installation string, on bool) (int, error) {
 	// On one side of any replacement of the app, as a pairing code is.
 	revMu.RLock()
@@ -139,6 +140,13 @@ func (rm *remote) setWelcome(app, installation string, on bool) (int, error) {
 		rm.welcome[app] = randID() + randID()
 	} else {
 		delete(rm.welcome, app)
+		rm.closeLocked(func(d *Device) bool { return d.scanned() && d.reaches(app) })
+		for id, d := range rm.devices {
+			if d.scanned() && d.reaches(app) {
+				delete(rm.devices, id)
+				rm.cleanup = append(rm.cleanup, id)
+			}
+		}
 	}
 	if err := rm.saveLocked(); err != nil {
 		delete(rm.welcome, app)
@@ -153,12 +161,9 @@ func (rm *remote) setWelcome(app, installation string, on bool) (int, error) {
 func (rm *remote) letIn(w http.ResponseWriter, r *http.Request, app string, via deviceRoute) bool {
 	got := r.URL.Query().Get(welcomeParam)
 	mode := r.Header.Get("Sec-Fetch-Mode") // a browser that opens the page, not a page that fetches it
-	if got == "" || !via.direct || !via.secure() || r.Method != http.MethodGet || mode != "" && mode != "navigate" ||
+	if got == "" || !via.scanned || r.Method != http.MethodGet || mode != "" && mode != "navigate" ||
 		r.Header.Get("Authorization") != "" || r.Header.Get("Upgrade") != "" {
 		return false
-	}
-	if d := rm.deviceOf(r, deviceHome, via); d != nil && d.Approved && d.reaches(app) {
-		return false // paired already: its home gives it a pass
 	}
 	id, secret := randID(), randID()+randID()
 	rm.mu.Lock()
@@ -168,14 +173,15 @@ func (rm *remote) letIn(w http.ResponseWriter, r *http.Request, app string, via 
 	}
 	rm.devices[id] = &Device{
 		ID: id, Revision: 1, Label: rm.visitorLocked(pageWords(r).visitor), Apps: []string{app},
-		Keys: map[string]string{app: hashOf(secret)}, Added: wallNow(), Approved: true, Direct: true, Welcomed: true,
+		Keys: map[string]string{via.at(app): hashOf(secret)}, Added: wallNow(), Approved: true, Direct: true, Welcomed: true,
+		Seal: scanSeal(rm.welcome[app], got),
 	}
 	if err := rm.saveLocked(); err != nil {
 		delete(rm.devices, id)
 		slog.Warn("remote devices", "err", err)
 		return false
 	}
-	via.issueCookie(w, app, id, secret)
+	via.issueCookie(w, via.at(app), id, secret)
 	return true
 }
 
@@ -261,5 +267,8 @@ func (s *shell) welcomeRoute(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]any{"error": err.Error()})
 		return
 	}
+	s.remote.switching.Lock()
+	s.remote.syncDirect()
+	s.remote.switching.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }

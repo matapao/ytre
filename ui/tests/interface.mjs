@@ -78,7 +78,12 @@ test("device access, approvals, connectors, offers and installation changes in t
       import { registerActions } from "/shell/js/actions.js";
       const retire = registerActions([{ name: "identify", fields: [], description: "Return this app's name.",
         run: async () => location.hostname }]);
-      addEventListener("message", ({ source, data }) => { if (source === parent && data === "retire") retire(); });
+      addEventListener("message", ({ source, data }) => {
+        if (source !== parent) return;
+        if (data === "retire") retire();
+        if (data === "join" || data === "join again") parent.postMessage({ type: "webapps.joining", again: data === "join again" }, "*");
+        if (data.type === "webapps.joining") parent.postMessage("joined", "*");
+      });
     `]],
   ]);
   for (const file of await readdir(new URL("js/", page))) {

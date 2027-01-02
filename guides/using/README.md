@@ -185,15 +185,18 @@ On a phone, add the page to the home screen from the browser's menu once your ap
 the same access. If it says that the device isn't connected, choose **Add device** on the computer and
 **Scan the QR code** in the app. With **Direct**, type the letters under the QR code instead.
 
-Some apps show a code of their own, for phones that steer them. A device must be paired to use it, unless you choose
-the app under **Let devices in when they scan**. A device that scans such an app’s code then opens it without a name or
-approval: that app only, for a day. Anyone who sees the code within about ten minutes can do so, and can then do what the
-app can, but not run its tasks with AI or answer what waits for you. Choose apps you would hand to a visitor. Each device
-is listed under **Devices**, where **Forget** removes it.
+Some apps show a code of their own, for phones that join or steer them. The first time, ytre asks whether phones may
+join that app. After **Let them join**, a device that scans the code opens the app at once, with no name, approval or
+certificate: that app only, for a day. Anyone who sees the code within about ten minutes can do so. It can't run the
+app’s tasks with AI or answer what waits for you. **Let devices in when they scan**, under **Other devices**, has the
+apps you said yes to, and turns each on and off. The devices are listed under **Devices**, where **Forget** removes one.
 
-- With **Hub** on, on a hub with `-wrap`, the code leads through the hub. The device needs nothing installed, can be
-  anywhere, and encrypts what it sends as a paired one does. Both need the internet.
-- Otherwise it leads directly, over HTTPS, and the device must be on your network and trust this computer’s certificate.
+- On the same Wi-Fi, network or VPN as the computer, the device needs neither **Direct**, **Hub** nor the internet. It gets
+  the app's pages over HTTP, so its browser may say that the page isn't secure. What the pages send each other is encrypted,
+  with a key that is in the code. Someone who can change the traffic on the network could change the page as it loads. The
+  device can't read what the app has saved, and steering by tilting it doesn't work.
+- With **Hub** on, on a hub with `-wrap`, the sheet has another code, for a device anywhere. The device needs nothing
+  installed, and encrypts what it sends as a paired one does. Both need the internet.
 
 **Works offline** stores an app's files on the device, so it opens while your computer is off or out of reach. It is
 off until you choose an app, suits apps that don't need the computer, and works with **Direct** and **Hub**. Once a mark shows on the app's icon, its files

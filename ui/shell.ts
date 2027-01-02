@@ -9,6 +9,7 @@ import { lang, privacy, product, site, speak, terms, w } from "./words.js";
 import { openLocalBrowser, setupBrowsers } from "./browser.js";
 import { nameChosen, setupInstall } from "./install.js";
 import { isKept, keepUp } from "./keep.js";
+import { setupJoining } from "./joining.js";
 import { setupRemote, showDeviceCode, showGuestCode } from "./remote.js";
 import { api, requireHomeWorker, wrappedHome, errorMessage, errorStatus, isRecord, listIn, text, takeToken, useProfile, useToken, onUnauthorised, soon, askPeers, answerPeers } from "./api.js";
 import { appLabel, byId as $, cardApp, h, holdPlace, icon } from "./dom.js";
@@ -1229,6 +1230,7 @@ async function start(): Promise<void> {
       editStarter: (key) => changePane(key, makeKey(appIn(key))),
       creatorOn: canMake,
     }) });
+  if (!seat && !publicMode) setupJoining($("stage"), (id) => apps.find((a) => a.id === id));
   const chatVisible = (): boolean => !stopped && assistant.open && document.visibilityState === "visible";
   // Only the owner may see a combined queue across apps.
   const boxes = !owns() ? null : setupBoxes({ visible: () => !stopped && document.visibilityState === "visible", onPending: setPendingTotal, title: panelTitle, isStopped: () => stopped,

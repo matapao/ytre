@@ -1,8 +1,7 @@
 package shell
 
 import (
-	"crypto/tls"
-	"crypto/x509"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
@@ -20,27 +19,16 @@ import (
 
 const steer = "/apps/demo/index.html"
 
-// welcoming is a computer with direct access on, and demo let devices in or not.
-func welcoming(t *testing.T, on bool) (d *directEnv, at string) {
+// welcoming is a computer that lets devices in to demo as they scan, direct
+// access and the hub both off, and where they find it.
+func welcoming(t *testing.T) (d *directEnv, at string) {
 	t.Helper()
 	d = newDirect(t)
-	if res, b := d.do("PUT", "/shell/remote/direct", `{"on":true}`, nil); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("direct on: %d %s", res.StatusCode, b)
-	}
-	d.s.remote.mu.Lock()
-	der := d.s.remote.wifi.DER()
-	d.s.remote.mu.Unlock()
-	root, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := x509.NewCertPool()
-	pool.AddCert(root)
-	d.device.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}}
-	if on {
-		d.welcome(t, true)
-	}
+	d.welcome(t, true)
 	at, _ = d.reach(t)
+	if at != "http://127.0.0.1:"+strconv.Itoa(d.port(scanKey("demo"))) {
+		t.Fatalf("a way in over HTTP: %q", at)
+	}
 	return d, at
 }
 
@@ -55,12 +43,10 @@ func (e *shellEnv) welcome(t *testing.T, on bool) {
 // invite is the invitation demo's page on the computer offers now.
 func (e *shellEnv) invite(t *testing.T) string {
 	t.Helper()
-	res, b := e.do("GET", web.Reach, "", map[string]string{"Host": strings.TrimPrefix(e.s.appOrigin("demo"), "http://"), "Authorization": ""})
-	var got struct{ Welcome string }
-	if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(b), &got) != nil {
-		t.Fatalf("where demo is: %d %s", res.StatusCode, b)
+	if ways, _ := e.ways(t, "demo"); len(ways) != 0 {
+		return ways[0].Welcome
 	}
-	return got.Welcome
+	return ""
 }
 
 // stranger is another device: neither cookies nor connections of the one before.
@@ -96,7 +82,7 @@ func (d *directEnv) status(t *testing.T, at, path string) int {
 }
 
 func TestWelcome(t *testing.T) {
-	d, at := welcoming(t, true)
+	d, at := welcoming(t)
 	if !d.scan(t, at, d.invite(t), map[string]string{"Sec-Fetch-Mode": "navigate"}) {
 		t.Fatal("not let in")
 	}
@@ -104,47 +90,55 @@ func TestWelcome(t *testing.T) {
 	if err != nil || res.Header.Get("Location") != steer {
 		t.Fatalf("the page asked for: %v %v", res, err)
 	}
-	if got := d.status(t, at, steer); got != http.StatusOK {
-		t.Fatalf("the page: %d", got)
+	for _, path := range []string{steer, "/.webapps/app.js", web.AESModule} {
+		if got := d.status(t, at, path); got != http.StatusOK {
+			t.Errorf("%s: %d", path, got)
+		}
 	}
-	first, err := d.get("GET", at, "/", "", nil)
-	if err != nil {
-		t.Fatal(err)
+	// A page of its own may be shown in it, as what it steers with. No other site's.
+	if res, err := d.get("GET", at, steer, "", nil); err != nil || !strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'self'") {
+		t.Errorf("who may show it: %v %v", res, err)
 	}
-	token, _ := strings.CutPrefix(first.Header.Get("Location"), "/apps/demo/#token=")
-	if code, got, _ := d.read(at, "/shell/work", token); code != http.StatusOK || strings.TrimSpace(got) != `{"available":false}` {
-		t.Fatalf("whether it can start a task: %d %s", code, got)
+	// What seals its names is the code's and this computer's, never in the view or a request.
+	ways, _ := d.ways(t, "demo")
+	_, view := d.do("GET", "/shell/remote", "", nil)
+	rm := d.s.remote
+	rm.mu.Lock()
+	for _, one := range rm.devices {
+		if len(one.Seal) != 43 || one.Seal != ways[0].Seal || strings.Contains(view, one.Seal) || strings.Contains(ways[0].App+ways[0].Welcome, one.Seal) {
+			t.Error("the key of its names")
+		}
+	}
+	rm.mu.Unlock()
+	// No address it is led to has a token.
+	for _, path := range []string{"/", web.Launch} {
+		if res, err := d.get("GET", at, path, "", nil); err != nil || res.Header.Get("Location") != "/apps/demo/" {
+			t.Errorf("%s: %v %v", path, res, err)
+		}
 	}
 	devices := d.view().Devices
-	if len(devices) != 1 || !devices[0].Welcomed || !devices[0].Approved || devices[0].All || devices[0].Edit || len(devices[0].Apps) != 1 ||
+	if len(devices) != 1 || !devices[0].Welcomed || !devices[0].Scanned || !devices[0].Approved || devices[0].All || devices[0].Edit || len(devices[0].Apps) != 1 ||
 		devices[0].Apps[0] != "demo" || devices[0].Label == "" {
 		t.Fatalf("the device: %+v", devices)
-	}
-	// It has no home here: nothing else is its to open or be given.
-	home := "https://127.0.0.1:" + strconv.Itoa(d.port(deviceHome))
-	if got := d.status(t, home, "/"); got != http.StatusUnauthorized {
-		t.Fatalf("its home: %d", got)
 	}
 	change, _ := json.Marshal(map[string]any{"all": true, "revision": devices[0].Revision})
 	if res, _ := d.do("PUT", "/shell/remote/devices/"+devices[0].ID, string(change), nil); res.StatusCode != http.StatusConflict {
 		t.Fatalf("given every app: %d", res.StatusCode)
 	}
-	// Off: no more, the ones let in stay; on again: the old invitation is void.
+	// Off: nobody has a way in, nor those let in. On again: the old invitation is void.
 	old := d.invite(t)
 	d.welcome(t, false)
-	if d.invite(t) != "" || d.status(t, at, steer) != http.StatusOK {
+	if _, err := d.get("GET", at, steer, "", nil); err == nil || d.invite(t) != "" || len(d.view().Devices) != 0 || d.listeners() != 0 {
 		t.Fatal("switched off")
 	}
-	d.stranger()
-	if d.scan(t, at, old, nil) {
-		t.Fatal("let in while off")
-	}
 	d.welcome(t, true)
-	if d.scan(t, at, old, nil) {
+	if again, _ := d.reach(t); again != at || d.scan(t, at, old, nil) || d.status(t, at, steer) == http.StatusOK {
 		t.Fatal("let in with an invitation from before")
 	}
 	// A day is all it has.
-	rm := d.s.remote
+	if !d.scan(t, at, d.invite(t), nil) {
+		t.Fatal("not let in again")
+	}
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	for _, one := range rm.devices {
@@ -155,12 +149,105 @@ func TestWelcome(t *testing.T) {
 	}
 }
 
+// What a device that scanned reaches over HTTP is the app's files and names:
+// nothing saved, no operation and no other app, also with a token that would do
+// elsewhere, and at no other name than the computer's addresses.
+func TestScannedReaches(t *testing.T) {
+	d, at := welcoming(t)
+	installAnother(t, d.shellEnv, `{"id":"other","name":"Other"}`)
+	if !d.scan(t, at, d.invite(t), nil) {
+		t.Fatal("not let in")
+	}
+	token := d.s.remote.deviceToken(d.view().Devices[0].ID, "demo", true)
+	for _, path := range []string{"/shell/apps/demo/state", "/shell/work", "/shell/turns", "/shell/remote", "/boxes", web.Operations, web.Reach, web.Pair, "/apps/other/", "/apps/demo/../other/index.html"} {
+		if code, got, _ := d.read(at, path, token); code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", path, code, got)
+		}
+	}
+	for _, method := range []string{"POST", "PUT", "DELETE"} {
+		if res, err := d.get(method, at, steer, "", nil); err != nil || res.StatusCode != http.StatusForbidden {
+			t.Errorf("%s: %v %v", method, res, err)
+		}
+	}
+	q, _ := http.NewRequestWithContext(t.Context(), "GET", at+steer, nil)
+	q.Host = "app.example:" + strconv.Itoa(d.port(scanKey("demo")))
+	res, err := d.device.Do(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Errorf("by another name: %d", res.StatusCode)
+	}
+	// Who didn't scan gets nothing, and the key is for this way alone.
+	rm := d.s.remote
+	u, _ := url.Parse(at)
+	secret := ""
+	for _, c := range d.device.Jar.Cookies(u) {
+		secret = c.Value
+	}
+	direct := deviceRoute{origin: "https://" + u.Host, direct: true}
+	r := httptest.NewRequestWithContext(t.Context(), "GET", direct.origin+steer, nil)
+	r.AddCookie(&http.Cookie{Name: direct.cookie("demo"), Value: secret})
+	if secret == "" || rm.deviceOf(r, "demo", direct) != nil {
+		t.Error("its key is taken over HTTPS")
+	}
+	d.stranger()
+	if got := d.status(t, at, steer); got != http.StatusUnauthorized {
+		t.Errorf("a stranger: %d", got)
+	}
+}
+
+// The way in is the app's own: direct access going on and off leaves it, it is
+// there again after a restart at the same address, and goes with the app.
+func TestScannedStays(t *testing.T) {
+	d, at := welcoming(t)
+	if !d.scan(t, at, d.invite(t), nil) {
+		t.Fatal("not let in")
+	}
+	for _, on := range []string{"true", "false"} {
+		if res, b := d.do("PUT", "/shell/remote/direct", `{"on":`+on+`}`, nil); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("direct %s: %d %s", on, res.StatusCode, b)
+		}
+		if now, _ := d.reach(t); now != at || d.status(t, at, steer) != http.StatusOK {
+			t.Fatalf("direct %s: at %s", on, now)
+		}
+	}
+	d.stop()
+	<-d.s.remote.done
+	again, err := openRemote(d.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.directIP, again.directFirst = d.s.remote.directIP, d.s.remote.directFirst
+	d.s.remote = again
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(func() { cancel(); <-again.done })
+	if err := again.start(ctx, d.h); err != nil {
+		t.Fatal(err)
+	}
+	d.device.CloseIdleConnections()
+	if got := d.status(t, at, steer); got != http.StatusOK {
+		t.Fatalf("after a restart: %d", got)
+	}
+	if err := again.forgetApp("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.get("GET", at, steer, "", nil); err == nil || len(d.view().Devices) != 0 || d.port(scanKey("demo")) != 0 {
+		t.Fatal("a removed app is still there")
+	}
+}
+
 func TestWelcomeRefused(t *testing.T) {
-	d, at := welcoming(t, false)
-	if d.invite(t) != "" || d.scan(t, at, "", nil) || d.scan(t, at, invitation("", time.Now(), 0), nil) {
-		t.Fatal("an app lets devices in by itself")
+	d := newDirect(t)
+	if ways, ask := d.ways(t, "demo"); len(ways) != 0 || !ask || d.listeners() != 0 {
+		t.Fatalf("an app lets devices in by itself: %v %v", ways, ask)
 	}
 	d.welcome(t, true)
+	at, _ := d.reach(t)
+	if _, ask := d.ways(t, "demo"); ask || d.scan(t, at, "", nil) || d.scan(t, at, invitation("", time.Now(), 0), nil) {
+		t.Fatal("asked again, or let in with no invitation")
+	}
 	good := d.invite(t)
 	for name, header := range map[string]map[string]string{
 		"fetched": {"Sec-Fetch-Mode": "no-cors"}, "with a token": {"Authorization": "Bearer x"},
@@ -249,19 +336,29 @@ func TestWelcomeNoTasks(t *testing.T) {
 	finishWork(t, out, events, "stopped")
 }
 
-// A device paired and given the app gets its pass from home as ever.
+// A device paired over HTTPS keeps what it has: one that scans is another, with
+// the pages alone.
 func TestWelcomePaired(t *testing.T) {
 	d := newDirect(t)
 	d.pairDirect(`{"apps":["demo"]}`)
+	paired := d.view().Devices[0]
 	d.welcome(t, true)
 	at, _ := d.reach(t)
-	if d.scan(t, at, d.invite(t), nil) || len(d.view().Devices) != 1 {
-		t.Fatal("a paired device was let in as another")
+	if !d.scan(t, at, d.invite(t), nil) {
+		t.Fatal("not let in")
+	}
+	devices := d.view().Devices
+	if len(devices) != 2 || devices[0].ID != paired.ID || devices[0].Welcomed || devices[0].Revision != paired.Revision || !devices[1].Scanned {
+		t.Fatalf("the devices: %+v", devices)
+	}
+	d.welcome(t, false)
+	if devices = d.view().Devices; len(devices) != 1 || devices[0].ID != paired.ID {
+		t.Fatalf("after: %+v", devices)
 	}
 }
 
 func TestWelcomeKeptAndFull(t *testing.T) {
-	d, at := welcoming(t, true)
+	d, at := welcoming(t)
 	invite := d.invite(t)
 	first := ""
 	for n := range welcomeMost + 1 {
@@ -303,6 +400,7 @@ func TestWelcomeThroughHub(t *testing.T) {
 	r := newWrappedRemote(t)
 	installAnother(t, r.shellEnv, `{"id":"other","name":"Other"}`)
 	rm := r.s.remote
+	localDirect(t, rm)
 	views := func() []*Device {
 		t.Helper()
 		v, _ := r.s.remoteView()
@@ -311,14 +409,11 @@ func TestWelcomeThroughHub(t *testing.T) {
 	}
 	reach := func(app string) url.Values {
 		t.Helper()
-		_, b := r.do("GET", web.Reach, "", map[string]string{"Host": strings.TrimPrefix(r.s.appOrigin(app), "http://"), "Authorization": ""})
-		var got struct{ App, Home, Welcome string }
-		f, err := url.ParseQuery("")
-		if json.Unmarshal([]byte(b), &got) == nil {
-			f, err = url.ParseQuery(got.Welcome)
-		}
-		if err != nil || got.Home != "https://"+r.homeHost || !strings.HasPrefix(got.App, "https://a") {
-			t.Fatalf("where %s is: %s", app, b)
+		ways, _ := r.ways(t, app)
+		got := ways[len(ways)-1] // after this computer's own network
+		f, err := url.ParseQuery(got.Welcome)
+		if err != nil || got.Home != "https://"+r.homeHost || !strings.HasPrefix(got.App, "https://a") || len(ways) == 2 && !strings.HasPrefix(ways[0].App, "http://127.0.0.1:") {
+			t.Fatalf("where %s is: %+v", app, ways)
 		}
 		return f
 	}

@@ -2,7 +2,8 @@
 // The page has a plain address, where the browser's own cryptography isn't offered.
 
 import { fromBase64 as bytes } from "./api.js";
-import { AES, concat as join, curve, hkdf, pbkdf2, sha256 } from "./ciphers.js";
+import { AES } from "./aes.js";
+import { concat as join, curve, hkdf, pbkdf2, sha256 } from "./ciphers.js";
 import { encapsulateHere } from "./mlkem.js";
 
 const base64 = (b: Uint8Array): string => btoa(String.fromCharCode(...b));

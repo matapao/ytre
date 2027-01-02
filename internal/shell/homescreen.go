@@ -68,7 +68,7 @@ func (d *Device) keyed(key, hash string) (from string, ok bool) {
 // dropKeys ends the device's keys of the apps which says.
 func (d *Device) dropKeys(which func(app string) bool) {
 	maps.DeleteFunc(d.Keys, func(k, _ string) bool {
-		app := strings.TrimPrefix(strings.TrimPrefix(k, homeScreenNew), homeScreen)
+		app := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(k, homeScreenNew), homeScreen), scanPrefix)
 		return app != deviceHome && which(app)
 	})
 }

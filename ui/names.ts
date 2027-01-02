@@ -1,9 +1,12 @@
 // A page's connection to the names its app's pages meet by, whether they are on this computer, on other devices or at a
 // public address (internal/names): what it sends and listens to, who is here, and the links that open a page on another
-// device. app.js is what an app uses of it. It knows no app and imports nothing.
+// device. app.js is what an app uses of it. It knows no app, and loads aes.ts only where the browser has no Web Crypto.
+
+import type { AES } from "./aes.js";
 
 /** The WebSocket subprotocol, and what a message says of itself before its name. */
 const PROTOCOL = "webapps.names.v1";
+const SEALED = "webapps.names.sealed.v1";
 const PAGE = 12, HEAD = 1 + PAGE + 1;
 const DROPPABLE = 1, AS_JSON = 2, ALONE = 4;
 /** Bytes waiting to go, past which a droppable message isn't sent. */
@@ -183,6 +186,95 @@ export class PageStream {
   }
 }
 
+// A page over plain HTTP on the computer's own network, which a scanned code opened. The code has a key that the computer
+// knows and no request carries, and all that the socket carries is sealed with it, as internal/names/seal.go says.
+
+const SEAL = "webapps.seal";
+
+/** The key this page's socket is sealed with, from the link that opened it or as the browser kept it then. "" for a page
+ * that came over HTTPS or is on the computer itself. Read as the page loads, before a router can write its own there. */
+const socketKey = ((): string => {
+  if (typeof location === "undefined" || location.protocol !== "http:" || onComputer(location.hostname)) return "";
+  const given = new URLSearchParams(location.hash.slice(1)).get(SEAL);
+  try {
+    if (given) localStorage.setItem(SEAL, given);
+    return given || localStorage.getItem(SEAL) || "";
+  } catch {
+    return given ?? ""; // a browser that keeps nothing
+  }
+})();
+
+const PAGE_SIDE = 1, COMPUTER_SIDE = 2;
+
+/** Such a socket, used as a WebSocket is. */
+export class SealedSocket {
+  readyState: number = WebSocket.CONNECTING;
+  onopen?: () => void;
+  onclose?: (e: CloseEvent) => void;
+  onmessage?: (e: MessageEvent) => void;
+  #ws: WebSocket;
+  #hello = new Uint8Array(32);
+  #sent = 0;
+  #had = 0;
+
+  constructor(url: string, key: AES, WS: WebSocketClass = WebSocket) {
+    const ws = this.#ws = new WS(url, SEALED);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      const mine = crypto.getRandomValues(new Uint8Array(16));
+      this.#hello.set(mine);
+      ws.send(mine);
+    };
+    ws.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (this.readyState > WebSocket.OPEN) return;
+      const b = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array();
+      if (this.readyState === WebSocket.CONNECTING) {
+        if (b.length !== 16) return this.close(4000);
+        this.#hello.set(b, 16);
+        this.readyState = WebSocket.OPEN;
+        return this.onopen?.();
+      }
+      let plain: Uint8Array<ArrayBuffer>;
+      try {
+        plain = key.open(b.subarray(0, 12), b.subarray(12), this.#bound(COMPUTER_SIDE, this.#had++));
+      } catch {
+        return this.close(4000); // changed, repeated or left out on the way
+      }
+      this.onmessage?.(new MessageEvent("message", { data: plain[0] === 1 ? decode(plain.subarray(1)) : plain.slice(1).buffer }));
+    };
+    ws.onclose = e => {
+      this.readyState = WebSocket.CLOSED;
+      this.onclose?.(e);
+    };
+    this.send = (data: string | Uint8Array): void => {
+      const iv = crypto.getRandomValues(new Uint8Array(12)), text = typeof data === "string";
+      const plain = joined(Uint8Array.of(text ? 1 : 2), text ? encode(data) : data);
+      ws.send(joined(iv, key.seal(iv, plain, this.#bound(PAGE_SIDE, this.#sent++))));
+    };
+  }
+
+  readonly send: (data: string | Uint8Array) => void;
+
+  get bufferedAmount(): number {
+    return this.#ws.bufferedAmount;
+  }
+
+  /** What a message is bound to: who sent it, this connection and its place in the order. */
+  #bound(from: number, n: number): Uint8Array<ArrayBuffer> {
+    const out = new Uint8Array(41), view = new DataView(out.buffer);
+    out[0] = from;
+    out.set(this.#hello, 1);
+    view.setUint32(33, Math.floor(n / 2 ** 32));
+    view.setUint32(37, n >>> 0);
+    return out;
+  }
+
+  close(code: number): void {
+    if (this.readyState < WebSocket.CLOSING) this.readyState = WebSocket.CLOSING;
+    this.#ws.close(code);
+  }
+}
+
 // ---------------------------------------------------------- connection ---
 
 /** A page that is here in a namespace. */
@@ -251,7 +343,7 @@ interface Asked {
 /** What waits to go: sealed first, where it has a key. */
 interface Write {
   size: number;
-  key?: CryptoKey | undefined;
+  key?: Key | undefined;
   plain?: Uint8Array<ArrayBuffer>;
   bound?: Uint8Array<ArrayBuffer>;
   go: (sealed: Uint8Array<ArrayBuffer>) => void;
@@ -260,7 +352,7 @@ interface Write {
 
 /** One socket, with what waits to go and what waits to be heard on it. */
 interface Session {
-  ws: WebSocket | PageStream;
+  ws: WebSocket | PageStream | SealedSocket;
   out: Write[];
   queued: number;
   in: Promise<unknown>;
@@ -293,30 +385,33 @@ const fromB64 = (t: string): Uint8Array<ArrayBuffer> => {
 /** A secret of a page's own: its key, or an invitation's. */
 export const secret = (): string => toB64(crypto.getRandomValues(new Uint8Array(16)));
 
-/** Whether this page can seal, whatever carries it: a browser has Web Crypto over HTTPS and on the computer itself. */
-export function canSeal(): boolean {
-  return !!crypto.subtle;
-}
-
 // The names under a page's number are sealed: what is sent on them, and what pages say of themselves there, is encrypted
 // with AES-256-GCM under a key that travels only in the fragment of that page's invitations. Each is bound to its name
 // and the page it is from. The app's own names aren't: the computer they pass is the person's, and reads them.
 
+/** What seals with a key: the browser's own cryptography, or aes.ts on a plain address, where a browser offers none. The
+ * others can't tell which. */
+export type Key = CryptoKey | AES;
+
 /** A key as a link carries it: 32 bytes in base64url. */
 export const newKey = (): string => toB64(crypto.getRandomValues(new Uint8Array(32)));
 
-export async function readKey(text: string): Promise<CryptoKey> {
-  if (!canSeal()) throw new NamesError("unsupported", "This page can't seal.");
+const plainKey = async (text: string): Promise<AES> => new (await import("./aes.js")).AES(fromB64(text));
+
+export async function readKey(text: string): Promise<Key> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(text)) throw new NamesError("invalid", "That isn't a key.");
-  return crypto.subtle.importKey("raw", fromB64(text), "AES-GCM", false, ["encrypt", "decrypt"]);
+  const subtle = crypto.subtle as SubtleCrypto | undefined;
+  if (!subtle) return plainKey(text);
+  return subtle.importKey("raw", fromB64(text), "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-async function seal(key: CryptoKey, plain: Uint8Array<ArrayBuffer>, bound: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+async function seal(key: Key, plain: Uint8Array<ArrayBuffer>, bound: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  return joined(iv, new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound }, key, plain)));
+  return joined(iv, "seal" in key ? key.seal(iv, plain, bound) : new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound }, key, plain)));
 }
 
-async function unseal(key: CryptoKey, sealed: Uint8Array<ArrayBuffer>, bound: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+async function unseal(key: Key, sealed: Uint8Array<ArrayBuffer>, bound: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  if ("open" in key) return key.open(sealed.subarray(0, 12), sealed.subarray(12), bound);
   return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.subarray(0, 12), additionalData: bound },
     key, sealed.subarray(12)));
 }
@@ -349,7 +444,7 @@ export class Names {
   /** This page's number, as the others know it, once it has said who it is. */
   me = "";
   /** The keys of what is sealed, by "~" and a page's number, or a namespace under that. */
-  readonly seals = new Map<string, CryptoKey>();
+  readonly seals = new Map<string, Key>();
   #url: string;
   #hears: Hears;
   #WS: WebSocketClass;
@@ -380,13 +475,14 @@ export class Names {
   }
 
   /** Connects: resolves once there is a socket to ask on. */
-  start(): Promise<void> {
-    if (this.#ended || this.#now) return Promise.reject(new NamesError("unavailable", "this connection can't be started"));
+  async start(): Promise<void> {
+    const sealed = socketKey && await plainKey(socketKey);
+    if (this.#ended || this.#now) throw new NamesError("unavailable", "this connection can't be started");
     return new Promise((resolve, reject) => {
-      const ws = wrapped ? new PageStream(new URL(this.#url).pathname, (code, message) => new NamesError(code, message)) :
+      const ws = sealed ? new SealedSocket(this.#url, sealed, this.#WS) : wrapped ? new PageStream(new URL(this.#url).pathname, (code, message) => new NamesError(code, message)) :
         new this.#WS(this.#url, PROTOCOL);
       const now: Session = this.#now = { ws, out: [], queued: 0, in: Promise.resolve(), behind: 0 };
-      if (!(ws instanceof PageStream)) ws.binaryType = "arraybuffer";
+      if ("binaryType" in ws) ws.binaryType = "arraybuffer";
       let opened = false;
       ws.onopen = () => {
         opened = true;
@@ -414,7 +510,7 @@ export class Names {
   }
 
   /** The key a name is sealed with, or undefined for one that isn't. */
-  #keyOf(name: string): CryptoKey | undefined {
+  #keyOf(name: string): Key | undefined {
     if (name[0] !== "~") return undefined;
     for (let at = name; at; at = at.slice(0, Math.max(0, at.lastIndexOf(".")))) {
       const key = this.seals.get(at);
@@ -441,7 +537,7 @@ export class Names {
       const { about, ...rest } = fields, says = what === "here" && about != null ? JSON.stringify(about) : "";
       if (over(says, ABOUT_LIMIT)) return failed(new NamesError("limit", "a page says too much of itself"));
       const text = (said: unknown) => whole(JSON.stringify({ id, do: what, ...rest, ...said == null ? {} : { about: said } }));
-      let key: CryptoKey | undefined;
+      let key: Key | undefined;
       try {
         if (says) key = this.#keyOf(at);
       } catch (err) {
@@ -528,7 +624,7 @@ export class Names {
     if (b.length < end) return;
     const m: Got = { name: decode(b.subarray(HEAD, end)), from: toB64(b.subarray(1, 1 + PAGE)), data: b.subarray(end),
       json: (flags & AS_JSON) !== 0, droppable: (flags & DROPPABLE) !== 0, alone: (flags & ALONE) !== 0 };
-    let key: CryptoKey | undefined;
+    let key: Key | undefined;
     try {
       key = this.#keyOf(m.name);
     } catch {
@@ -610,52 +706,91 @@ export async function homeLink(page: URL, fields: string): Promise<string> {
 }
 
 // The computer's own name for an app leads no other device to it.
-const onComputer = (host: string): boolean => /\.localhost$/.test(host);
+function onComputer(host: string): boolean {
+  return /\.localhost$/.test(host);
+}
 
-/** Where the person's other devices find this computer's app now, or "". */
-async function reachLink(href: string): Promise<string> {
+/** The links that open a page on another device. */
+export interface Links {
+  /** One for each way there is now, the one to prefer first. None while no other device reaches the app. */
+  links: string[];
+  /** Only while the person could let devices in as they scan, and doesn't yet: until then the links are for those they
+   * paired. It has the shell ask them, as it does by itself the first time. */
+  ask?: () => void;
+}
+
+const list = (v: unknown): { app?: unknown; home?: unknown; welcome?: unknown; seal?: unknown }[] => Array.isArray(v) ? v as [] : [];
+
+/** Where other devices find this computer's app now. */
+async function reachLinks(href: string): Promise<Links> {
   const page = new URL(href, location.href);
   if (page.origin !== location.origin) throw new NamesError("invalid", "Open this link from the same app.");
   const answer = await fetch("/.webapps/reach", { credentials: "omit", redirect: "error", cache: "no-store", mode: "same-origin" });
-  if (!answer.ok) return "";
-  const { app, home, welcome } = await answer.json() as { app?: unknown; home?: unknown; welcome?: unknown };
-  if (typeof app !== "string" || !app.startsWith("https://")) return "";
-  const there = new URL(page.pathname + page.search + page.hash, app);
-  // The person lets devices in to this app as they scan: the link says so, through the hub to the page host's page (index.html).
-  const invites = typeof welcome === "string" && welcome;
-  if (typeof home !== "string" || !home) {
-    // The front page opens with a token for its fragment: by its name it opens as any other page, and keeps its own.
-    if (there.pathname.endsWith("/")) there.pathname += "index.html";
-    if (invites) there.searchParams.set("webapps.welcome", welcome);
-    return there.href;
+  if (!answer.ok) return { links: [] };
+  const { ways, ask } = await answer.json() as { ways?: unknown; ask?: unknown };
+  const links: string[] = [];
+  for (const { app, home, welcome, seal } of list(ways)) {
+    if (typeof app !== "string" || !/^https?:/.test(app)) continue;
+    const there = new URL(page.pathname + page.search + page.hash, app);
+    // The person lets devices in to this app as they scan: the link says so, through the hub to the page host's page (index.html).
+    const invites = typeof welcome === "string" && welcome;
+    if (typeof home !== "string" || !home) {
+      // The front page opens with a token for its fragment: by its name it opens as any other page, and keeps its own.
+      if (there.pathname.endsWith("/")) there.pathname += "index.html";
+      if (invites) there.searchParams.set("webapps.welcome", welcome);
+      if (typeof seal === "string" && seal) there.hash += `${there.hash && "&"}${SEAL}=${seal}`;
+      links.push(there.href);
+      continue;
+    }
+    const fragment = there.hash.slice(1);
+    there.hash = "";
+    links.push(home + "/#webapps.open=" + encodeURIComponent(there.href) + "&webapps.fragment=" + encodeURIComponent(fragment) + (invites ? "&" + welcome : ""));
   }
-  const fragment = there.hash.slice(1);
-  there.hash = "";
-  return home + "/#webapps.open=" + encodeURIComponent(there.href) + "&webapps.fragment=" + encodeURIComponent(fragment) + (invites ? "&" + welcome : "");
+  return ask === true && parent !== window ? { links, ask: () => askToJoin(true) } : { links };
 }
+
+/** What an app's page and the shell's say to each other of letting devices in as they scan: that it is to be asked, and
+ * that it was answered (joining.ts). */
+const JOINING = "webapps.joining";
+
+/** Has the shell ask the person, over the app, whether devices that scan its code get in. Unless they press for it again,
+ * it asks once. An app can't answer, and one in a window of its own has no shell to ask. */
+const askToJoin = (again: boolean): void => parent.postMessage({ type: JOINING, again }, "*");
 
 /** How often a page on the computer asks whether other devices reach it another way. */
 const REACH = 3000;
 
 /** Offers one of the app's own pages to other devices, as a phone's controls
- * for a screen: show is given the link to put in a code, drawn as the app likes,
- * now and whenever it changes, and "" while no other device reaches the app.
- * How they reach it, directly, through the hub or at a public address, is the
- * shell's matter. The page needs a fragment. What it returns stops it. */
-export function offer(href: string, show: (link: string) => void): () => void {
+ * for a screen: show is given the links to put in a code, drawn as the app likes,
+ * now and whenever they change. How they reach it, directly, through the hub or
+ * at a public address, is the shell's matter, and so is asking the person to let
+ * them in. The page needs a fragment. What it returns stops it. */
+export function offer(href: string, show: (links: Links) => void): () => void {
   let last: string | undefined;
-  let stopped = false;
+  let stopped = false, asked = false;
+  const here = onComputer(location.hostname);
   const look = async (): Promise<void> => {
     if (last !== undefined && document.hidden) return;
-    const link = await (onComputer(location.hostname) ? reachLink(href) : pageLink(new URL(href, location.href).href)).catch(() => "");
-    if (stopped || link === last) return;
-    show(last = link);
+    // A page that a scan opened over HTTP has nothing that lets another device in: the computer's code does.
+    const found = await (here ? reachLinks(href) : socketKey ? Promise.resolve<Links>({ links: [] }) : pageLink(new URL(href, location.href).href).then((link): Links => ({ links: [link] })))
+      .catch((): Links => ({ links: [] }));
+    const now = JSON.stringify([found.links, !!found.ask]);
+    if (stopped || now === last) return;
+    last = now;
+    show(found);
+    if (found.ask && !asked) askToJoin(false);
+    asked ||= !!found.ask;
+  };
+  const answered = (e: MessageEvent<unknown>): void => {
+    if (e.source === parent && (e.data as { type?: unknown } | null)?.type === JOINING) void look();
   };
   void look();
-  const timer = onComputer(location.hostname) ? setInterval(() => void look(), REACH) : undefined;
+  const timer = here ? setInterval(() => void look(), REACH) : undefined;
+  if (here) addEventListener("message", answered);
   return () => {
     stopped = true;
     clearInterval(timer);
+    if (here) removeEventListener("message", answered);
   };
 }
 

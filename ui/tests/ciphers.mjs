@@ -1,7 +1,8 @@
 // The page's own cryptography gives what the platform's does.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AES, curve, hkdf, pbkdf2, sha256 } from "../../internal/shell/page/js/ciphers.js";
+import { AES } from "../../internal/shell/page/js/aes.js";
+import { curve, hkdf, pbkdf2, sha256 } from "../../internal/shell/page/js/ciphers.js";
 
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
 const hex = (b) => Buffer.from(b).toString("hex");
@@ -36,6 +37,20 @@ test("AES-256-GCM of every length around a block's edge, and nothing changed ope
     assert.throws(() => new AES(raw).open(iv, box));
   }
   assert.throws(() => new AES(random(32)).open(random(12), random(15)));
+  assert.throws(() => new AES(random(16)), /32 bytes/);
+});
+
+test("AES-256-GCM bound to what is sent apart, in parts of a larger memory", async () => {
+  for (const [n, m] of [[0, 1], [5, 16], [16, 17], [1000, 40], [60000, 300]]) {
+    const raw = random(32), iv = random(12), plain = random(n + 3).subarray(3), additionalData = random(m + 1).subarray(1);
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]), aes = new AES(raw);
+    const box = aes.seal(iv, plain, additionalData);
+    same(box, await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData }, key, plain));
+    same(aes.open(iv, box, additionalData), plain);
+    additionalData[m - 1] ^= 128;
+    assert.throws(() => aes.open(iv, box, additionalData), /same key/);
+    assert.throws(() => aes.open(iv, box), /same key/);
+  }
 });
 
 test("ECDH on P-256 meets the platform's, and takes no point off the curve", async () => {

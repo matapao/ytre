@@ -1,7 +1,8 @@
 // What the setup page sends, sealed to the computer (setup.go): on a hotspot without a password anyone near can listen.
 // The page has a plain address, where the browser's own cryptography isn't offered.
 import { fromBase64 as bytes } from "./api.js";
-import { AES, concat as join, curve, hkdf, pbkdf2, sha256 } from "./ciphers.js";
+import { AES } from "./aes.js";
+import { concat as join, curve, hkdf, pbkdf2, sha256 } from "./ciphers.js";
 import { encapsulateHere } from "./mlkem.js";
 const base64 = (b) => btoa(String.fromCharCode(...b));
 /** Seals message to the computer's keys, one of P-256 and one of ML-KEM. Who knows no secret can't seal to a computer that asks for one, nor read its

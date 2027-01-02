@@ -27,6 +27,9 @@ func (s *shell) namesSocket(w http.ResponseWriter, r *http.Request) {
 	if page, ok := s.ownPage(r); ok {
 		access.Own = page.owns
 	}
+	if seal, ok := r.Context().Value(pageSealKey{}).([]byte); ok {
+		access.Seal = seal
+	}
 	if key, ok := r.Context().Value(channelDeviceKey{}).([32]byte); ok {
 		d := s.streamDevice(r, app)
 		if d == nil {
