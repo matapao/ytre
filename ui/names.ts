@@ -755,7 +755,14 @@ const JOINING = "webapps.joining";
 
 /** Has the shell ask the person, over the app, whether devices that scan its code get in. Unless they press for it again,
  * it asks once. An app can't answer, and one in a window of its own has no shell to ask. */
-const askToJoin = (again: boolean): void => parent.postMessage({ type: JOINING, again }, "*");
+const askToJoin = (again: boolean): void => {
+  // The shell's page on this computer, by any of its names, as in actions.ts. Nobody else is told.
+  const above = location.ancestorOrigins?.[0];
+  for (const host of ["127.0.0.1", "localhost", "[::1]"]) {
+    const shell = "http://" + host + (location.port && ":" + location.port);
+    if (above === undefined || above === shell) parent.postMessage({ type: JOINING, again }, shell);
+  }
+};
 
 /** How often a page on the computer asks whether other devices reach it another way. */
 const REACH = 3000;

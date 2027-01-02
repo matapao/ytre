@@ -161,7 +161,10 @@ test("an app offers a page of its own, and is told its links however other devic
   const { offer } = await at(t, "http://demo." + "f".repeat(32) + ".localhost:4721/apps/demo/", "offer");
   const { document: hadDocument, parent: hadParent, addEventListener: hadAdd, removeEventListener: hadRemove } = globalThis;
   t.after(() => Object.assign(globalThis, { document: hadDocument, parent: hadParent, addEventListener: hadAdd, removeEventListener: hadRemove, window: undefined }));
-  const asked = [], answers = new Set(), shell = { postMessage: data => asked.push(data) };
+  const asked = [], answers = new Set(), shell = { postMessage: (data, to) => {
+    assert.match(to, /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/, "only the shell's page is told");
+    asked.push(data);
+  } };
   Object.assign(globalThis, { document: { hidden: false }, window: {}, parent: shell,
     addEventListener: (_, f) => answers.add(f), removeEventListener: (_, f) => answers.delete(f) });
   t.mock.timers.enable({ apis: ["setInterval"] });

@@ -188,7 +188,7 @@ func TestScannedReaches(t *testing.T) {
 	}
 	direct := deviceRoute{origin: "https://" + u.Host, direct: true}
 	r := httptest.NewRequestWithContext(t.Context(), "GET", direct.origin+steer, nil)
-	r.AddCookie(&http.Cookie{Name: direct.cookie("demo"), Value: secret}) //nolint:gosec // G124: a cookie in a request has no attributes
+	r.AddCookie(&http.Cookie{Name: direct.cookie("demo"), Value: secret, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	if secret == "" || rm.deviceOf(r, "demo", direct) != nil {
 		t.Error("its key is taken over HTTPS")
 	}
