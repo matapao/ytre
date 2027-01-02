@@ -503,6 +503,7 @@ const cases = {
     await one.is("1:here device:2");
     await has("blue");
     await phone.link();
+    await until("the phone has heard of it", () => phone.screens.picks[0]?.choice === "blue" || phone.screens.picks);
     await phone.hit("after-page-1");
     await has("red");
     // And nothing that isn't there to pick.

@@ -69,7 +69,7 @@ func (p *sealedPage) bound(from byte, n uint64) []byte {
 }
 
 func (p *sealedPage) seal(said string) []byte {
-	b := p.aead.Seal(nil, nil, append([]byte{1}, said...), p.bound(1, p.sent))
+	b := p.aead.Seal(nil, nil, append([]byte{1}, said...), p.bound(1, p.sent)) //nolint:gosec // G407: this AEAD makes its own random nonce, and takes none
 	p.sent++
 	return b
 }

@@ -99,7 +99,7 @@ func (s *sealedSocket) Write(ctx context.Context, typ websocket.MessageType, b [
 	if typ == websocket.MessageText {
 		kind = sealedText
 	}
-	out := s.aead.Seal(make([]byte, 0, len(b)+sealExtra), nil, append([]byte{kind}, b...), s.bound(toPage, s.out))
+	out := s.aead.Seal(make([]byte, 0, len(b)+sealExtra), nil, append([]byte{kind}, b...), s.bound(toPage, s.out)) //nolint:gosec // G407: this AEAD makes a random nonce for each message itself, and takes none
 	s.out++
 	return s.Socket.Write(ctx, websocket.MessageBinary, out)
 }
