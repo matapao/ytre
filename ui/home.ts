@@ -11,11 +11,11 @@ export interface App extends AppIdentity {
   starter?: boolean;
   description?: string;
   icon?: string;
-  /** Pictures of it in use and a film of it, as addresses, and at what seconds of the film a phone becomes its controller and
-   *  others join. */
+  /** Pictures of it in use and a film of it, as addresses, and at what seconds of the film a phone becomes its controller,
+   *  others join and the screen is split. */
   shots?: string[];
   video?: string;
-  parts?: { controller?: number; others?: number };
+  parts?: { controller?: number; others?: number; split?: number };
   /** How many can use it together, and pictures of a phone on its side with it: as its controller, and with its own view. */
   people?: number;
   controller?: string;

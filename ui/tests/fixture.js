@@ -2930,7 +2930,7 @@ async function exercise() {
   check(lang === (locale === "nn" ? "nb" : locale), "wrong language");
   check(timeEl(new Date(Date.now() - 125000).toISOString()).textContent === new Intl.RelativeTimeFormat(lang).format(-2, "minute"),
     "a time told in another language than the page's");
-  if (role === "display" || role === "steer" || role === "mobile" || role === "store") {
+  if (["display", "steer", "mobile", "store", "installed"].includes(role)) {
     const { exerciseSteering } = await import("/steer-fixture.js");
     await exerciseSteering(role === "steer", { query, check, nextTask, afterReading, browser });
     if (role === "display") await noCreator();

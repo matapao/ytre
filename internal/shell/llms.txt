@@ -2,7 +2,7 @@
 
 > {product} runs web apps on a person's own computer (macOS, Windows, Linux) and opens them on the person's other devices. A web app is one `.webapp` file: a ZIP of static files with an `app.json`. It runs in the browser, with its own saved data.
 
-This text has what that file has to be, and what its pages can do and use. {site}/llms.txt describes the current {product}, and the tool `app_api` a person's own.
+This text says what that file is, and what its pages can do and use. {site}/llms.txt describes the current {product}, and the tool `app_api` a person's own.
 
 ## Package
 
@@ -23,9 +23,9 @@ One JSON object. Only `id` is required.
 - `version`: numbers with dots, such as `1.0.0`. A higher one is newer.
 - `description`: text shown with the name.
 - `icon`: an image in the folder: SVG, PNG, JPEG, GIF, WebP, AVIF or ICO.
-- `shots`: a list of up to 4 such images of the app in use, shown with the description, cut to 16:10.
+- `shots`: a list of up to 4 such images of the app in use, cut to 16:10.
 - `video`: an MP4 file with H.264, silent, shown over the first of `shots`.
-- `parts`: `{ "controller", "others" }`: the seconds of `video` at which a phone becomes its controller and others join, each shown alone.
+- `parts`: `{ "controller", "others", "split" }`: the seconds of `video` at which a phone becomes its controller, others join and the screen is split. Each is shown alone, with the next of `shots`.
 - `people`: how many can use it together.
 - `controller` and `phone`: images of it on a phone on its side, cut to 13:6, as its controller and with a view of its own.
 - `https`: addresses outside the app that its pages reach. See *Other sites*.
@@ -41,7 +41,7 @@ One JSON object. Only `id` is required.
 
 **What a page may do.** The page runs in a frame of {product's} page or alone in a tab. The frame allows `fullscreen`, `gamepad`, `accelerometer`, `gyroscope`, `autoplay`, `screen-wake-lock`, `clipboard-write` and `web-share`. It allows no camera, microphone or position. The page isn't cross-origin isolated, so it has no `SharedArrayBuffer`.
 
-**Size.** The page's area is the whole window or a pane beside other apps, and can change while the page runs. `innerWidth`, `innerHeight`, `vw`, `vh`, media queries for width and height, and `resize` go by that area. `window.screen` describes the whole display.
+**Size.** The page's area is the whole window or a pane beside other apps, and can change. `innerWidth`, `innerHeight`, `vw`, `vh`, media queries for width and height, and `resize` go by that area. `window.screen` describes the whole display.
 
 **Storage.** `localStorage` and IndexedDB belong to one browser at one origin, so each device has its own.
 

@@ -628,7 +628,7 @@ function renderApps(): void {
         "aria-pressed": mode === "split" ? String(chosen) : null, role: mode === "split" ? "button" : null },
       tileFor(app),
       h("span", { class: "app-name", text: app.name || app.id }),
-      publicMode ? signs(app) : null,
+      publicMode && !standalone ? signs(app) : null,
       pickMark(app.id),
       change ? h("span", { class: "edit-mark" }, icon(icons.pencil), w("changeShort")) : null,
       app.locked ? h("span", { class: "visually-hidden", text: ", " + w("locked") }) : null,
@@ -654,9 +654,9 @@ function renderApps(): void {
       id: "delete-tile-" + app.id, class: "delete-app", type: "button", title: w("deleteApp"),
       "aria-label": w("deleteNamedApp", appLabel(app)), onclick: () => confirmDeleteApp(app),
     }, icon(icons.trash));
-    grid.append(h("li", {}, link, mode === "edit" ? null : glance(link, app, mode === "none" && !steering()), remove));
+    grid.append(h("li", {}, link, mode !== "none" || appsAlone() ? null : glance(link, app, !steering()), remove));
   }
-  prepare(apps);
+  if (!appsAlone()) prepare(apps);
   if (canEdit() && mode !== "edit") {
     const choosing = mode === "split";
     for (const [key, doc] of documents) {
@@ -1398,16 +1398,15 @@ function systemHere(): string {
 }
 
 /** A public home's dock, as a computer's: ytre for each system, this one's first; on a phone, how to add this page
- *  to its home screen, as an app of its own under any name. Opened as that app, the dock has nothing to offer. */
+ *  to its home screen, as an app of its own under any name. */
 function renderDock(installers: readonly Installer[]): void {
   const dock = $("dock");
   dock.replaceChildren();
   const here = systemHere();
   if (here === "ios" || here === "android") {
-    if (!standalone) {
-      dock.append(h("button", { class: "dock-item", type: "button", onclick: () => openAddSheet(here) },
-        icon(icons.addHome), h("span", { text: w("addHome") })));
-    }
+    dock.setAttribute("aria-label", w("addHome"));
+    dock.append(h("button", { class: "dock-item", type: "button", onclick: () => openAddSheet(here) },
+      icon(icons.addHome), h("span", { text: w("addHome") })));
   } else {
     // Only an available download moves to the front on its own platform.
     const systems = Object.keys(SYSTEMS).filter((k) => installers.some((i) => i.system === k));
@@ -1452,10 +1451,7 @@ function renderDock(installers: readonly Installer[]): void {
       dock.append(button);
       dock.after(builds);
     }
-    if (systems.length) {
-      dock.setAttribute("aria-label", w("getProduct"));
-      if (installers.some(i => i.url)) dock.after(h("p", { class: "foot-line", id: "launch-hint", text: w("launchHint") }));
-    }
+    if (systems.length) dock.setAttribute("aria-label", w("getProduct"));
   }
   dock.hidden = dock.childElementCount === 0;
 }
@@ -1479,13 +1475,16 @@ function aboveIt(button: HTMLElement, over: HTMLElement): void {
   });
 }
 
-/** At the foot of a public home: how to build a web app, the distribution's privacy policy and terms, if it has them, and ytre's license (license.html). */
+/** At the foot of a public home: how to build a web app, and what it has to say of itself. */
 function renderFoot(): void {
   $("home-foot").append(h("p", { class: "foot-links" },
     h("button", { class: "foot-line", id: "build-line", type: "button", text: w("buildLine"), onclick: openBuildSheet }),
-    ...textLinks("foot-line"),
-    h("a", { class: "foot-line", id: "license-line", href: "/shell/license.html" }, w("licenseLine"))));
+    ...aboutLinks("foot-line")));
 }
+
+/** Links to the distribution's privacy policy and terms, if it has them, and to ytre's license (license.html). */
+const aboutLinks = (look: string): HTMLElement[] =>
+  [...textLinks(look), h("a", { class: look, id: "license-line", href: "/shell/license.html" }, w("licenseLine"))];
 
 /** Links to the distribution's privacy policy and terms, those it has. */
 function textLinks(look: string, tab?: "_blank"): HTMLElement[] {
@@ -1605,7 +1604,10 @@ function barSign(id: string, glyph: string, label: string, ...body: HTMLElement[
 const shortSide = Math.min(window.screen.width, window.screen.height) || Math.min(innerWidth, innerHeight);
 const phoneScreen = /iPhone|iPod|Android.*Mobile/.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 0 && shortSide <= 600);
-const displayTools = !standalone && !phoneScreen;
+
+/** A public home that was installed, or added to a home screen, has its apps and little else. What it says of them, and what it
+ *  has to download, is for whoever opens it in a browser. */
+const appsAlone = (): boolean => publicMode && standalone;
 
 /** Both homes share the split and fullscreen controls. Only a public home offers the other language, and steering. */
 function renderTopLine(): void {
@@ -1624,9 +1626,7 @@ function renderTopLine(): void {
         h("span", { class: "steer-dot", "aria-hidden": "true" }), w("steerReaching")));
       return;
     }
-    const other = lang === "nb" ? "en" : "nb";
-    nav.prepend(h("button", { class: "pill worded", id: "to-language", type: "button", lang: other, text: other === "nb" ? "Norsk" : "English", onclick: () => speak(other) }));
-    if (displayTools) publicTools(nav);
+    publicTools(nav);
   } else {
     sign("to-chat", icons.assistant, w("chat"));
     sign("to-settings", icons.settings, w("settings"));
@@ -1646,14 +1646,18 @@ function renderTopLine(): void {
 }
 
 function publicTools(nav: HTMLElement): void {
-  nav.append(barSign("steer", icons.qr, w("wayPhone"),
+  const other = lang === "nb" ? "en" : "nb", look = standalone ? "bar-item" : "pill worded";
+  const language = h("button", { class: look, id: "to-language", type: "button", lang: other, text: other === "nb" ? "Norsk" : "English", onclick: () => speak(other) });
+  if (!standalone) nav.prepend(language);
+  if (!phoneScreen) nav.append(barSign("steer", icons.qr, w("wayPhone"),
     h("figure", { class: "steer-qr", hidden: true }, h("img", { id: "steer-qr", alt: w("wayPhone"), width: 228, height: 228 })),
     h("h2", { text: w("wayPhone") }),
     h("p", { text: w("steerHow") }),
     h("p", { class: "steer-state", id: "steer-state", role: "status" }),
     h("button", { class: "button", id: "steer-stop", type: "button", hidden: true, text: w("steerStop") })));
-  nav.append(barSign("assistant", icons.assistant, w("chat"), h("h2", { text: w("chat") }), h("p", { text: w("chatHow") })));
-  nav.append(h("a", { class: "pill", id: "to-code", href: CODE, target: "_blank", rel: "noopener noreferrer", title: w("code"), "aria-label": w("code") },
+  if (standalone) nav.append(barSign("more", icons.more, w("more"), language, ...aboutLinks(look)));
+  else if (!phoneScreen) nav.append(barSign("assistant", icons.assistant, w("chat"), h("h2", { text: w("chat") }), h("p", { text: w("chatHow") })),
+    h("a", { class: "pill", id: "to-code", href: CODE, target: "_blank", rel: "noopener noreferrer", title: w("code"), "aria-label": w("code") },
     icon(icons.github)));
 }
 
@@ -1671,6 +1675,7 @@ async function startPublic(): Promise<boolean> {
   publicMode = true;
   document.body.classList.add("public");
   document.body.classList.toggle("steering", steering());
+  document.body.classList.toggle("installed", standalone && !steering());
   for (const id of ["to-chat", "to-settings", "to-remote", "to-split", "to-edit", "welcome"]) $(id).hidden = true;
   const name = (got as { name?: unknown }).name;
   if (typeof name === "string" && name) shellName = name;
@@ -1689,11 +1694,14 @@ async function startPublic(): Promise<boolean> {
     phone(appOf);
     return true;
   }
-  $("views").after(story(apps, displayTools));
-  renderDock(listIn<Installer>(got, "installers"));
-  renderFoot();
-  if (displayTools) viewListeners.push(screen(appOf, () => view.kind === "panes" ? view.panes : [], id =>
-    go(id ? { kind: "panes", layout: "cols", panes: [id], sizes: [100] } : { kind: "home" })));
+  if (!standalone) {
+    const installers = listIn<Installer>(got, "installers"), on = systemHere();
+    $("home-foot").before(story(apps, !phoneScreen, !installers.some((i) => i.url) ? "" : on === "ios" || on === "android" ? "there" : "here"));
+    renderDock(installers);
+    renderFoot();
+  }
+  if (!phoneScreen) viewListeners.push(screen(appOf, () => view.kind === "panes" ? view.panes : [], id =>
+    go(id ? { kind: "panes", layout: "cols", panes: [id], sizes: [100] } : { kind: "home" }), !standalone));
   window.addEventListener("hashchange", route);
   route();
   return true;

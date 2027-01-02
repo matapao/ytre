@@ -32,11 +32,12 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const sparing = () => !!navigator.connection?.saveData;
 /** The kind of device that the page is on. */
 const kind = !navigator.maxTouchPoints || matchMedia("(hover: hover)").matches ? "desktop" : Math.min(screen.width, screen.height) <= 600 ? "phone" : "tablet";
-/** The ways to use an app, in the order its film has them: on one device, a phone as its controller, and with others. */
+/** The ways to use an app: on one device, with a phone as its controller, with others, and in a split screen. */
 export const WAYS = [
     { way: "here", sign: icons[kind], name: "wayHere", says: "wayHereSays" },
     { way: "controller", sign: icons.controller, name: "wayPhone", says: "wayPhoneSays" },
     { way: "others", sign: icons.people, name: "wayOthers", says: "wayOthersSays" },
+    { way: "split", sign: icons.split, name: "waySplit", says: "waySplitSays" },
 ];
 /** The parts of an app's film, from one second to another, each with the way to use the app that it shows. None where the app
  *  doesn't say what its film shows when. */
@@ -279,21 +280,23 @@ function put(box, tile) {
     box.style.left = left + "px";
     box.style.top = top + "px";
 }
-/** Where a card of that size covers the least of what there is to choose, the home's code among it, and its own tile only
- *  where it must. Where there is room beside every tile it is always in the same place, and else by its own. */
+/** Where a card of that size covers the least of what there is to choose: the tiles, its own above all, and the buttons at the
+ *  top. It may lie over what is below the tiles. With room it is beside them all, on the side with the fewest between it and
+ *  its own, so that the mouse gets to it without another app's card coming. */
 function beside(tile, width, height) {
     const boxes = (what) => [...document.querySelectorAll(what)].map((el) => el.getBoundingClientRect());
-    const at = tile.getBoundingClientRect(), tiles = boxes(".app-tile"), others = boxes(".dock-item, .story button, #home-nav > *, #steer-preview:not([hidden])"), middle = at.left + at.width / 2 - width / 2;
+    const at = tile.getBoundingClientRect(), tiles = boxes(".app-tile"), others = boxes("#home-nav > *"), middle = at.left + at.width / 2 - width / 2;
+    const row = tiles.filter((t) => t.top < at.bottom && t.bottom > at.top);
     const within = (from, size, room) => Math.max(EDGE, Math.min(room - EDGE - size, from));
     const after = Math.max(...tiles.map((t) => t.right)) + GAP, before = Math.min(...tiles.map((t) => t.left)) - GAP - width;
     const places = [
-        [after, at.top], [middle, at.bottom + GAP], [middle, at.top - GAP - height], [at.right + GAP, at.top], [at.left - GAP - width, at.top],
-        [before, at.top], [after, EDGE], [before, EDGE],
+        [after, at.top], [before, at.top], [middle, at.bottom + GAP], [middle, at.top - GAP - height], [at.right + GAP, at.top], [at.left - GAP - width, at.top],
+        [after, EDGE], [before, EDGE],
     ].map(([x, y]) => {
         const left = within(x, width, innerWidth), top = within(y, height, innerHeight);
         const covers = (b) => b.left < left + width && b.right > left && b.top < top + height && b.bottom > top;
-        // Another app is worse to cover than what the home says, and its own tile the worst.
-        return { left, top, cost: others.filter(covers).length + tiles.filter(covers).length * 10 + (covers(at) ? 1000 : 0) };
+        const between = (b) => b.left >= at.right && b.right <= left || b.right <= at.left && b.left >= left + width;
+        return { left, top, cost: others.filter(covers).length + row.filter(between).length + tiles.filter(covers).length * 10 + (covers(at) ? 1000 : 0) };
     });
     return places.reduce((best, place) => place.cost < best.cost ? place : best);
 }
@@ -319,7 +322,7 @@ export function see(app, first = "here", near) {
     const steps = partsOf(app).map((part) => ({
         ...part,
         button: h("button", { type: "button", "aria-describedby": "says-" + part.way, onclick: () => start(part.way) }, icon(part.sign), h("span", { text: w(part.name) })),
-        words: h("p", { id: "says-" + part.way, text: (part.way === "others" && app.people ? w("appPeople").replace("{n}", String(app.people)) + ". " : "") + w(part.says) }),
+        words: h("p", { id: "says-" + part.way, text: ((part.way === "others" || part.way === "split") && app.people ? w("appPeople").replace("{n}", String(app.people)) + ". " : "") + w(part.says) }),
     }));
     let step = steps.find(({ way }) => way === first) ?? steps[0];
     /** Has the film where the chosen part begins, and says which that is. */
@@ -397,7 +400,7 @@ export function see(app, first = "here", near) {
         start(); });
 }
 /** Has a tile show what its app is. Gives what belongs beside it: what the card says, which the page has whether it shows
- *  or not, and with button the one that shows the app larger, for a finger and the keyboard (shell.css). */
+ *  or not, and with button the one that shows the app larger, for the keyboard (shell.css). */
 export function glance(tile, app, button) {
     const about = [app.description, ...facts(app).map(({ words }) => words + ".")].filter(Boolean).join(" "), larger = button && pictured(app);
     if (!about && !pictured(app))

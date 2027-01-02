@@ -32,8 +32,10 @@ export const icons = {
   // Another device, and its signal: remote devices on; struck through, off.
   remote: svg('<rect x="8" y="10" width="8" height="11" rx="1.5"/><path d="M8.5 6.5a5 5 0 0 1 7 0"/><path d="M5.8 3.8a8.8 8.8 0 0 1 12.4 0"/>'),
   remoteOff: svg('<rect x="8" y="10" width="8" height="11" rx="1.5"/><path d="M8.5 6.5a5 5 0 0 1 7 0"/><path d="M3.5 3.5l17 17"/>'),
+  wifi: svg('<path d="M4.5 10.2a10.6 10.6 0 0 1 15 0M8 13.9a5.7 5.7 0 0 1 8 0"/><path d="M12 17.6v.01" stroke-width="2.8"/>'),
   // A window with its right side as a panel.
   panel: svg('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14.5 4.5v15"/>'),
+  more: svg('<path d="M5 12v.01M12 12v.01M19 12v.01" stroke-width="3.2"/>'),
   lock: svg('<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>'),
   // Two sheets: a copy.
   copy: svg('<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>'),

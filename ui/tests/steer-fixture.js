@@ -83,6 +83,8 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
   const unexpected = [];
   const mobile = location.search.endsWith("&mobile");
   const store = location.search.endsWith("&store");
+  const installed = location.search.endsWith("&installed");
+  if (installed) Object.defineProperty(navigator, "standalone", { value: true }); // as from a home screen
   if (mobile) Object.defineProperty(navigator, "userAgent", { value: "Android Mobile" });
   const link = () => `${location.origin}/?steer#webapps.join=${invited().at}:${invited().invite}:${seal}`;
   // The screen that the phone scanned: what it asked its person, and what the phone asked of it.
@@ -133,14 +135,21 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
   await until(() => query("#app-grid a"), "public home did not load");
   check(!query("#to-make, #to-add, #to-preview") && query("#to-settings").hidden, "private controls on public home");
   check(!query("#to-mcp, .mcp-guide"), "public home offered MCP setup");
+  const language = query("#to-language");
   if (phone) check(!query(".see-app, .story, #to-language"), "more than the tiles on a phone that steers");
   else {
-    const other = query("#home-nav").firstElementChild, [here, scanned] = all(".story li").map((li) => li.textContent);
-    check(here.startsWith(mobile ? "Bruk den her Trykk på en web app" : "Use it here Press a web app") &&
-      scanned.startsWith(mobile ? "Telefon som kontroller Åpne denne siden på en TV" : "Phone as controller Scan the code here") &&
-      other.id === "to-language" && other.textContent === (mobile ? "English" : "Norsk") && other.lang === (mobile ? "en" : "nb"),
-      "how one uses an app here, then what a phone can do, or the other language first of the buttons");
-    check(all(".story button").length === 3 && films.every((film) => !film.plays) && !document.getAnimations().some((a) => a.effect.getTiming().iterations === Infinity), "something moves before anyone asks for it");
+    check(language.textContent === (mobile ? "English" : "Norsk") && language.lang === (mobile ? "en" : "nb"), "the other language isn't offered in its own");
+    check(films.every((film) => !film.plays) && !document.getAnimations().some((a) => a.effect.getTiming().iterations === Infinity), "something moves before anyone asks for it");
+  }
+  if (!phone && !installed) {
+    const said = all(".story li").map((li) => [...li.querySelectorAll("h3, p")].map((el) => el.textContent).join(" ")), wifi = "Wi\u2011Fi";
+    const starts = mobile ? ["Bruk den her. Se Atlas i bruk Trykk på en web app", "Telefon som kontroller. Se Atlas i bruk Åpne denne siden på en TV", `Eldre telefoner De kan også være kontrollere. De trenger ${wifi}`,
+      "Sammen med andre. Se Atlas i bruk De skanner koden", "Delt skjerm På en større skjerm", "På egen datamaskin Åpne denne siden der"]
+      : ["Use it here. See Atlas in use Press a web app", "Phone as controller. See Atlas in use Scan the code here", `Older phones They can be controllers too. They need ${wifi}`,
+        "With others. See Atlas in use They scan the code", "Split screen Share one screen", "On your own computer Download ytre"];
+    check(said.length === starts.length && starts.every((start, n) => said[n].startsWith(start)), "the ways to use the apps are others, or in another order: " + said);
+    check(query("#home-nav").firstElementChild === language, "the other language isn't first of the buttons");
+    check(all("nav").every((nav, n, navs) => navs.every((other) => other === nav || !nav.getClientRects().length || !other.getClientRects().length || (other.getAttribute("aria-label") ?? "") !== (nav.getAttribute("aria-label") ?? ""))), "two parts of the page lead somewhere, and nothing says which is which");
   }
   /** What is done, and then as long as it takes for a card to come or go. Says how long that is. */
   const resting = (act) => {
@@ -169,9 +178,24 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     await browser(stepped);
     await still();
   };
-  check(query('#app-grid a[data-app="a"] .app-signs').textContent === "1–4" && all(".app-signs .icon").length === 2, "how many can use it together, and that a phone can be its controller");
+  check(installed ? !query(".app-signs") : query('#app-grid a[data-app="a"] .app-signs').textContent === "1–4" && all(".app-signs .icon").length === 2, "how many can use it together, and that a phone can be its controller");
   await until(() => all(".app-tile .app-art").map((art) => art.classList.contains("has-image")).join() === "true,false", "an app's icon, or its letter without one");
-  if (store) {
+  if (installed) {
+    // Its apps, and little else: what the home says of them, and has to download, is for a browser.
+    check(!query(".story, .see-app, #dock > *") && !films.length && !all("#home-foot *").some((el) => el.getClientRects().length), "more than the apps on a home that was installed");
+    const tools = [...query("#home-nav").children].filter((el) => el.getClientRects().length).map((el) => el.id).join();
+    check(tools === "to-split,to-steer,to-more", "other buttons at the top: " + tools);
+    check(!resting(() => over(query('#app-grid a[data-app="a"]'), "pointerenter")) && !query(".glance"), "a card for an app there");
+    await until(() => !server.sockets.length, "it meets phones before anyone asks for it");
+    query("#to-more").click();
+    check([...query("#more-pop.open").children].map((el) => el.id).join() === "to-language,privacy-line,terms-line,license-line" && query("#privacy-line").href === "https://example.com/privacy", "what is under More");
+    query("#to-steer").click();
+    await until(() => invited() && query("#steer-qr").src === qrImage(link()), "no code for a phone by its button");
+    check(query("#steer-preview").hidden && !query("#more-pop.open"), "the code is in the corner too");
+    location.hash = "app=a";
+    await until(() => query("#stage .app-frame")?.src === app.url, "an app didn't open");
+    check(query("#stage .stage-edge, #stage .stage-nav"), "no way home from an app");
+  } else if (store) {
     const said = [...query("#dock-windows").children].map((e) => e.tagName + " " + [...e.childNodes].map((n) => n.textContent).join(" "));
     check(said[0] === "A Microsoft StoreRecommended 1.0.0" && /^P .*isn't signed.*More info.*Run anyway/.test(said[1]) &&
       said[2] === "A Intel or AMD 1.1.0" && said[3] === "A Arm 1.1.0" && said.length === 4, "the store first, and each version: " + said);
@@ -187,7 +211,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(film.plays && !query(".glance"), "where less is to move, the film doesn't play when asked to");
     await back(() => query(".see-text .button").click());
   } else if (mobile) {
-    check(!query("#dock a[download], #launch-hint"), "computer downloads on a phone");
+    check(!query("#dock a[download]") && query("#dock").textContent === "Legg til på Hjem-skjermen", "computer downloads on a phone");
     check(query("#to-split").hidden && query("#to-split").disabled, "split offered on a phone");
     check(!query("#steer-preview, #steer-pop, #to-steer") && !server.sockets.length, "phone offered a QR code");
     location.hash = "split=cols&p=a,b";
@@ -197,10 +221,6 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     const mac = query('#dock a[download][href$="/ytre.dmg"]');
     check(mac?.textContent === "macOS" && mac.title.includes("0.1.5") && mac.querySelector(".icon") && mac.offsetWidth &&
       !query("#dock-macos") && all('#dock a[href$=".dmg"]').length === 1, "expected a single direct Mac download");
-    const hint = query("#launch-hint");
-    check(hint?.offsetWidth && /own window.*local address.*default browser/.test(hint.textContent) &&
-      hint.getBoundingClientRect().top >= query("#dock").getBoundingClientRect().bottom,
-      "missing window and browser guidance under the dock");
     const policy = query("#home-foot #privacy-line");
     check(policy?.href === "https://example.com/privacy" && policy.offsetWidth && query("#license-line").offsetWidth,
       "missing privacy policy at the foot of the public home");
@@ -236,6 +256,11 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(query("#" + about.getAttribute("aria-describedby")).textContent === said + " Alone, or up to 4 together. A phone can be its controller." && !about.title &&
       plain.title === "Birch" && !plain.hasAttribute("aria-describedby"), "what an app is isn't said of its tile");
     check(see.getAttribute("aria-label") === "See Atlas in use" && !query("#see-b"), "the button that shows an app in use");
+    const shows = () => getComputedStyle(see).pointerEvents !== "none";
+    check(!shows() && getComputedStyle(see).opacity === "0", "that button lies on the app's icon");
+    see.focus({ focusVisible: true });
+    check(shows(), "the keyboard comes to a button that doesn't show");
+    see.blur();
     check(!resting(() => over(about, "pointerenter", "touch")) && !resting(() => over(plain, "pointerenter")) && !query(".glance"), "a card for a finger, or with nothing on it");
     check(resting(() => over(about, "pointerenter")) === "300" && query(".glance p").textContent === said && !query(".glance b"), "a mouse that rests on a tile shows nothing");
     const film = films.find(({ url }) => url === alone), card = query(".glance");
@@ -248,7 +273,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(query(".glance .controller").getClientRects().length, "the card doesn't say that a phone can be its controller");
     const clear = (at) => at.left >= box.right || at.right <= box.left || at.top >= box.bottom || at.bottom <= box.top;
     check(box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && clear(under), "the card lies over its tile, or outside the window");
-    check(all(".app-tile, .dock-item, #steer-preview").every((el) => clear(el.getBoundingClientRect())), "the card lies over what else there is to choose");
+    check(all(".app-tile, #home-nav > *").every((el) => clear(el.getBoundingClientRect())) && box.left < plain.getBoundingClientRect().right, "the card lies over the apps or the buttons, or beyond another app");
     // It can be pointed at, and has its first picture again once what it shows is over.
     const clears = window.clearTimeout, later = window.setTimeout;
     let kept;
@@ -315,14 +340,20 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     await back(() => history.back());
     await until(() => !query("#home").hidden && !location.hash, "Back doesn't lead home from there");
     Object.assign(window, { requestAnimationFrame, cancelAnimationFrame });
-    // One app is enough, however many there are: the first whose film has all three parts. Without one there is nothing to press.
-    const { story } = await import("/shell/js/story.js"), parts = { controller: 3, others: 6 };
-    for (const [apps, buttons] of [[[other, { ...app, video: alone, parts }], 3], [[{ ...app, video: alone }, other], 0], [[{ ...app, parts }], 0]]) {
-      const shown = story(apps, true);
-      check(shown.querySelectorAll("button").length === buttons && shown.querySelectorAll("li").length === 3, "ways to use an app, with something to see only where there is a film of them");
+    // Each way is shown by an app whose film has it, and they take turns. One with no such film has nothing to press, and one app
+    // can't be beside another.
+    const { story } = await import("/shell/js/story.js"), parts = { controller: 3, others: 6, split: 9 }, film2 = (it) => ({ ...it, video: alone, parts });
+    for (const [apps, downloads, cards, seen] of [[[film2(other), film2(app)], "here", 6, "Birch,Atlas,Birch,Atlas"], [[other, film2(app)], "there", 6, "Atlas,Atlas,Atlas,Atlas"],
+      [[{ ...app, video: alone }, other], "", 5, ""], [[{ ...app, parts }], "here", 5, ""]]) {
+      const shown = story(apps, true, downloads);
+      check([...shown.querySelectorAll("button .visually-hidden")].map((el) => /See (\w+) in use/.exec(el.textContent)[1]).join() === seen && shown.querySelectorAll("li").length === cards,
+        "ways to use an app, with something to see only where there is a film of them");
     }
     const pictured = () => invited() && query("#steer-preview img")?.src === qrImage(link());
     await until(pictured, "missing local QR preview");
+    const [cards, dock, code] = [".story", "#dock", "#steer-preview"].map((it) => query(it).getBoundingClientRect());
+    check(code.width && dock.width && cards.bottom < dock.top && (cards.right < code.left || cards.bottom < code.top) && dock.right < code.left,
+      "the code or the downloads lie over the ways to use the apps, or over each other");
     tools();
     query("#steer-preview").click();
     await until(() => query("#steer-pop.open"), "QR preview did not open");
@@ -360,6 +391,8 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(!query("#to-split").hidden && !query("#to-split").disabled, "split picker unavailable");
     query("#to-split").click();
     check(open().disabled && order.every(a => tile(a).getAttribute("aria-pressed") === "false"), "preselected an app");
+    check(query("#mode-bar").getBoundingClientRect().bottom <= tile(app).getBoundingClientRect().top && !resting(() => over(tile(app), "pointerenter")) && !query(".see-app") && !query(".story").getClientRects().length,
+      "the chooser lies over the apps to choose from, or something else over the chooser");
     tile(other).click();
     check(open().disabled && tile(other).getAttribute("aria-pressed") === "true", "split allowed one app");
     tile(app).click();

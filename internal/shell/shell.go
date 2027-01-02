@@ -470,11 +470,12 @@ func appFrom(manifest []byte) (AppInfo, error) {
 }
 
 // filmParts are the seconds of an app's film (Video) at which a phone becomes
-// its controller, and at which others join. It begins with the app in use on
-// one device.
+// its controller, others join, and the screen is split. It begins with the app
+// in use on one device.
 type filmParts struct {
-	Controller float64 `json:"controller"`
-	Others     float64 `json:"others"`
+	Controller float64 `json:"controller,omitempty"`
+	Others     float64 `json:"others,omitempty"`
+	Split      float64 `json:"split,omitempty"`
 }
 
 // shown are the files a home shows of an app in use, as far as it names them.

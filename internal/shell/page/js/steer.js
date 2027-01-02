@@ -43,9 +43,10 @@ export function command(data, app) {
         return;
     return data.id === "" || app(data.id) ? data.id : undefined;
 }
-/** Whether the window has room for this home's code beside the dock. */
-export const roomForCode = () => matchMedia("(min-width: 740px) and (min-height: 530px)");
-export function screen(app, panes, open) {
+/** Whether the window has room for this home's code: beside the cards (story.ts) or, on an upright tablet, under them. */
+export const roomForCode = () => matchMedia("(min-width: 900px) and (min-height: 530px), (min-width: 740px) and (min-height: 1000px)");
+/** With corner the code is in view on the home where there is room for it, and else only by its button. */
+export function screen(app, panes, open, corner) {
     const pop = $("steer-pop");
     const large = $("steer-qr", HTMLImageElement);
     const state = $("steer-state");
@@ -54,7 +55,7 @@ export function screen(app, panes, open) {
     const caption = h("span", { text: w("wayPhone") });
     const preview = h("button", { type: "button", id: "steer-preview", popovertarget: pop.id, hidden: true }, small, caption);
     $("home").append(preview);
-    const wide = roomForCode();
+    const room = roomForCode(), inCorner = () => corner && room.matches;
     const controllers = new WeakMap();
     let paused = false;
     let nextAction = 0;
@@ -73,7 +74,7 @@ export function screen(app, panes, open) {
                 image.removeAttribute("src");
             image.hidden = !src;
         }
-        preview.hidden = !src || !wide.matches;
+        preview.hidden = !src || !inCorner();
         if (large.parentElement)
             large.parentElement.hidden = !src;
     }
@@ -133,8 +134,8 @@ export function screen(app, panes, open) {
         const home = !panes().length && !document.hidden;
         if (!home)
             menu.show(pop, false);
-        sessions.show(home && !paused && (wide.matches || menu.isOpen(pop)));
-        preview.hidden = !wide.matches || !large.hasAttribute("src");
+        sessions.show(home && !paused && (inCorner() || menu.isOpen(pop)));
+        preview.hidden = !inCorner() || !large.hasAttribute("src");
         sessions.publish();
     }
     stop.onclick = () => {
@@ -154,14 +155,14 @@ export function screen(app, panes, open) {
         pop.style.inset = `auto ${innerWidth - right}px ${innerHeight - bottom}px auto`;
     });
     pop.addEventListener("toggle", () => {
-        if (!wide.matches && !document.querySelector(".pair-card"))
+        if (!inCorner() && !document.querySelector(".pair-card"))
             changed();
     });
     window.addEventListener("pagehide", () => sessions.stop());
     window.addEventListener("pageshow", e => { if (e.persisted)
         changed(); });
     document.addEventListener("visibilitychange", changed);
-    wide.addEventListener("change", changed);
+    room.addEventListener("change", changed);
     picture();
     return changed;
 }
