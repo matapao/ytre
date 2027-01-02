@@ -1131,9 +1131,9 @@ export function conversationDom(key?: string) {
 // ---------------------------------------------------------------- chat ---
 
 /** The same welcome in the home overlay and an editor's side panel. */
-export function emptyConversation(title: string, hint: string): HTMLElement {
+export function emptyConversation(title: string, hint: string, heading: "h2" | "h3" = "h3"): HTMLElement {
   return h("div", { class: "chat-empty" }, icon(icons.assistant, "chat-emblem"),
-    h("h3", { text: title }), h("p", { text: hint }));
+    h(heading, { text: title }), h("p", { text: hint }));
 }
 
 function chatEmpty(): HTMLElement {

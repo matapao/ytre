@@ -311,7 +311,7 @@ export function setupStage(o: StageOptions): Stage {
     } else if (made) {
       slot = h("div", { class: "slot" }, o.editor(made));
     } else if (app?.starter && edit) {
-      slot = h("div", { class: "slot starter" }, starterPreview(app.name, () => edit(key)));
+      slot = h("div", { class: "slot starter" }, starterPreview(app, () => edit(key)));
     } else {
       const frame = frameOf(key, app);
       slot = h("div", { class: "slot" });

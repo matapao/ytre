@@ -1068,8 +1068,8 @@ export function conversationDom(key) {
 }
 // ---------------------------------------------------------------- chat ---
 /** The same welcome in the home overlay and an editor's side panel. */
-export function emptyConversation(title, hint) {
-    return h("div", { class: "chat-empty" }, icon(icons.assistant, "chat-emblem"), h("h3", { text: title }), h("p", { text: hint }));
+export function emptyConversation(title, hint, heading = "h3") {
+    return h("div", { class: "chat-empty" }, icon(icons.assistant, "chat-emblem"), h(heading, { text: title }), h("p", { text: hint }));
 }
 function chatEmpty() {
     const intro = emptyConversation(w("chatIntro"), w("chatEmptyOwn"));

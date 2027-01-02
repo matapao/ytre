@@ -5,14 +5,15 @@
 // is and looks like is the person's and their runtime's.
 
 import { sourceEditor } from "./source.js";
-import { appFrame, type App } from "./home.js";
+import { appFrame, tileFor, type App } from "./home.js";
 import { w } from "./words.js";
 import { api, errorMessage, isRecord, listIn, profileKey, text } from "./api.js";
 import { h, icon, timeEl, refreshTimes, reloadFrame, tellSize } from "./dom.js";
 import { icons } from "./icons.js";
 import { Conversation, conversationDom, emptyConversation } from "./chat.js";
-import { closePaneButton, creatorMark, starterPreview } from "./creator.js";
+import { closePaneButton, starterPreview } from "./creator.js";
 import { comparison, said, type FileChange } from "./changes.js";
+import { dropdown } from "./menu.js";
 
 interface Revision {
   hash: string;
@@ -36,7 +37,10 @@ interface EditorOptions {
   appsChanged: () => Promise<void>;
   openCopy: (id: string) => void;
   close: () => void;
+  /** Creator's list of apps, which an app's editor is opened from. */
   projects: () => void;
+  /** Opens where an agent runtime is turned on. */
+  settings: () => void;
   /** Opens where the app is kept besides this computer: this computer's alone, so none on a device. */
   storage?: () => void;
   /** Opens what the app's AI work may do without asking: the person's to choose where they decide the rest. */
@@ -100,16 +104,20 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
     reloadFrame(frame, app().url);
   };
   const syncPreview = (): void => {
-    if (frame.hidden === !!app().starter) return;
+    const shown = frameBox.querySelector(".preview-empty");
     if (app().starter) {
-      // A new frame, so the page that was here ends.
-      const empty = appFrame(frame.title, { class: "editor-frame", hidden: true });
-      frame.replaceWith(empty);
-      frame = empty;
-      frameBox.append(starterPreview(app().name, undefined, o.ask()));
-    } else {
+      if (!frame.hidden) {
+        // A new frame, so the page that was here ends.
+        const empty = appFrame(frame.title, { class: "editor-frame", hidden: true });
+        frame.replaceWith(empty);
+        frame = empty;
+      }
+      const now = starterPreview(app(), undefined, o.ask());
+      if (!shown) frameBox.append(now);
+      else if (shown.textContent !== now.textContent) shown.replaceWith(now);
+    } else if (frame.hidden) {
       frame.hidden = false;
-      frameBox.querySelector(".preview-empty")?.remove();
+      shown?.remove();
       reload();
     }
   };
@@ -139,6 +147,9 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
     );
   }
   const side = h("aside", { class: "editor-side", id: uid("side"), "aria-label": w("panel") });
+  // The app's name, in the panel's head or in the bar while the panel is closed.
+  const title = h("h1", { class: "editor-title", id: uid("title") });
+  const barName = h("div", { class: "editor-bar-name" });
   const panelButton = h("button", { class: "icon-button editor-toggle", type: "button",
     "aria-controls": side.id, "aria-expanded": "true", title: w("panel") },
     h("span", { class: "wide-toggle" }, icon(icons.panel), h("span", { class: "visually-hidden", text: w("panel") })),
@@ -148,48 +159,63 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
     side.hidden = !open;
     panelButton.setAttribute("aria-expanded", String(open));
     panelButton.querySelector(".narrow-toggle")?.replaceChildren(
-      icon(open ? icons.preview : icons.panel), w(open ? "preview" : o.agent ? "creator" : "tabHistory"));
+      icon(open ? icons.preview : o.agent ? icons.pencil : icons.panel), w(open ? "preview" : o.agent ? "edit" : "tabHistory"));
+    (open ? names : barName).prepend(title);
     if (open && tab === "chat") conversation?.shown();
   });
   const bar = h(
     "div",
     { class: "editor-bar", role: "group", "aria-label": w("previewOf", app().name) },
-    closePaneButton(o.close),
-    o.agent && h("button", { class: "editor-projects", type: "button", title: w("openCreator"), "aria-label": w("openCreator"),
-      onclick: o.projects }, creatorMark(), h("span", { text: w("creator") })),
-    h("span", { class: "editor-bar-gap" }),
+    o.agent && h("button", { class: "editor-back", type: "button", title: w("backToList"), "aria-label": w("backToList"),
+      onclick: o.projects }, icon(icons.back), h("span", { text: w("backToList") })),
+    barName,
     widths,
-    h("button", { class: "icon-button", type: "button", title: w("reload"), "aria-label": w("reload"), onclick: () => frame.hidden ? void o.appsChanged() : reload() }, icon(icons.reload)),
+    h("button", { class: "icon-button", type: "button", title: w("reloadPreview"), "aria-label": w("reloadPreview"), onclick: () => frame.hidden ? void o.appsChanged() : reload() }, icon(icons.reload)),
     h("span", { class: "editor-bar-gap" }),
     panelButton,
+    closePaneButton(o.close),
   );
   const view = h("div", { class: "editor-view" }, bar, frameBox);
 
   // ---------------------------------------------------------- the panel ---
 
-  const title = h("h2", { class: "editor-title", id: uid("title") });
   const sub = h("p", { class: "editor-sub muted small" });
-  const lockButton = h("button", { class: "button", type: "button" });
-  const copyButton = h("button", { class: "button", type: "button" });
-  const storage = o.storage;
-  const storageButton = storage
-    ? h("button", { class: "button", type: "button", onclick: storage, "aria-label": w("storage") }, icon(icons.storage))
-    : null;
-  const choices = o.choices;
-  const choicesButton = choices
-    ? h("button", { class: "button", type: "button", onclick: choices, title: w("choicesOf", app().name), "aria-label": w("choices") }, icon(icons.shield))
-    : null;
+  const names = h("div", { class: "editor-names" }, title, sub);
+  const art = h("span", { class: "editor-art" });
+  let drawn = ""; // what its tile shows
   const headError = h("p", { class: "error-line", role: "alert", hidden: true });
-  const share = o.share;
-  const shareButton = share
-    ? h("button", { class: "button", type: "button", title: w("shareOf", app().name), "aria-label": w("share"), onclick: () => {
-        void share().catch((err: unknown) => {
-          headError.textContent = errorMessage(err);
-          headError.hidden = false;
-        });
-      } }, icon(icons.share))
-    : null;
-  const head = h("header", { class: "editor-head" }, h("div", { class: "editor-names" }, title, sub), h("div", { class: "editor-actions" }, lockButton, copyButton, choicesButton, storageButton, shareButton), headError);
+
+  // What can be done with the app, by name. One that can't be used now can still be reached, and says why.
+  const moreButton = h("summary", { class: "button", "aria-haspopup": "menu" }, icon(icons.more), w("more"));
+  const action = (drawing: string, word: Parameters<typeof w>[0], act: () => void) => {
+    const label = h("span", { class: "menu-label", text: w(word) }), why = h("span", { class: "menu-hint", hidden: true });
+    const el = h("button", { class: "menu-item", type: "button", role: "menuitem", tabindex: -1, onclick: () => {
+      if (el.getAttribute("aria-disabled") === "true") return;
+      more.open = false;
+      moreButton.focus(); // what it opens gives the keyboard back here
+      headError.hidden = true;
+      act();
+    } }, icon(drawing), h("span", {}, label, why));
+    return { el, name: (text: string) => { label.textContent = text; }, stop: (stopped: boolean, reason = "") => {
+      el.setAttribute("aria-disabled", String(stopped));
+      why.textContent = reason;
+      why.hidden = !reason;
+    } };
+  };
+  const lockAction = action(icons.lock, "lock", () => setLock(!locked()));
+  const copyAction = action(icons.copy, "makeCopy", copy);
+  const { choices, storage, share } = o;
+  const choicesAction = choices && action(icons.shield, "choices", choices);
+  const storageAction = storage && action(icons.storage, "storage", storage);
+  const shareAction = share && action(icons.share, "share", () => void share().catch((err: unknown) => failed("", err)));
+  const more: HTMLDetailsElement = dropdown(moreButton, h("div", { class: "menu-list", role: "menu", "aria-label": w("more") },
+    [lockAction, copyAction, choicesAction, storageAction, shareAction].map((a) => a && a.el)));
+
+  // Its lock, above everything the lock stops.
+  const lockText = h("p", {});
+  const unlockButton = h("button", { class: "button", type: "button", text: w("unlock"), onclick: () => setLock(false) });
+  const lockBar = h("div", { class: "editor-lock", hidden: true }, icon(icons.lock), lockText, unlockButton);
+  const head = h("header", { class: "editor-head" }, art, names, more, headError);
 
   const tabButtons = new Map<Tab, HTMLButtonElement>();
   const panels = new Map<Tab, HTMLElement>();
@@ -199,14 +225,13 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
     const b = h("button", { class: "editor-tab", type: "button", role: "tab", id: uid("tab-" + t.key), "aria-controls": uid("panel-" + t.key), text: w(t.word) });
     b.addEventListener("click", () => showTab(t.key));
     b.addEventListener("keydown", (e) => {
-      const here = tabs.filter((x) => !tabButtons.get(x.key)?.hidden);
-      const i = here.findIndex((x) => x.key === t.key);
+      const i = tabs.indexOf(t);
       let to = -1;
-      if (e.key === "ArrowRight") to = (i + 1) % here.length;
-      else if (e.key === "ArrowLeft") to = (i - 1 + here.length) % here.length;
+      if (e.key === "ArrowRight") to = (i + 1) % tabs.length;
+      else if (e.key === "ArrowLeft") to = (i - 1 + tabs.length) % tabs.length;
       else if (e.key === "Home") to = 0;
-      else if (e.key === "End") to = here.length - 1;
-      const next = here[to];
+      else if (e.key === "End") to = tabs.length - 1;
+      const next = tabs[to];
       if (!next) return;
       e.preventDefault();
       showTab(next.key);
@@ -238,14 +263,17 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
 
   // The conversation: the person's agent runtime, working in the app's own folder.
   let conversation: Conversation | null = null;
+  // Without one, what the conversation is and what it needs.
+  const talkOff = emptyConversation(w("talkOff"), w("talkOffMore"), "h2");
+  talkOff.append(h("button", { class: "button", type: "button", text: w("openSettings"), onclick: o.settings }));
+  const conv = conversationDom(uid("conv"));
   if (o.agent) {
-    const conv = conversationDom(uid("conv"));
     conversation = new Conversation(conv.els, {
       key: editorKey(id, installation),
       body: { make: id, installation },
       isStopped: o.isStopped,
       blocked,
-      empty: () => emptyConversation(w("makeEmpty", app().name), w("makeEmptyMore")),
+      empty: () => emptyConversation(w("makeEmpty", app().name), w("makeEmptyMore"), "h2"),
       onDone: (end) => {
         // Whatever the turn did, the app as it is now.
         if (!end.revision) {
@@ -259,7 +287,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
         if (tab === "changes") void loadChanges();
       },
     });
-    panels.get("chat")?.append(conv.root);
+    panels.get("chat")?.append(talkOff, conv.root);
   }
 
   // ----------------------------------------------------------- versions ---
@@ -348,7 +376,7 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
       if (request !== changesRequest) return;
       const [lines, changed] = comparison(files);
       panel.replaceChildren(
-        h("div", { class: "changes-head" }, h("h3", { text: w("changesIn", said(v.message)) }), h("div", { class: "muted small" }, timeEl(v.at), lines)),
+        h("div", { class: "changes-head" }, h("h2", { text: w("changesIn", said(v.message)) }), h("div", { class: "muted small" }, timeEl(v.at), lines)),
         files.length ? changed : h("p", { class: "empty small", text: w("changesNone") }),
       );
     } catch (err) {
@@ -359,22 +387,28 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
 
   // -------------------------------------------------------- lock, copy ---
 
+  let changing = false; // its lock, or a copy of it being made
+
   function renderHead(): void {
     const a = app();
-    title.textContent = w("making", a.name);
+    title.textContent = a.name;
+    if (drawn !== a.name + a.icon) art.replaceChildren(tileFor(a));
+    drawn = a.name + a.icon;
     sub.textContent = a.copyOf ? w("aCopy", o.nameOf(a.copyOf)) : "";
     sub.hidden = !a.copyOf;
-    const lockLabel = w(a.maker ? "makerLocked" : a.locked ? "locked" : "lock");
-    lockButton.replaceChildren(icon(icons.lock));
-    lockButton.setAttribute("aria-label", lockLabel);
-    lockButton.setAttribute("aria-pressed", String(Boolean(a.locked)));
-    lockButton.disabled = Boolean(a.maker);
-    lockButton.title = a.maker ? w("makerLockedNote", a.name) : lockLabel;
-    copyButton.replaceChildren(icon(icons.copy));
-    copyButton.setAttribute("aria-label", w("makeCopy"));
-    copyButton.title = w("makeCopyOf", a.name);
-    copyButton.disabled = Boolean(a.locked);
-    if (storageButton) storageButton.title = w("storageOf", a.name);
+    lockAction.name(w(a.maker ? "makerLocked" : a.locked ? "unlock" : "lock"));
+    lockAction.stop(changing || !!a.maker);
+    copyAction.stop(changing || !!a.locked, a.locked ? w(a.maker ? "makerLocked" : "unlockFirst") : "");
+    copyAction.el.title = w("makeCopyOf", a.name);
+    if (choicesAction) choicesAction.el.title = w("choicesOf", a.name);
+    if (storageAction) storageAction.el.title = w("storageOf", a.name);
+    if (shareAction) shareAction.el.title = w("shareOf", a.name);
+    lockText.textContent = a.maker ? blocked() : w("lockedHere");
+    unlockButton.hidden = !!a.maker;
+    unlockButton.disabled = changing;
+    const unlocked = !blocked() && lockBar.contains(document.activeElement);
+    lockBar.hidden = !blocked();
+    if (unlocked) tabButtons.get(tab)?.focus();
     frame.title = w("previewOf", a.name);
     bar.setAttribute("aria-label", w("previewOf", a.name));
   }
@@ -384,19 +418,24 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
     headError.hidden = false;
   }
 
-  lockButton.addEventListener("click", () => {
+  function setLock(on: boolean): void {
+    if (changing) return;
     headError.hidden = true;
-    lockButton.disabled = true;
-    api(`/shell/apps/${encodeURIComponent(id)}/lock`, { method: "PUT", installation, body: { locked: !locked() }, told })
+    changing = true;
+    lockAction.stop(true);
+    api(`/shell/apps/${encodeURIComponent(id)}/lock`, { method: "PUT", installation, body: { locked: on }, told })
       .then(() => o.appsChanged())
       .catch((err: unknown) => failed(w("lockError"), err))
       .finally(() => {
-        lockButton.disabled = Boolean(app().maker);
+        changing = false;
+        renderHead();
       });
-  });
-  copyButton.addEventListener("click", () => {
-    headError.hidden = true;
-    copyButton.disabled = true;
+  }
+
+  function copy(): void {
+    if (changing) return;
+    changing = true;
+    copyAction.stop(true);
     api(`/shell/apps/${encodeURIComponent(id)}/copy`, { method: "POST", installation, body: { name: w("copyName", app().name) }, told })
       .then(async (got) => {
         await o.appsChanged();
@@ -405,26 +444,23 @@ export function makeEditor(id: string, o: EditorOptions): Editor {
       })
       .catch((err: unknown) => failed(w("copyError"), err))
       .finally(() => {
-        copyButton.disabled = locked();
+        changing = false;
+        renderHead();
       });
-  });
+  }
 
   // An agent runtime may be turned on or off in the settings while this is kept.
   let started = false;
   function syncAgent(): void {
     const on = o.agent && o.ask();
-    const chat = tabButtons.get("chat");
-    if (chat && chat.hidden === on) {
-      chat.hidden = !on;
-      frameBox.querySelector(".preview-empty")?.replaceWith(starterPreview(app().name, undefined, on));
-    }
-    if (!on && tab === "chat") showTab("files");
+    talkOff.hidden = on;
+    conv.root.hidden = !on;
     if (!on || started) return;
     started = true;
     conversation?.start();
   }
 
-  side.append(head, tablist, ...panels.values());
+  side.append(head, lockBar, tablist, ...panels.values());
   const el = h("section", { class: "app-editor", "aria-labelledby": title.id }, view, side);
   tellSize(el, "w350", "w430", "w640", "w720", "w860", "h560");
   renderHead();

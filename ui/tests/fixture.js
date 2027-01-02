@@ -2389,9 +2389,43 @@ async function blankStarter() {
   window.dispatchEvent(new Event("focus"));
   await until(() => !query(".app-editor .preview-empty") && query(".editor-frame").src, "the page after the starter isn't shown");
   check(Number(new URL(query(".editor-frame").src).searchParams.get("v")) === Number(new URL(loaded.src).searchParams.get("v")) + 1, "the page was loaded more than once");
+  // A locked app says so above what the lock stops, with the way to unlock it there, and never as an empty form.
+  apps[1].locked = apps[1].starter = true;
+  window.dispatchEvent(new Event("focus"));
+  await until(() => shows(".editor-lock"), "the lock isn't said");
+  check(query(".editor-lock p").textContent === w("lockedHere") && shows(".editor-lock button") &&
+    query(".app-editor .preview-empty").textContent.includes(w("previewLocked")), "a locked app without the reason or the way out");
+  query('.editor-tab[id$="-files"]').click();
+  check(shows(".panel-files textarea") && query(".panel-files textarea").readOnly && query(".panel-files [role=status]").textContent === w("filesLocked"),
+    "a lock hid what was read, or lets it be changed");
+  const copy = editorAction("makeCopy"), posts = () => requests.filter((r) => r.path.endsWith("/copy")).length;
+  check(copy.getAttribute("aria-disabled") === "true" && !copy.disabled && copy.textContent.includes(w("unlockFirst")), "a copy that can't be made doesn't say why");
+  copy.click();
+  check(!posts(), "a locked app was copied");
+  query(".editor-lock button").focus();
+  delete apps[1].locked;
+  delete apps[1].starter;
+  window.dispatchEvent(new Event("focus"));
+  await until(() => !shows(".editor-lock"), "the lock stayed");
+  check(document.activeElement === query(".editor-tab[aria-selected=true]") && !query(".panel-files textarea").readOnly &&
+    query(".panel-files [role=status]").textContent !== w("filesLocked"), "unlocking lost the keyboard or left the files shut");
+  // The name stays on screen without the panel.
+  query(".editor-toggle").click();
+  check(shows(".editor-bar h1") && query(".editor-side").hidden, "no heading without the panel");
+  query(".editor-toggle").click();
+  check(shows(".editor-head h1") && !query(".editor-bar h1"), "the heading did not come back");
+  // Back is to the list, at the app that was left; the cross closes.
+  check(query(".editor-bar button").textContent === w("backToList"), "the way back isn't first, or has another name");
+  query(".editor-back").click();
+  await until(() => location.hash === "#create" && document.activeElement === query('.creator-edit[data-edit="b"]'), "back did not lead to the app in the list");
+  query('.creator-edit[data-edit="b"]').click();
+  await until(() => shows(".app-editor"), "the app did not open again");
   query(".app-editor .close-pane").click();
   await until(() => document.activeElement === query("#to-creator"), "Creator did not return focus");
 }
+
+/** One of the actions under More in an app's editor. */
+const editorAction = (word) => [...document.querySelectorAll('.editor-head [role="menuitem"]')].find((el) => el.querySelector(".menu-label").textContent === w(word));
 
 async function creatorSplit() {
   query("button#to-creator").click();
@@ -2432,15 +2466,17 @@ async function creatorSplit() {
   check(panes() === ":make=b,b" && !query(".creator-start") && new URL(query(".editor-frame").src).searchParams.has("second") &&
     query("#stage .app-frame") === wall && wall.contentDocument === page, "editing replaced or reloaded the running app");
   check(wall.allow.includes("fullscreen") && query(".editor-frame").allow === wall.allow, "the preview may do less than the app");
-  query('.editor-actions [aria-pressed]').click();
+  query(".editor-head summary").click();
+  editorAction("lock").click();
+  check(!query(".editor-head details").open && document.activeElement === query(".editor-head summary"), "the menu stayed open, or lost the keyboard");
   await until(() => !query(".editor-head .error-line").hidden, "a refused lock went unseen");
   check(query(".editor-head .error-line").textContent === w("lockError") + w("makeBusy"), "wrong words while the app is worked on: " + query(".editor-head .error-line").textContent);
   replaced = true;
-  await until(() => !query('.editor-actions [aria-pressed]').disabled, "the lock can't be tried again");
-  query('.editor-actions [aria-pressed]').click();
+  await until(() => editorAction("lock").getAttribute("aria-disabled") === "false", "the lock can't be tried again");
+  editorAction("lock").click();
   await until(() => !query(".editor-head .error-line").hidden, "a lock refused again went unseen");
   check(query(".editor-head .error-line").textContent === w("lockError") + "the app was replaced, reload it", "an app that was replaced is told as worked on: " + query(".editor-head .error-line").textContent);
-  query(`.editor-actions [aria-label="${w("share")}"]`).click();
+  editorAction("share").click();
   await until(() => query(".editor-head .error-line").textContent === w("noContact"), "wrong words for a package that was cut off");
   apps = installed;
   location.hash = "";
@@ -2511,9 +2547,15 @@ async function freshHome() {
   await until(() => query('[data-app="a"]'), "app missing");
   await back("make=a", ".panel-files");
   const tab = (name) => query('.editor-tab[id*="tab-' + name + '"]');
-  check(!shows("#" + tab("chat").id) && tab("files").getAttribute("aria-selected") === "true", "Creator opened on a conversation without an agent");
+  check(shows("#" + tab("chat").id) && tab("files").getAttribute("aria-selected") === "true", "Creator opened on a conversation without an agent, or hid it");
   tab("files").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-  check(document.activeElement === tab("history"), "the keys went to a hidden tab");
+  check(document.activeElement === tab("chat") && shows(".panel-chat > .chat-empty") && !shows(".panel-chat .composer") &&
+    query(".panel-chat > .chat-empty").textContent.includes(w("talkOff")), "a conversation that is off isn't explained");
+  query(".panel-chat > .chat-empty button").click();
+  await until(() => document.activeElement === query("#part-codex") || document.activeElement === query("#part-claude-code"), "the settings did not open at the agents");
+  check(location.hash === "#settings" && query("#settings-home").textContent === w("backTo", "A") && query("#settings-home").hash === "#make=a", "no way back from the settings");
+  query("#settings-home").click();
+  await until(() => location.hash === "#make=a" && document.activeElement === tab("chat"), "the settings did not lead back to the conversation");
   // The agent the person has. The other one isn't offered.
   await back("settings", "#part-claude-code");
   await until(() => !query("#part-claude-code").disabled, "agent unavailable");
@@ -2527,7 +2569,10 @@ async function freshHome() {
   await until(() => !used.isConnected && query("#part-claude-code").checked && parts.agents.length, "agent stayed off");
   check(query("#parts-error").hidden, "an old error stayed");
   await back("make=a", ".editor-tabs");
-  check(shows("#" + tab("chat").id), "the conversation stayed hidden with an agent on");
+  check(shows(".panel-chat .composer") && !shows(".panel-chat > .chat-empty"), "the conversation stayed off with an agent on");
+  await back("", "#to-chat");
+  await back("settings", "#settings-home");
+  check(query("#settings-home").textContent === w("apps") && query("#settings-home").getAttribute("href") === "#", "the settings lead somewhere else than the home");
   await back("", "#to-chat");
   check(query("#to-chat").title === w("chat"), "the assistant kept the other name");
   query("#to-chat").click();

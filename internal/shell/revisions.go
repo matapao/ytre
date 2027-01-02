@@ -361,27 +361,32 @@ func newApp(data, name string) (AppInfo, error) {
 const (
 	starterVersion  = "0.1.0"
 	maxAppNameRunes = 60
+
+	starterHead = "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>"
+	starterTail = "</title>\n</head>\n<body>\n</body>\n</html>\n"
 )
 
 func starterFiles(id, name string) (manifest, page []byte) {
 	b, _ := json.MarshalIndent(map[string]any{"id": id, "name": name, "version": starterVersion}, "", "  ")
-	body := "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>" +
-		html.EscapeString(name) + "</title>\n</head>\n<body>\n</body>\n</html>\n"
-	return append(b, '\n'), []byte(body)
+	return append(b, '\n'), []byte(starterHead + html.EscapeString(name) + starterTail)
 }
 
-// Check the page only when the manifest already matches the generated one.
+// isStarter is whether app is as it was made, its page blank. A copy of such an app is one too: its page keeps the title
+// of the one it was copied from. Check the page only when the manifest already matches the generated one.
 func isStarter(data string, app AppInfo, m appMeta) bool {
-	if m.Kind != "folder" || m.Locked || m.CopyOf != "" || m.Source != nil || app.Version != starterVersion ||
+	if m.Kind != "folder" || m.Source != nil || app.Version != starterVersion ||
 		utf8.RuneCountInString(app.Name) > maxAppNameRunes || strings.TrimSpace(app.Name) != app.Name {
 		return false
 	}
-	manifest, page := starterFiles(app.ID, app.Name)
+	manifest, _ := starterFiles(app.ID, app.Name)
 	if sha256.Sum256(manifest) != app.manifestSum {
 		return false
 	}
-	got, err := readConfined(appDir(data, app.ID), "index.html", int64(len(page)))
-	return err == nil && bytes.Equal(got, page)
+	longest := len(starterHead) + len(html.EscapeString(strings.Repeat("'", maxAppNameRunes))) + len(starterTail)
+	page, err := readConfined(appDir(data, app.ID), "index.html", int64(longest))
+	rest, head := bytes.CutPrefix(page, []byte(starterHead))
+	title, tail := bytes.CutSuffix(rest, []byte(starterTail))
+	return err == nil && head && tail && !bytes.ContainsAny(title, "<>\n")
 }
 
 func prepareApp(data, id, name string) (AppInfo, error) {

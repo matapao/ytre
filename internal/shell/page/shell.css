@@ -2076,7 +2076,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   color: var(--muted);
 }
 
-.chat-empty h3 {
+.chat-empty :is(h2, h3) {
   margin: 14px 0 8px;
   font-size: clamp(21px, 3.4vw, 29px);
   font-weight: 620;
@@ -3794,8 +3794,8 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 
 .creator-start .close-pane {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  top: 7px;
+  right: 10px;
   background: var(--glass);
 }
 
@@ -3806,10 +3806,11 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   text-align: center;
 }
 
-:is(.creator-content, .preview-empty) > .creator-mark {
+.creator-content > .creator-mark {
   width: 66px;
   height: 66px;
 }
+.preview-empty { --app-size: 66px; }
 
 .creator-content h1 {
   margin: 8px 0 16px;
@@ -3907,22 +3908,26 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   scrollbar-width: thin;
 }
 
-.editor-projects {
+/* The way back to Creator's list, first in the bar. What closes the pane is last. */
+.editor-back {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  min-width: 38px;
   min-height: 38px;
-  padding: 4px 9px;
+  padding: 4px 12px 4px 9px;
   background: transparent;
   border: 0;
   border-radius: 11px;
   cursor: pointer;
   font-size: 14px;
-  font-weight: 620;
-  letter-spacing: -0.02em;
+  font-weight: 560;
 }
 
-.editor-projects .creator-mark { width: 26px; height: 26px; }
+:where(.editor-bar) > .icon-button { width: 38px; height: 38px; border-radius: 11px; color: inherit; }
+.editor-bar-name { flex: 1; min-width: 0; }
+.editor-bar-name .editor-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .editor-bar .segmented { margin-left: 0; background: var(--glass); }
 .editor-bar .segmented label { min-height: 32px; }
 .editor-bar-gap { flex: 1; }
@@ -4019,28 +4024,44 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   overflow-wrap: anywhere;
 }
 
-.editor-actions {
+.editor-art { --app-size: 34px; display: flex; flex: none; }
+.editor-art .app-letter { font-size: 17px; }
+
+.editor-head .menu > summary {
+  height: auto;
+  min-height: 38px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.editor-head .menu-list { width: 240px; }
+.editor-head .menu-item { flex-direction: row; align-items: center; gap: 11px; min-height: 44px; }
+.editor-head .menu-item .icon { flex: none; color: var(--muted); }
+.editor-head .menu-item > span:last-child { display: grid; }
+.editor-head .menu-item[aria-disabled="true"] { cursor: default; }
+.editor-head .menu-item[aria-disabled="true"] .menu-label { color: var(--muted); }
+
+/* Its lock is said before what it stops. */
+.editor-lock {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.editor-actions .button {
-  min-height: 34px;
-  min-width: 34px;
-  padding: 0 7px;
-  border: none;
-  border-radius: 10px;
-  color: var(--muted);
-  background: transparent;
-}
-
-.editor-actions .button[aria-pressed="true"] {
+  align-items: center;
+  gap: 8px 10px;
+  margin: 4px 12px 6px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 13px;
   background: var(--warn-bg);
   color: var(--warn-text);
+  font-size: 13px;
 }
 
-.app-editor :is(.button, .editor-projects, .icon-button):not(:disabled):not(.primary):hover {
+.editor-lock p { flex: 1 1 12em; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.editor-lock .button { min-height: 36px; }
+
+.app-editor :is(.button, .editor-back, .icon-button):not(:disabled):not(.primary):hover {
   color: var(--text);
   background: var(--glass-strong);
 }
@@ -4052,15 +4073,15 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   flex-wrap: wrap;
   flex: none;
   display: flex;
-  gap: 14px;
-  padding: 0 16px;
+  gap: 2px;
+  padding: 0 10px;
   overflow-x: auto;
   scrollbar-width: thin;
 }
 
 .editor-tab {
   min-height: 38px;
-  padding: 0 2px;
+  padding: 0 8px;
   border: 0;
   border-bottom: 2px solid transparent;
   color: var(--muted);
@@ -4068,6 +4089,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   font-size: 13px;
   font-weight: 560;
   cursor: pointer;
+  outline-offset: -3px; /* inside what scrolls */
 }
 
 .editor-tab:hover { color: var(--text); }
@@ -4108,6 +4130,17 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   border-radius: 12px;
   font: inherit;
 }
+/* Drawn here, for Safari gives its own no more than 22 px of height. */
+.panel-files .source-select select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: 34px;
+  text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position: right 18px center, right 13px center;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+}
 .panel-files textarea {
   flex: 1;
   resize: none;
@@ -4129,9 +4162,11 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   flex-direction: column;
 }
 
-.app-editor .chat-empty h3 { font-size: 22px; }
+.app-editor .chat-empty :is(h2, h3) { font-size: 22px; }
 .app-editor .chat-empty p { font-size: 13px; }
 .app-editor .chat-emblem { width: 44px; height: 44px; }
+.app-editor .panel-chat > .chat-empty { padding-inline: 18px; }
+.panel-chat > .chat-empty .button { margin-top: 14px; min-height: 38px; }
 
 .editor-toggle .wide-toggle { display: inline-flex; }
 .editor-toggle .narrow-toggle { display: none; }
@@ -4159,26 +4194,25 @@ body:not(.public) .home .pill[aria-pressed="true"] {
 
 :where(.app-editor[data-under~="w640"]) .editor-toggle .wide-toggle { display: none; }
 :where(.app-editor[data-under~="w640"]) .editor-toggle .narrow-toggle { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 550; }
-:where(.app-editor[data-under~="w640"]) .editor-bar .editor-projects > span:last-child { display: inline; }
 :where(.app-editor[data-under~="w640"]) .editor-view:has(+ .editor-side:not([hidden])) .editor-bar .segmented,
 :where(.app-editor[data-under~="w640"]) .editor-view:has(+ .editor-side:not([hidden])) .editor-bar .segmented + button { display: none; }
 
-:where(.app-editor[data-under~="w860"]) .editor-projects > span:last-child { display: none; }
+:where(.app-editor[data-under~="w720"]:not([data-under~="w640"])) .editor-back > span:last-child { display: none; }
 :where(.app-editor[data-under~="w860"]) .editor-bar { gap: 1px; }
 
 :where(.app-editor[data-under~="w430"]) .editor-bar { padding-inline: 4px; }
-:where(.app-editor[data-under~="w430"]) .editor-bar .segmented label { padding-inline: 6px; }
+/* Every width of the preview is this one. */
+:where(.app-editor[data-under~="w430"]) .editor-bar .segmented { display: none; }
 :where(.app-editor[data-under~="w430"]) .editor-frame-box { margin-inline: 8px; }
-:where(.app-editor[data-under~="w430"]) .editor-view:has(+ .editor-side[hidden]) .editor-projects > span:last-child { display: none; }
+:where(.app-editor[data-under~="w640"]) .editor-view:has(+ .editor-side[hidden]) .editor-back > span:last-child { display: none; }
 :where(.app-editor[data-under~="w430"]) .editor-view:has(+ .editor-side[hidden]) .editor-toggle { padding-inline: 6px; }
 :where(.app-editor[data-under~="w430"]) .editor-toggle .icon { width: 16px; height: 16px; }
 
-:where(.app-editor[data-under~="w350"]) .editor-bar .editor-projects > span:last-child { display: none; }
 :where(.app-editor[data-under~="w350"]) .editor-head { padding-inline: 10px; }
-:where(.app-editor[data-under~="w350"]) .editor-actions .button { min-height: 30px; }
-:where(.app-editor[data-under~="w350"]) .editor-tabs { gap: 8px; padding-inline: 10px; }
+:where(.app-editor[data-under~="w350"]) .editor-tabs { gap: 0; padding-inline: 6px; }
 :where(.app-editor[data-under~="w350"]) .conv-head { padding: 4px; }
 
+:where(.app-editor[data-under~="h560"]) .preview-empty > .app-art { display: none; }
 :where(.app-editor[data-under~="h560"]) .editor-head { padding-block: 2px; }
 :where(.app-editor[data-under~="h560"]) .editor-panel { flex: 1 0 230px; }
 :where(.app-editor[data-under~="h560"]) .panel-chat { overflow: auto; }
@@ -4265,7 +4299,7 @@ body:not(.public) .home .pill[aria-pressed="true"] {
   margin-bottom: 10px;
 }
 
-.changes-head h3 {
+.changes-head h2 {
   font-size: 14px;
   font-weight: 650;
   overflow-wrap: anywhere;

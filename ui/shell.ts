@@ -219,6 +219,7 @@ function route(): void {
     setMode("none");
   }
   if (v.kind === "panes") markSeen(v.panes);
+  if (v.kind === "settings" && cameToSettings) settingsBack(view);
   view = v;
   if (v.kind !== "panes" || !v.panes.includes(CREATOR)) chooser = undefined;
   // Back on the home: the apps as they are now, one installed meanwhile too.
@@ -234,7 +235,10 @@ function route(): void {
     const entered = v.panes.find((k) => !previous.includes(k) && (k === CREATOR || makeOf(k)));
     if (entered) {
       const pane = entered === CREATOR ? chooser?.el : editors.get(makeOf(entered))?.el;
-      pane?.querySelector<HTMLElement>(".creator-new, .editor-tab[aria-selected=true]")?.focus({ preventScroll: true });
+      // Back at the list: at the app that was left.
+      const left = entered === CREATOR ? previous.map(makeOf).find((id) => id && !v.panes.includes(makeKey(id))) : "";
+      const row = left ? pane?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(left)}"]`) : null;
+      (row ?? pane?.querySelector<HTMLElement>(".creator-new, .editor-tab[aria-selected=true]"))?.focus({ preventScroll: !row });
     }
   } else {
     stage?.hide();
@@ -254,6 +258,26 @@ function route(): void {
   for (const fn of viewListeners) fn();
 }
 
+/** The settings' way out: back to the editor they were opened from, or the home. */
+function settingsBack(from: View): void {
+  const app = from.kind === "panes" ? from.panes.map(makeOf).find(Boolean) : "";
+  const link = $("settings-home", HTMLAnchorElement);
+  link.setAttribute("href", "#" + (app ? hashOf(from) : ""));
+  link.querySelector(".icon")?.remove();
+  link.prepend(icon(app ? icons.back : icons.grid));
+  $("settings-home-label").textContent = app ? w("backTo", appOf(app)?.name ?? app) : w("apps");
+}
+
+/** Where an agent runtime is turned on, with the keyboard at the first. */
+async function openRuntimes(): Promise<void> {
+  go({ kind: "settings", page: "overview" });
+  await partsRead;
+  if (view.kind !== "settings" || document.activeElement !== document.body) return;
+  const first = document.querySelectorAll<HTMLElement>("#parts [role=switch]")[1];
+  first?.focus();
+  first?.scrollIntoView({ block: "center" });
+}
+
 /** One page of the settings, read as it is now. */
 function showSettings(page: (typeof SETTINGS)[number]): void {
   for (const part of document.querySelectorAll<HTMLElement>("#settings [data-page]")) part.hidden = part.dataset.page !== page;
@@ -265,7 +289,7 @@ function showSettings(page: (typeof SETTINGS)[number]): void {
   if (page === "connectors") void showConnectors($("connectors"));
   if (page === "approvals") void showApprovals($("approvals"));
   if (page === "overview") {
-    void readParts?.();
+    partsRead = readParts?.();
     void readOverview?.();
     void readNetwork?.();
   }
@@ -364,6 +388,7 @@ let chatPushed = false;
 let work: ReturnType<typeof setupWork> | undefined;
 /** Reads the settings' switches for the parts again. */
 let readParts: (() => Promise<void>) | undefined;
+let partsRead: Promise<void> | undefined;
 /** Shows the settings' first page as it is now. */
 let readOverview: (() => Promise<void>) | undefined;
 /** Reads the network again, on a computer that runs ytre and nothing else. */
@@ -945,6 +970,7 @@ function editorFor(id: string): HTMLElement {
       openCopy: (copy) => changePane(makeKey(id), makeKey(copy)),
       close: () => changePane(makeKey(id)),
       projects: () => changePane(makeKey(id), CREATOR),
+      settings: () => void openRuntimes(),
       // Where it is kept besides this computer is this computer's to choose.
       ...(seat
         ? {}
@@ -1139,7 +1165,6 @@ async function start(): Promise<void> {
     );
   }
 
-  $("settings-home-label").textContent = w("apps");
   $("settings-title").textContent = w("settings");
   const pageWords = { overview: "overview", devices: "remoteTitle", connectors: "connTitle", approvals: "choices", activity: "activity", general: "general" } as const;
   $("settings-pages").setAttribute("aria-label", w("settings"));
@@ -1212,7 +1237,7 @@ async function start(): Promise<void> {
     if (view.kind !== "settings") route(); // left before the answer came: Creator shows it too
   }, !!readNetwork);
   $("tour-again").addEventListener("click", showTour);
-  $("settings-home").prepend(icon(icons.grid));
+  settingsBack({ kind: "home" });
   $("welcome").addEventListener("submit", (e) => {
     e.preventDefault();
     void putName($("welcome-name", HTMLInputElement).value, $("welcome-error"));

@@ -283,7 +283,7 @@ export function setupStage(o) {
             slot = h("div", { class: "slot" }, o.editor(made));
         }
         else if (app?.starter && edit) {
-            slot = h("div", { class: "slot starter" }, starterPreview(app.name, () => edit(key)));
+            slot = h("div", { class: "slot starter" }, starterPreview(app, () => edit(key)));
         }
         else {
             const frame = frameOf(key, app);

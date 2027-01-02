@@ -22,8 +22,8 @@ export function sourceEditor(panel: HTMLElement, id: string, installation: strin
   const reload = h("button", { type: "button", class: "button", text: w("reload") });
   const status = h("div", { role: "status", class: "muted small" });
   const review = h("div", {});
-  panel.append(h("div", { class: "source-select" }, picker, reload), path, input, status, review,
-    h("div", { class: "source-buttons" }, remove, save));
+  const select = h("div", { class: "source-select" }, picker, reload), buttons = h("div", { class: "source-buttons" }, remove, save);
+  panel.append(select, path, input, status, review, buttons);
 
   let current = "index.html";
   let original = "";
@@ -40,13 +40,17 @@ export function sourceEditor(panel: HTMLElement, id: string, installation: strin
     const off = busy || pending || !!reason;
     picker.disabled = off;
     reload.disabled = busy || pending || !!reason;
-    path.hidden = !!current;
+    // A locked app's files aren't read. What was read before stays, with what the person wrote in it.
+    const shut = !!reason && !fingerprint;
+    select.hidden = input.hidden = buttons.hidden = shut;
+    path.hidden = shut || !!current;
     path.disabled = off;
     remove.hidden = !current;
     remove.disabled = off || !fingerprint;
     input.readOnly = off || !fingerprint || binary;
     save.disabled = input.readOnly || !dirty() || (!current && (!path.value.trim() || paths.includes(path.value)));
-    if (reason) status.textContent = reason;
+    if (reason) status.textContent = w("filesLocked");
+    else if (status.textContent === w("filesLocked")) status.textContent = "";
   }
 
   function problem(err: unknown) {

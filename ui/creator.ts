@@ -9,10 +9,10 @@ export function creatorMark(): HTMLElement {
   return h("span", { class: "creator-mark", "aria-hidden": "true" }, icon(icons.creator));
 }
 
-/** Only the unchanged ytre starter files qualify. Never inspect an app's frame. */
-export function starterPreview(name: string, open?: () => void, ask = true): HTMLElement {
-  return h("div", { class: "preview-empty" }, creatorMark(), h("strong", { text: name }),
-    h("span", { text: w(open ? "draftHint" : ask ? "previewSoon" : "previewFiles") }),
+/** Shown in place of a start page nobody has changed, as the shell says. Never inspect an app's frame. */
+export function starterPreview(app: App, open?: () => void, ask = true): HTMLElement {
+  return h("div", { class: "preview-empty" }, tileFor(app), h("strong", { text: app.name || app.id }),
+    h("span", { text: w(open ? "draftHint" : app.locked ? "previewLocked" : ask ? "previewSoon" : "previewFiles") }),
     open && h("button", { class: "button primary", type: "button", onclick: open, text: w("openCreator") }));
 }
 

@@ -222,12 +222,12 @@ func TestNewApp(t *testing.T) {
 	}
 }
 
-func TestStarterIsOnlyForOwnerAndExactFiles(t *testing.T) {
+func TestStarterIsOnlyForOwnerAndUnchangedFiles(t *testing.T) {
 	e := newShell(t)
 	if res, _ := e.do("POST", "/shell/apps/new", `{"name":"A & B"}`, nil); res.StatusCode != 200 {
 		t.Fatalf("new: %d", res.StatusCode)
 	}
-	check := func(headers map[string]string, want bool) {
+	checkOne := func(id string, headers map[string]string, want bool) {
 		t.Helper()
 		res, body := e.do("GET", "/shell/apps", "", headers)
 		var list struct {
@@ -240,7 +240,7 @@ func TestStarterIsOnlyForOwnerAndExactFiles(t *testing.T) {
 			t.Fatalf("apps: %d", res.StatusCode)
 		}
 		for _, a := range list.Apps {
-			if a.ID == "a-b" {
+			if a.ID == id {
 				if (a.Starter != nil) != want || want && !*a.Starter {
 					t.Fatalf("expected starter present and true: %t", want)
 				}
@@ -249,18 +249,31 @@ func TestStarterIsOnlyForOwnerAndExactFiles(t *testing.T) {
 		}
 		t.Fatal("app missing")
 	}
+	check := func(headers map[string]string, want bool) {
+		t.Helper()
+		checkOne("a-b", headers, want)
+	}
 	check(nil, true)
 	check(e.as("a-b", nil), false)
+	// A copy's page is as blank, with the title of the first.
+	if res, body := e.do("POST", "/shell/apps/a-b/copy", `{"name":"C & D"}`, nil); res.StatusCode != 200 {
+		t.Fatalf("copy: %d %s", res.StatusCode, body)
+	}
+	checkOne("a-b-copy", nil, true)
+	e.touch("a-b-copy", "index.html", "<p>Ready</p>")
+	checkOne("a-b-copy", nil, false)
 	for _, locked := range []string{"true", "false"} {
 		if res, _ := e.do("PUT", "/shell/apps/a-b/lock", `{"locked":`+locked+`}`, nil); res.StatusCode != 200 {
 			t.Fatalf("lock: %d", res.StatusCode)
 		}
-		check(nil, locked == "false")
+		check(nil, true)
 	}
 	_, page := starterFiles("a-b", "A & B")
 	e.touch("a-b", "index.html", string(page)+"<p>Ready</p>")
 	check(nil, false)
 	e.touch("a-b", "index.html", strings.Replace(string(page), "<body>\n", "<body>x", 1))
+	check(nil, false)
+	e.touch("a-b", "index.html", strings.Replace(string(page), "</title>", "</title><script src=x></script>", 1))
 	check(nil, false)
 	e.touch("a-b", "index.html", "<p>Ready</p>")
 	check(nil, false)

@@ -18,6 +18,7 @@ export const icons = {
     larger: svg('<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>'),
     fullscreen: svg('<path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/>'),
     exitFullscreen: svg('<path d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/>'),
+    back: svg('<path d="M19 12H6"/><path d="m11 6-6 6 6 6"/>'),
     send: svg('<path d="M5 12h13"/><path d="m13 6 6 6-6 6"/>'),
     pause: svg('<path d="M9 6v12M15 6v12" stroke-width="2.6"/>'),
     play: svg('<path d="M8 5.2v13.6L19 12z" fill="currentColor"/>'),

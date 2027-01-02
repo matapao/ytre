@@ -36,8 +36,10 @@ To remove ytre, drag it to the Trash on a Mac, uninstall it in the settings of W
   **Back** follows the current history. **All web apps** returns home. In an installed window on a small screen, and
   in a tab in full screen, both are behind the handle at the left edge.
 - **Creator** edits HTML, CSS and JavaScript. Save to preview and restore earlier versions in **History**.
-  Use **Edit** to copy, lock or share an app. **Delete web app** permanently removes its data and history.
-- **Storage** in Creator also keeps a web app and what you saved in it in a folder you choose, such as on a disk or in
+  **Back to the list** leads to the other apps in Creator, and the cross closes it. **More** has the lock, a copy,
+  approvals, storage and sharing. While an app is locked, Creator says so and has **Unlock**. Its files can’t be opened there until then.
+  Use **Edit** on the home to open an app in Creator. **Delete web app** permanently removes its data and history.
+- **Storage**, under **More** in Creator, also keeps a web app and what you saved in it in a folder you choose, such as on a disk or in
   your cloud, after each change. The newest 100 from each computer stay. Bring one back from there; one from another
   computer, or from before the web app was deleted or replaced, comes back as a copy. They are not encrypted. If one
   can’t be made, **Activity** says why, and ytre tries again every ten minutes.
@@ -70,8 +72,8 @@ Apps work without AI, and a new profile has none. To use it, turn on an agent ru
 it is somewhere else, give the full path. ytre coordinates agent runtimes that are installed and signed in on the
 computer, and installs none. It supports two, Claude Code and Codex. With both
 on, you choose who answers a new conversation, above its text field, and the conversation goes on with that one. A task
-an app starts goes to the first one that is on and has its program, in the order shown; **Use first** moves one to the top. With one on, **Assistant** works, Creator has a conversation for editing files, and
-an app can delegate a task.
+an app starts goes to the first one that is on and has its program, in the order shown; **Use first** moves one to the top. With one on, **Assistant** works, **Conversation**
+in Creator can edit files, and an app can delegate a task.
 
 Codex can also work in its maker's cloud, on the account Codex is signed in to. Turn on **Codex Cloud**; the Codex
 program on the computer starts it, and you are told if it is too old. To use your apps and files it needs an AI chat from the same account, connected under
