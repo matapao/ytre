@@ -155,11 +155,12 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     return waits.join();
   };
   const over = (el, type, pointerType = "mouse") => el.dispatchEvent(new PointerEvent(type, { pointerType }));
-  const frame = async () => { for (let i = 0; i < 2; i++) await browser(new Promise(requestAnimationFrame)); };
-  /** What comes and goes has done so. A dialog tells that it is closed in the next frame. */
+  /** What comes and goes has done so. A dialog tells that it has closed when the browser draws the next frame. */
   const still = async () => {
     for (const a of document.getAnimations()) a.finish();
-    await frame();
+    await nextTask();
+    const shut = query(".see-dialog:not([open])");
+    if (shut) await browser(new Promise((done) => shut.addEventListener("close", done, { once: true })));
   };
   /** What is done leads back in the history, as Back does. */
   const back = async (act) => {
@@ -221,6 +222,15 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     check(query('#dock button[popovertarget="dock-linux"]')?.textContent === "Linux" &&
       query('#dock-linux [href$="/ytre-linux-amd64.run"][download]')?.textContent === "Intel or AMD" &&
       query('#dock-linux [href$="/ytre-linux-arm64.run"][download]')?.textContent === "Arm", "Linux processor menu");
+    // The page follows a film from frame to frame, and each comes when this says: one that is drawn can take long, and the page
+    // has only so much time by its clock (interface.mjs).
+    const { requestAnimationFrame, cancelAnimationFrame } = window, due = new Map();
+    let asked = 0;
+    Object.assign(window, { requestAnimationFrame: (fn) => (due.set(++asked, fn), asked), cancelAnimationFrame: (id) => { due.delete(id); } });
+    const frame = async () => {
+      await nextTask();
+      for (const [id, fn] of [...due]) if (due.delete(id)) fn(performance.now());
+    };
     // What an app is shows before it is opened: beside its tile for a mouse and the keyboard, and larger from its button.
     const about = query('#app-grid a[data-app="a"]'), plain = query('#app-grid a[data-app="b"]'), see = query("#see-a");
     check(query("#" + about.getAttribute("aria-describedby")).textContent === said + " Alone, or up to 4 together. A phone can be its controller." && !about.title &&
@@ -260,6 +270,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await still();
     check(!query(".glance") && document.activeElement === about, "Escape doesn't take it away");
+    about.blur(); // or its card would come back with the focus, each time something over it closes
     // Each way to use an app opens the larger view at that part of the film, which then waits for more to be asked for.
     const ways = ["Use it here", "Phone as controller", "With others"], sign = () => query(".see-sign"), starts = (at) => film.plays && (at ? film.at === at : film.at <= 1);
     const says = (n) => query(".see-ways [aria-current=step]").textContent === ways[n] && all(".see-says p").filter((p) => getComputedStyle(p).visibility === "visible").map((p) => p.id).join() ===
@@ -303,7 +314,7 @@ export async function exerciseSteering(phone, { query, check, nextTask, afterRea
     await until(() => query("#stage .app-frame")?.src === app.url && location.hash === "#app=a" && !query(".see-dialog"), "the way into the app doesn't lead there");
     await back(() => history.back());
     await until(() => !query("#home").hidden && !location.hash, "Back doesn't lead home from there");
-    about.blur();
+    Object.assign(window, { requestAnimationFrame, cancelAnimationFrame });
     // One app is enough, however many there are: the first whose film has all three parts. Without one there is nothing to press.
     const { story } = await import("/shell/js/story.js"), parts = { controller: 3, others: 6 };
     for (const [apps, buttons] of [[[other, { ...app, video: alone, parts }], 3], [[{ ...app, video: alone }, other], 0], [[{ ...app, parts }], 0]]) {
